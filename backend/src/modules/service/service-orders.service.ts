@@ -1175,12 +1175,13 @@ export class ServiceOrdersService {
     // Fast-close (05 Nov flow): pending → done — customer rejects at CS desk, CS banks data (notes + zero charges).
     // Abort-to-pickup (05 Nov flow): diagnosed/in-progress → ready-cancel → cancelled (device returned unfixed;
     // ready = fixed awaiting pickup vs ready-cancel = aborted awaiting pickup).
-    // Cancel allowed from pending/diagnosed/in-progress only — blocked once QC starts. Legacy chain removed.
+    // IGDERP-204 (23 Sep §1+§7): cancel window narrowed to receive → QC.
+    // QC = confirm-siap-diambil and counts as pre-ready; Ready and Done can never cancel.
     const validTransitions: Record<string, string[]> = {
       pending: ['diagnosed', 'cancelled', 'done'],
       diagnosed: ['in-progress', 'cancelled', 'ready-cancel'],
       'in-progress': ['qc', 'cancelled', 'ready-cancel'],
-      qc: ['ready', 'in-progress'], // pass → ready, fail → back to in-progress
+      qc: ['ready', 'in-progress', 'cancelled'], // pass → ready, fail → back to in-progress, IGDERP-204: QC still cancellable
       ready: ['done'],
       'ready-cancel': ['cancelled'], // pickup closes the abort case
       done: [],
