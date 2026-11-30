@@ -240,7 +240,7 @@ describe('ServiceOrdersService.updateStatus — Smart Repair lifecycle (IGDERP-1
     );
   });
 
-  it('cancel allowed with reason from pending/diagnosed/in-progress', async () => {
+  it('cancel allowed with reason from pending/diagnosed/in-progress/qc (IGDERP-204)', async () => {
     await run('pending', { status: 'cancelled', notes: 'salah input' });
     expect(tx.serviceOrder.update.mock.calls[0][0].data.cancelledAt).toBeInstanceOf(Date);
 
@@ -253,8 +253,11 @@ describe('ServiceOrdersService.updateStatus — Smart Repair lifecycle (IGDERP-1
     expect(tx.serviceOrder.update.mock.calls[0][0].data.status).toBe('cancelled');
   });
 
-  it('cancel blocked once QC starts — qc/ready/done reject (IGDERP-168)', async () => {
-    await expect(run('qc', { status: 'cancelled', notes: 'x' })).rejects.toThrow(BadRequestException);
+  it('cancel blocked on Ready/Done only — qc still cancellable (IGDERP-204 narrows 168)', async () => {
+    await run('qc', { status: 'cancelled', notes: 'customer batal saat QC' });
+    expect(tx.serviceOrder.update.mock.calls[0][0].data.status).toBe('cancelled');
+    tx.serviceOrder.update.mockClear();
+
     await expect(run('ready', { status: 'cancelled', notes: 'customer tidak jadi ambil' })).rejects.toThrow(
       BadRequestException,
     );

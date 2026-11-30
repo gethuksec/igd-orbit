@@ -1019,8 +1019,8 @@ export default function SmartRepairDetailPage() {
                   Unit Diambil — Tutup
                 </DropdownMenuItem>
               )}
-              {/* IGDERP-168: cancel blocked once QC starts */}
-              {['pending', 'diagnosed', 'in-progress'].includes(status ?? '') && !isCancelled && (
+              {/* IGDERP-204: cancel window receive → QC (QC counts as pre-ready) */}
+              {['pending', 'diagnosed', 'in-progress', 'qc'].includes(status ?? '') && !isCancelled && (
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
