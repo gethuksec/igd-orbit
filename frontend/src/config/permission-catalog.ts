@@ -254,6 +254,12 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
           { label: 'Lihat Peringatan', key: 'inventory.alert.view' },
         ],
       },
+      {
+        label: 'Rak Penyimpanan',
+        children: [
+          { label: 'Ubah Kapasitas Rak', key: 'inventory.rack.capacity.edit' },
+        ],
+      },
     ],
   },
 

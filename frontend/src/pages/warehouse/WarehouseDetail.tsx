@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -13,12 +14,14 @@ import {
 } from "lucide-react";
 import { warehousesService } from "../../services/warehouses.service";
 import { BreadcrumbHeader } from "@/components/shared";
+import RackTab from "./RackTab";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 
 export default function WarehouseDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [view, setView] = useState<"info" | "rak">("info");
 
   const { data: warehouse, isLoading, error } = useQuery({
     queryKey: ["warehouse", id],
@@ -47,6 +50,10 @@ export default function WarehouseDetail() {
   }
 
   const wh = warehouse;
+  // IGDERP-325: Info | Rak Penyimpanan tabs — Rak tab exists on Central
+  // (SYSTEM) warehouses only; outlets keep the info layout with no tabs.
+  const isCentral = wh.scope === "SYSTEM";
+  const activeView = isCentral ? view : "info";
 
   const infoRow = (icon: React.ReactNode, label: string, value: React.ReactNode) => (
     <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700 flex items-start gap-3">
@@ -72,7 +79,28 @@ export default function WarehouseDetail() {
         </Button>
       </BreadcrumbHeader>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {isCentral && (
+        <div className="flex gap-1 border-b border-gray-200 dark:border-gray-700">
+          {(["info", "rak"] as const).map((tab) => (
+            <button
+              key={tab}
+              onClick={() => setView(tab)}
+              className={`px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px ${
+                activeView === tab
+                  ? "text-primary-600 dark:text-primary-400 border-primary-600 dark:border-primary-400"
+                  : "text-gray-500 dark:text-gray-400 border-transparent hover:text-gray-700 dark:hover:text-gray-300"
+              }`}
+            >
+              {tab === "info" ? "Info" : "Rak Penyimpanan"}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {activeView === "rak" && isCentral ? (
+        <RackTab warehouse={wh} />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Informasi Gudang */}
         <Card>
           <CardHeader>
@@ -166,7 +194,8 @@ export default function WarehouseDetail() {
             </CardContent>
           </Card>
         </div>
-      </div>
+        </div>
+      )}
     </div>
   );
 }
