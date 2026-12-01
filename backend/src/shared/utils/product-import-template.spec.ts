@@ -114,7 +114,7 @@ describe('fixated template contract', () => {
     expect(JSON.parse(info.meta.warehouses)).toEqual(MASTERS.warehouses);
   });
 
-  it('marks mandatory red + auto-create green on the header row', async () => {
+  it('marks mandatory red + auto-create yellow, normal columns white/black', async () => {
     const buf = await buildProductImportTemplate(MASTERS);
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf as any);
@@ -132,8 +132,18 @@ describe('fixated template contract', () => {
     expect(fillOf('Grade')).toBe('FFFF0000');
     expect(fillOf('Harga Reguler')).toBe('FFFF0000');
     expect(fillOf('Harga Modal')).toBe('FFFF0000');
-    expect(fillOf('Merek')).toBe('FFC6EFCE');
-    expect(fillOf('Warna')).toBe('FFC6EFCE');
+    expect(fillOf('Merek')).toBe('FFFFFF00');
+    expect(fillOf('Warna')).toBe('FFFFFF00');
+    expect(fillOf('Barcode')).toBe('FFFFFFFF');
+    const fontOf = (label: string) => {
+      let found = '';
+      row.eachCell((c: any, col: number) => {
+        if ((row.values as any[])[col] === label) found = c.font?.color?.argb || '';
+      });
+      return found;
+    };
+    expect(fontOf('Item')).toBe('FFFFFFFF'); // white text on red
+    expect(fontOf('Barcode')).toBe('FF000000'); // black text on white
   });
 
   it('parses dynamic Harga {TIER} + Stok {Warehouse} columns', async () => {

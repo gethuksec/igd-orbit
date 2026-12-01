@@ -403,20 +403,24 @@ export function parseProductImportNumber(v: any): number | null {
 }
 
 const RED_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFF0000' } };
-const GREEN_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFC6EFCE' } };
+const YELLOW_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } };
+const WHITE_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
 
 function styleHeaderRow(row: any, header: string[]) {
-  row.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-  row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F6F43' } };
+  // Normal columns: white fill, black text. Red = mandatory, yellow = auto-create.
+  row.font = { bold: true, color: { argb: 'FF000000' } };
+  row.fill = WHITE_FILL;
   row.alignment = { vertical: 'middle', wrapText: true };
   // Mandatory red: ITEM, SATUAN, KATEGORI, GRADE, HARGA REGULER, HARGA MODAL.
-  // Auto-create green: MEREK, WARNA.
+  // Auto-create yellow: MEREK, WARNA.
   const red = new Set(['Item', 'Satuan', 'Kategori', 'Grade', 'Harga Reguler', 'Harga Modal']);
-  const green = new Set(['Merek', 'Warna']);
+  const yellow = new Set(['Merek', 'Warna']);
   row.eachCell((cell: any, col: number) => {
     const label = header[col - 1];
-    if (red.has(label)) cell.fill = RED_FILL;
-    else if (green.has(label)) cell.fill = GREEN_FILL;
+    if (red.has(label)) {
+      cell.fill = RED_FILL;
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    } else if (yellow.has(label)) cell.fill = YELLOW_FILL;
   });
 }
 
@@ -434,7 +438,7 @@ const CATATAN_LINES = [
   '1. Isi hanya sheet Data. Sheet lain (_KATEGORI, _GRADE, dst) adalah acuan dari master Orbit — JANGAN diubah.',
   '2. Kolom header MERAH wajib diisi: ITEM, SATUAN, KATEGORI, GRADE, HARGA REGULER, HARGA MODAL.',
   '3. KATEGORI + GRADE tidak auto-create — pilih dari dropdown (sumber _KATEGORI/_GRADE). Nilai baru DITOLAK.',
-  '4. MEREK + WARNA auto-create (header hijau) — nilai baru dibuat saat import dan dilaporkan.',
+  '4. MEREK + WARNA auto-create (header kuning) — nilai baru dibuat saat import dan dilaporkan.',
   '5. Harga tier/outlet + stok gudang di-generate dari master Orbit saat unduh — nama harus sama dengan master.',
   '6. Kolom harga default 0 — ubah sesuai harga berlaku sebelum import.',
   '7. Maksimal 5000 baris per import. Baris kosong penuh dilewati.',
