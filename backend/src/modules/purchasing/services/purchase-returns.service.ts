@@ -7,6 +7,7 @@ import { PrismaService } from '../../../shared/services/prisma.service';
 import { CreatePurchaseReturnDto } from '../dto/create-purchase-return.dto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { assertNoFreezeOpname } from '../../inventory/opname-freeze.guard';
+import { DEFAULT_RACK_CAPACITY, placeIntoRacks, removeFromRacks } from '../../warehouses/rack-codegen';
 
 /**
  * IGDERP-84 (S4): Retur Pembelian — purchase returns per supplier invoice.
@@ -81,7 +82,7 @@ export class PurchaseReturnsService {
     const productIds = [...merged.keys()];
     const products = await this.prisma.product.findMany({
       where: { id: { in: productIds } },
-      select: { id: true, name: true },
+      select: { id: true, name: true, categoryId: true, grade: true, gradeId: true },
     });
     const productById = new Map(products.map((p) => [p.id, p]));
     for (const pid of productIds) {
@@ -161,6 +162,9 @@ export class PurchaseReturnsService {
       reason?: string;
       notes?: string;
       productName: string;
+      categoryId: string | null;
+      gradeText: string | null;
+      gradeId: string | null;
     }> = [];
 
     for (const [productId, { quantity, unitPrice, reason, notes }] of merged.entries()) {
@@ -199,6 +203,9 @@ export class PurchaseReturnsService {
         reason,
         notes,
         productName: productById.get(productId)?.name || productId,
+        categoryId: productById.get(productId)?.categoryId ?? null,
+        gradeText: productById.get(productId)?.grade ?? null,
+        gradeId: productById.get(productId)?.gradeId ?? null,
       });
     }
 
@@ -283,6 +290,17 @@ export class PurchaseReturnsService {
           },
         });
 
+        // IGDERP-326 R2: returned units leave the good racks (FIFO, oldest first).
+        try {
+          await removeFromRacks(tx as any, {
+            warehouseId: goodWarehouse.id,
+            productId: line.productId,
+            quantity: qty,
+          });
+        } catch (rackErr) {
+          console.warn('[rack] good issue skipped (purchase return continues):', (rackErr as Error)?.message);
+        }
+
         // Central-bad +qty (parks until shipped back to the supplier)
         let badStock = await tx.productStock.findUnique({
           where: {
@@ -330,6 +348,24 @@ export class PurchaseReturnsService {
             createdBy: userId,
           },
         });
+
+        // IGDERP-326 R2: parked units land in -B bad racks.
+        try {
+          await placeIntoRacks(tx as any, {
+            warehouseId: badWarehouse.id,
+            product: {
+              productId: line.productId,
+              categoryId: line.categoryId,
+              gradeText: line.gradeText,
+              gradeId: line.gradeId,
+            },
+            quantity: qty,
+            capacity: DEFAULT_RACK_CAPACITY,
+            isBad: true,
+          });
+        } catch (rackErr) {
+          console.warn('[rack] bad placement skipped (purchase return continues):', (rackErr as Error)?.message);
+        }
       }
 
       const full = await tx.purchaseReturn.findUnique({

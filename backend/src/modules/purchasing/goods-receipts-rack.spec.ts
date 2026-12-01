@@ -171,7 +171,7 @@ describe('GoodsReceiptsService.approve — rack auto-create (IGDERP-324 R1)', ()
     expect(tx.racks[0].categoryId).toBe('cat-acc');
   });
 
-  it('keeps rejected qty stock-only in R1 (no -B racks yet — IGDERP-326)', async () => {
+  it('splits accepted and rejected into good and -B racks (independent counters)', async () => {
     prisma.goodsReceipt.findUnique.mockResolvedValue(
       buildGr([
         {
@@ -192,11 +192,15 @@ describe('GoodsReceiptsService.approve — rack auto-create (IGDERP-324 R1)', ()
 
     // Bad-stock ledger still moves for the rejected 10 (existing behavior)…
     expect(tx.productStock.update).toHaveBeenCalled();
-    // …but racks only hold the accepted 4 — no -B codes in R1.
-    const totalPlaced = tx.racks.reduce((sum: number, r: any) => sum + Number(r.quantity), 0);
-    expect(totalPlaced).toBe(4);
-    expect(tx.racks.map((r: any) => r.code)).toEqual(['ACCA00001']);
-    expect(tx.racks.every((r: any) => !String(r.code).endsWith('-B'))).toBe(true);
+    // …and both sides get racks: accepted → ACCA00001 (good), rejected → ACCA00001-B (bad).
+    const codes = tx.racks.map((r: any) => r.code).sort();
+    expect(codes).toEqual(['ACCA00001', 'ACCA00001-B']);
+    const good = tx.racks.find((r: any) => r.code === 'ACCA00001');
+    const bad = tx.racks.find((r: any) => r.code === 'ACCA00001-B');
+    expect(Number(good.quantity)).toBe(4);
+    expect(Number(bad.quantity)).toBe(10);
+    expect(good.warehouseId).toBe(centralGood.id);
+    expect(bad.warehouseId).toBe(badWarehouse.id);
   });
 
   it('approve still succeeds pre-migration (racks table missing → stock-only)', async () => {

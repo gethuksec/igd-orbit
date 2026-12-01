@@ -655,9 +655,29 @@ export class GoodsReceiptsService {
               serialNumber: item.serialNumber,
               notes: `Goods receipt ${gr.grNumber} - rejected at receiving (${item.quantityRejected.toNumber()} unit)`,
               createdBy: userId,
-            },
-          });
-        }
+              },
+              });
+
+              // IGDERP-326 R2: rejected qty lands in -B bad racks (same numbering,
+              // independent per-warehouse counters). Enhancement-only — pre-migration
+              // degrades to stock-only.
+              try {
+              await placeIntoRacks(tx as any, {
+              warehouseId: badWarehouse.id,
+              product: {
+                productId: item.productId,
+                categoryId: item.product?.categoryId ?? null,
+                gradeText: item.product?.grade ?? null,
+                gradeId: item.product?.gradeId ?? null,
+              },
+              quantity: item.quantityRejected.toNumber(),
+              capacity: DEFAULT_RACK_CAPACITY,
+              isBad: true,
+              });
+              } catch (rackErr) {
+              console.warn('[rack] bad placement skipped (GR continues stock-only):', (rackErr as Error)?.message);
+              }
+              }
       }
 
       // S5 (fc7b9d65): queue barcode labels for every accepted unit (prints on the label page).

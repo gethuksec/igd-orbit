@@ -7,6 +7,7 @@ import {
   prefixFromCategoryName,
   rackCodeForSequence,
   rackPrefix,
+  removeFromRacks,
   resolveRackProduct,
   suggestRackPrefix,
 } from './rack-codegen';
@@ -60,11 +61,22 @@ describe('rack-codegen (IGDERP-324 R1)', () => {
     it('formats KAT(3)+GRADE(1)+5-digit (ACCA00001)', () => {
       expect(rackCodeForSequence(rackPrefix('ACC', 'A'), 1)).toBe('ACCA00001');
     });
+    it('appends -B for bad-stock racks (ACCA00001-B)', () => {
+      expect(rackCodeForSequence(rackPrefix('ACC', 'A'), 1, true)).toBe('ACCA00001-B');
+    });
     it('grows naturally past 99999 (no cap)', () => {
       expect(rackCodeForSequence('ACCA', 100000)).toBe('ACCA100000');
     });
     it('maxSequenceForPrefix ignores other prefixes', () => {
       expect(maxSequenceForPrefix(['ACCA00001', 'ACCA00002', 'HANB00009'], 'ACCA')).toBe(2);
+    });
+    it('maxSequenceForPrefix separates good and bad sides', () => {
+      const codes = ['ACCA00001', 'ACCA00002', 'ACCA00001-B'];
+      expect(maxSequenceForPrefix(codes, 'ACCA', false)).toBe(2);
+      expect(maxSequenceForPrefix(codes, 'ACCA', true)).toBe(1);
+    });
+    it('bad suffix still matches sequence digits', () => {
+      expect(maxSequenceForPrefix(['ACCA00007-B'], 'ACCA', true)).toBe(7);
     });
   });
 
@@ -218,6 +230,106 @@ describe('rack-codegen (IGDERP-324 R1)', () => {
       const t = mockTx([]);
       await placeIntoRacks(t, { warehouseId: 'w1', product: prod, quantity: 0, capacity: 30 });
       expect(t.rack.create).not.toHaveBeenCalled();
+    });
+
+    it('creates -B racks on the bad side without touching good codes', async () => {
+      const t = mockTx([
+        { id: 'r1', code: 'ACCA00001', warehouseId: 'wb', prefix: 'ACCA', seq: 1, capacity: 30, quantity: new Decimal(30) },
+      ]);
+      await placeIntoRacks(t, { warehouseId: 'wb', product: prod, quantity: 10, capacity: 30, isBad: true });
+      const bad = t.racks.filter((r: any) => r.code.endsWith('-B'));
+      expect(bad.map((r: any) => r.code)).toEqual(['ACCA00001-B']);
+      // Good side untouched — same number reused on the bad side (independent counters).
+      expect(t.racks.map((r: any) => r.code).sort()).toEqual(['ACCA00001', 'ACCA00001-B']);
+    });
+
+    it('fills existing -B racks before creating new ones', async () => {
+      const t = mockTx(
+        [{ id: 'r1', code: 'ACCA00001-B', warehouseId: 'wb', prefix: 'ACCA', seq: 1, capacity: 30, quantity: new Decimal(25) }],
+      );
+      await placeIntoRacks(t, { warehouseId: 'wb', product: prod, quantity: 10, capacity: 30, isBad: true });
+      expect(t.racks).toHaveLength(2);
+      expect(Number(t.racks.find((r: any) => r.id === 'r1').quantity)).toBe(30);
+    });
+  });
+
+  describe('removeFromRacks (FIFO issue)', () => {
+    function mockTxRacks(racks: any[], stocks: Record<string, any>) {
+      return {
+        rack: {
+          findMany: jest.fn().mockResolvedValue(racks),
+          update: jest.fn().mockImplementation(async ({ where, data }: any) => {
+            const row = racks.find((r) => r.id === where.id)!;
+            Object.assign(row, { quantity: data.quantity });
+            return row;
+          }),
+        },
+        rackStock: {
+          findUnique: jest.fn().mockImplementation(async ({ where }: any) => {
+            const key = `${where.rackId_productId.rackId}:${where.rackId_productId.productId}`;
+            return stocks[key] ?? null;
+          }),
+          create: jest.fn(),
+          update: jest.fn().mockImplementation(async ({ where, data }: any) => {
+            const row = Object.values(stocks).find((s: any) => s.id === where.id) as any;
+            Object.assign(row, { quantity: data.quantity });
+            return row;
+          }),
+          delete: jest.fn().mockImplementation(async ({ where }: any) => {
+            const key = Object.keys(stocks).find((k) => stocks[k].id === where.id)!;
+            delete stocks[key];
+            return { id: where.id };
+          }),
+        },
+      } as any;
+    }
+
+    it('takes from the oldest rack first and deletes emptied rows', async () => {
+      const racks = [
+        { id: 'r1', code: 'ACCA00001', quantity: new Decimal(30) },
+        { id: 'r2', code: 'ACCA00002', quantity: new Decimal(30) },
+      ];
+      const stocks = {
+        'r1:p1': { id: 's1', rackId: 'r1', productId: 'p1', quantity: new Decimal(30) },
+        'r2:p1': { id: 's2', rackId: 'r2', productId: 'p1', quantity: new Decimal(30) },
+      };
+      const t = mockTxRacks(racks, stocks);
+      const { taken } = await removeFromRacks(t, { warehouseId: 'w1', productId: 'p1', quantity: 40 });
+      expect(taken).toBe(40);
+      expect(Number(racks[0].quantity)).toBe(0);
+      expect(Number(racks[1].quantity)).toBe(20);
+      expect(t.rackStock.delete).toHaveBeenCalledWith({ where: { id: 's1' } });
+      expect(Number(stocks['r2:p1'].quantity)).toBe(20);
+    });
+
+    it('only touches the requested side (good vs -B)', async () => {
+      const racks = [
+        { id: 'r1', code: 'ACCA00001', quantity: new Decimal(30) },
+        { id: 'rb', code: 'ACCA00001-B', quantity: new Decimal(30) },
+      ];
+      const stocks = {
+        'r1:p1': { id: 's1', rackId: 'r1', productId: 'p1', quantity: new Decimal(30) },
+        'rb:p1': { id: 'sb', rackId: 'rb', productId: 'p1', quantity: new Decimal(30) },
+      };
+      const t = mockTxRacks(racks, stocks);
+      await removeFromRacks(t, { warehouseId: 'w1', productId: 'p1', quantity: 10, isBad: true });
+      expect(Number(racks[0].quantity)).toBe(30);
+      expect(Number(racks[1].quantity)).toBe(20);
+    });
+
+    it('leaves shortfall in place when racks hold less than asked', async () => {
+      const racks = [{ id: 'r1', code: 'ACCA00001', quantity: new Decimal(5) }];
+      const stocks = { 'r1:p1': { id: 's1', rackId: 'r1', productId: 'p1', quantity: new Decimal(5) } };
+      const t = mockTxRacks(racks, stocks);
+      const { taken } = await removeFromRacks(t, { warehouseId: 'w1', productId: 'p1', quantity: 10 });
+      expect(taken).toBe(5);
+    });
+
+    it('does nothing for zero quantity', async () => {
+      const t = mockTxRacks([], {});
+      const { taken } = await removeFromRacks(t, { warehouseId: 'w1', productId: 'p1', quantity: 0 });
+      expect(taken).toBe(0);
+      expect(t.rack.findMany).not.toHaveBeenCalled();
     });
   });
 });

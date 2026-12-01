@@ -16,6 +16,7 @@ import { Decimal } from '@prisma/client/runtime/library';
 
 export const DEFAULT_RACK_CAPACITY = 30;
 export const RACK_CODE_SEQUENCE_MIN_WIDTH = 5;
+export const RACK_BAD_SUFFIX = '-B';
 
 /** Minimal tx surface used by the helpers (keeps specs mock-light). */
 export interface RackTx {
@@ -90,17 +91,22 @@ export function rackPrefix(prefix3: string | null | undefined, gradeDisplay: str
   return `${prefix3 ?? 'XXX'}${gradeLetter(gradeDisplay)}`;
 }
 
-export function rackCodeForSequence(prefix: string, sequence: number): string {
-  return `${prefix}${String(sequence).padStart(RACK_CODE_SEQUENCE_MIN_WIDTH, '0')}`;
+export function rackCodeForSequence(prefix: string, sequence: number, isBad = false): string {
+  const seq = String(sequence).padStart(RACK_CODE_SEQUENCE_MIN_WIDTH, '0');
+  return isBad ? `${prefix}${seq}${RACK_BAD_SUFFIX}` : `${prefix}${seq}`;
 }
 
-const SEQUENCE_RE = /(\d{5,})$/;
+const SEQUENCE_RE = /(\d{5,})(-B)?$/;
 
 /** Highest numeric sequence among existing codes with this prefix (0 = none). */
-export function maxSequenceForPrefix(codes: string[], prefix?: string): number {
+export function maxSequenceForPrefix(codes: string[], prefix?: string, isBad?: boolean): number {
   let max = 0;
   for (const code of codes) {
     if (prefix && !code.startsWith(prefix)) continue;
+    if (isBad !== undefined) {
+      const bad = code.endsWith(RACK_BAD_SUFFIX);
+      if (bad !== isBad) continue;
+    }
     const m = SEQUENCE_RE.exec(code);
     if (m) {
       const n = parseInt(m[1], 10);
@@ -160,6 +166,8 @@ export interface PlaceIntoRacksOptions {
   resolved?: ResolvedRackProduct;
   quantity: number;
   capacity: number;
+  /** Bad-stock path (IGDERP-326): -B suffixed codes, independent counters. */
+  isBad?: boolean;
   cache?: Map<string, ResolvedRackProduct>;
 }
 
@@ -179,12 +187,16 @@ export async function placeIntoRacks(tx: RackTx, opts: PlaceIntoRacksOptions): P
     opts.resolved ?? (await resolveRackProduct(tx, opts.product, cache));
   const prefix = rackPrefix(resolved.prefix3 ?? 'XXX', resolved.gradeDisplay);
   const capacity = Number(opts.capacity) > 0 ? Math.floor(Number(opts.capacity)) : DEFAULT_RACK_CAPACITY;
+  const isBad = opts.isBad === true;
+  const matchesSide = (code: string) => code.endsWith(RACK_BAD_SUFFIX) === isBad;
 
-  // Existing racks for this prefix with free space, lowest code first.
-  const existing = await tx.rack.findMany({
-    where: { warehouseId: opts.warehouseId, prefix },
-    orderBy: { code: 'asc' },
-  });
+  // Existing racks for this prefix on the right side, lowest code first.
+  const existing = (
+    await tx.rack.findMany({
+      where: { warehouseId: opts.warehouseId, prefix },
+      orderBy: { code: 'asc' },
+    })
+  ).filter((r: any) => matchesSide(r.code));
   for (const rack of existing) {
     if (remaining <= 0) break;
     const filled = Number(rack.quantity ?? 0);
@@ -224,8 +236,10 @@ export async function placeIntoRacks(tx: RackTx, opts: PlaceIntoRacksOptions): P
           take: 50,
         })
       ).map((r: any) => r.code),
+      prefix,
+      isBad,
     );
-    const code = rackCodeForSequence(prefix, seq + 1);
+    const code = rackCodeForSequence(prefix, seq + 1, isBad);
     let rack: any;
     try {
       rack = await tx.rack.create({
@@ -254,4 +268,64 @@ export async function placeIntoRacks(tx: RackTx, opts: PlaceIntoRacksOptions): P
     });
     remaining -= put;
   }
+}
+
+export interface RemoveFromRacksOptions {
+  warehouseId: string;
+  productId: string;
+  quantity: number;
+  /** Bad-stock side (IGDERP-326): only -B racks are touched. */
+  isBad?: boolean;
+}
+
+/**
+ * Take `quantity` pcs of a product out of racks, oldest (lowest code) first.
+ * Decrements rack.quantity + the per-product rack_stocks row (deleting empty
+ * rows). Shortfall (racks hold less than asked) is left in place — the
+ * ProductStock ledger stays the source of truth, racks are the placement
+ * view. Enhancement-only like placeIntoRacks: callers wrap in try/catch.
+ */
+export async function removeFromRacks(
+  tx: RackTx,
+  opts: RemoveFromRacksOptions,
+): Promise<{ taken: number }> {
+  let need = Number(opts.quantity);
+  if (!Number.isFinite(need) || need <= 0) return { taken: 0 };
+  const isBad = opts.isBad === true;
+  const racks = (
+    await tx.rack.findMany({
+      where: { warehouseId: opts.warehouseId },
+      orderBy: { code: 'asc' },
+    })
+  ).filter((r: any) => String(r.code ?? '').endsWith(RACK_BAD_SUFFIX) === isBad && Number(r.quantity ?? 0) > 0);
+  let taken = 0;
+  for (const r of racks) {
+    if (need <= 0) break;
+    const row = await tx.rackStock.findUnique({
+      where: { rackId_productId: { rackId: r.id, productId: opts.productId } },
+    });
+    if (!row) continue;
+    const have = Number(row.quantity ?? 0);
+    if (have <= 0) continue;
+    const take = Math.min(have, need);
+    const left = have - take;
+    if (left <= 0) {
+      if (tx.rackStock.delete) {
+        await tx.rackStock.delete({ where: { id: row.id } });
+      } else {
+        await tx.rackStock.update({ where: { id: row.id }, data: { quantity: new Decimal(0) } });
+      }
+    } else {
+      await tx.rackStock.update({ where: { id: row.id }, data: { quantity: new Decimal(left) } });
+    }
+    const before = Number(r.quantity ?? 0);
+    await tx.rack.update({
+      where: { id: r.id },
+      data: { quantity: new Decimal(before - take) },
+    });
+    r.quantity = before - take;
+    taken += take;
+    need -= take;
+  }
+  return { taken };
 }
