@@ -62,6 +62,14 @@ const withDefaults = (m?: ProductImportMasters): Required<ProductImportMasters> 
   units: m?.units?.length ? m.units : DEFAULT_MASTERS.units,
 });
 
+/** Resolve masters with built-in fallbacks (same rule the builder uses). */
+export function resolveProductImportMasters(m?: ProductImportMasters): Required<ProductImportMasters> {
+  return withDefaults(m);
+}
+
+/** Fixated template version — bump when the layout contract changes. */
+export const PRODUCT_IMPORT_TEMPLATE_VERSION = 2;
+
 /** Base columns: Barcode, Item*, Nama Tercetak, Satuan*, Kategori*, Grade*,
  * Merek, Ukuran, Warna, Harga Reguler*, Jasa(Y/N), SN(1)/Bahan(2),
  * Harga Modal*, Supplier. HARGA MEMBER T1 and HARGA PACK are dropped. */
@@ -350,6 +358,38 @@ export async function parseProductImportBuffer(buffer: Buffer): Promise<RawProdu
   return rows;
 }
 
+/** Header row + embedded master snapshot of an uploaded workbook. */
+export interface ProductImportHeaderInfo {
+  headers: string[];
+  meta: Record<string, string>;
+}
+
+export async function readProductImportHeaderInfo(buffer: Buffer): Promise<ProductImportHeaderInfo> {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer as any);
+  const ws =
+    wb.worksheets.find((w: any) => norm(w.name) === 'data') ?? wb.worksheets[0];
+  const headers: string[] = [];
+  if (ws) {
+    ws.getRow(1).eachCell((cell: any) => {
+      const v = cell.value === null || cell.value === undefined ? '' : String(cell.value).trim();
+      if (v) headers.push(v);
+    });
+  }
+  const meta: Record<string, string> = {};
+  const metaWs = wb.getWorksheet('__META');
+  if (metaWs) {
+    metaWs.eachRow((row: any) => {
+      const k = row.getCell(1).value;
+      const v = row.getCell(2).value;
+      if (k !== null && k !== undefined && String(k).trim() !== '') {
+        meta[String(k).trim()] = v === null || v === undefined ? '' : String(v);
+      }
+    });
+  }
+  return { headers, meta };
+}
+
 /** Indonesian/US-tolerant number parse: 10 | "10" | "10,5" | "1.000,5". */
 export function parseProductImportNumber(v: any): number | null {
   if (v === '' || v === null || v === undefined) return null;
@@ -484,6 +524,15 @@ export async function buildProductImportTemplate(masters?: ProductImportMasters)
   const catatan = wb.addWorksheet('CATATAN');
   for (const line of CATATAN_LINES) catatan.addRow([line]);
   catatan.getColumn(1).width = 120;
+  // Embedded master snapshot — lets preview tell a stale download
+  // (new tier/outlet/warehouse added after download) from a current one.
+  const meta = wb.addWorksheet('__META');
+  meta.addRow(['version', PRODUCT_IMPORT_TEMPLATE_VERSION]);
+  meta.addRow(['generatedAt', new Date().toISOString()]);
+  meta.addRow(['tiers', JSON.stringify(m.tiers)]);
+  meta.addRow(['branches', JSON.stringify(m.branches)]);
+  meta.addRow(['warehouses', JSON.stringify(m.warehouses)]);
+  (meta as any).state = 'veryHidden';
   return (await wb.xlsx.writeBuffer()) as Buffer;
 }
 

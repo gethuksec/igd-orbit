@@ -2282,20 +2282,51 @@ export class ProductsService {
     const {
       parseProductImportBuffer,
       parseProductImportNumber,
+      buildProductImportHeaders,
+      resolveProductImportMasters,
+      readProductImportHeaderInfo,
       PRODUCT_STOCK_LABELS,
     } = require('../../shared/utils/product-import-template');
     const rawRows = await parseProductImportBuffer(buffer);
 
-    const [categories, categoryGrades, brands, units, sizes, colors, warehouses, suppliers] = await Promise.all([
+    const [categories, categoryGrades, brands, units, sizes, colors, warehouses, suppliers, liveTiers, liveBranches] = await Promise.all([
       this.prisma.category.findMany(),
       this.prisma.categoryGrade.findMany({ where: { isActive: true } }).catch(() => []),
       this.prisma.brand.findMany(),
       this.prisma.unit.findMany({ where: { isActive: true } }),
       this.prisma.size.findMany({ where: { isActive: true } }),
       this.prisma.color.findMany({ where: { isActive: true } }),
-      this.prisma.warehouse.findMany(),
+      this.prisma.warehouse.findMany({ where: { isActive: true } }),
       this.prisma.customer.findMany({ where: { customerType: 'wholesale', deletedAt: null } }),
+      this.prisma.customerTier.findMany({ where: { isActive: true }, orderBy: { level: 'asc' } }).catch(() => []),
+      this.prisma.branch.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
     ]);
+    // Stale-template hard stop: the uploaded headers must cover every
+    // dynamic column the CURRENT masters generate (new tier/outlet/warehouse
+    // after download => re-download). Unknown headers already failed in parse.
+    {
+      const liveMasters = resolveProductImportMasters({
+        tiers: (liveTiers as any[]).map((t) => t.code),
+        branches: (liveBranches as any[]).map((b) => b.name),
+        warehouses: (warehouses as any[]).map((w) => w.name),
+      });
+      const expected = buildProductImportHeaders(liveMasters);
+      const { headers: uploaded } = await readProductImportHeaderInfo(buffer);
+      const normHeader = (s: string) =>
+        String(s ?? '')
+          .toLowerCase()
+          .replace(/\(.*?\)/g, '')
+          .replace(/[_\s*]+/g, '');
+      const have = new Set(uploaded.map(normHeader));
+      const missing = expected.filter((h: string) => !have.has(normHeader(h)));
+      if (missing.length > 0) {
+        const shown = missing.slice(0, 8).join(', ');
+        const more = missing.length > 8 ? ` (+${missing.length - 8} kolom lain)` : '';
+        throw new BadRequestException(
+          `Template kedaluwarsa: ${missing.length} kolom master tidak ada di file (${shown}${more}). Unduh template terbaru dari menu Import lalu isi ulang.`,
+        );
+      }
+    }
     const byName = (list: any[]) => new Map(list.map((e) => [String(e.name).toLowerCase(), e]));
     const categoryMap = byName(categories);
     const brandMap = byName(brands);
@@ -2612,6 +2643,17 @@ export class ProductsService {
           const qty = (stocksByWarehouse.get(wh.id) as any)?.quantity;
           if (typeof qty !== 'number' || !Number.isFinite(qty) || qty < 0) {
             throw new BadRequestException(`Stok '${stockLabel}' wajib diisi angka >= 0`);
+          }
+        }
+        // Live-warehouse enforcement (stale-row guard): every current
+        // warehouse must have a stock entry, even when the confirm payload
+        // was previewed before a warehouse was added.
+        for (const wh of warehouses as any[]) {
+          const qty = (stocksByWarehouse.get(wh.id) as any)?.quantity;
+          if (typeof qty !== 'number' || !Number.isFinite(qty) || qty < 0) {
+            throw new BadRequestException(
+              `Stok 'Stok ${wh.name}' wajib diisi angka >= 0 (template mungkin kedaluwarsa — ulangi preview)`,
+            );
           }
         }
 

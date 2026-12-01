@@ -5,6 +5,7 @@ const ExcelJS = require('exceljs');
 const {
   buildProductImportTemplate,
   buildProductImportHeaders,
+  readProductImportHeaderInfo,
   parseProductImportBuffer,
   parseProductImportNumber,
   PRODUCT_IMPORT_HEADERS,
@@ -86,9 +87,19 @@ describe('fixated template contract', () => {
     expect(names).toContain('_TIER');
     expect(names).toContain('_GUDANG');
     expect(names).toContain('CATATAN');
+    expect(names).toContain('__META');
     expect(names).not.toContain('Contoh');
     // Data: header + 2 example rows inside the same sheet
     expect(wb.getWorksheet('Data')!.rowCount).toBe(3);
+  });
+
+  it('embeds a master snapshot readable via header info', async () => {
+    const buf = await buildProductImportTemplate(MASTERS);
+    const info = await readProductImportHeaderInfo(buf);
+    expect(info.headers).toEqual(buildProductImportHeaders(MASTERS));
+    expect(info.meta.version).toBe('2');
+    expect(JSON.parse(info.meta.tiers)).toEqual(MASTERS.tiers);
+    expect(JSON.parse(info.meta.warehouses)).toEqual(MASTERS.warehouses);
   });
 
   it('marks mandatory red + auto-create green on the header row', async () => {
