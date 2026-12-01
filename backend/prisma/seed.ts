@@ -235,6 +235,26 @@ async function main() {
   }
   console.log('✅ Stock-request approval keys applied to roles');
 
+  // Rack capacity Simpan (IGDERP-324 R4): SUPERADMIN + OWNER + MU via selector.
+  console.log('📦 Applying rack-capacity keys to roles...');
+  const rackCapacityByRole: Record<string, string[]> = {
+    SUPERADMIN: ['inventory.rack.capacity.edit'],
+    OWNER: ['inventory.rack.capacity.edit'],
+    MU: ['inventory.rack.capacity.edit'],
+  };
+  for (const [roleCode, keys] of Object.entries(rackCapacityByRole)) {
+    const role = await prisma.role.findUnique({ where: { code: roleCode } });
+    if (!role) continue;
+    const merged = [...new Set([...role.defaultPermissions, ...keys])];
+    if (merged.length !== role.defaultPermissions.length) {
+      await prisma.role.update({
+        where: { id: role.id },
+        data: { defaultPermissions: merged },
+      });
+    }
+  }
+  console.log('✅ Rack-capacity keys applied to roles');
+
   // 3. Bootstrap users (ORG-REAL, empty-first: only the two login accounts)
   console.log('👤 Creating bootstrap users...');
   const superadminPassword = await hashPassword('SuperAdmin@1234');

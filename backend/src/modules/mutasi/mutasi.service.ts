@@ -13,8 +13,8 @@ import {
 } from '../transfer-stock/dto/create-transfer-stock.dto';
 import { Decimal } from '@prisma/client/runtime/library';
 import {
-  DEFAULT_RACK_CAPACITY,
   placeIntoRacks,
+  rackDefaultCapacity,
   removeFromRacks,
 } from '../warehouses/rack-codegen';
 
@@ -352,7 +352,7 @@ export class MutasiService {
             gradeId: prod?.gradeId ?? null,
           },
           quantity: qty,
-          capacity: DEFAULT_RACK_CAPACITY,
+          capacity: await rackDefaultCapacity(tx),
           isBad: toWarehouse.type === 'BAD',
         });
       } catch (rackErr) {

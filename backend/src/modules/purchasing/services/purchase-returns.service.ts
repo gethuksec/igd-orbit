@@ -7,7 +7,7 @@ import { PrismaService } from '../../../shared/services/prisma.service';
 import { CreatePurchaseReturnDto } from '../dto/create-purchase-return.dto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { assertNoFreezeOpname } from '../../inventory/opname-freeze.guard';
-import { DEFAULT_RACK_CAPACITY, placeIntoRacks, removeFromRacks } from '../../warehouses/rack-codegen';
+import { placeIntoRacks, removeFromRacks, rackDefaultCapacity } from '../../warehouses/rack-codegen';
 
 /**
  * IGDERP-84 (S4): Retur Pembelian — purchase returns per supplier invoice.
@@ -360,7 +360,7 @@ export class PurchaseReturnsService {
               gradeId: line.gradeId,
             },
             quantity: qty,
-            capacity: DEFAULT_RACK_CAPACITY,
+            capacity: await rackDefaultCapacity(tx as any),
             isBad: true,
           });
         } catch (rackErr) {

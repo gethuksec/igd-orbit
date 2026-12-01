@@ -18,6 +18,24 @@ export const DEFAULT_RACK_CAPACITY = 30;
 export const RACK_CODE_SEQUENCE_MIN_WIDTH = 5;
 export const RACK_BAD_SUFFIX = '-B';
 
+/**
+ * Global default capacity for new racks (IGDERP-324 R3/R4, Rak tab Simpan).
+ * Reads the single rack_settings row; falls back to 30 pre-migration or
+ * when the row is missing/invalid. Existing racks keep their own capacity.
+ */
+export async function rackDefaultCapacity(tx: {
+  rackSetting?: { findUnique: (args: any) => Promise<{ defaultCapacity: number } | null> };
+}): Promise<number> {
+  try {
+    const row = await tx.rackSetting?.findUnique({ where: { id: 'global' } });
+    const v = Number(row?.defaultCapacity);
+    if (Number.isInteger(v) && v >= 1 && v <= 500) return v;
+  } catch {
+    // Pre-migration (no rack_settings table) — fall through to the default.
+  }
+  return DEFAULT_RACK_CAPACITY;
+}
+
 /** Minimal tx surface used by the helpers (keeps specs mock-light). */
 export interface RackTx {
   rack: {
@@ -30,6 +48,7 @@ export interface RackTx {
     findMany?: (args: any) => Promise<any[]>;
     create: (args: any) => Promise<any>;
     update: (args: any) => Promise<any>;
+    delete?: (args: any) => Promise<any>;
   };
   category: { findUnique: (args: any) => Promise<{ rackPrefix: string | null; name: string } | null> };
   productGrade: { findUnique: (args: any) => Promise<{ name: string; code: string } | null> };

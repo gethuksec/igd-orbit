@@ -52,13 +52,12 @@ describe('SalesTransactionsService — -B unsellable guard (IGDERP-326)', () => 
     await expect(
       service.create(
         {
-          branchId: 'branch-1',
           warehouseId: 'wh-bad',
           payment: { method: 'cash' },
           items: [{ productId: 'p1', quantity: 1 }],
         } as any,
         'user-1',
-        ['OWNER'],
+        'branch-1',
       ),
     ).rejects.toThrow(BadRequestException);
     expect(prisma.$transaction).not.toHaveBeenCalled();
@@ -76,13 +75,12 @@ describe('SalesTransactionsService — -B unsellable guard (IGDERP-326)', () => 
     await expect(
       service.create(
         {
-          branchId: 'branch-1',
           warehouseId: 'wh-central-good',
           payment: { method: 'cash' },
           items: [{ productId: 'p1', quantity: 1 }],
         } as any,
         'user-1',
-        ['OWNER'],
+        'branch-1',
       ),
     ).rejects.toThrow(BadRequestException);
     expect(prisma.$transaction).not.toHaveBeenCalled();

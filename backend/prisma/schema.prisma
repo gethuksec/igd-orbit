@@ -813,6 +813,20 @@ model RackStock {
   @@map("rack_stocks")
 }
 
+// RACK SETTING (IGDERP-324 R3/R4): global default capacity (pcs) applied to
+// every auto-created rack; existing racks keep their own capacity.
+// Single row (id "global"); changed only via the Rak tab Simpan control,
+// guarded by inventory.rack.capacity.edit (SUPERADMIN + OWNER + MU).
+model RackSetting {
+  id              String   @id @default("global")
+  defaultCapacity Int      @default(30) @map("default_capacity")
+  updatedBy       String?  @map("updated_by")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@map("rack_settings")
+}
+
 // ============================================
 // 4. CUSTOMERS
 // ============================================

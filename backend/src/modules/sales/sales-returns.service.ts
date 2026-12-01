@@ -7,7 +7,7 @@ import {
 import { Decimal } from '@prisma/client/runtime/library';
 import { assertNoFreezeOpname } from '../inventory/opname-freeze.guard';
 import { PrismaService } from '../../shared/services/prisma.service';
-import { DEFAULT_RACK_CAPACITY, placeIntoRacks } from '../warehouses/rack-codegen';
+import { placeIntoRacks, rackDefaultCapacity } from '../warehouses/rack-codegen';
 import { CreateSalesReturnDto } from './dto';
 
 /**
@@ -166,7 +166,7 @@ export class SalesReturnsService {
             warehouseId: badWarehouse.id,
             product: { productId: item.productId, ...ref },
             quantity: qty,
-            capacity: DEFAULT_RACK_CAPACITY,
+            capacity: await rackDefaultCapacity(tx as any),
             isBad: true,
           });
         } catch (rackErr) {

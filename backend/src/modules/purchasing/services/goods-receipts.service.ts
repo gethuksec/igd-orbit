@@ -12,7 +12,7 @@ import { ApproveGoodsReceiptDto } from '../dto/approve-goods-receipt.dto';
 import { RevisitGoodsReceiptDto, UpdateReceivingDto } from '../dto/receiving.dto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { assertNoFreezeOpname } from '../../inventory/opname-freeze.guard';
-import { DEFAULT_RACK_CAPACITY, placeIntoRacks } from '../../warehouses/rack-codegen';
+import { placeIntoRacks, rackDefaultCapacity } from '../../warehouses/rack-codegen';
 
 @Injectable()
 export class GoodsReceiptsService {
@@ -543,7 +543,7 @@ export class GoodsReceiptsService {
               gradeId: item.product?.gradeId ?? null,
             },
             quantity: item.quantityAccepted.toNumber(),
-            capacity: DEFAULT_RACK_CAPACITY,
+            capacity: await rackDefaultCapacity(tx as any),
           });
         } catch (rackErr) {
           console.warn('[rack] placement skipped (GR approve continues stock-only):', (rackErr as Error)?.message);
@@ -655,14 +655,14 @@ export class GoodsReceiptsService {
               serialNumber: item.serialNumber,
               notes: `Goods receipt ${gr.grNumber} - rejected at receiving (${item.quantityRejected.toNumber()} unit)`,
               createdBy: userId,
-              },
-              });
+            },
+          });
 
-              // IGDERP-326 R2: rejected qty lands in -B bad racks (same numbering,
-              // independent per-warehouse counters). Enhancement-only — pre-migration
-              // degrades to stock-only.
-              try {
-              await placeIntoRacks(tx as any, {
+          // IGDERP-326 R2: rejected qty lands in -B bad racks (same numbering,
+          // independent per-warehouse counters). Enhancement-only — pre-migration
+          // degrades to stock-only.
+          try {
+            await placeIntoRacks(tx as any, {
               warehouseId: badWarehouse.id,
               product: {
                 productId: item.productId,
@@ -671,13 +671,13 @@ export class GoodsReceiptsService {
                 gradeId: item.product?.gradeId ?? null,
               },
               quantity: item.quantityRejected.toNumber(),
-              capacity: DEFAULT_RACK_CAPACITY,
+              capacity: await rackDefaultCapacity(tx as any),
               isBad: true,
-              });
-              } catch (rackErr) {
-              console.warn('[rack] bad placement skipped (GR continues stock-only):', (rackErr as Error)?.message);
-              }
-              }
+            });
+          } catch (rackErr) {
+            console.warn('[rack] bad placement skipped (GR continues stock-only):', (rackErr as Error)?.message);
+          }
+        }
       }
 
       // S5 (fc7b9d65): queue barcode labels for every accepted unit (prints on the label page).
