@@ -8,6 +8,7 @@ const {
   readProductImportHeaderInfo,
   parseProductImportBuffer,
   parseProductImportNumber,
+  PRODUCT_IMPORT_COLUMNS,
   PRODUCT_IMPORT_HEADERS,
 } = require('./product-import-template');
 
@@ -47,6 +48,17 @@ describe('parseProductImportNumber', () => {
 });
 
 describe('fixated template contract', () => {
+  it('keeps aliases unique across column defs (first match wins)', () => {
+    const seen = new Map<string, string>();
+    const dupes: string[] = [];
+    for (const def of PRODUCT_IMPORT_COLUMNS as Array<{ key: string; aliases: string[] }>) {
+      for (const a of def.aliases) {
+        if (seen.has(a)) dupes.push(`${a} (in ${seen.get(a)} + ${def.key})`);
+        else seen.set(a, def.key);
+      }
+    }
+    expect(dupes).toEqual([]);
+  });
   it('builds dynamic headers: base 14 + tiers + branches + warehouses', () => {
     const headers = buildProductImportHeaders(MASTERS);
     expect(headers.slice(0, 14)).toEqual([

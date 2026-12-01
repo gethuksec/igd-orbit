@@ -308,6 +308,36 @@ describe('ProductsService — XLSX product import', () => {
       const buf = await xlsx(badHeaders, [fullRow()]);
       await expect(service.previewProductImport(buf)).rejects.toThrow(/Header tidak dikenal/);
     });
+
+    it('flags a typo tier/branch price column instead of ignoring it', async () => {
+      const typoHeaders = [...HEADERS, 'Harga TypoQ'];
+      const row = [...fullRow(), 123];
+      const buf = await xlsx(typoHeaders, [row]);
+      const out = await service.previewProductImport(buf);
+      expect(out.validCount).toBe(0);
+      expect(out.rows[0].errors.join(' | ')).toMatch(/Kolom 'Harga TypoQ' tidak dikenal/);
+    });
+
+    it('rejects a filled column for a deleted tier (old template)', async () => {
+      // GOLD was deleted after the file was downloaded.
+      prisma.customerTier.findMany.mockResolvedValue(
+        MASTERS.tiers.filter((t) => t !== 'GOLD').map((t, i) => ({ code: t, name: t, level: i })),
+      );
+      const buf = await xlsx(HEADERS, [fullRow()]);
+      const out = await service.previewProductImport(buf);
+      expect(out.validCount).toBe(0);
+      expect(out.rows[0].errors.join(' | ')).toMatch(/Tier 'gold' tidak dikenal/);
+    });
+
+    it('ignores an emptied column for a deleted tier', async () => {
+      prisma.customerTier.findMany.mockResolvedValue(
+        MASTERS.tiers.filter((t) => t !== 'GOLD').map((t, i) => ({ code: t, name: t, level: i })),
+      );
+      const buf = await xlsx(HEADERS, [fullRow({ 'Harga GOLD': '' })]);
+      const out = await service.previewProductImport(buf);
+      expect(out.errorCount).toBe(0);
+      expect(out.rows[0].memberPricing).not.toHaveProperty('gold');
+    });
   });
 
   describe('confirmProductImport', () => {

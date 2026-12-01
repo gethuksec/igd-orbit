@@ -2445,6 +2445,9 @@ export class ProductsService {
 
       // Member-pricing discounts (numeric or empty). Legacy raws plus
       // dynamic `Harga {TIER}` cells (tierPricesRaw) for live tier codes.
+      // A filled tier column whose tier no longer exists (deleted after
+      // download) is a row error — re-download the template.
+      const liveTierCodes = new Set((liveTiers as any[]).map((t) => String(t.code).toLowerCase()));
       const memberPricing: Record<string, { discount: number }> = {};
       const tierEntries: Array<[any, string]> = [
         [raw.platinumRaw, 'platinum'],
@@ -2457,10 +2460,34 @@ export class ProductsService {
         if (!tierEntries.some(([, t]) => t === k)) tierEntries.push([v, k]);
       }
       for (const [rawKey, tier] of tierEntries) {
+        const isEmpty = rawKey === '' || rawKey === null || rawKey === undefined;
+        if (!isEmpty && !liveTierCodes.has(String(tier).toLowerCase())) {
+          errors.push(`Tier '${tier}' tidak dikenal — tier mungkin sudah dihapus, unduh template terbaru dari menu Import`);
+          continue;
+        }
         const n = parseProductImportNumber(rawKey);
         if (n !== null) memberPricing[tier] = { discount: n };
-        else if (rawKey !== '' && rawKey !== null && rawKey !== undefined) {
+        else if (!isEmpty) {
           errors.push(`Diskon ${tier} harus berupa angka`);
+        }
+      }
+
+      // Unknown `Harga {X}` guard: a priced column matching neither a live
+      // tier nor a live branch is almost certainly a typo — fail loudly
+      // instead of silently ignoring the column.
+      {
+        const normName = (s: string) =>
+          String(s ?? '')
+            .toLowerCase()
+            .replace(/\(.*?\)/g, '')
+            .replace(/[_\s*]+/g, '');
+        const tierNorm = new Set((liveTiers as any[]).map((t) => normName(t.code)));
+        const branchNorm = new Set((liveBranches as any[]).map((b) => normName(b.name)));
+        for (const label of Object.keys(raw.branchPricesRaw ?? {})) {
+          const rest = normName(label).replace(/^harga/, '');
+          if (!tierNorm.has(rest) && !branchNorm.has(rest)) {
+            errors.push(`Kolom '${label}' tidak dikenal — periksa nama tier/outlet atau unduh template terbaru`);
+          }
         }
       }
 

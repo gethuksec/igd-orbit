@@ -316,7 +316,7 @@ export async function parseProductImportBuffer(buffer: Buffer): Promise<RawProdu
     const branchPricesRaw: Record<string, any> = {};
     for (const [col, label] of colToBranchPrice) {
       const v = row.getCell(col).value;
-      branchPricesRaw[String(label).toLowerCase()] =
+      branchPricesRaw[String(label)] =
         v === null || v === undefined ? '' : (typeof v === 'string' ? v.trim() : v);
     }
     // Legacy tier raws stay populated (platinum/gold/silver/user/regular)
