@@ -7,14 +7,21 @@ import {
   Body,
   Param,
   Query,
+  Request,
   UseGuards,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
 import { WarehousesService } from './warehouses.service';
 import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
-import { CreateWarehouseDto, UpdateWarehouseDto, ListWarehousesDto } from './dto';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions, Roles } from '../../shared/decorators';
+import {
+  CreateWarehouseDto,
+  UpdateWarehouseDto,
+  ListWarehousesDto,
+  UpdateRackCapacityDto,
+} from './dto';
 
 /**
  * Warehouses Controller
@@ -55,6 +62,55 @@ export class WarehousesController {
     @Query('includeSystem') includeSystem?: string,
   ) {
     return this.warehousesService.findActive(outletId, includeSystem === 'true');
+  }
+
+  /**
+   * Rack default capacity (IGDERP-324 R3/R4)
+   * GET /api/v1/warehouses/rack-settings/default-capacity
+   * NOTE: static route — registered before ':id' so Express doesn't swallow it.
+   */
+  @Get('rack-settings/default-capacity')
+  @UseGuards(RolesGuard)
+  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  async getRackDefaultCapacity() {
+    return this.warehousesService.getRackDefaultCapacity();
+  }
+
+  /**
+   * Update rack default capacity (IGDERP-324 R4)
+   * PUT /api/v1/warehouses/rack-settings/default-capacity
+   * Hard gate: SUPERADMIN (bypass) + OWNER + MU. Permission key
+   * inventory.rack.capacity.edit is additionally checked when the permission
+   * guard feature flag is on (selector-managed via RolePermissionPage).
+   */
+  @Put('rack-settings/default-capacity')
+  @UseGuards(RolesGuard, PermissionsGuard)
+  @Roles('SUPERADMIN', 'OWNER', 'MU')
+  @Permissions('inventory.rack.capacity.edit')
+  async setRackDefaultCapacity(@Body() dto: UpdateRackCapacityDto, @Request() req: any) {
+    return this.warehousesService.setRackDefaultCapacity(dto.defaultCapacity, req.user?.id ?? 'system');
+  }
+
+  /**
+   * List racks of a central warehouse (IGDERP-324 R3)
+   * GET /api/v1/warehouses/:id/racks?search=
+   */
+  @Get(':id/racks')
+  @UseGuards(RolesGuard)
+  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  async listRacks(@Param('id') id: string, @Query('search') search?: string) {
+    return this.warehousesService.listRacks(id, search);
+  }
+
+  /**
+   * Rack detail with contents (IGDERP-324 R3, Rak modal)
+   * GET /api/v1/warehouses/:id/racks/:rackId
+   */
+  @Get(':id/racks/:rackId')
+  @UseGuards(RolesGuard)
+  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  async getRack(@Param('id') id: string, @Param('rackId') rackId: string) {
+    return this.warehousesService.getRack(id, rackId);
   }
 
   /**

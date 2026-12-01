@@ -69,6 +69,11 @@ export default function CategoryForm() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    // IGDERP-324 R4: category names must be at least 5 chars (BE also guards).
+    if (!formData.name || formData.name.trim().length < 5) {
+      toast.error('Nama kategori minimal 5 karakter');
+      return;
+    }
     mutation.mutate(formData);
   };
 
@@ -107,11 +112,13 @@ export default function CategoryForm() {
               <input
                 type="text"
                 required
+                minLength={5}
                 value={formData.name}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                placeholder="Nama kategori"
+                placeholder="Nama kategori (min. 5 karakter)"
               />
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Minimal 5 karakter</p>
             </div>
             {isEdit && category?.code && (
               <div>

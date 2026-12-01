@@ -12,6 +12,7 @@ import { ApproveGoodsReceiptDto } from '../dto/approve-goods-receipt.dto';
 import { RevisitGoodsReceiptDto, UpdateReceivingDto } from '../dto/receiving.dto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { assertNoFreezeOpname } from '../../inventory/opname-freeze.guard';
+import { placeIntoRacks, rackDefaultCapacity } from '../../warehouses/rack-codegen';
 
 @Injectable()
 export class GoodsReceiptsService {
@@ -529,6 +530,25 @@ export class GoodsReceiptsService {
           },
         });
 
+        // IGDERP-324 R1: auto-create + FIFO-fill good-stock racks for accepted qty.
+        // Enhancement-only — pre-migration (missing racks table) degrades to
+        // legacy stock-only behavior instead of failing the approval.
+        try {
+          await placeIntoRacks(tx as any, {
+            warehouseId: warehouse.id,
+            product: {
+              productId: item.productId,
+              categoryId: item.product?.categoryId ?? null,
+              gradeText: item.product?.grade ?? null,
+              gradeId: item.product?.gradeId ?? null,
+            },
+            quantity: item.quantityAccepted.toNumber(),
+            capacity: await rackDefaultCapacity(tx as any),
+          });
+        } catch (rackErr) {
+          console.warn('[rack] placement skipped (GR approve continues stock-only):', (rackErr as Error)?.message);
+        }
+
         // Update PO item quantityReceived if linked
         if (item.purchaseOrderItemId) {
           const poItem = await tx.purchaseOrderItem.findUnique({
@@ -637,6 +657,26 @@ export class GoodsReceiptsService {
               createdBy: userId,
             },
           });
+
+          // IGDERP-326 R2: rejected qty lands in -B bad racks (same numbering,
+          // independent per-warehouse counters). Enhancement-only — pre-migration
+          // degrades to stock-only.
+          try {
+            await placeIntoRacks(tx as any, {
+              warehouseId: badWarehouse.id,
+              product: {
+                productId: item.productId,
+                categoryId: item.product?.categoryId ?? null,
+                gradeText: item.product?.grade ?? null,
+                gradeId: item.product?.gradeId ?? null,
+              },
+              quantity: item.quantityRejected.toNumber(),
+              capacity: await rackDefaultCapacity(tx as any),
+              isBad: true,
+            });
+          } catch (rackErr) {
+            console.warn('[rack] bad placement skipped (GR continues stock-only):', (rackErr as Error)?.message);
+          }
         }
       }
 

@@ -231,6 +231,7 @@ export const PERMISSION_CATALOG: string[] = [
   'inventory.opname.approve',
   'inventory.history.view',
   'inventory.alert.view',
+  'inventory.rack.capacity.edit',
   // Sidebar restructure (2026-08-22): new placeholder modules
   'inventory.request.view',
   'inventory.request.approve',

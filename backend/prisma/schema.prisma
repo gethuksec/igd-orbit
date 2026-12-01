@@ -212,6 +212,7 @@ model Warehouse {
   // Relations
   outlet             Branch?            @relation(fields: [outletId], references: [id], onDelete: Restrict)
   productStocks      ProductStock[]
+  racks              Rack[] // IGDERP-324: auto-created storage slots (central warehouses only)
   stockMovements     StockMovement[]
   stockTransfersFrom StockTransfer[]    @relation("StockTransferFromWarehouse")
   stockTransfersTo   StockTransfer[]    @relation("StockTransferToWarehouse")
@@ -498,6 +499,7 @@ model Category {
   description      String?
   isActive         Boolean  @default(true) @map("is_active")
   tierMargins      Json?    @map("tier_margins")
+  rackPrefix       String?  @unique @map("rack_prefix") // IGDERP-324: frozen readable prefix (first-3 alpha of name, fallback scan, pad X)
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
 
@@ -507,6 +509,7 @@ model Category {
   products            Product[]
   subCategoryProducts Product[]  @relation("ProductSubCategory")
   opnameAssignments   OpnameAssignment[]
+  racks               Rack[] // IGDERP-324: auto-created slots for this category
 
   @@index([code])
   @@index([parentCategoryId])
@@ -529,6 +532,7 @@ model ProductGrade {
 
   // Relations
   products Product[]
+  racks    Rack[] // IGDERP-324: slots holding this grade
 
   @@index([code])
   @@index([isActive])
@@ -714,6 +718,7 @@ model Product {
   goodsReceiptItems  GoodsReceiptItem[]     @relation("GoodsReceiptItemProduct")
   purchaseReturnItems PurchaseReturnItem[]  @relation("PurchaseReturnItemProduct")
   labelPrintJobs     LabelPrintJob[]        @relation("LabelPrintJobProduct")
+  rackStocks         RackStock[] // IGDERP-324: placement rows in auto-created racks
 
   @@index([barcode])
   @@index([sku])
@@ -753,6 +758,73 @@ model ProductStock {
   @@index([branchId])
   @@index([reorderPoint])
   @@map("product_stock")
+}
+
+// RACK AUTO-CREATE (IGDERP-324 R1, good-stock only): system-owned storage
+// slots under the central SYSTEM/GOOD warehouse. Good-rack codes are
+// KATEGORI(3)+GRADE(1)+5-digit sequence (e.g. ACCA00001) where KATEGORI(3)
+// is the frozen Category.rackPrefix and GRADE(1) is the first alpha char of
+// ProductGrade.name. Racks are created by the GR approve flow only — there
+// is no public POST create by design. R2 (IGDERP-326) adds the -B bad-stock
+// path; R3 (IGDERP-325) adds the Info|Rak FE tabs.
+model Rack {
+  id             String    @id @default(uuid())
+  code           String    @unique
+  warehouseId    String    @map("warehouse_id")
+  categoryId     String?   @map("category_id")
+  productGradeId String?   @map("product_grade_id")
+  prefix         String // KAT(3)+GRADE(1), e.g. ACCA
+  seq            Int // per-(warehouseId, prefix) sequence, min-width 5, grows naturally
+  capacity       Int       @default(30) // global default 30 pcs, new-racks-only
+  quantity       Decimal   @default(0) @db.Decimal(15, 3) // filled qty (sum of stocks)
+  isActive       Boolean   @default(true) @map("is_active")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  warehouse    Warehouse     @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  category     Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  productGrade ProductGrade? @relation(fields: [productGradeId], references: [id], onDelete: SetNull)
+  stocks       RackStock[]
+
+  @@unique([warehouseId, prefix, seq])
+  @@index([warehouseId])
+  @@index([categoryId])
+  @@index([productGradeId])
+  @@index([prefix])
+  @@map("racks")
+}
+
+model RackStock {
+  id        String   @id @default(uuid())
+  rackId    String   @map("rack_id")
+  productId String   @map("product_id")
+  quantity  Decimal  @db.Decimal(15, 3)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  rack    Rack    @relation(fields: [rackId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([rackId, productId])
+  @@index([rackId])
+  @@index([productId])
+  @@map("rack_stocks")
+}
+
+// RACK SETTING (IGDERP-324 R3/R4): global default capacity (pcs) applied to
+// every auto-created rack; existing racks keep their own capacity.
+// Single row (id "global"); changed only via the Rak tab Simpan control,
+// guarded by inventory.rack.capacity.edit (SUPERADMIN + OWNER + MU).
+model RackSetting {
+  id              String   @id @default("global")
+  defaultCapacity Int      @default(30) @map("default_capacity")
+  updatedBy       String?  @map("updated_by")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@map("rack_settings")
 }
 
 // ============================================

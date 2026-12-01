@@ -455,4 +455,125 @@ export class WarehousesService {
       );
     }
   }
+
+  /**
+   * Ensure a SYSTEM central warehouse (IGDERP-324 R3).
+   * Rak tabs exist on Central Good / Central Bad only — outlets have no racks.
+   */
+  private async assertCentralWarehouse(id: string) {
+    const warehouse = await this.prisma.warehouse.findUnique({ where: { id } });
+    if (!warehouse) {
+      throw new NotFoundException('Warehouse not found');
+    }
+    if (warehouse.scope !== 'SYSTEM') {
+      throw new BadRequestException('Rak hanya tersedia di gudang Central (SYSTEM)');
+    }
+    return warehouse;
+  }
+
+  /**
+   * List racks of a central warehouse with category/grade names + fill.
+   * Search matches code, category name, or grade name (case-insensitive).
+   */
+  async listRacks(warehouseId: string, search?: string) {
+    await this.assertCentralWarehouse(warehouseId);
+    const racks = await this.prisma.rack.findMany({
+      where: { warehouseId },
+      include: {
+        category: { select: { name: true } },
+        productGrade: { select: { name: true } },
+      },
+      orderBy: { code: 'asc' },
+    });
+    const q = (search ?? '').trim().toLowerCase();
+    return racks
+      .filter((r) => {
+        if (!q) return true;
+        return (
+          r.code.toLowerCase().includes(q) ||
+          (r.category?.name ?? '').toLowerCase().includes(q) ||
+          (r.productGrade?.name ?? '').toLowerCase().includes(q)
+        );
+      })
+      .map((r) => ({
+        id: r.id,
+        code: r.code,
+        category: r.category?.name ?? null,
+        grade: r.productGrade?.name ?? null,
+        filled: Number(r.quantity),
+        capacity: r.capacity,
+      }));
+  }
+
+  /**
+   * Rack contents for the Rak modal: product rows with qty + last-fill time.
+   */
+  async getRack(warehouseId: string, rackId: string) {
+    await this.assertCentralWarehouse(warehouseId);
+    const rack = await this.prisma.rack.findFirst({
+      where: { id: rackId, warehouseId },
+      include: {
+        category: { select: { name: true } },
+        productGrade: { select: { name: true } },
+        stocks: {
+          include: { product: { select: { id: true, name: true } } },
+          orderBy: { updatedAt: 'desc' },
+        },
+      },
+    });
+    if (!rack) {
+      throw new NotFoundException('Rack not found');
+    }
+    return {
+      id: rack.id,
+      code: rack.code,
+      category: rack.category?.name ?? null,
+      grade: rack.productGrade?.name ?? null,
+      filled: Number(rack.quantity),
+      capacity: rack.capacity,
+      items: rack.stocks.map((s) => ({
+        productId: s.productId,
+        productName: s.product.name,
+        quantity: Number(s.quantity),
+        lastFilled: s.updatedAt,
+      })),
+    };
+  }
+
+  /**
+   * Global rack default capacity (IGDERP-324 R3/R4). Get-or-creates the single
+   * row so fresh installs work without a seed run.
+   */
+  async getRackDefaultCapacity() {
+    const row = await this.prisma.rackSetting.upsert({
+      where: { id: 'global' },
+      create: { id: 'global', defaultCapacity: 30 },
+      update: {},
+    });
+    return {
+      defaultCapacity: row.defaultCapacity,
+      updatedBy: row.updatedBy,
+      updatedAt: row.updatedAt,
+    };
+  }
+
+  /**
+   * Update the global rack default capacity. New racks only — existing racks
+   * keep their own capacity. Audited via updatedBy/updatedAt.
+   */
+  async setRackDefaultCapacity(defaultCapacity: number, userId: string) {
+    if (!Number.isInteger(defaultCapacity) || defaultCapacity < 1 || defaultCapacity > 500) {
+      throw new BadRequestException('Capacity must be an integer between 1 and 500');
+    }
+    const row = await this.prisma.rackSetting.upsert({
+      where: { id: 'global' },
+      create: { id: 'global', defaultCapacity, updatedBy: userId },
+      update: { defaultCapacity, updatedBy: userId },
+    });
+    return {
+      defaultCapacity: row.defaultCapacity,
+      updatedBy: row.updatedBy,
+      updatedAt: row.updatedAt,
+    };
+  }
 }

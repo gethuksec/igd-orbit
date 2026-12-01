@@ -7,6 +7,7 @@ import {
 import { Decimal } from '@prisma/client/runtime/library';
 import { assertNoFreezeOpname } from '../inventory/opname-freeze.guard';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { placeIntoRacks, rackDefaultCapacity } from '../warehouses/rack-codegen';
 import { CreateSalesReturnDto } from './dto';
 
 /**
@@ -100,6 +101,8 @@ export class SalesReturnsService {
       // IGDERP-259: freeze — active SO warehouse cannot transact (sales return)
       await assertNoFreezeOpname(tx, badWarehouse.id, 'process a sales return');
 
+      // IGDERP-326 R2: returned goods also land in -B bad racks.
+      const rackProductCache = new Map<string, { categoryId: string | null; gradeText: string | null; gradeId: string | null }>();
       for (const item of transaction.items) {
         const qty = item.quantity.toNumber();
         const stock = await tx.productStock.findUnique({
@@ -146,6 +149,29 @@ export class SalesReturnsService {
             notes: `Retur ${retur.returnNumber} · ${transaction.transactionNumber}`,
           },
         });
+
+        // IGDERP-326 R2: returned qty into -B bad racks (enhancement-only).
+        try {
+          let ref = rackProductCache.get(item.productId);
+          if (!ref) {
+            const prod = await tx.product.findUnique({ where: { id: item.productId } });
+            ref = {
+              categoryId: prod?.categoryId ?? null,
+              gradeText: prod?.grade ?? null,
+              gradeId: prod?.gradeId ?? null,
+            };
+            rackProductCache.set(item.productId, ref);
+          }
+          await placeIntoRacks(tx as any, {
+            warehouseId: badWarehouse.id,
+            product: { productId: item.productId, ...ref },
+            quantity: qty,
+            capacity: await rackDefaultCapacity(tx as any),
+            isBad: true,
+          });
+        } catch (rackErr) {
+          console.warn('[rack] bad placement skipped (sales return continues stock-only):', (rackErr as Error)?.message);
+        }
       }
 
       return tx.salesReturn.findUniqueOrThrow({

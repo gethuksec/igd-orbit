@@ -18,6 +18,7 @@ import {
 } from '../../shared/utils/stock-import-template';
 import { Decimal } from '@prisma/client/runtime/library';
 import type { ImportPreviewRow } from '../stock-in/stock-in.service';
+import { removeFromRacks } from '../warehouses/rack-codegen';
 
 interface MergedLine {
   productId: string;
@@ -252,6 +253,21 @@ export class StockOutService {
           referenceId: stockOut.id,
           createdBy: userId,
         });
+
+        // IGDERP-326 R2: stock-out of Central Bad Stock leaves the -B racks.
+        // Outlet warehouses have no racks. Enhancement-only.
+        if (warehouse.scope === 'SYSTEM' && warehouse.type === 'BAD') {
+          try {
+            await removeFromRacks(tx as any, {
+              warehouseId: warehouse.id,
+              productId: line.productId,
+              quantity: line.quantity,
+              isBad: true,
+            });
+          } catch (rackErr) {
+            console.warn('[rack] issue skipped (stock-out continues):', (rackErr as Error)?.message);
+          }
+        }
       }
       await recordOpenOpnameMovements(tx, openMovements);
 

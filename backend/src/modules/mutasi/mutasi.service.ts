@@ -12,6 +12,11 @@ import {
   TransferStockItemDto,
 } from '../transfer-stock/dto/create-transfer-stock.dto';
 import { Decimal } from '@prisma/client/runtime/library';
+import {
+  placeIntoRacks,
+  rackDefaultCapacity,
+  removeFromRacks,
+} from '../warehouses/rack-codegen';
 
 interface MergedLine {
   productId: string;
@@ -266,6 +271,21 @@ export class MutasiService {
       createdBy: args.userId,
     });
 
+    // IGDERP-324/326 R2: moving out of a central warehouse leaves its racks
+    // (FIFO, oldest first). Outlet sources have no racks. Enhancement-only.
+    if (fromWarehouse.scope === 'SYSTEM') {
+      try {
+        await removeFromRacks(tx, {
+          warehouseId: fromWarehouse.id,
+          productId,
+          quantity: qty,
+          isBad: fromWarehouse.type === 'BAD',
+        });
+      } catch (rackErr) {
+        console.warn('[rack] issue skipped (mutasi continues):', (rackErr as Error)?.message);
+      }
+    }
+
     const dstStock = await tx.productStock.findUnique({
       where: {
         productId_warehouseId: { productId, warehouseId: toWarehouse.id },
@@ -317,6 +337,28 @@ export class MutasiService {
       referenceId: args.referenceId,
       createdBy: args.userId,
     });
+
+    // IGDERP-324/326 R2: moving into a central warehouse fills its racks
+    // (FIFO-fill, auto-create). Outlet destinations have no racks.
+    if (toWarehouse.scope === 'SYSTEM') {
+      try {
+        const prod = await tx.product?.findUnique?.({ where: { id: productId } });
+        await placeIntoRacks(tx, {
+          warehouseId: toWarehouse.id,
+          product: {
+            productId,
+            categoryId: prod?.categoryId ?? null,
+            gradeText: prod?.grade ?? null,
+            gradeId: prod?.gradeId ?? null,
+          },
+          quantity: qty,
+          capacity: await rackDefaultCapacity(tx),
+          isBad: toWarehouse.type === 'BAD',
+        });
+      } catch (rackErr) {
+        console.warn('[rack] placement skipped (mutasi continues):', (rackErr as Error)?.message);
+      }
+    }
     await recordOpenOpnameMovements(tx, openMovements);
   }
 

@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../../shared/services';
 import { CreateCategoryDto, UpdateCategoryDto } from './dto';
 import { generateMasterCode } from '../../common/master-code.util';
+import { suggestRackPrefix } from '../warehouses/rack-codegen';
 
 /**
  * Category Tree Node Interface
@@ -336,6 +337,7 @@ export class CategoriesService {
       name: category.name,
       description: category.description,
       parentCategoryId: category.parentCategoryId,
+      rackPrefix: (category as any).rackPrefix ?? null,
       parentCategory: category.parentCategory
         ? {
             id: category.parentCategory.id,
@@ -415,12 +417,34 @@ export class CategoriesService {
       // (or optionally reactivate the existing one - for now we allow creation)
     }
 
+    // IGDERP-324 R4 lock: category names must be at least 5 chars
+    // (service-level guard — DTO validates too, specs may bypass it).
+    if (!createCategoryDto.name || createCategoryDto.name.trim().length < 5) {
+      throw new BadRequestException('Category name must be at least 5 characters');
+    }
+
+    // IGDERP-324: assign the frozen rack prefix (admin-overridable).
+    let rackPrefix: string;
+    if (createCategoryDto.rackPrefix) {
+      const normalized = createCategoryDto.rackPrefix.toUpperCase();
+      const clash = await this.prisma.category.findUnique({ where: { rackPrefix: normalized } });
+      if (clash) {
+        throw new ConflictException('Rack prefix already exists');
+      }
+      rackPrefix = normalized;
+    } else {
+      const rows = await this.prisma.category.findMany({ select: { rackPrefix: true } });
+      const taken = new Set(rows.map((r) => r.rackPrefix).filter((p): p is string => !!p));
+      rackPrefix = suggestRackPrefix(createCategoryDto.name, taken);
+    }
+
     // Prepare category data
     const categoryData: any = {
       code,
       name: createCategoryDto.name,
       description: createCategoryDto.description || null,
       parentCategoryId: createCategoryDto.parentCategoryId || null,
+      rackPrefix,
       isActive: createCategoryDto.isActive ?? true,
     };
 
@@ -458,6 +482,7 @@ export class CategoriesService {
       name: category.name,
       description: category.description,
       parentCategoryId: category.parentCategoryId,
+      rackPrefix: (category as any).rackPrefix ?? null,
       parentCategory: category.parentCategory
         ? {
             id: category.parentCategory.id,
@@ -521,6 +546,11 @@ export class CategoriesService {
 
     // Check name uniqueness within same parent if updating name
     if (updateCategoryDto.name) {
+      // IGDERP-324 R4 lock: frozen prefix means renames never change codegen —
+      // but names must still be at least 5 chars.
+      if (updateCategoryDto.name.trim().length < 5) {
+        throw new BadRequestException('Category name must be at least 5 characters');
+      }
       const parentId = updateCategoryDto.parentCategoryId ?? category.parentCategoryId;
       const existingName = await this.prisma.category.findFirst({
         where: {
@@ -577,6 +607,19 @@ export class CategoriesService {
       updateData.code = updateCategoryDto.code;
     }
 
+    // IGDERP-324: rack prefix is frozen — renames never recompute it.
+    // Only an explicit rackPrefix in the DTO changes it (admin override).
+    if (updateCategoryDto.rackPrefix !== undefined) {
+      const normalized = updateCategoryDto.rackPrefix.toUpperCase();
+      if ((category as any).rackPrefix !== normalized) {
+        const clash = await this.prisma.category.findUnique({ where: { rackPrefix: normalized } });
+        if (clash) {
+          throw new ConflictException('Rack prefix already exists');
+        }
+      }
+      updateData.rackPrefix = normalized;
+    }
+
     // Update category
     const updatedCategory = await this.prisma.category.update({
       where: { id },
@@ -598,6 +641,7 @@ export class CategoriesService {
       name: updatedCategory.name,
       description: updatedCategory.description,
       parentCategoryId: updatedCategory.parentCategoryId,
+      rackPrefix: (updatedCategory as any).rackPrefix ?? null,
       parentCategory: updatedCategory.parentCategory
         ? {
             id: updatedCategory.parentCategory.id,
