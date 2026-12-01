@@ -166,6 +166,22 @@ describe('fixated template contract', () => {
     );
   });
 
+  it('hard-stops on unrecognized headers, naming them', async () => {
+    await expect(
+      toBuffer(['Barcode', 'Item', 'Kolom Ngawur'], [['B-1', 'Produk X', 'zzz']]).then((b) =>
+        parseProductImportBuffer(b),
+      ),
+    ).rejects.toThrow(/Header tidak dikenal: Kolom Ngawur/);
+  });
+
+  it('hard-stops on duplicate headers', async () => {
+    await expect(
+      toBuffer(['Barcode', 'Item', 'Item'], [['B-1', 'Produk X', 'Produk Y']]).then((b) =>
+        parseProductImportBuffer(b),
+      ),
+    ).rejects.toThrow(/Duplikat/);
+  });
+
   it('throws on empty data and caps at 5000 rows', async () => {
     await expect(toBuffer(buildProductImportHeaders(MASTERS), []).then((b) => parseProductImportBuffer(b))).rejects.toThrow(
       /Tidak ada baris/,

@@ -210,42 +210,64 @@ export async function parseProductImportBuffer(buffer: Buffer): Promise<RawProdu
   const colToStock = new Map<number, string>();
   const colToTier = new Map<number, string>();
   const colToBranchPrice = new Map<number, string>();
+  const unknownHeaders: string[] = [];
+  const seenLabels = new Set<string>();
   const headerRow = ws.getRow(1);
   headerRow.eachCell((cell: any, col: number) => {
+    const rawLabel = cell.value === null || cell.value === undefined ? '' : String(cell.value);
     const h = norm(cell.value);
     if (!h) return;
     const def = PRODUCT_IMPORT_COLUMNS.find((c) => c.aliases.includes(h));
     if (def && ![...colToKey.values()].includes(def.key)) {
       colToKey.set(col, def.key);
+      seenLabels.add(h);
       return;
     }
-    // Dynamic `Harga {TIER}` columns (e.g. "Harga Platinum", "Harga REGULAR")
+    // Dynamic `Harga {TIER}` columns (e.g. "Harga Platinum", "Harga REGULAR").
+    // A known tier name always resolves as tier — a repeat is a duplicate,
+    // never silently a branch price column.
     if (h.startsWith('harga')) {
       const tier = h.slice('harga'.length);
       const tierDef = PRODUCT_IMPORT_COLUMNS.find(
         (c) => ['platinum', 'gold', 'silver', 'user', 'regular'].includes(c.key) && c.aliases.includes(tier),
       );
-      if (tierDef && ![...colToTier.values()].includes(tierDef.key)) {
-        colToTier.set(col, tierDef.key);
+      if (tierDef) {
+        if (![...colToTier.values()].includes(tierDef.key) && ![...colToKey.values()].includes(tierDef.key)) {
+          colToTier.set(col, tierDef.key);
+          seenLabels.add(h);
+        } else {
+          unknownHeaders.push(`Duplikat: ${rawLabel}`);
+        }
         return;
       }
       // Otherwise treat as a branch price column (keyed by raw header).
       if (![...colToBranchPrice.values()].includes(String(cell.value))) {
         colToBranchPrice.set(col, String(cell.value));
+        seenLabels.add(h);
         return;
       }
     }
     const stockLabel = stockNorm.get(h);
     if (stockLabel && ![...colToStock.values()].includes(stockLabel)) {
       colToStock.set(col, stockLabel);
+      seenLabels.add(h);
       return;
     }
     // Dynamic `Stok {Warehouse}` columns — accept any Stok-prefixed header
     // so live warehouse names parse without a static allowlist.
     if (h.startsWith('stok') && ![...colToStock.values()].includes(String(cell.value))) {
       colToStock.set(col, String(cell.value));
+      seenLabels.add(h);
+      return;
     }
+    // Full hard stop: every non-empty header must be recognized. Collect
+    // the display label (or a duplicate note) and fail below.
+    if (seenLabels.has(h)) unknownHeaders.push(`Duplikat: ${rawLabel}`);
+    else unknownHeaders.push(rawLabel);
   });
+  if (unknownHeaders.length > 0) {
+    throw new Error(`Header tidak dikenal: ${unknownHeaders.join(', ')} — unduh template terbaru dari menu Import`);
+  }
 
   if (![...colToKey.values()].includes('name')) {
     throw new Error('Kolom Item tidak ditemukan di file');
