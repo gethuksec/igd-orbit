@@ -7,6 +7,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 import { ProductsModule } from './modules/products/products.module';
 import { CategoriesModule } from './modules/categories/categories.module';
+import { ProductGradesModule } from './modules/product-grades/product-grades.module';
 import { BrandsModule } from './modules/brands/brands.module';
 import { ColorsModule } from "./modules/colors/colors.module";
 import { UnitsModule } from "./modules/units/units.module";
@@ -57,6 +58,7 @@ import { FileAccessModule } from './modules/file-access/file-access.module';
     UsersModule,
     ProductsModule,
     CategoriesModule,
+    ProductGradesModule,
     BrandsModule,
     ColorsModule,
     UnitsModule,

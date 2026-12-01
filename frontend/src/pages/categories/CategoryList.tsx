@@ -153,18 +153,6 @@ export default function CategoryList() {
       ),
     },
     {
-      key: "grades",
-      header: "Grade",
-      cell: (category) => (
-        <div className="text-sm text-muted-foreground max-w-xs truncate">
-          {(category.grades || [])
-            .map((g: any) => (typeof g === "string" ? g : g?.name))
-            .filter(Boolean)
-            .join(", ") || "-"}
-        </div>
-      ),
-    },
-    {
       key: "isActive",
       header: "Status",
       cell: (category) => (
@@ -206,7 +194,7 @@ export default function CategoryList() {
           icon={<Award className="h-5 w-5" />}
           label="Total Grade"
           value={isLoading ? "-" : (pagination.totalGrades ?? "-")}
-          subtitle="Grade unik semua kategori"
+          subtitle="Grade global aktif"
         />
       </div>
 

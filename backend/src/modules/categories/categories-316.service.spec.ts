@@ -4,8 +4,8 @@ import { CategoriesService } from './categories.service';
 import { MASTER_CODE_PATTERN } from '../../common/master-code.util';
 
 /**
- * IGDERP-316 — paginated categories gain totalSku/totalStock/grades
- * aggregates + filter-scoped totalGrades; codes become 10-char [A-Z0-9].
+ * IGDERP-316 — paginated categories gain totalSku/totalStock aggregates +
+ * global totalGrades (IGDERP-333); codes become 10-char [A-Z0-9].
  */
 describe('CategoriesService master rework (IGDERP-316)', () => {
   let service: CategoriesService;
@@ -39,13 +39,10 @@ describe('CategoriesService master rework (IGDERP-316)', () => {
         findUnique: jest.fn().mockResolvedValue(null),
       },
       product: {
-        findMany: jest.fn().mockImplementation(async (args: any) => {
-          if (args?.distinct) return [{ grade: 'A' }, { grade: 'ORI' }];
-          return [
-            { id: 'p1', categoryId: 'cat1', grade: 'A' },
-            { id: 'p2', categoryId: 'cat1', grade: 'ORI' },
-          ];
-        }),
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'p1', categoryId: 'cat1', grade: 'A' },
+          { id: 'p2', categoryId: 'cat1', grade: 'ORI' },
+        ]),
         count: jest.fn().mockResolvedValue(0),
       },
       productStock: {
@@ -54,16 +51,8 @@ describe('CategoriesService master rework (IGDERP-316)', () => {
           { productId: 'p2', _sum: { quantityAvailable: 20 } },
         ]),
       },
-      categoryGrade: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: 'g1', code: 'GGGGGGGGGG', name: 'A', categoryId: 'cat1' },
-          { id: 'g2', code: 'HHHHHHHHHH', name: 'ORI', categoryId: 'cat1' },
-        ]),
+      productGrade: {
         count: jest.fn().mockResolvedValue(2),
-        findUnique: jest.fn().mockResolvedValue(null),
-        findFirst: jest.fn().mockResolvedValue(null),
-        create: jest.fn(),
-        update: jest.fn(),
       },
     };
 
@@ -74,21 +63,19 @@ describe('CategoriesService master rework (IGDERP-316)', () => {
     service = module.get<CategoriesService>(CategoriesService);
   });
 
-  it('returns totalSku/totalStock/grades per row and filter-scoped totalGrades', async () => {
+  it('returns totalSku/totalStock per row and the global totalGrades', async () => {
     const res = await service.findAllPaginated(1, 20);
     expect(res.data[0]).toMatchObject({ totalSku: 2, totalStock: 30 });
-    expect(res.data[0].grades).toEqual([
-      { id: 'g1', code: 'GGGGGGGGGG', name: 'A' },
-      { id: 'g2', code: 'HHHHHHHHHH', name: 'ORI' },
-    ]);
+    expect(res.data[0]).not.toHaveProperty('grades');
     expect(res.meta).toMatchObject({ totalGrades: 2 });
+    expect(prisma.productGrade.count).toHaveBeenCalledWith({ where: { isActive: true } });
   });
 
   it('degrades aggregates when stock tables are missing', async () => {
     prisma.productStock.groupBy.mockRejectedValue(new Error('no table'));
-    prisma.categoryGrade.findMany.mockRejectedValue(new Error('no table'));
+    prisma.productGrade.count.mockRejectedValue(new Error('no table'));
     const res = await service.findAllPaginated(1, 20);
-    expect(res.data[0]).toMatchObject({ totalSku: 2, totalStock: 0, grades: [] });
+    expect(res.data[0]).toMatchObject({ totalSku: 2, totalStock: 0 });
     expect(res.meta).toMatchObject({ totalGrades: 0 });
   });
 

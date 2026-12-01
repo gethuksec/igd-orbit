@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Save, Loader2, Package, DollarSign, FileText, Tag } from 'lucide-react';
 import { productsService } from '../../services/products.service';
-import { categoriesService } from '../../services/categories.service';
+import { productGradesService } from '../../services/productGrades.service';
 import { api } from '../../services/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -170,11 +170,10 @@ export default function ProductForm() {
     },
   });
 
-  // IGDERP-317: grades scoped to the selected category (active only).
+  // IGDERP-333: global grades — one list for every category (active only).
   const { data: grades = [] } = useQuery({
-    queryKey: ['category-grades', formData.categoryId],
-    queryFn: () => categoriesService.listGrades(formData.categoryId, true),
-    enabled: !!formData.categoryId,
+    queryKey: ['product-grades', 'active'],
+    queryFn: () => productGradesService.list({ activeOnly: true }),
   });
 
   useEffect(() => {
@@ -474,7 +473,7 @@ export default function ProductForm() {
                   </Label>
                   <Select
                     value={formData.categoryId}
-                    onChange={(e) => setFormData({ ...formData, categoryId: e.target.value, subCategoryId: '', gradeId: '' })}
+                    onChange={(e) => setFormData({ ...formData, categoryId: e.target.value, subCategoryId: '' })}
                     required
                   >
                     <option value="">Pilih Kategori</option>
@@ -538,10 +537,9 @@ export default function ProductForm() {
                   <Select
                     value={formData.gradeId}
                     onChange={(e) => setFormData({ ...formData, gradeId: e.target.value })}
-                    disabled={!formData.categoryId}
                   >
                     <option value="">
-                      {!formData.categoryId ? "Pilih kategori dulu" : grades.length === 0 ? "Tidak ada grade" : "Pilih Grade"}
+                      {grades.length === 0 ? "Tidak ada grade" : "Pilih Grade"}
                     </option>
                     {(grades || []).map((grade: any) => (
                       <option key={grade.id} value={grade.id}>
@@ -549,9 +547,9 @@ export default function ProductForm() {
                       </option>
                     ))}
                   </Select>
-                  {formData.categoryId && grades.length === 0 && (
+                  {grades.length === 0 && (
                     <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                      Kategori ini belum punya grade — tambahkan lewat detail kategori, atau isi lewat import.
+                      Belum ada grade — tambahkan di Grade Produk, atau isi lewat import.
                     </p>
                   )}
                 </div>

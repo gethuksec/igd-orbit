@@ -20,7 +20,7 @@ export interface Product {
   color?: string | { id: string; name: string };
   grade?: string | null;
   gradeId?: string | null;
-  categoryGrade?: { id: string; code: string; name: string } | null;
+  productGrade?: { id: string; code: string; name: string } | null;
   modalTerakhir?: number | null;
   modalPurata?: number | null;
   nilaiStok?: number;

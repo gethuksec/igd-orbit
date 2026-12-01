@@ -153,20 +153,18 @@ export class ProductsService {
   }
 
   /**
-   * IGDERP-317 — resolve a scoped grade to its display name.
-   * The grade must exist, belong to the product's category, and be active.
+   * IGDERP-333 — resolve a global grade to its display name.
+   * The grade must exist and be active. Category scoping was dropped with
+   * CategoryGrade — any active global grade links to any product.
    * Returns the grade name (kept in sync with legacy `grade` text).
    */
-  async resolveGradeName(categoryId: string, gradeId: string): Promise<string> {
-    const grade = await this.prisma.categoryGrade.findUnique({
+  async resolveGradeName(gradeId: string): Promise<string> {
+    const grade = await this.prisma.productGrade.findUnique({
       where: { id: gradeId },
-      select: { id: true, categoryId: true, name: true, isActive: true },
+      select: { id: true, name: true, isActive: true },
     });
     if (!grade) {
       throw new NotFoundException('Grade not found');
-    }
-    if (grade.categoryId !== categoryId) {
-      throw new BadRequestException('Grade does not belong to the product category');
     }
     if (!grade.isActive) {
       throw new BadRequestException('Grade is not active');
@@ -175,17 +173,17 @@ export class ProductsService {
   }
 
   /**
-   * IGDERP-317 — find-or-create a grade by name inside a category scope
+   * IGDERP-333 — find-or-create a grade by name in the GLOBAL master
    * (import auto-create path). Matches case-insensitively; creates with a
    * fresh generated code when missing. Returns { id, name }.
    */
-  async findOrCreateGrade(categoryId: string, name: string): Promise<{ id: string; name: string }> {
+  async findOrCreateGrade(name: string): Promise<{ id: string; name: string }> {
     const trimmed = (name || '').trim();
     if (!trimmed) {
       throw new BadRequestException('Grade name is required');
     }
-    const existing = await this.prisma.categoryGrade.findFirst({
-      where: { categoryId, name: { equals: trimmed, mode: 'insensitive' } },
+    const existing = await this.prisma.productGrade.findFirst({
+      where: { name: { equals: trimmed, mode: 'insensitive' } },
       select: { id: true, name: true, isActive: true },
     });
     if (existing) {
@@ -195,7 +193,7 @@ export class ProductsService {
     let attempts = 0;
     while (attempts < 10) {
       const candidate = generateMasterCode();
-      const taken = await this.prisma.categoryGrade.findUnique({
+      const taken = await this.prisma.productGrade.findUnique({
         where: { code: candidate },
         select: { id: true },
       });
@@ -208,8 +206,8 @@ export class ProductsService {
     if (!code) {
       throw new BadRequestException('Failed to generate unique grade code after multiple attempts');
     }
-    const created = await this.prisma.categoryGrade.create({
-      data: { categoryId, name: trimmed, code },
+    const created = await this.prisma.productGrade.create({
+      data: { name: trimmed, code },
       select: { id: true, name: true },
     });
     return created;
@@ -807,7 +805,7 @@ export class ProductsService {
                 unit: { select: { id: true, name: true } },
         size: { select: { id: true, name: true } },
         color: { select: { id: true, name: true } },
-        categoryGrade: { select: { id: true, code: true, name: true } },
+        productGrade: { select: { id: true, code: true, name: true } },
         supplier: {
           select: {
             id: true,
@@ -992,11 +990,11 @@ export class ProductsService {
       }
     }
 
-    // IGDERP-317: validate scoped grade (must belong to this category, active)
+    // IGDERP-333: validate global grade (must exist, active — no category scoping)
     let gradeName: string | null = null;
     const gradeId = (createProductDto as any).gradeId || null;
     if (gradeId) {
-      gradeName = await this.resolveGradeName(category.id, gradeId);
+      gradeName = await this.resolveGradeName(gradeId);
     }
 
     // Warning: Selling price < cost price (not error, just warning)
@@ -1061,7 +1059,7 @@ export class ProductsService {
         category: true,
         brand: true,
         productStocks: true,
-        categoryGrade: { select: { id: true, code: true, name: true } },
+        productGrade: { select: { id: true, code: true, name: true } },
       },
     });
 
@@ -1128,13 +1126,11 @@ export class ProductsService {
     // Prepare update data
     const updateData: any = {};
 
-    // IGDERP-317: validate scoped grade against the effective category
-    // (updated value wins, else the product's current category)
+    // IGDERP-333: validate global grade (category changes no longer invalidate it)
     if ((updateProductDto as any).gradeId !== undefined) {
       const nextGradeId = (updateProductDto as any).gradeId || null;
       if (nextGradeId) {
-        const effectiveCategoryId = updateProductDto.categoryId || product.categoryId;
-        const gradeName = await this.resolveGradeName(effectiveCategoryId, nextGradeId);
+        const gradeName = await this.resolveGradeName(nextGradeId);
         updateData.gradeId = nextGradeId;
         updateData.grade = gradeName;
       } else {
@@ -1257,7 +1253,7 @@ export class ProductsService {
       include: {
         category: true,
         brand: true,
-        categoryGrade: { select: { id: true, code: true, name: true } },
+        productGrade: { select: { id: true, code: true, name: true } },
         productStocks: {
           include: {
             warehouse: {
@@ -1711,7 +1707,7 @@ export class ProductsService {
                 unit: { select: { id: true, name: true } },
         size: { select: { id: true, name: true } },
         color: { select: { id: true, name: true } },
-        categoryGrade: { select: { id: true, code: true, name: true } },
+        productGrade: { select: { id: true, code: true, name: true } },
         supplier: {
           select: {
             id: true,
@@ -2184,7 +2180,7 @@ export class ProductsService {
           unit: { select: { id: true, name: true } },
           size: { select: { id: true, name: true } },
           color: { select: { id: true, name: true } },
-        categoryGrade: { select: { id: true, code: true, name: true } },
+        productGrade: { select: { id: true, code: true, name: true } },
           supplier: { select: { id: true, name: true } },
           productStocks: {
             include: { warehouse: { select: { id: true, name: true } } },
@@ -2545,13 +2541,13 @@ export class ProductsService {
           }
         }
 
-        // IGDERP-317: resolve grade text against the category's grades
+        // IGDERP-333: resolve grade text against the GLOBAL master
         // (match case-insensitive, auto-create when missing). The legacy
-        // grade text is still written for transition compatibility.
+        // grade text is kept in sync with the global grade name.
         let gradeId: string | undefined;
         let gradeText: string | undefined = row.grade?.trim() || undefined;
         if (gradeText) {
-          const grade = await this.findOrCreateGrade(categoryId, gradeText);
+          const grade = await this.findOrCreateGrade(gradeText);
           gradeId = grade.id;
           gradeText = grade.name;
         }

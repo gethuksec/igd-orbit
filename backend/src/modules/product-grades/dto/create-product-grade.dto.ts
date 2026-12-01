@@ -1,11 +1,11 @@
 import { IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 
 /**
- * IGDERP-317 — create a grade inside a category scope.
+ * IGDERP-333 — create a global product grade.
  * Code is optional: empty submits auto-generate server-side (popup Generate
- * button mirrors the other masters). Names are unique per category.
+ * button mirrors the other masters). Names are globally unique.
  */
-export class CreateCategoryGradeDto {
+export class CreateProductGradeDto {
   @IsString({ message: 'Grade name must be a string' })
   @IsNotEmpty({ message: 'Grade name is required' })
   @MaxLength(100, { message: 'Grade name must not exceed 100 characters' })
