@@ -163,6 +163,29 @@ async function main() {
   }
   console.log('🚫 Retired legacy role codes:', RETIRED_ROLE_CODES.join(', '));
 
+  // 2.4. Mandatory rules seed (IGDERP-330, locked mock 2026-12-01):
+  // 28 POS rows for CR (Cashier), 4 wajib. Other roles start empty.
+  console.log('✅ Seeding mandatory rules (CR/POS)...');
+  const crRole = roleByCode.get('CR');
+  if (crRole) {
+    const posFields = [
+      'outlet', 'gudang', 'termin', 'tanggal_faktur', 'tanggal_jatuh_tempo',
+      'pelanggan', 'transfer_outlet', 'pengiriman', 'sales', 'tipe_pelanggan',
+      'daftar_barang', 'jumlah', 'harga', 'diskon', 'info_bahan', 'isi_excel',
+      'tambah_baris', 'catatan_internal', 'catatan_struk', 'metode_bayar',
+      'simpan_cetak', 'shortcut_f2', 'shortcut_f3', 'shortcut_f5',
+      'faktur_manual', 'duplikasi', 'draf', 'tukar_tambah',
+    ];
+    const requiredDefaults = new Set(['pelanggan', 'tipe_pelanggan', 'daftar_barang', 'metode_bayar']);
+    for (const fieldKey of posFields) {
+      await prisma.mandatoryRule.upsert({
+        where: { roleId_menuKey_fieldKey: { roleId: crRole.id, menuKey: 'pos', fieldKey } },
+        update: { isRequired: requiredDefaults.has(fieldKey) },
+        create: { roleId: crRole.id, menuKey: 'pos', fieldKey, isRequired: requiredDefaults.has(fieldKey) },
+      });
+    }
+  }
+
   // 2.5. Module wildcard keys — D1: legacy junction dropped; wildcards now live in defaultPermissions
   console.log('🔐 Applying module wildcard keys to roles...');
   const moduleWildcards = [

@@ -513,6 +513,12 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
         ],
       },
       {
+        label: 'Mandatory Rules',
+        children: [
+          { label: 'Lihat Mandatory Rules', key: 'roles.mandatory.view' },
+        ],
+      },
+      {
         label: 'Approval',
         children: [
           { label: 'Kelola Approval', key: 'roles.role.view' },
