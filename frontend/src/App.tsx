@@ -208,6 +208,8 @@ import UserDetail from './pages/users/UserDetail';
 import RoleList from './pages/roles/RoleList';
 import RoleDetail from './pages/roles/RoleDetail';
 import RolePermissionPage from './pages/roles/RolePermissionPage';
+import MandatoryRulesList from './pages/mandatory-rules/MandatoryRulesList';
+import MandatoryRulesSetup from './pages/mandatory-rules/MandatoryRulesSetup';
 import PasswordRequests from './pages/auth/PasswordRequests';
 import './App.css';
 
@@ -1748,6 +1750,26 @@ function App() {
                 <ProtectedRoute>
                   <DashboardLayout>
                     <RolePermissionPage />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/mandatory-rules"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <MandatoryRulesList />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/mandatory-rules/:roleId"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <MandatoryRulesSetup />
                   </DashboardLayout>
                 </ProtectedRoute>
               }

@@ -99,12 +99,33 @@ model Role {
   parentRole   Role?        @relation("RoleHierarchy", fields: [parentRoleId], references: [id], onDelete: SetNull)
   childRoles   Role[]       @relation("RoleHierarchy")
   defaultForPositions Position[] @relation("PositionDefaultRole")
+  mandatoryRules MandatoryRule[]
 
   @@index([code])
   @@index([level])
   @@index([isActive])
   @@index([parentRoleId])
   @@map("roles")
+}
+
+// IGDERP-329/330: per-role per-menu mandatory (wajib-isi) rules.
+// Labels carry the full meaning (locked mock 2026-12-01); the switch only
+// flips isRequired. Field catalog (menu -> fields) lives in
+// modules/mandatory-rules/mandatory-fields.catalog.ts; rows here are overrides.
+model MandatoryRule {
+  id         String  @id @default(uuid())
+  roleId     String  @map("role_id")
+  menuKey    String  @map("menu_key") // e.g. 'pos'
+  fieldKey   String  @map("field_key") // e.g. 'pelanggan'
+  isRequired Boolean @default(false) @map("is_required")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, menuKey, fieldKey])
+  @@index([roleId, menuKey])
+  @@map("mandatory_rules")
 }
 
 model UserBranch {

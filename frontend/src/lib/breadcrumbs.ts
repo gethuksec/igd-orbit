@@ -173,6 +173,8 @@ const TRAILS: Record<string, Crumb[]> = {
   '/roles/:id/edit': [{ label: 'User & Role' }, { label: 'Roles', href: '/roles' }],
   '/roles/:id/permissions': [{ label: 'User & Role' }, { label: 'Roles', href: '/roles' }, { label: 'Hak Default' }],
   '/password-requests': [{ label: 'User & Role' }, { label: 'Password Requests' }],
+  '/mandatory-rules': [{ label: 'Administrator' }, { label: 'Mandatory Rules' }],
+  '/mandatory-rules/:roleId': [{ label: 'Administrator' }, { label: 'Mandatory Rules', href: '/mandatory-rules' }],
 
   // ── Gudang (D2/D3) ───────────────────────────────────────────
   '/warehouses': [{ label: 'Gudang' }, { label: 'Manajemen Gudang' }],
