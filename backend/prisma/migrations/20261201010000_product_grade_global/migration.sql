@@ -68,6 +68,10 @@ VALUES
     (gen_random_uuid(), 'BBBBBBBBBB', 'B', true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 ON CONFLICT ("name") DO NOTHING;
 
+-- Drop the scoped FK BEFORE relinking: the new ids live in product_grades,
+-- which the old category_grades-bound constraint would reject.
+ALTER TABLE "products" DROP CONSTRAINT "products_grade_id_fkey";
+
 -- Relink: products pointing at a CategoryGrade row follow its name globally
 -- (case-insensitive); grade text is canonicalized to the global name.
 UPDATE "products" p
@@ -86,8 +90,7 @@ WHERE p."grade_id" IS NULL
   AND p."grade" IS NOT NULL AND TRIM(p."grade") <> ''
   AND LOWER(pg."name") = LOWER(TRIM(p."grade"));
 
--- Swap the FK to product_grades and drop the scoped table.
-ALTER TABLE "products" DROP CONSTRAINT "products_grade_id_fkey";
+-- Drop the scoped table, then re-point the FK at the global master.
 DROP TABLE "category_grades";
 ALTER TABLE "products" ADD CONSTRAINT "products_grade_id_fkey"
     FOREIGN KEY ("grade_id") REFERENCES "product_grades"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
