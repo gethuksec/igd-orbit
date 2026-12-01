@@ -374,7 +374,8 @@ const CATATAN_LINES = [
   '3. KATEGORI + GRADE tidak auto-create — pilih dari dropdown (sumber _KATEGORI/_GRADE). Nilai baru DITOLAK.',
   '4. MEREK + WARNA auto-create (header hijau) — nilai baru dibuat saat import dan dilaporkan.',
   '5. Harga tier/outlet + stok gudang di-generate dari master Orbit saat unduh — nama harus sama dengan master.',
-  '6. Maksimal 5000 baris per import. Baris kosong penuh dilewati.',
+  '6. Kolom harga default 0 — ubah sesuai harga berlaku sebelum import.',
+  '7. Maksimal 5000 baris per import. Baris kosong penuh dilewati.',
 ];
 
 /** Template workbook: `Data` (headers + 2 example rows) + live anchor sheets + CATATAN. No `Contoh` sheet. */
@@ -414,8 +415,8 @@ export async function buildProductImportTemplate(masters?: ProductImportMasters)
     '2',
     modal,
     '',
-    ...m.tiers.map(() => ''),
-    ...m.branches.map(() => ''),
+    ...m.tiers.map(() => 0),
+    ...m.branches.map(() => 0),
     ...m.warehouses.map(() => 0),
   ];
   data.addRow(ex('899000000001', 'Contoh Produk A', m.units[0] ?? 'pcs', m.categories[0] ?? '', m.grades[0] ?? '', m.brands[0] ?? 'Contoh Merek', m.colors[0] ?? 'Hitam', 150000, 100000));

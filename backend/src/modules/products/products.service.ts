@@ -2258,8 +2258,8 @@ export class ProductsService {
         'Harga Modal': num(p.costPrice),
         Supplier: p.supplier?.name || '',
       };
-      for (const t of masters.tiers) rec[`Harga ${t}`] = mp?.[String(t).toLowerCase()]?.discount ?? '';
-      for (const b of masters.branches) rec[`Harga ${b}`] = branchPriceByBranch.get(String(b).toLowerCase()) ?? '';
+      for (const t of masters.tiers) rec[`Harga ${t}`] = mp?.[String(t).toLowerCase()]?.discount ?? 0;
+      for (const b of masters.branches) rec[`Harga ${b}`] = branchPriceByBranch.get(String(b).toLowerCase()) ?? 0;
       for (const w of masters.warehouses) {
         const wh = warehouseByName.get(String(w).toLowerCase());
         rec[`Stok ${w}`] = wh ? (stockByWarehouseId.get((wh as any).id) ?? 0) : '';
