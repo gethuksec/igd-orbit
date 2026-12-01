@@ -87,6 +87,7 @@ import UnitDetail from './pages/units/UnitDetail';
 import SizeList from './pages/sizes/SizeList';
 import SizeForm from './pages/sizes/SizeForm';
 import SizeDetail from './pages/sizes/SizeDetail';
+import ProductGradeList from './pages/product-grades/ProductGradeList';
 import ExpeditionList from './pages/expeditions/ExpeditionList';
 import ExpeditionForm from './pages/expeditions/ExpeditionForm';
 import ExpeditionDetail from './pages/expeditions/ExpeditionDetail';
@@ -595,6 +596,9 @@ function App() {
             <Route path="/sizes/new" element={<ProtectedRoute><DashboardLayout><SizeForm /></DashboardLayout></ProtectedRoute>} />
             <Route path="/sizes/:id" element={<ProtectedRoute><DashboardLayout><SizeDetail /></DashboardLayout></ProtectedRoute>} />
             <Route path="/sizes/:id/edit" element={<ProtectedRoute><DashboardLayout><SizeForm /></DashboardLayout></ProtectedRoute>} />
+
+            {/* Master Data - Product Grades (IGDERP-333, global) */}
+            <Route path="/product-grades" element={<ProtectedRoute><DashboardLayout><ProductGradeList /></DashboardLayout></ProtectedRoute>} />
 
             {/* Master Data - Expeditions */}
             <Route path="/expeditions" element={<ProtectedRoute><DashboardLayout><ExpeditionList /></DashboardLayout></ProtectedRoute>} />

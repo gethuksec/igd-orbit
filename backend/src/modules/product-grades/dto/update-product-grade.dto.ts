@@ -1,9 +1,9 @@
 import { IsBoolean, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 
 /**
- * IGDERP-317 — update a category grade (rename / recode / activate toggle).
+ * IGDERP-333 — update a global product grade (rename / recode / activate toggle).
  */
-export class UpdateCategoryGradeDto {
+export class UpdateProductGradeDto {
   @IsOptional()
   @IsString({ message: 'Grade name must be a string' })
   @MaxLength(100, { message: 'Grade name must not exceed 100 characters' })

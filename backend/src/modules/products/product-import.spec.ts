@@ -93,14 +93,14 @@ describe('ProductsService — XLSX product import', () => {
       product: { findUnique: jest.fn(), findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
       category: { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn() },
       brand: { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn() },
-      categoryGrade: {
+      productGrade: {
         findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue(null),
         // Resolves grades created earlier in the same flow (mirrors the DB:
         // findOrCreateGrade writes, then create()/update() re-validates).
         findUnique: jest.fn().mockImplementation(async (args: any) => {
           if (args?.where?.id === 'grade-new') {
-            return { id: 'grade-new', categoryId: 'cat-1', name: 'Original', isActive: true };
+            return { id: 'grade-new', name: 'Original', isActive: true };
           }
           return null;
         }),

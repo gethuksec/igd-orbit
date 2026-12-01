@@ -152,7 +152,7 @@ export interface TransformedProduct {
   lastSaleAt?: Date | null; // Latest sale date (IGDERP-310)
   grade?: string | null;
   gradeId?: string | null;
-  categoryGrade?: {
+  productGrade?: {
     id: string;
     code: string;
     name: string;
@@ -376,11 +376,11 @@ export class ProductTransformer {
       lastSaleAt: ann?.lastSaleAt ?? null,
       grade: (product as any).grade ?? null,
       gradeId: (product as any).gradeId ?? null,
-      categoryGrade: (product as any).categoryGrade
+      productGrade: (product as any).productGrade
         ? {
-            id: (product as any).categoryGrade.id,
-            code: (product as any).categoryGrade.code,
-            name: (product as any).categoryGrade.name,
+            id: (product as any).productGrade.id,
+            code: (product as any).productGrade.code,
+            name: (product as any).productGrade.name,
           }
         : null,
       modalTerakhir,
