@@ -25,7 +25,14 @@ jest.mock('@prisma/client', () => {
 });
 
 const ExcelJS = require('exceljs');
-const { PRODUCT_IMPORT_HEADERS, PRODUCT_STOCK_LABELS } = require('../../shared/utils/product-import-template');
+const { buildProductImportHeaders } = require('../../shared/utils/product-import-template');
+
+const MASTERS = {
+  tiers: ['REGULAR', 'SILVER', 'GOLD', 'PLATINUM'],
+  branches: ['Cabang A'],
+  warehouses: ['Gudang Pusat', 'Gudang Cabang'],
+};
+const HEADERS: string[] = buildProductImportHeaders(MASTERS);
 
 async function xlsx(headers: string[], rows: any[][]): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
@@ -35,8 +42,7 @@ async function xlsx(headers: string[], rows: any[][]): Promise<Buffer> {
   return (await wb.xlsx.writeBuffer()) as Buffer;
 }
 
-/** Full 29-col row with defaults; overrides by header label. All 10 stock
- * columns default to 0 (required numeric >= 0). */
+/** Full dynamic-header row with defaults; overrides by header label. */
 function fullRow(over: Record<string, any> = {}): any[] {
   const base: Record<string, any> = {
     Barcode: '310720160001',
@@ -49,22 +55,21 @@ function fullRow(over: Record<string, any> = {}): any[] {
     Ukuran: 'M',
     Warna: 'Hitam',
     'Harga Reguler': 150000,
-    'Harga Member T1': '',
     'Jasa(Y/N)': 'N',
     'SN(1)/Bahan(2)': '2',
     'Harga Modal': 100000,
     Supplier: 'Supplier Y',
-    Platinum: 5,
-    Gold: 3,
-    Silver: 2,
-    User: 0,
+    'Harga REGULAR': 1,
+    'Harga SILVER': 2,
+    'Harga GOLD': 3,
+    'Harga PLATINUM': 5,
+    'Harga Cabang A': 0,
+    'Stok Gudang Pusat': 0,
+    'Stok Gudang Cabang': 0,
   };
-  for (const label of PRODUCT_STOCK_LABELS as string[]) {
-    if (!(label in over)) base[label] = 0;
-  }
-  const row = PRODUCT_IMPORT_HEADERS.map((h: string) => base[h] ?? over[h] ?? '');
+  const row = HEADERS.map((h: string) => base[h] ?? over[h] ?? '');
   for (const [k, v] of Object.entries(over)) {
-    const i = PRODUCT_IMPORT_HEADERS.indexOf(k);
+    const i = HEADERS.indexOf(k);
     if (i >= 0) row[i] = v;
   }
   return row;
@@ -76,16 +81,23 @@ describe('ProductsService — XLSX product import', () => {
 
   const lookups = () => {
     prisma.category.findMany.mockResolvedValue([{ id: 'cat-1', name: 'Spare Part', code: 'CAT-SP' }]);
+    prisma.productGrade.findMany.mockResolvedValue([{ id: 'grade-1', name: 'Original', isActive: true }]);
     prisma.brand.findMany.mockResolvedValue([{ id: 'brand-1', name: 'Merek X', code: 'BRAND-X' }]);
     prisma.unit.findMany.mockResolvedValue([{ id: 'unit-1', name: 'Pcs' }]);
     prisma.size.findMany.mockResolvedValue([{ id: 'size-1', name: 'M' }]);
     prisma.color.findMany.mockResolvedValue([{ id: 'color-1', name: 'Hitam' }]);
-    prisma.warehouse.findMany.mockResolvedValue(
-      PRODUCT_STOCK_LABELS.map((l: string, i: number) => ({ id: `wh-${i}`, name: l })),
-    );
+    prisma.warehouse.findMany.mockResolvedValue([
+      { id: 'wh-0', name: 'Gudang Pusat' },
+      { id: 'wh-1', name: 'Gudang Cabang' },
+    ]);
     prisma.customer.findMany.mockResolvedValue([{ id: 'sup-1', name: 'Supplier Y' }]);
+    prisma.customerTier.findMany.mockResolvedValue(
+      MASTERS.tiers.map((t, i) => ({ code: t, name: t, level: i })),
+    );
+    prisma.branch.findMany.mockResolvedValue(MASTERS.branches.map((b) => ({ name: b })));
     prisma.category.findUnique.mockResolvedValue({ id: 'cat-1', name: 'Spare Part' });
     prisma.brand.findUnique.mockResolvedValue({ id: 'brand-1', name: 'Merek X' });
+    prisma.color.findUnique.mockResolvedValue(null);
   };
 
   beforeEach(async () => {
@@ -95,23 +107,28 @@ describe('ProductsService — XLSX product import', () => {
       brand: { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn() },
       productGrade: {
         findMany: jest.fn().mockResolvedValue([]),
-        findFirst: jest.fn().mockResolvedValue(null),
-        // Resolves grades created earlier in the same flow (mirrors the DB:
-        // findOrCreateGrade writes, then create()/update() re-validates).
-        findUnique: jest.fn().mockImplementation(async (args: any) => {
-          if (args?.where?.id === 'grade-new') {
-            return { id: 'grade-new', name: 'Original', isActive: true };
+        // Anchor-only (R8 over global master): unknown names resolve null
+        // so preview/confirm reject them instead of auto-creating.
+        findFirst: jest.fn().mockImplementation(async (args: any) => {
+          const name = args?.where?.name?.equals;
+          if (name && String(name).toLowerCase() === 'original') {
+            return { id: 'grade-1', name: 'Original', isActive: true };
           }
           return null;
         }),
-        create: jest.fn().mockImplementation(async (args: any) => ({
-          id: 'grade-new',
-          name: args?.data?.name || 'Original',
-        })),
+        findUnique: jest.fn().mockImplementation(async (args: any) => {
+          if (args?.where?.id === 'grade-1' || args?.where?.id === 'grade-new') {
+            return { id: args.where.id, name: 'Original', isActive: true };
+          }
+          return null;
+        }),
+        create: jest.fn(),
       },
+      color: { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn() },
       unit: { findMany: jest.fn() },
       size: { findMany: jest.fn() },
-      color: { findMany: jest.fn() },
+      customerTier: { findMany: jest.fn().mockResolvedValue([]) },
+      branch: { findMany: jest.fn().mockResolvedValue([]) },
       warehouse: { findMany: jest.fn() },
       customer: { findMany: jest.fn() },
       productStock: { upsert: jest.fn() },
@@ -155,9 +172,7 @@ describe('ProductsService — XLSX product import', () => {
 
   describe('previewProductImport', () => {
     it('resolves ids/names/prices/memberPricing/stocks and stays read-only', async () => {
-      const buf = await xlsx(PRODUCT_IMPORT_HEADERS, [
-        fullRow({ 'Stok IGD Kalisat - Spare Part': 10 }),
-      ]);
+      const buf = await xlsx(HEADERS, [fullRow({ 'Stok Gudang Pusat': 10 })]);
       const out = await service.previewProductImport(buf);
       expect(out.errorCount).toBe(0);
       expect(out.validCount).toBe(1);
@@ -172,6 +187,7 @@ describe('ProductsService — XLSX product import', () => {
         sizeId: 'size-1',
         colorId: 'color-1',
         grade: 'Original',
+        gradeId: 'grade-1',
         sellingPrice: 150000,
         costPrice: 100000,
         isService: false,
@@ -180,29 +196,30 @@ describe('ProductsService — XLSX product import', () => {
         action: 'create',
       });
       expect(r.memberPricing).toEqual({
-        platinum: { discount: 5 },
-        gold: { discount: 3 },
+        regular: { discount: 1 },
         silver: { discount: 2 },
-        user: { discount: 0 },
+        gold: { discount: 3 },
+        platinum: { discount: 5 },
       });
-      expect(r.stocks).toHaveLength(10);
+      expect(r.stocks).toHaveLength(2);
       expect(r.stocks).toEqual(
         expect.arrayContaining([
-          { warehouseId: 'wh-0', warehouseName: PRODUCT_STOCK_LABELS[0], quantity: 10 },
+          { warehouseId: 'wh-0', warehouseName: 'Gudang Pusat', quantity: 10 },
         ]),
       );
-      expect(r.stocks.filter((s: any) => s.quantity === 0)).toHaveLength(9);
+      expect(r.stocks.filter((s: any) => s.quantity === 0)).toHaveLength(1);
       // READ-ONLY: no writes of any kind
       expect(prisma.product.create).not.toHaveBeenCalled();
       expect(prisma.product.update).not.toHaveBeenCalled();
       expect(prisma.productStock.upsert).not.toHaveBeenCalled();
       expect(prisma.category.create).not.toHaveBeenCalled();
       expect(prisma.brand.create).not.toHaveBeenCalled();
+      expect(prisma.color.create).not.toHaveBeenCalled();
     });
 
-    it('flags missing prices + unknown unit/size/color, nulls unknown supplier', async () => {
-      const buf = await xlsx(PRODUCT_IMPORT_HEADERS, [
-        fullRow({ 'Harga Reguler': '', Satuan: 'Lusin', Supplier: ' entah ' }),
+    it('flags missing prices + unknown unit/size, nulls unknown supplier, auto-creates unknown color', async () => {
+      const buf = await xlsx(HEADERS, [
+        fullRow({ 'Harga Reguler': '', Satuan: 'Lusin', Ukuran: 'XXL', Warna: 'Biru Langit', Supplier: ' entah ' }),
       ]);
       const out = await service.previewProductImport(buf);
       expect(out.validCount).toBe(0);
@@ -210,52 +227,129 @@ describe('ProductsService — XLSX product import', () => {
       const errs = out.rows[0].errors.join(' | ');
       expect(errs).toMatch(/Harga Reguler/);
       expect(errs).toMatch(/Satuan/);
+      expect(errs).toMatch(/Ukuran/);
+      expect(errs).not.toMatch(/Warna/); // R8: warna auto-creates, no error
+      expect(out.rows[0].willCreateColor).toBe(true);
       expect(out.rows[0].supplierId).toBeUndefined(); // unknown supplier -> null, no error
     });
 
+    it('rejects unknown kategori (anchor, no auto-create)', async () => {
+      const buf = await xlsx(HEADERS, [fullRow({ Kategori: 'Kategori Fiktif' })]);
+      const out = await service.previewProductImport(buf);
+      expect(out.validCount).toBe(0);
+      expect(out.rows[0].errors.join(' | ')).toMatch(/Kategori.*tidak dikenal/);
+      expect(out.rows[0].willCreateCategory).toBe(false);
+    });
+
+    it('rejects unknown grade (anchor, no auto-create)', async () => {
+      const buf = await xlsx(HEADERS, [fullRow({ Grade: 'Grade Fiktif' })]);
+      const out = await service.previewProductImport(buf);
+      expect(out.validCount).toBe(0);
+      expect(out.rows[0].errors.join(' | ')).toMatch(/Grade.*tidak dikenal/);
+    });
+
+    it('rejects missing satuan + grade (red mandatory)', async () => {
+      const buf = await xlsx(HEADERS, [fullRow({ Satuan: '', Grade: '' })]);
+      const out = await service.previewProductImport(buf);
+      expect(out.validCount).toBe(0);
+      const errs = out.rows[0].errors.join(' | ');
+      expect(errs).toMatch(/Satuan wajib diisi/);
+      expect(errs).toMatch(/Grade wajib diisi/);
+    });
+
+    it('flags unknown brand for auto-create (no error)', async () => {
+      const buf = await xlsx(HEADERS, [fullRow({ Merek: 'Merek Baru' })]);
+      const out = await service.previewProductImport(buf);
+      expect(out.errorCount).toBe(0);
+      expect(out.rows[0].willCreateBrand).toBe(true);
+      expect(out.rows[0].brandName).toBe('Merek Baru');
+    });
+
     it('flags empty stock cells as required-numeric errors', async () => {
-      const buf = await xlsx(PRODUCT_IMPORT_HEADERS, [
-        fullRow({ [PRODUCT_STOCK_LABELS[0]]: '' }),
-      ]);
+      const buf = await xlsx(HEADERS, [fullRow({ 'Stok Gudang Pusat': '' })]);
       const out = await service.previewProductImport(buf);
       expect(out.validCount).toBe(0);
       expect(out.errorCount).toBe(1);
       expect(out.rows[0].errors).toHaveLength(1);
-      expect(out.rows[0].errors[0]).toBe(`Stok '${PRODUCT_STOCK_LABELS[0]}' wajib diisi angka >= 0`);
+      expect(out.rows[0].errors[0]).toBe(`Stok 'Stok Gudang Pusat' wajib diisi angka >= 0`);
     });
 
     it('flags non-numeric and negative stock cells', async () => {
-      const buf = await xlsx(PRODUCT_IMPORT_HEADERS, [
-        fullRow({ [PRODUCT_STOCK_LABELS[0]]: 'abc', [PRODUCT_STOCK_LABELS[1]]: -3 }),
-      ]);
+      const buf = await xlsx(HEADERS, [fullRow({ 'Stok Gudang Pusat': 'abc', 'Stok Gudang Cabang': -3 })]);
       const out = await service.previewProductImport(buf);
       expect(out.validCount).toBe(0);
       expect(out.errorCount).toBe(1);
       expect(out.rows[0].errors).toHaveLength(2);
-      expect(out.rows[0].errors[0]).toBe(`Stok '${PRODUCT_STOCK_LABELS[0]}' wajib diisi angka >= 0`);
-      expect(out.rows[0].errors[1]).toBe(`Stok '${PRODUCT_STOCK_LABELS[1]}' wajib diisi angka >= 0`);
+      expect(out.rows[0].errors[0]).toBe(`Stok 'Stok Gudang Pusat' wajib diisi angka >= 0`);
+      expect(out.rows[0].errors[1]).toBe(`Stok 'Stok Gudang Cabang' wajib diisi angka >= 0`);
     });
 
-    it('skips stock columns whose warehouse is unknown (no error, no stock entry)', async () => {
-      prisma.warehouse.findMany.mockResolvedValue([{ id: 'wh-x', name: 'Gudang Lain' }]);
-      const buf = await xlsx(PRODUCT_IMPORT_HEADERS, [fullRow()]);
+    it('rejects a stale template missing a newly added tier column', async () => {
+      // Live masters gained a VIP tier after the file was downloaded.
+      prisma.customerTier.findMany.mockResolvedValue([
+        ...MASTERS.tiers.map((t, i) => ({ code: t, name: t, level: i })),
+        { code: 'VIP', name: 'VIP', level: 4 },
+      ]);
+      const buf = await xlsx(HEADERS, [fullRow()]);
+      await expect(service.previewProductImport(buf)).rejects.toThrow(/Template kedaluwarsa.*Harga VIP/);
+    });
+
+    it('rejects a stale template missing a newly added warehouse column', async () => {
+      prisma.warehouse.findMany.mockResolvedValue([
+        { id: 'wh-0', name: 'Gudang Pusat' },
+        { id: 'wh-1', name: 'Gudang Cabang' },
+        { id: 'wh-2', name: 'Gudang Baru' },
+      ]);
+      const buf = await xlsx(HEADERS, [fullRow()]);
+      await expect(service.previewProductImport(buf)).rejects.toThrow(/Template kedaluwarsa.*Stok Gudang Baru/);
+    });
+
+    it('rejects an edited-unknown header at parse time', async () => {
+      const badHeaders = [...HEADERS];
+      badHeaders[1] = 'Itemz Produk';
+      const buf = await xlsx(badHeaders, [fullRow()]);
+      await expect(service.previewProductImport(buf)).rejects.toThrow(/Header tidak dikenal/);
+    });
+
+    it('flags a typo tier/branch price column instead of ignoring it', async () => {
+      const typoHeaders = [...HEADERS, 'Harga TypoQ'];
+      const row = [...fullRow(), 123];
+      const buf = await xlsx(typoHeaders, [row]);
+      const out = await service.previewProductImport(buf);
+      expect(out.validCount).toBe(0);
+      expect(out.rows[0].errors.join(' | ')).toMatch(/Kolom 'Harga TypoQ' tidak dikenal/);
+    });
+
+    it('rejects a filled column for a deleted tier (old template)', async () => {
+      // GOLD was deleted after the file was downloaded.
+      prisma.customerTier.findMany.mockResolvedValue(
+        MASTERS.tiers.filter((t) => t !== 'GOLD').map((t, i) => ({ code: t, name: t, level: i })),
+      );
+      const buf = await xlsx(HEADERS, [fullRow()]);
+      const out = await service.previewProductImport(buf);
+      expect(out.validCount).toBe(0);
+      expect(out.rows[0].errors.join(' | ')).toMatch(/Tier 'gold' tidak dikenal/);
+    });
+
+    it('ignores an emptied column for a deleted tier', async () => {
+      prisma.customerTier.findMany.mockResolvedValue(
+        MASTERS.tiers.filter((t) => t !== 'GOLD').map((t, i) => ({ code: t, name: t, level: i })),
+      );
+      const buf = await xlsx(HEADERS, [fullRow({ 'Harga GOLD': '' })]);
       const out = await service.previewProductImport(buf);
       expect(out.errorCount).toBe(0);
-      expect(out.validCount).toBe(1);
-      expect(out.rows[0].stocks).toEqual([]);
-      expect(prisma.product.create).not.toHaveBeenCalled();
+      expect(out.rows[0].memberPricing).not.toHaveProperty('gold');
     });
   });
 
   describe('confirmProductImport', () => {
-    /** 10-entry stocks covering every template warehouse (default 0). */
-    const fullStocks = (over: Record<string, number> = {}) =>
-      (PRODUCT_STOCK_LABELS as string[]).map((_: string, i: number) => ({
-        warehouseId: `wh-${i}`,
-        quantity: over[`wh-${i}`] ?? 0,
-      }));
+    /** 2-entry stocks covering every live warehouse (default 0). */
+    const fullStocks = (over: Record<string, number> = {}) => [
+      { warehouseId: 'wh-0', quantity: over['wh-0'] ?? 0 },
+      { warehouseId: 'wh-1', quantity: over['wh-1'] ?? 0 },
+    ];
 
-    it('creates a new product (auto SKU, grade passthrough) + upserts stocks', async () => {
+    it('creates a new product (auto SKU, grade anchor) + upserts stocks', async () => {
       const out = await service.confirmProductImport(
         {
           fileName: 'template-produk.xlsx',
@@ -268,6 +362,7 @@ describe('ProductsService — XLSX product import', () => {
               categoryId: 'cat-1',
               brandId: 'brand-1',
               unitId: 'unit-1',
+              gradeId: 'grade-1',
               grade: 'Original',
               sellingPrice: 150000,
               costPrice: 100000,
@@ -284,7 +379,7 @@ describe('ProductsService — XLSX product import', () => {
       expect(out.productIds).toEqual(['prod-new']);
       expect(prisma.product.create).toHaveBeenCalledTimes(1);
       const data = prisma.product.create.mock.calls[0][0].data;
-      expect(data).toMatchObject({ name: 'Produk A', grade: 'Original', gradeId: 'grade-new', categoryId: 'cat-1' });
+      expect(data).toMatchObject({ name: 'Produk A', grade: 'Original', gradeId: 'grade-1', categoryId: 'cat-1' });
       expect(data.sku).toMatch(/^PROD-/); // auto-generated SKU
       expect(prisma.productStock.upsert).toHaveBeenCalledTimes(1);
       expect(prisma.productStock.upsert).toHaveBeenCalledWith({
@@ -310,6 +405,8 @@ describe('ProductsService — XLSX product import', () => {
               barcode: '310720160001',
               name: 'Produk A Baru',
               categoryId: 'cat-1',
+              gradeId: 'grade-1',
+              grade: 'Original',
               sellingPrice: 160000,
               costPrice: 110000,
               stocks: fullStocks(),
@@ -324,14 +421,7 @@ describe('ProductsService — XLSX product import', () => {
       expect(prisma.productStock.upsert).not.toHaveBeenCalled();
     });
 
-    it('auto-creates an unknown category at confirm time', async () => {
-      // A freshly generated 10-digit code is unique (code lookup -> null),
-      // while the later create-validation id lookup still resolves.
-      prisma.category.findUnique.mockImplementation(async (args: any) => {
-        if (args?.where?.code) return null;
-        return { id: 'cat-1', name: 'Spare Part' };
-      });
-      prisma.category.create.mockResolvedValue({ id: 'cat-new', name: 'Kategori Baru', code: 'CAT-NEW' });
+    it('rejects an unknown category at confirm time (no auto-create)', async () => {
       const out = await service.confirmProductImport(
         {
           fileName: 'f.xlsx',
@@ -348,8 +438,60 @@ describe('ProductsService — XLSX product import', () => {
         },
         'user-1',
       );
+      expect(out).toMatchObject({ created: 0, failed: 1 });
+      expect(out.errors[0].error).toMatch(/Kategori.*tidak dikenal/);
+      expect(prisma.category.create).not.toHaveBeenCalled();
+      expect(prisma.product.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unknown grade at confirm time (no auto-create)', async () => {
+      const out = await service.confirmProductImport(
+        {
+          fileName: 'f.xlsx',
+          rows: [
+            {
+              rowNumbers: [3],
+              name: 'Produk B',
+              categoryId: 'cat-1',
+              grade: 'Grade Fiktif',
+              sellingPrice: 50000,
+              costPrice: 30000,
+              stocks: fullStocks(),
+            },
+          ],
+        },
+        'user-1',
+      );
+      expect(out).toMatchObject({ created: 0, failed: 1 });
+      expect(out.errors[0].error).toMatch(/Grade.*tidak dikenal/);
+      expect(prisma.product.create).not.toHaveBeenCalled();
+    });
+
+    it('auto-creates an unknown color at confirm time', async () => {
+      prisma.color.findFirst.mockResolvedValue(null);
+      prisma.color.findUnique.mockResolvedValue(null);
+      prisma.color.create.mockResolvedValue({ id: 'color-new', name: 'Biru Langit', code: 'COLOR-NEW' });
+      const out = await service.confirmProductImport(
+        {
+          fileName: 'f.xlsx',
+          rows: [
+            {
+              rowNumbers: [3],
+              name: 'Produk B',
+              categoryId: 'cat-1',
+              gradeId: 'grade-1',
+              grade: 'Original',
+              colorName: 'Biru Langit',
+              sellingPrice: 50000,
+              costPrice: 30000,
+              stocks: fullStocks(),
+            },
+          ],
+        },
+        'user-1',
+      );
       expect(out).toMatchObject({ created: 1, failed: 0 });
-      expect(prisma.category.create).toHaveBeenCalledTimes(1);
+      expect(prisma.color.create).toHaveBeenCalledTimes(1);
     });
 
     it('fails the row with no writes when a stock entry is missing', async () => {
@@ -361,6 +503,8 @@ describe('ProductsService — XLSX product import', () => {
               rowNumbers: [2],
               name: 'Produk C',
               categoryId: 'cat-1',
+              gradeId: 'grade-1',
+              grade: 'Original',
               sellingPrice: 50000,
               costPrice: 30000,
               stocks: [],
@@ -385,6 +529,8 @@ describe('ProductsService — XLSX product import', () => {
               rowNumbers: [2],
               name: 'Produk D',
               categoryId: 'cat-1',
+              gradeId: 'grade-1',
+              grade: 'Original',
               sellingPrice: 50000,
               costPrice: 30000,
               stocks: fullStocks({ 'wh-1': -5 }),
@@ -399,7 +545,7 @@ describe('ProductsService — XLSX product import', () => {
       expect(prisma.productStock.upsert).not.toHaveBeenCalled();
     });
 
-    it("skips the existing product in skip mode (no update, no stock upsert)", async () => {
+    it('skips the existing product in skip mode (no update, no stock upsert)', async () => {
       prisma.product.findFirst.mockResolvedValue({ id: 'prod-1' });
       const out = await service.confirmProductImport(
         {
@@ -411,6 +557,8 @@ describe('ProductsService — XLSX product import', () => {
               barcode: '310720160001',
               name: 'Produk A',
               categoryId: 'cat-1',
+              gradeId: 'grade-1',
+              grade: 'Original',
               sellingPrice: 150000,
               costPrice: 100000,
               stocks: fullStocks({ 'wh-0': 10 }),
@@ -426,7 +574,7 @@ describe('ProductsService — XLSX product import', () => {
       expect(prisma.productStock.upsert).not.toHaveBeenCalled();
     });
 
-    it("overwrites the existing product in overwrite mode", async () => {
+    it('overwrites the existing product in overwrite mode', async () => {
       prisma.product.findFirst.mockResolvedValue({ id: 'prod-1' });
       prisma.product.findUnique.mockImplementation(async ({ where }: any) =>
         where.id === 'prod-1'
@@ -443,6 +591,8 @@ describe('ProductsService — XLSX product import', () => {
               barcode: '310720160001',
               name: 'Produk A Baru',
               categoryId: 'cat-1',
+              gradeId: 'grade-1',
+              grade: 'Original',
               sellingPrice: 160000,
               costPrice: 110000,
               stocks: fullStocks(),

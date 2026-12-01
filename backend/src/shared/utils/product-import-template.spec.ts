@@ -1,13 +1,15 @@
 /**
- * Product XLSX template/parse unit specs (pure, no DB).
+ * Product XLSX template/parse unit specs (pure, no DB) — fixated contract.
  */
 const ExcelJS = require('exceljs');
 const {
   buildProductImportTemplate,
+  buildProductImportHeaders,
+  readProductImportHeaderInfo,
   parseProductImportBuffer,
   parseProductImportNumber,
+  PRODUCT_IMPORT_COLUMNS,
   PRODUCT_IMPORT_HEADERS,
-  PRODUCT_STOCK_LABELS,
 } = require('./product-import-template');
 
 async function toBuffer(headers: string[], rows: any[][]): Promise<Buffer> {
@@ -17,6 +19,17 @@ async function toBuffer(headers: string[], rows: any[][]): Promise<Buffer> {
   for (const r of rows) ws.addRow(r);
   return (await wb.xlsx.writeBuffer()) as Buffer;
 }
+
+const MASTERS = {
+  tiers: ['REGULAR', 'SILVER', 'GOLD', 'PLATINUM'],
+  branches: ['IGD Jember Pusat', 'IGD Jember Kalisat'],
+  warehouses: ['Gudang Pusat', 'Gudang Cabang Jember'],
+  categories: ['Sparepart', 'Accessories'],
+  grades: ['A', 'B'],
+  brands: ['Merek X'],
+  colors: ['Hitam'],
+  units: ['pcs', 'service'],
+};
 
 describe('parseProductImportNumber', () => {
   it.each([
@@ -34,28 +47,123 @@ describe('parseProductImportNumber', () => {
   });
 });
 
-describe('product template contract', () => {
-  it('has exactly 29 headers byte-identical to the user template order', async () => {
-    expect(PRODUCT_IMPORT_HEADERS).toHaveLength(29);
-    expect(PRODUCT_IMPORT_HEADERS.slice(0, 3)).toEqual(['Barcode', 'Item', 'Nama Tercetak']);
-    expect(PRODUCT_STOCK_LABELS).toHaveLength(10);
-    const buf = await buildProductImportTemplate();
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(buf as any);
-    const headers = (wb.getWorksheet('Data')!.getRow(1).values as any[]).slice(1);
-    expect(headers).toEqual(PRODUCT_IMPORT_HEADERS);
+describe('fixated template contract', () => {
+  it('keeps aliases unique across column defs (first match wins)', () => {
+    const seen = new Map<string, string>();
+    const dupes: string[] = [];
+    for (const def of PRODUCT_IMPORT_COLUMNS as Array<{ key: string; aliases: string[] }>) {
+      for (const a of def.aliases) {
+        if (seen.has(a)) dupes.push(`${a} (in ${seen.get(a)} + ${def.key})`);
+        else seen.set(a, def.key);
+      }
+    }
+    expect(dupes).toEqual([]);
+  });
+  it('builds dynamic headers: base 14 + tiers + branches + warehouses', () => {
+    const headers = buildProductImportHeaders(MASTERS);
+    expect(headers.slice(0, 14)).toEqual([
+      'Barcode',
+      'Item',
+      'Nama Tercetak',
+      'Satuan',
+      'Kategori',
+      'Grade',
+      'Merek',
+      'Ukuran',
+      'Warna',
+      'Harga Reguler',
+      'Jasa(Y/N)',
+      'SN(1)/Bahan(2)',
+      'Harga Modal',
+      'Supplier',
+    ]);
+    expect(headers).toContain('Harga REGULAR');
+    expect(headers).toContain('Harga PLATINUM');
+    expect(headers).toContain('Harga IGD Jember Pusat');
+    expect(headers).toContain('Stok Gudang Pusat');
+    expect(headers).not.toContain('Harga Member T1');
   });
 
-  it('template has Data (headers only) + Contoh (1 example row) sheets', async () => {
-    const buf = await buildProductImportTemplate();
+  it('template has Data + anchors + CATATAN, no Contoh sheet', async () => {
+    const buf = await buildProductImportTemplate(MASTERS);
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf as any);
-    expect(wb.worksheets.map((w: any) => w.name)).toEqual(['Data', 'Contoh']);
-    expect(wb.getWorksheet('Data')!.rowCount).toBe(1);
-    expect(wb.getWorksheet('Contoh')!.rowCount).toBe(2);
+    const names = wb.worksheets.map((w: any) => w.name);
+    expect(names).toContain('Data');
+    expect(names).toContain('_KATEGORI');
+    expect(names).toContain('_GRADE');
+    expect(names).toContain('_MEREK');
+    expect(names).toContain('_WARNA');
+    expect(names).toContain('_SATUAN');
+    expect(names).toContain('_OUTLET');
+    expect(names).toContain('_TIER');
+    expect(names).toContain('_GUDANG');
+    expect(names).toContain('CATATAN');
+    expect(names).toContain('__META');
+    expect(names).not.toContain('Contoh');
+    // Data: header + 2 example rows inside the same sheet
+    expect(wb.getWorksheet('Data')!.rowCount).toBe(3);
   });
 
-  it('parses a full-template row including per-warehouse stocks', async () => {
+  it('embeds a master snapshot readable via header info', async () => {
+    const buf = await buildProductImportTemplate(MASTERS);
+    const info = await readProductImportHeaderInfo(buf);
+    expect(info.headers).toEqual(buildProductImportHeaders(MASTERS));
+    expect(info.meta.version).toBe('2');
+    expect(JSON.parse(info.meta.tiers)).toEqual(MASTERS.tiers);
+    expect(JSON.parse(info.meta.warehouses)).toEqual(MASTERS.warehouses);
+  });
+
+  it('marks mandatory red + auto-create yellow, normal columns white/black', async () => {
+    const buf = await buildProductImportTemplate(MASTERS);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf as any);
+    const row = wb.getWorksheet('Data')!.getRow(1);
+    const fillOf = (label: string) => {
+      let found = '';
+      row.eachCell((c: any, col: number) => {
+        if ((row.values as any[])[col] === label) found = c.fill?.fgColor?.argb || '';
+      });
+      return found;
+    };
+    expect(fillOf('Item')).toBe('FFFF0000');
+    expect(fillOf('Satuan')).toBe('FFFF0000');
+    expect(fillOf('Kategori')).toBe('FFFF0000');
+    expect(fillOf('Grade')).toBe('FFFF0000');
+    expect(fillOf('Harga Reguler')).toBe('FFFF0000');
+    expect(fillOf('Harga Modal')).toBe('FFFF0000');
+    expect(fillOf('Merek')).toBe('FFFFFF00');
+    expect(fillOf('Warna')).toBe('FFFFFF00');
+    expect(fillOf('Barcode')).toBe('FFFFFFFF');
+    const fontOf = (label: string) => {
+      let found = '';
+      row.eachCell((c: any, col: number) => {
+        if ((row.values as any[])[col] === label) found = c.font?.color?.argb || '';
+      });
+      return found;
+    };
+    expect(fontOf('Item')).toBe('FFFFFFFF'); // white text on red
+    expect(fontOf('Barcode')).toBe('FF000000'); // black text on white
+  });
+
+  it('parses dynamic Harga {TIER} + Stok {Warehouse} columns', async () => {
+    const headers = buildProductImportHeaders(MASTERS);
+    const row = Array(headers.length).fill('');
+    row[0] = 'B-001';
+    row[1] = 'Produk A';
+    row[9] = 150000;
+    row[13] = 100000;
+    row[headers.indexOf('Harga REGULAR')] = 5;
+    row[headers.indexOf('Stok Gudang Pusat')] = 10;
+    const buf = await toBuffer(headers, [row]);
+    const rows = await parseProductImportBuffer(buf);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ barcode: 'B-001', name: 'Produk A' });
+    expect(rows[0].regularRaw).toBe('5');
+    expect(rows[0].stocksRaw['Stok Gudang Pusat']).toBe(10);
+  });
+
+  it('still parses the legacy 29-col layout via aliases + static stock labels', async () => {
     const row = Array(PRODUCT_IMPORT_HEADERS.length).fill('');
     row[0] = 'B-001';
     row[1] = 'Produk A';
@@ -91,8 +199,24 @@ describe('product template contract', () => {
     );
   });
 
+  it('hard-stops on unrecognized headers, naming them', async () => {
+    await expect(
+      toBuffer(['Barcode', 'Item', 'Kolom Ngawur'], [['B-1', 'Produk X', 'zzz']]).then((b) =>
+        parseProductImportBuffer(b),
+      ),
+    ).rejects.toThrow(/Header tidak dikenal: Kolom Ngawur/);
+  });
+
+  it('hard-stops on duplicate headers', async () => {
+    await expect(
+      toBuffer(['Barcode', 'Item', 'Item'], [['B-1', 'Produk X', 'Produk Y']]).then((b) =>
+        parseProductImportBuffer(b),
+      ),
+    ).rejects.toThrow(/Duplikat/);
+  });
+
   it('throws on empty data and caps at 5000 rows', async () => {
-    await expect(toBuffer(PRODUCT_IMPORT_HEADERS, []).then((b) => parseProductImportBuffer(b))).rejects.toThrow(
+    await expect(toBuffer(buildProductImportHeaders(MASTERS), []).then((b) => parseProductImportBuffer(b))).rejects.toThrow(
       /Tidak ada baris/,
     );
     const many = Array.from({ length: 5001 }, (_, i) => ['', `Produk ${i}`]);
@@ -105,29 +229,5 @@ describe('product template contract', () => {
     const buf = await toBuffer(['Barcode', 'Item'], [['B-1', 'A'], [], ['B-2', 'B']]);
     const rows = await parseProductImportBuffer(buf);
     expect(rows.map((r: any) => r.barcode)).toEqual(['B-1', 'B-2']);
-  });
-
-  it('preserves empty stock cells for required-numeric validation', async () => {
-    const row = Array(PRODUCT_IMPORT_HEADERS.length).fill('');
-    row[0] = 'B-1';
-    row[1] = 'Produk A';
-    row[9] = 100;
-    row[13] = 50;
-    // stock cells left empty -> raw '' (service flags required-numeric error)
-    const buf = await toBuffer(PRODUCT_IMPORT_HEADERS, [row]);
-    const rows = await parseProductImportBuffer(buf);
-    expect(rows[0].stocksRaw[PRODUCT_IMPORT_HEADERS[19]]).toBe('');
-  });
-
-  it('keeps non-numeric stock raw values untouched', async () => {
-    const row = Array(PRODUCT_IMPORT_HEADERS.length).fill('');
-    row[0] = 'B-1';
-    row[1] = 'Produk A';
-    row[9] = 100;
-    row[13] = 50;
-    row[19] = 'abc';
-    const buf = await toBuffer(PRODUCT_IMPORT_HEADERS, [row]);
-    const rows = await parseProductImportBuffer(buf);
-    expect(rows[0].stocksRaw[PRODUCT_IMPORT_HEADERS[19]]).toBe('abc');
   });
 });

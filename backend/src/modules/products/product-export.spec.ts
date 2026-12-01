@@ -26,16 +26,18 @@ jest.mock('@prisma/client', () => {
 
 const ExcelJS = require('exceljs');
 const {
-  PRODUCT_IMPORT_HEADERS,
-  PRODUCT_STOCK_LABELS,
+  buildProductImportHeaders,
 } = require('../../shared/utils/product-import-template');
 
 describe('ProductsService — XLSX product export (round-trip)', () => {
   let service: ProductsService;
   let prisma: any;
 
-  const LABEL0 = PRODUCT_STOCK_LABELS[0];
-  const LABEL1 = PRODUCT_STOCK_LABELS[1];
+  const MASTERS = {
+    tiers: ['REGULAR', 'SILVER', 'GOLD', 'PLATINUM'],
+    branches: ['Cabang A'],
+    warehouses: ['Gudang Pusat', 'Gudang Cabang'],
+  };
 
   const productRow = {
     id: 'prod-1',
@@ -57,29 +59,41 @@ describe('ProductsService — XLSX product export (round-trip)', () => {
       platinum: { discount: 5 },
       gold: { discount: 3 },
       silver: { discount: 2 },
-      user: { discount: 0 },
+      regular: { discount: 1 },
     },
     productStocks: [{ warehouseId: 'wh-0', quantityAvailable: 10 }],
   };
 
-  const warehouses = [{ id: 'wh-0', name: LABEL0 }, { id: 'wh-1', name: LABEL1 }];
+  const warehouses = [
+    { id: 'wh-0', name: 'Gudang Pusat' },
+    { id: 'wh-1', name: 'Gudang Cabang' },
+  ];
 
   beforeEach(async () => {
     prisma = {
       product: { findUnique: jest.fn(), findFirst: jest.fn(), create: jest.fn(), update: jest.fn(), findMany: jest.fn() },
       category: { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn() },
+      productGrade: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn() },
       brand: { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn() },
       unit: { findMany: jest.fn() },
       size: { findMany: jest.fn() },
-      color: { findMany: jest.fn() },
+      color: { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn() },
       warehouse: { findMany: jest.fn() },
       customer: { findMany: jest.fn() },
+      customerTier: { findMany: jest.fn() },
+      branch: { findMany: jest.fn() },
       productStock: { upsert: jest.fn() },
     };
     prisma.product.findMany.mockResolvedValue([productRow]);
     prisma.warehouse.findMany.mockResolvedValue(warehouses);
+    prisma.customerTier.findMany.mockResolvedValue(
+      MASTERS.tiers.map((t) => ({ code: t, name: t })),
+    );
+    prisma.branch.findMany.mockResolvedValue(
+      MASTERS.branches.map((b) => ({ name: b })),
+    );
     // Lookups for the round-trip preview against the same DB state.
-    prisma.category.findMany.mockResolvedValue([{ id: 'cat-1', name: 'Spare Part', code: 'CAT-SP' }]);
+    prisma.category.findMany.mockResolvedValue([{ id: 'cat-1', name: 'Sparepart', code: 'CAT-SP' }]);
     prisma.brand.findMany.mockResolvedValue([{ id: 'brand-1', name: 'Merek X', code: 'BRAND-X' }]);
     prisma.unit.findMany.mockResolvedValue([{ id: 'unit-1', name: 'Pcs' }]);
     prisma.size.findMany.mockResolvedValue([{ id: 'size-1', name: 'M' }]);
@@ -93,21 +107,22 @@ describe('ProductsService — XLSX product export (round-trip)', () => {
     service = module.get<ProductsService>(ProductsService);
   });
 
-  it('emits headers byte-identical to the template in exact order', async () => {
+  it('emits headers matching the dynamic template in exact order', async () => {
     const buf = await service.exportProductsToXlsx();
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf as any);
     const headers = (wb.getWorksheet('Data')!.getRow(1).values as any[]).slice(1);
-    expect(headers).toEqual(PRODUCT_IMPORT_HEADERS);
+    expect(headers).toEqual(buildProductImportHeaders(MASTERS));
     expect(wb.getWorksheet('Data')!.rowCount).toBe(2); // header + 1 product
   });
 
-  it('maps one product with stocks (0 when warehouse exists but has no row, blank when no warehouse)', async () => {
+  it('maps one product with stocks (0 when warehouse exists but has no row)', async () => {
     const buf = await service.exportProductsToXlsx();
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf as any);
     const values = (wb.getWorksheet('Data')!.getRow(2).values as any[]).slice(1);
-    const byHeader = new Map(PRODUCT_IMPORT_HEADERS.map((h: string, i: number) => [h, values[i]]));
+    const headers = (wb.getWorksheet('Data')!.getRow(1).values as any[]).slice(1);
+    const byHeader = new Map(headers.map((h: string, i: number) => [h, values[i]]));
     expect(byHeader.get('Barcode')).toBe('B-001');
     expect(byHeader.get('Item')).toBe('Produk A');
     expect(byHeader.get('Nama Tercetak')).toBe('Produk A Cetak');
@@ -118,22 +133,28 @@ describe('ProductsService — XLSX product export (round-trip)', () => {
     expect(byHeader.get('Ukuran')).toBe('M');
     expect(byHeader.get('Warna')).toBe('Hitam');
     expect(byHeader.get('Harga Reguler')).toBe(150000);
-    expect(byHeader.get('Harga Member T1')).toBe('');
     expect(byHeader.get('Jasa(Y/N)')).toBe('N');
     expect(byHeader.get('SN(1)/Bahan(2)')).toBe('2');
     expect(byHeader.get('Harga Modal')).toBe(100000);
     expect(byHeader.get('Supplier')).toBe('Supplier Y');
-    expect(byHeader.get('Platinum')).toBe(5);
-    expect(byHeader.get('Gold')).toBe(3);
-    expect(byHeader.get('Silver')).toBe(2);
-    expect(byHeader.get('User')).toBe(0);
-    expect(byHeader.get(LABEL0)).toBe(10); // warehouse exists + stock row
-    expect(byHeader.get(LABEL1)).toBe(0); // warehouse exists, no stock row
-    // Labels with no warehouse match export blank (skipped on re-import).
-    expect(byHeader.get(PRODUCT_STOCK_LABELS[2])).toBe('');
+    expect(byHeader.get('Harga PLATINUM')).toBe(5);
+    expect(byHeader.get('Harga GOLD')).toBe(3);
+    expect(byHeader.get('Harga SILVER')).toBe(2);
+    expect(byHeader.get('Harga REGULAR')).toBe(1);
+    expect(byHeader.get('Stok Gudang Pusat')).toBe(10); // warehouse exists + stock row
+    expect(byHeader.get('Stok Gudang Cabang')).toBe(0); // warehouse exists, no stock row
   });
 
   it('round-trips: export → parse → preview yields 0 errors against the same DB', async () => {
+    // Preview resolves kategori/grade against live masters — the exported
+    // product uses 'Spare Part'/'Original', so mirror those in the mocks.
+    prisma.category.findMany.mockResolvedValue([{ id: 'cat-1', name: 'Spare Part', code: 'CAT-SP' }]);
+    prisma.productGrade.findMany.mockResolvedValue([
+      { id: 'grade-1', name: 'Original', isActive: true },
+    ]);
+    prisma.productGrade.findFirst.mockResolvedValue({
+      id: 'grade-1', name: 'Original', isActive: true,
+    });
     const buf = await service.exportProductsToXlsx();
     const out = await service.previewProductImport(buf);
     expect(out.errorCount).toBe(0);
