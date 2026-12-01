@@ -2155,11 +2155,31 @@ export class ProductsService {
   }
 
   /**
-   * Build the product XLSX import template (29 user columns, headers only).
+   * Build the product XLSX import template (fixated: single Data sheet +
+   * live anchor sheets, headers generated from current masters).
    */
   async buildProductImportTemplate(): Promise<Buffer> {
     const { buildProductImportTemplate } = require('../../shared/utils/product-import-template');
-    return buildProductImportTemplate();
+    const [tiers, branches, warehouses, categories, grades, brands, colors, units] = await Promise.all([
+      this.prisma.customerTier.findMany({ where: { isActive: true }, orderBy: { level: 'asc' } }).catch(() => []),
+      this.prisma.branch.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
+      this.prisma.warehouse.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
+      this.prisma.category.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
+      this.prisma.categoryGrade.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
+      this.prisma.brand.findMany({ orderBy: { name: 'asc' } }).catch(() => []),
+      this.prisma.color.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
+      this.prisma.unit.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
+    ]);
+    return buildProductImportTemplate({
+      tiers: (tiers as any[]).map((t) => t.code),
+      branches: (branches as any[]).map((b) => b.name),
+      warehouses: (warehouses as any[]).map((w) => w.name),
+      categories: (categories as any[]).map((c) => c.name),
+      grades: (grades as any[]).map((g) => g.name),
+      brands: (brands as any[]).map((b) => b.name),
+      colors: (colors as any[]).map((c) => c.name),
+      units: (units as any[]).map((u) => u.name),
+    });
   }
 
   /**
@@ -2173,9 +2193,8 @@ export class ProductsService {
   async exportProductsToXlsx(): Promise<Buffer> {
     const {
       buildProductExportWorkbook,
-      PRODUCT_STOCK_LABELS,
     } = require('../../shared/utils/product-import-template');
-    const [products, warehouses] = await Promise.all([
+    const [products, warehouses, tiers, branches] = await Promise.all([
       this.prisma.product.findMany({
         where: { deletedAt: null, isActive: true },
         include: {
@@ -2187,13 +2206,23 @@ export class ProductsService {
         categoryGrade: { select: { id: true, code: true, name: true } },
           supplier: { select: { id: true, name: true } },
           productStocks: {
-            include: { warehouse: { select: { id: true, name: true } } },
+            include: {
+              warehouse: { select: { id: true, name: true } },
+              branch: { select: { id: true, name: true } },
+            },
           },
         },
         orderBy: { name: 'asc' },
       }),
       this.prisma.warehouse.findMany(),
+      this.prisma.customerTier.findMany({ where: { isActive: true }, orderBy: { level: 'asc' } }).catch(() => []),
+      this.prisma.branch.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
     ]);
+    const masters = {
+      tiers: (tiers as any[]).map((t) => t.code),
+      branches: (branches as any[]).map((b) => b.name),
+      warehouses: (warehouses as any[]).map((w) => w.name),
+    };
     const warehouseByName = new Map(
       (warehouses as any[]).map((w) => [String(w.name).toLowerCase(), w]),
     );
@@ -2205,39 +2234,39 @@ export class ProductsService {
     };
     const rows = (products as any[]).map((p) => {
       const mp = (p.memberPricing as any) || {};
-      const disc = (tier: string) => mp?.[tier]?.discount ?? '';
       const stockByWarehouseId = new Map(
         (p.productStocks || []).map((s: any) => [s.warehouseId, num(s.quantityAvailable)]),
       );
-      const stockCols = (PRODUCT_STOCK_LABELS as string[]).map((label: string) => {
-        const wh = warehouseByName.get(label.toLowerCase());
-        if (!wh) return '';
-        return stockByWarehouseId.get(wh.id) ?? 0;
-      });
-      return [
-        p.barcode ?? '',
-        p.name ?? '',
-        p.printedName || p.name || '',
-        p.unit?.name || '',
-        p.category?.name || '',
-        p.grade || '',
-        p.brand?.name || '',
-        p.size?.name || '',
-        p.color?.name || '',
-        num(p.sellingPrice),
-        '',
-        p.isService ? 'Y' : 'N',
-        p.trackSerial ? '1' : '2',
-        num(p.costPrice),
-        p.supplier?.name || '',
-        disc('platinum'),
-        disc('gold'),
-        disc('silver'),
-        disc('user'),
-        ...stockCols,
-      ];
+      const branchPriceByBranch = new Map(
+        (p.productStocks || [])
+          .filter((s: any) => s.branch?.name && s.branchPrice !== null && s.branchPrice !== undefined)
+          .map((s: any) => [String(s.branch.name).toLowerCase(), num(s.branchPrice)]),
+      );
+      const rec: Record<string, any> = {
+        Barcode: p.barcode ?? '',
+        Item: p.name ?? '',
+        'Nama Tercetak': p.printedName || p.name || '',
+        Satuan: p.unit?.name || '',
+        Kategori: p.category?.name || '',
+        Grade: p.grade || '',
+        Merek: p.brand?.name || '',
+        Ukuran: p.size?.name || '',
+        Warna: p.color?.name || '',
+        'Harga Reguler': num(p.sellingPrice),
+        'Jasa(Y/N)': p.isService ? 'Y' : 'N',
+        'SN(1)/Bahan(2)': p.trackSerial ? '1' : '2',
+        'Harga Modal': num(p.costPrice),
+        Supplier: p.supplier?.name || '',
+      };
+      for (const t of masters.tiers) rec[`Harga ${t}`] = mp?.[String(t).toLowerCase()]?.discount ?? '';
+      for (const b of masters.branches) rec[`Harga ${b}`] = branchPriceByBranch.get(String(b).toLowerCase()) ?? '';
+      for (const w of masters.warehouses) {
+        const wh = warehouseByName.get(String(w).toLowerCase());
+        rec[`Stok ${w}`] = wh ? (stockByWarehouseId.get((wh as any).id) ?? 0) : '';
+      }
+      return rec;
     });
-    return buildProductExportWorkbook(rows);
+    return buildProductExportWorkbook(rows, masters);
   }
 
   /**
@@ -2257,8 +2286,9 @@ export class ProductsService {
     } = require('../../shared/utils/product-import-template');
     const rawRows = await parseProductImportBuffer(buffer);
 
-    const [categories, brands, units, sizes, colors, warehouses, suppliers] = await Promise.all([
+    const [categories, categoryGrades, brands, units, sizes, colors, warehouses, suppliers] = await Promise.all([
       this.prisma.category.findMany(),
+      this.prisma.categoryGrade.findMany({ where: { isActive: true } }).catch(() => []),
       this.prisma.brand.findMany(),
       this.prisma.unit.findMany({ where: { isActive: true } }),
       this.prisma.size.findMany({ where: { isActive: true } }),
@@ -2286,19 +2316,40 @@ export class ProductsService {
       const costPrice = parseProductImportNumber(raw.costPriceRaw);
       if (costPrice === null || costPrice <= 0) errors.push('Harga Modal wajib diisi dan harus lebih dari 0');
 
-      // Category — resolve or auto-create at confirm
+      // Category — anchor only (R8): must exist, never auto-create
       let categoryId: string | null = null;
       let categoryName: string | undefined;
-      let willCreateCategory = false;
+      const willCreateCategory = false;
       if (raw.category) {
         const found = categoryMap.get(raw.category.toLowerCase());
         if (found) categoryId = found.id;
         else {
           categoryName = raw.category.trim();
-          willCreateCategory = true;
+          errors.push(`Kategori '${categoryName}' tidak dikenal — pilih dari master (tidak auto-create)`);
         }
       } else {
         errors.push('Kategori wajib diisi');
+      }
+
+      // Grade — anchor only (R8): must exist in CategoryGrade, never auto-create.
+      // Scoped to the row's category when the category is known, else any category.
+      let gradeId: string | null = null;
+      let gradeName: string | undefined;
+      if (raw.grade) {
+        const g = String(raw.grade).trim();
+        const pool = categoryId
+          ? (categoryGrades as any[]).filter((x) => x.categoryId === categoryId)
+          : (categoryGrades as any[]);
+        const found = pool.find((x) => String(x.name).toLowerCase() === g.toLowerCase());
+        if (found) {
+          gradeId = found.id;
+          gradeName = found.name;
+        } else {
+          gradeName = g;
+          errors.push(`Grade '${g}' tidak dikenal — pilih dari master (tidak auto-create)`);
+        }
+      } else {
+        errors.push('Grade wajib diisi');
       }
 
       // Brand — resolve or auto-create at confirm (optional)
@@ -2314,7 +2365,7 @@ export class ProductsService {
         }
       }
 
-      // Unit / size / color — error if not found
+      // Unit (mandatory red) / size — error if not found. Color auto-creates (R8).
       let unitId: string | undefined;
       let unitName: string | undefined;
       if (raw.unit) {
@@ -2323,6 +2374,8 @@ export class ProductsService {
           unitId = found.id;
           unitName = found.name;
         } else errors.push(`Satuan '${raw.unit}' tidak ditemukan`);
+      } else {
+        errors.push('Satuan wajib diisi');
       }
       let sizeId: string | undefined;
       let sizeName: string | undefined;
@@ -2333,14 +2386,19 @@ export class ProductsService {
           sizeName = found.name;
         } else errors.push(`Ukuran '${raw.size}' tidak ditemukan`);
       }
+      // Color — resolve or auto-create at confirm (R8, green header)
       let colorId: string | undefined;
       let colorName: string | undefined;
+      let willCreateColor = false;
       if (raw.color) {
         const found = colorMap.get(raw.color.toLowerCase());
         if (found) {
           colorId = found.id;
           colorName = found.name;
-        } else errors.push(`Warna '${raw.color}' tidak ditemukan`);
+        } else {
+          colorName = raw.color.trim();
+          willCreateColor = true;
+        }
       }
 
       // Supplier — optional, null when not found (no error)
@@ -2354,14 +2412,20 @@ export class ProductsService {
         }
       }
 
-      // Member-pricing discounts (numeric or empty)
+      // Member-pricing discounts (numeric or empty). Legacy raws plus
+      // dynamic `Harga {TIER}` cells (tierPricesRaw) for live tier codes.
       const memberPricing: Record<string, { discount: number }> = {};
-      for (const [rawKey, tier] of [
+      const tierEntries: Array<[any, string]> = [
         [raw.platinumRaw, 'platinum'],
         [raw.goldRaw, 'gold'],
         [raw.silverRaw, 'silver'],
         [raw.userRaw, 'user'],
-      ] as const) {
+        [raw.regularRaw, 'regular'],
+      ];
+      for (const [k, v] of Object.entries(raw.tierPricesRaw ?? {})) {
+        if (!tierEntries.some(([, t]) => t === k)) tierEntries.push([v, k]);
+      }
+      for (const [rawKey, tier] of tierEntries) {
         const n = parseProductImportNumber(rawKey);
         if (n !== null) memberPricing[tier] = { discount: n };
         else if (rawKey !== '' && rawKey !== null && rawKey !== undefined) {
@@ -2372,11 +2436,46 @@ export class ProductsService {
       // Per-warehouse opening stocks — stock columns whose label has no DB
       // warehouse match are SKIPPED (no error, no stock entry); required
       // numeric >= 0 applies only to labels with a DB warehouse match.
+      // Both legacy static labels and dynamic `Stok {Warehouse}` headers
+      // from the fixated template are accepted here.
       const stocks: Array<{ warehouseId: string; warehouseName: string; quantity: number }> = [];
+      const seenStockLabels = new Set<string>();
       for (const label of PRODUCT_STOCK_LABELS as string[]) {
         const wh = warehouseMap.get(label.toLowerCase());
-        if (!wh) continue;
+        if (!wh || seenStockLabels.has(label)) continue;
+        seenStockLabels.add(label);
         const qtyRaw = raw.stocksRaw[label];
+        if (qtyRaw === '' || qtyRaw === null || qtyRaw === undefined) {
+          errors.push(`Stok '${label}' wajib diisi angka >= 0`);
+          continue;
+        }
+        const qty = parseProductImportNumber(qtyRaw);
+        if (qty === null || qty < 0) {
+          errors.push(`Stok '${label}' wajib diisi angka >= 0`);
+          continue;
+        }
+        stocks.push({ warehouseId: wh.id, warehouseName: wh.name, quantity: qty });
+      }
+      for (const [label, qtyRaw] of Object.entries(raw.stocksRaw ?? {})) {
+        if (seenStockLabels.has(label)) continue;
+        const wh = warehouseMap.get(String(label).toLowerCase());
+        if (!wh) {
+          // Also match dynamic `Stok {Warehouse}` headers by warehouse name.
+          const m = /^stok\s+(.+)$/i.exec(String(label));
+          const byWhName = m ? warehouseMap.get(m[1].toLowerCase()) : undefined;
+          if (!byWhName) continue;
+          if (qtyRaw === '' || qtyRaw === null || qtyRaw === undefined) {
+            errors.push(`Stok '${label}' wajib diisi angka >= 0`);
+            continue;
+          }
+          const qty = parseProductImportNumber(qtyRaw);
+          if (qty === null || qty < 0) {
+            errors.push(`Stok '${label}' wajib diisi angka >= 0`);
+            continue;
+          }
+          stocks.push({ warehouseId: (byWhName as any).id, warehouseName: (byWhName as any).name, quantity: qty });
+          continue;
+        }
         if (qtyRaw === '' || qtyRaw === null || qtyRaw === undefined) {
           errors.push(`Stok '${label}' wajib diisi angka >= 0`);
           continue;
@@ -2421,7 +2520,9 @@ export class ProductsService {
         sizeName,
         colorId,
         colorName,
-        grade: raw.grade?.trim() || undefined,
+        willCreateColor,
+        gradeId,
+        grade: (gradeName ?? raw.grade?.trim()) || undefined,
         sellingPrice: sellingPrice ?? undefined,
         costPrice: costPrice ?? undefined,
         isService: String(raw.isServiceRaw ?? '').trim().toUpperCase() === 'Y',
@@ -2514,7 +2615,8 @@ export class ProductsService {
           }
         }
 
-        // Resolve category (id wins; else find-or-auto-create by name)
+        // Resolve category (anchor only, R8): id wins; else find by name,
+        // unknown names FAIL — never auto-create categories from imports.
         let categoryId: string | undefined = row.categoryId || undefined;
         const categoryName = row.categoryName?.trim();
         if (!categoryId && categoryName) {
@@ -2522,11 +2624,7 @@ export class ProductsService {
             where: { name: { equals: categoryName, mode: 'insensitive' } },
           });
           if (existing) categoryId = existing.id;
-          else {
-            const code = await this.generateCategoryCode(categoryName);
-            const created = await this.prisma.category.create({ data: { name: categoryName, code } });
-            categoryId = created.id;
-          }
+          else throw new BadRequestException(`Kategori '${categoryName}' tidak dikenal — pilih dari master (tidak auto-create)`);
         }
         if (!categoryId) throw new BadRequestException('Kategori wajib diisi');
 
@@ -2545,16 +2643,45 @@ export class ProductsService {
           }
         }
 
-        // IGDERP-317: resolve grade text against the category's grades
-        // (match case-insensitive, auto-create when missing). The legacy
-        // grade text is still written for transition compatibility.
-        let gradeId: string | undefined;
+        // Resolve color (optional; same find-or-create, R8 auto-create)
+        let colorId: string | undefined = row.colorId || undefined;
+        const colorName = row.colorName?.trim();
+        if (!colorId && colorName) {
+          const existing = await this.prisma.color.findFirst({
+            where: { name: { equals: colorName, mode: 'insensitive' } },
+          });
+          if (existing) colorId = existing.id;
+          else {
+            const code = await this.generateColorCode(colorName);
+            const created = await this.prisma.color.create({ data: { name: colorName, code } });
+            colorId = created.id;
+          }
+        }
+
+        // IGDERP-317 + R8: resolve grade text against the category's grades
+        // (match case-insensitive). Unknown grades FAIL — never auto-create
+        // from imports; the anchor sheet is the contract. Row gradeId wins.
+        let gradeId: string | undefined = row.gradeId || undefined;
         let gradeText: string | undefined = row.grade?.trim() || undefined;
-        if (gradeText) {
-          const grade = await this.findOrCreateGrade(categoryId, gradeText);
+        if (!gradeId && gradeText) {
+          const grade = await this.prisma.categoryGrade.findFirst({
+            where: {
+              categoryId,
+              name: { equals: gradeText, mode: 'insensitive' },
+              isActive: true,
+            },
+          });
+          if (!grade) throw new BadRequestException(`Grade '${gradeText}' tidak dikenal untuk kategori ini — pilih dari master (tidak auto-create)`);
           gradeId = grade.id;
           gradeText = grade.name;
+        } else if (gradeId) {
+          const grade = await this.prisma.categoryGrade.findUnique({ where: { id: gradeId } });
+          if (!grade || grade.categoryId !== categoryId || !grade.isActive) {
+            throw new BadRequestException('Grade tidak valid untuk kategori ini');
+          }
+          gradeText = grade.name;
         }
+        if (!gradeText) throw new BadRequestException('Grade wajib diisi');
 
         const productData: any = {
           name: row.name,
@@ -2565,7 +2692,7 @@ export class ProductsService {
           supplierId: row.supplierId || undefined,
           unitId: row.unitId || undefined,
           sizeId: row.sizeId || undefined,
-          colorId: row.colorId || undefined,
+          colorId: colorId || row.colorId || undefined,
           grade: gradeText || undefined,
           gradeId: gradeId || undefined,
           costPrice: row.costPrice,
@@ -2665,6 +2792,21 @@ export class ProductsService {
       attempts++;
     }
     throw new BadRequestException('Failed to generate unique brand code');
+  }
+
+  /**
+   * Generate a unique color code (flat 10-char [A-Z0-9], like brands).
+   */
+  private async generateColorCode(colorName: string): Promise<string> {
+    void colorName;
+    let attempts = 0;
+    while (attempts < 10) {
+      const code = generateMasterCode();
+      const existing = await this.prisma.color.findUnique({ where: { code } });
+      if (!existing) return code;
+      attempts++;
+    }
+    throw new BadRequestException('Failed to generate unique color code');
   }
 
   /**

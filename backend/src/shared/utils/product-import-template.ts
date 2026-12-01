@@ -1,10 +1,19 @@
 /**
- * Product XLSX import template contract (user template, 29 columns).
+ * Product XLSX import template contract — FIXATED (IGDERP-327/328).
  *
- * ONE template for the product master import: header-only `Data` sheet for
- * upload + `Contoh` sheet with a single example row. Headers are matched
- * case-insensitively against alias lists (lowercase, strip parentheticals,
- * spaces/underscores/stars), so minor client header variations still parse.
+ * ONE `Data` sheet (single flat header row + example rows inside it) plus
+ * live anchor sheets (`_KATEGORI`, `_GRADE`, `_MEREK`, `_WARNA`, `_SATUAN`,
+ * `_OUTLET`, `_TIER`, `_GUDANG`) and a `CATATAN` rules sheet. No `Contoh`
+ * sheet — its old ErZap 29-col layout confused importers (Data vs Contoh
+ * had different structures). Headers are matched case-insensitively against
+ * alias lists (lowercase, strip parentheticals, spaces/underscores/stars),
+ * so minor client header variations still parse.
+ *
+ * Locked rules (R8, 30 Nov):
+ * - KATEGORI + GRADE never auto-create — must match anchor sheets.
+ * - WARNA + MEREK auto-create yes, reported in preview (`willCreate*`).
+ * - Tier/outlet/supplier must pre-exist.
+ * - Red mandatory: ITEM, SATUAN, KATEGORI, GRADE, HARGA REGULER, HARGA MODAL.
  */
 const ExcelJS = require('exceljs');
 
@@ -15,6 +24,83 @@ export interface ProductImportColumnDef {
   required: boolean;
 }
 
+/**
+ * Live masters driving the dynamic template. All lists are display names
+ * in template order. Empty lists fall back to built-in defaults so the
+ * template is never unusable on a fresh DB.
+ */
+export interface ProductImportMasters {
+  tiers?: string[];
+  branches?: string[];
+  warehouses?: string[];
+  categories?: string[];
+  grades?: string[];
+  brands?: string[];
+  colors?: string[];
+  units?: string[];
+}
+
+const DEFAULT_MASTERS: Required<ProductImportMasters> = {
+  tiers: ['REGULAR', 'SILVER', 'GOLD', 'PLATINUM'],
+  branches: ['IGD Jember Pusat', 'IGD Jember Kalisat', 'IGD Jember iSaid'],
+  warehouses: ['Gudang Pusat', 'Gudang Cabang Jember'],
+  categories: ['Elektronik', 'Handphone', 'Laptop', 'Sparepart', 'Accessories'],
+  grades: ['99', 'A', 'B', 'C'],
+  brands: [],
+  colors: [],
+  units: ['pcs', 'service'],
+};
+
+const withDefaults = (m?: ProductImportMasters): Required<ProductImportMasters> => ({
+  tiers: m?.tiers?.length ? m.tiers : DEFAULT_MASTERS.tiers,
+  branches: m?.branches?.length ? m.branches : DEFAULT_MASTERS.branches,
+  warehouses: m?.warehouses?.length ? m.warehouses : DEFAULT_MASTERS.warehouses,
+  categories: m?.categories?.length ? m.categories : DEFAULT_MASTERS.categories,
+  grades: m?.grades?.length ? m.grades : DEFAULT_MASTERS.grades,
+  brands: m?.brands ?? [],
+  colors: m?.colors ?? [],
+  units: m?.units?.length ? m.units : DEFAULT_MASTERS.units,
+});
+
+/** Base columns: Barcode, Item*, Nama Tercetak, Satuan*, Kategori*, Grade*,
+ * Merek, Ukuran, Warna, Harga Reguler*, Jasa(Y/N), SN(1)/Bahan(2),
+ * Harga Modal*, Supplier. HARGA MEMBER T1 and HARGA PACK are dropped. */
+const BASE_LABELS = [
+  'Barcode',
+  'Item',
+  'Nama Tercetak',
+  'Satuan',
+  'Kategori',
+  'Grade',
+  'Merek',
+  'Ukuran',
+  'Warna',
+  'Harga Reguler',
+  'Jasa(Y/N)',
+  'SN(1)/Bahan(2)',
+  'Harga Modal',
+  'Supplier',
+];
+
+/**
+ * Build the dynamic Data header row from live masters:
+ * base 14 + `Harga {TIER}` per tier + `Harga {Branch}` per branch
+ * + `Stok {Warehouse}` per warehouse.
+ */
+export function buildProductImportHeaders(masters?: ProductImportMasters): string[] {
+  const m = withDefaults(masters);
+  return [
+    ...BASE_LABELS,
+    ...m.tiers.map((t) => `Harga ${t}`),
+    ...m.branches.map((b) => `Harga ${b}`),
+    ...m.warehouses.map((w) => `Stok ${w}`),
+  ];
+}
+
+/**
+ * Legacy static headers (old 29-col ErZap layout). Kept for parser
+ * back-compat only — the builder no longer emits them.
+ */
 export const PRODUCT_IMPORT_HEADERS: string[] = [
   'Barcode',
   'Item',
@@ -54,9 +140,9 @@ export const PRODUCT_IMPORT_COLUMNS: ProductImportColumnDef[] = [
   { key: 'barcode', label: 'Barcode', aliases: ['barcode', 'barkod', 'ean', 'upc'], required: false },
   { key: 'name', label: 'Item', aliases: ['item', 'namaproduk', 'nama_produk', 'name', 'product', 'productname', 'namabarang', 'namaitem'], required: true },
   { key: 'printedName', label: 'Nama Tercetak', aliases: ['namatercetak', 'printedname', 'namacetak'], required: false },
-  { key: 'unit', label: 'Satuan', aliases: ['satuan', 'unit'], required: false },
-  { key: 'category', label: 'Kategori', aliases: ['kategori', 'category'], required: false },
-  { key: 'grade', label: 'Grade', aliases: ['grade'], required: false },
+  { key: 'unit', label: 'Satuan', aliases: ['satuan', 'unit'], required: true },
+  { key: 'category', label: 'Kategori', aliases: ['kategori', 'category'], required: true },
+  { key: 'grade', label: 'Grade', aliases: ['grade'], required: true },
   { key: 'brand', label: 'Merek', aliases: ['merek', 'brand', 'merk'], required: false },
   { key: 'size', label: 'Ukuran', aliases: ['ukuran', 'size'], required: false },
   { key: 'color', label: 'Warna', aliases: ['warna', 'color', 'colour'], required: false },
@@ -66,10 +152,11 @@ export const PRODUCT_IMPORT_COLUMNS: ProductImportColumnDef[] = [
   { key: 'trackSerial', label: 'SN(1)/Bahan(2)', aliases: ['sn', 'sn/bahan', 'snbahan', 'trackserial'], required: false },
   { key: 'costPrice', label: 'Harga Modal', aliases: ['hargamodal', 'costprice', 'hargabeli'], required: true },
   { key: 'supplier', label: 'Supplier', aliases: ['supplier', 'pemasok'], required: false },
-  { key: 'platinum', label: 'Platinum', aliases: ['platinum'], required: false },
-  { key: 'gold', label: 'Gold', aliases: ['gold'], required: false },
-  { key: 'silver', label: 'Silver', aliases: ['silver'], required: false },
-  { key: 'user', label: 'User', aliases: ['user'], required: false },
+  { key: 'platinum', label: 'Platinum', aliases: ['platinum', 'hargaplatinum'], required: false },
+  { key: 'gold', label: 'Gold', aliases: ['gold', 'hargagold'], required: false },
+  { key: 'silver', label: 'Silver', aliases: ['silver', 'hargasilver'], required: false },
+  { key: 'user', label: 'User', aliases: ['user', 'hargauser'], required: false },
+  { key: 'regular', label: 'Regular', aliases: ['regular', 'hargaregular'], required: false },
 ];
 
 const norm = (v: any) =>
@@ -101,6 +188,11 @@ export interface RawProductImportRow {
   goldRaw: any;
   silverRaw: any;
   userRaw: any;
+  regularRaw: any;
+  /** Tier price cells keyed by tier code (lowercase), from `Harga {TIER}` cols. */
+  tierPricesRaw: Record<string, any>;
+  /** Branch price cells keyed by branch name (lowercase). */
+  branchPricesRaw: Record<string, any>;
   /** Raw cell per stock column, keyed by the exact template label. */
   stocksRaw: Record<string, any>;
 }
@@ -109,12 +201,15 @@ export interface RawProductImportRow {
 export async function parseProductImportBuffer(buffer: Buffer): Promise<RawProductImportRow[]> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer as any);
-  const ws = wb.worksheets[0];
+  const ws =
+    wb.worksheets.find((w: any) => norm(w.name) === 'data') ?? wb.worksheets[0];
   if (!ws) throw new Error('File Excel kosong (tidak ada sheet)');
 
   const stockNorm = new Map(PRODUCT_STOCK_LABELS.map((l) => [normLabel(l), l]));
   const colToKey = new Map<number, string>();
   const colToStock = new Map<number, string>();
+  const colToTier = new Map<number, string>();
+  const colToBranchPrice = new Map<number, string>();
   const headerRow = ws.getRow(1);
   headerRow.eachCell((cell: any, col: number) => {
     const h = norm(cell.value);
@@ -124,8 +219,32 @@ export async function parseProductImportBuffer(buffer: Buffer): Promise<RawProdu
       colToKey.set(col, def.key);
       return;
     }
+    // Dynamic `Harga {TIER}` columns (e.g. "Harga Platinum", "Harga REGULAR")
+    if (h.startsWith('harga')) {
+      const tier = h.slice('harga'.length);
+      const tierDef = PRODUCT_IMPORT_COLUMNS.find(
+        (c) => ['platinum', 'gold', 'silver', 'user', 'regular'].includes(c.key) && c.aliases.includes(tier),
+      );
+      if (tierDef && ![...colToTier.values()].includes(tierDef.key)) {
+        colToTier.set(col, tierDef.key);
+        return;
+      }
+      // Otherwise treat as a branch price column (keyed by raw header).
+      if (![...colToBranchPrice.values()].includes(String(cell.value))) {
+        colToBranchPrice.set(col, String(cell.value));
+        return;
+      }
+    }
     const stockLabel = stockNorm.get(h);
-    if (stockLabel && ![...colToStock.values()].includes(stockLabel)) colToStock.set(col, stockLabel);
+    if (stockLabel && ![...colToStock.values()].includes(stockLabel)) {
+      colToStock.set(col, stockLabel);
+      return;
+    }
+    // Dynamic `Stok {Warehouse}` columns — accept any Stok-prefixed header
+    // so live warehouse names parse without a static allowlist.
+    if (h.startsWith('stok') && ![...colToStock.values()].includes(String(cell.value))) {
+      colToStock.set(col, String(cell.value));
+    }
   });
 
   if (![...colToKey.values()].includes('name')) {
@@ -159,6 +278,24 @@ export async function parseProductImportBuffer(buffer: Buffer): Promise<RawProdu
       const v = row.getCell(col).value;
       stocksRaw[label] = v === null || v === undefined ? '' : (typeof v === 'string' ? v.trim() : v);
     }
+    const tierPricesRaw: Record<string, any> = {};
+    for (const [col, tier] of colToTier) {
+      const v = row.getCell(col).value;
+      tierPricesRaw[tier] = v === null || v === undefined ? '' : (typeof v === 'string' ? v.trim() : v);
+    }
+    const branchPricesRaw: Record<string, any> = {};
+    for (const [col, label] of colToBranchPrice) {
+      const v = row.getCell(col).value;
+      branchPricesRaw[String(label).toLowerCase()] =
+        v === null || v === undefined ? '' : (typeof v === 'string' ? v.trim() : v);
+    }
+    // Legacy tier raws stay populated (platinum/gold/silver/user/regular)
+    // either from their own column or from the matching dynamic Harga cell.
+    const tierRaw = (k: string) => {
+      const direct = get(k);
+      if (direct !== '') return direct;
+      return tierPricesRaw[k] ?? '';
+    };
     rows.push({
       rowNumber,
       barcode: barcode || undefined,
@@ -176,10 +313,13 @@ export async function parseProductImportBuffer(buffer: Buffer): Promise<RawProdu
       trackSerialRaw: get('trackSerial'),
       costPriceRaw: get('costPrice'),
       supplier: get('supplier') || undefined,
-      platinumRaw: get('platinum'),
-      goldRaw: get('gold'),
-      silverRaw: get('silver'),
-      userRaw: get('user'),
+      platinumRaw: tierRaw('platinum'),
+      goldRaw: tierRaw('gold'),
+      silverRaw: tierRaw('silver'),
+      userRaw: tierRaw('user'),
+      regularRaw: tierRaw('regular'),
+      tierPricesRaw,
+      branchPricesRaw,
       stocksRaw,
     });
   });
@@ -200,56 +340,127 @@ export function parseProductImportNumber(v: any): number | null {
   return Number.isFinite(idFmt) ? idFmt : null;
 }
 
-function styleHeader(row: any) {
+const RED_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFF0000' } };
+const GREEN_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFC6EFCE' } };
+
+function styleHeaderRow(row: any, header: string[]) {
   row.font = { bold: true, color: { argb: 'FFFFFFFF' } };
   row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F6F43' } };
-  row.alignment = { vertical: 'middle' };
+  row.alignment = { vertical: 'middle', wrapText: true };
+  // Mandatory red: ITEM, SATUAN, KATEGORI, GRADE, HARGA REGULER, HARGA MODAL.
+  // Auto-create green: MEREK, WARNA.
+  const red = new Set(['Item', 'Satuan', 'Kategori', 'Grade', 'Harga Reguler', 'Harga Modal']);
+  const green = new Set(['Merek', 'Warna']);
+  row.eachCell((cell: any, col: number) => {
+    const label = header[col - 1];
+    if (red.has(label)) cell.fill = RED_FILL;
+    else if (green.has(label)) cell.fill = GREEN_FILL;
+  });
 }
 
-const EXAMPLE_ROW: any[] = [
-  '899000000001',
-  'Contoh Produk',
-  'Contoh Produk',
-  'Pcs',
-  'Spare Part',
-  'Original',
-  'Contoh Merek',
-  '-',
-  'Hitam',
-  150000,
-  '',
-  'N',
-  '2',
-  100000,
-  '',
-  5,
-  3,
-  2,
-  0,
-  10,
-  0,
-  5,
-  0,
-  0,
-  0,
-  0,
-  0,
-  0,
-  0,
+function addAnchorSheet(wb: any, title: string, values: string[]) {
+  const ws = wb.addWorksheet(title);
+  ws.addRow([title.replace(/^_/, '')]);
+  ws.getRow(1).font = { bold: true };
+  for (const v of values) ws.addRow([v]);
+  ws.getColumn(1).width = 30;
+  return ws;
+}
+
+const CATATAN_LINES = [
+  'TEMPLATE PRODUK — aturan fixated (IGDERP-327/328):',
+  '1. Isi hanya sheet Data. Sheet lain (_KATEGORI, _GRADE, dst) adalah acuan dari master Orbit — JANGAN diubah.',
+  '2. Kolom header MERAH wajib diisi: ITEM, SATUAN, KATEGORI, GRADE, HARGA REGULER, HARGA MODAL.',
+  '3. KATEGORI + GRADE tidak auto-create — pilih dari dropdown (sumber _KATEGORI/_GRADE). Nilai baru DITOLAK.',
+  '4. MEREK + WARNA auto-create (header hijau) — nilai baru dibuat saat import dan dilaporkan.',
+  '5. Harga tier/outlet + stok gudang di-generate dari master Orbit saat unduh — nama harus sama dengan master.',
+  '6. Maksimal 5000 baris per import. Baris kosong penuh dilewati.',
 ];
 
-/** Template workbook: `Data` sheet (headers only) + `Contoh` sheet (1 example row). */
-export async function buildProductImportTemplate(): Promise<Buffer> {
+/** Template workbook: `Data` (headers + 2 example rows) + live anchor sheets + CATATAN. No `Contoh` sheet. */
+export async function buildProductImportTemplate(masters?: ProductImportMasters): Promise<Buffer> {
+  const m = withDefaults(masters);
+  const headers = buildProductImportHeaders(m);
   const wb = new ExcelJS.Workbook();
   const data = wb.addWorksheet('Data');
-  data.addRow(PRODUCT_IMPORT_HEADERS);
-  styleHeader(data.getRow(1));
-  data.columns = PRODUCT_IMPORT_HEADERS.map(() => ({ width: 22 }));
-  const sample = wb.addWorksheet('Contoh');
-  sample.addRow(PRODUCT_IMPORT_HEADERS);
-  styleHeader(sample.getRow(1));
-  sample.addRow(EXAMPLE_ROW);
-  sample.columns = PRODUCT_IMPORT_HEADERS.map(() => ({ width: 24 }));
+  data.addRow(headers);
+  styleHeaderRow(data.getRow(1), headers);
+  // Two example rows inside Data (not a separate sheet).
+  const tierCount = m.tiers.length;
+  const branchCount = m.branches.length;
+  const whCount = m.warehouses.length;
+  const ex = (
+    barcode: string,
+    item: string,
+    satuan: string,
+    kategori: string,
+    grade: string,
+    merek: string,
+    warna: string,
+    reguler: number,
+    modal: number,
+  ) => [
+    barcode,
+    item,
+    item,
+    satuan,
+    kategori,
+    grade,
+    merek,
+    '-',
+    warna,
+    reguler,
+    'N',
+    '2',
+    modal,
+    '',
+    ...m.tiers.map(() => ''),
+    ...m.branches.map(() => ''),
+    ...m.warehouses.map(() => 0),
+  ];
+  data.addRow(ex('899000000001', 'Contoh Produk A', m.units[0] ?? 'pcs', m.categories[0] ?? '', m.grades[0] ?? '', m.brands[0] ?? 'Contoh Merek', m.colors[0] ?? 'Hitam', 150000, 100000));
+  data.addRow(ex('899000000002', 'Contoh Produk B', m.units[0] ?? 'pcs', m.categories[0] ?? '', m.grades[0] ?? '', m.brands[0] ?? 'Contoh Merek', m.colors[0] ?? 'Putih', 200000, 140000));
+  void tierCount;
+  void branchCount;
+  void whCount;
+  data.columns = headers.map(() => ({ width: 22 }));
+  data.getRow(1).height = 30;
+
+  // Dropdown validations for anchor columns (E=Kategori, F=Grade).
+  const catList = m.categories.map((c) => `"${c}"`).join(',');
+  const gradeList = m.grades.map((g) => `"${g}"`).join(',');
+  if (m.categories.length) {
+    (data as any).dataValidations.add('E3:E1000', {
+      type: 'list',
+      formulae: [`"${m.categories.join(',')}"`],
+      showErrorMessage: true,
+      errorTitle: 'Kategori tidak dikenal',
+      error: 'Pilih kategori dari daftar anchor (_KATEGORI).',
+    });
+    void catList;
+  }
+  if (m.grades.length) {
+    (data as any).dataValidations.add('F3:F1000', {
+      type: 'list',
+      formulae: [`"${m.grades.join(',')}"`],
+      showErrorMessage: true,
+      errorTitle: 'Grade tidak dikenal',
+      error: 'Pilih grade dari daftar anchor (_GRADE).',
+    });
+    void gradeList;
+  }
+
+  addAnchorSheet(wb, '_KATEGORI', m.categories);
+  addAnchorSheet(wb, '_GRADE', m.grades);
+  addAnchorSheet(wb, '_MEREK', m.brands);
+  addAnchorSheet(wb, '_WARNA', m.colors);
+  addAnchorSheet(wb, '_SATUAN', m.units);
+  addAnchorSheet(wb, '_OUTLET', m.branches);
+  addAnchorSheet(wb, '_TIER', m.tiers);
+  addAnchorSheet(wb, '_GUDANG', m.warehouses);
+  const catatan = wb.addWorksheet('CATATAN');
+  for (const line of CATATAN_LINES) catatan.addRow([line]);
+  catatan.getColumn(1).width = 120;
   return (await wb.xlsx.writeBuffer()) as Buffer;
 }
 
@@ -261,14 +472,16 @@ export async function buildProductImportTemplate(): Promise<Buffer> {
  */
 export async function buildProductExportWorkbook(
   rows: Array<Record<string, any> | any[]>,
+  masters?: ProductImportMasters,
 ): Promise<Buffer> {
+  const headers = buildProductImportHeaders(masters);
   const wb = new ExcelJS.Workbook();
   const data = wb.addWorksheet('Data');
-  data.addRow(PRODUCT_IMPORT_HEADERS);
-  styleHeader(data.getRow(1));
+  data.addRow(headers);
+  styleHeaderRow(data.getRow(1), headers);
   for (const r of rows) {
-    data.addRow(Array.isArray(r) ? r : PRODUCT_IMPORT_HEADERS.map((h) => r[h] ?? ''));
+    data.addRow(Array.isArray(r) ? r : headers.map((h) => r[h] ?? ''));
   }
-  data.columns = PRODUCT_IMPORT_HEADERS.map(() => ({ width: 22 }));
+  data.columns = headers.map(() => ({ width: 22 }));
   return (await wb.xlsx.writeBuffer()) as Buffer;
 }
