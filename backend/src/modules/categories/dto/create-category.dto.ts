@@ -8,6 +8,7 @@ import {
   IsUrl,
   IsBoolean,
   Matches,
+  MinLength,
 } from 'class-validator';
 
 /**
@@ -24,6 +25,7 @@ export class CreateCategoryDto {
 
   @IsString({ message: 'Name must be a string' })
   @IsNotEmpty({ message: 'Category name is required' })
+  @MinLength(5, { message: 'Category name must be at least 5 characters' })
   name!: string;
 
   @IsString({ message: 'Description must be a string' })
@@ -45,6 +47,13 @@ export class CreateCategoryDto {
   @IsObject({ message: 'Tier margins must be an object' })
   @IsOptional()
   tierMargins?: Record<string, number>;
+
+  @IsString({ message: 'Rack prefix must be a string' })
+  @Matches(/^[A-Z]{3}$/, {
+    message: 'Rack prefix must be 3 uppercase letters (A-Z)',
+  })
+  @IsOptional()
+  rackPrefix?: string; // IGDERP-324: frozen readable prefix, auto-suggested when omitted
 
   @IsBoolean({ message: 'Status must be a boolean' })
   @IsOptional()

@@ -18,6 +18,7 @@ describe('CategoriesService isActive handling (IGDERP-69)', () => {
     category: {
       findUnique: jest.Mock;
       findFirst: jest.Mock;
+      findMany: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
     };
@@ -37,6 +38,7 @@ describe('CategoriesService isActive handling (IGDERP-69)', () => {
       category: {
         findUnique: jest.fn(),
         findFirst: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn(),
         update: jest.fn(),
       },
@@ -325,6 +327,7 @@ describe('CategoriesService soft-delete (IGDERP-157)', () => {
   describe('name reuse after soft-delete', () => {
     it('create allows reusing the name of a soft-deleted category', async () => {
       prisma.category.findUnique.mockResolvedValue(null);
+      prisma.category.findMany.mockResolvedValue([]);
       prisma.category.findFirst.mockResolvedValue({
         ...activeCategory,
         isActive: false,

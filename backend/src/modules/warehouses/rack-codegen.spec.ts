@@ -1,0 +1,223 @@
+import { Decimal } from '@prisma/client/runtime/library';
+import {
+  DEFAULT_RACK_CAPACITY,
+  gradeLetter,
+  maxSequenceForPrefix,
+  placeIntoRacks,
+  prefixFromCategoryName,
+  rackCodeForSequence,
+  rackPrefix,
+  resolveRackProduct,
+  suggestRackPrefix,
+} from './rack-codegen';
+
+describe('rack-codegen (IGDERP-324 R1)', () => {
+  describe('prefixFromCategoryName', () => {
+    it('takes first-3 alpha uppercased (Accessories → ACC)', () => {
+      expect(prefixFromCategoryName('Accessories')).toBe('ACC');
+    });
+    it('pads short names with X (HP → HPX)', () => {
+      expect(prefixFromCategoryName('HP')).toBe('HPX');
+    });
+    it('strips non-alpha and uppercases (Spare-Part → SPA)', () => {
+      expect(prefixFromCategoryName('Spare-Part')).toBe('SPA');
+    });
+    it('degrades empty to XXX', () => {
+      expect(prefixFromCategoryName(null)).toBe('XXX');
+      expect(prefixFromCategoryName('')).toBe('XXX');
+    });
+  });
+
+  describe('suggestRackPrefix', () => {
+    it('returns primary when free', () => {
+      expect(suggestRackPrefix('Accessories', new Set())).toBe('ACC');
+    });
+    it('falls back scanning name order (ACC taken → ACE)', () => {
+      // ACCESSORIES: primary ACC taken → A+C+E = ACE
+      expect(suggestRackPrefix('Accessories', new Set(['ACC']))).toBe('ACE');
+    });
+    it('handles true collisions in name order (Aksesoris HP vs Aksesoris Laptop)', () => {
+      // Both normalize to AKS primary; second one scans to AKE.
+      expect(suggestRackPrefix('Aksesoris Laptop', new Set(['AKS']))).toBe('AKE');
+    });
+    it('keeps frozen prefix stable regardless of later renames (caller responsibility)', () => {
+      // Suggest is create-time only; update path never recomputes.
+      expect(suggestRackPrefix('LCD Panel', new Set())).toBe('LCD');
+    });
+  });
+
+  describe('gradeLetter', () => {
+    it('takes first alphanum uppercased (A)', () => {
+      expect(gradeLetter('A')).toBe('A');
+    });
+    it('falls back to X when empty', () => {
+      expect(gradeLetter(null)).toBe('X');
+      expect(gradeLetter('')).toBe('X');
+    });
+  });
+
+  describe('codegen format', () => {
+    it('formats KAT(3)+GRADE(1)+5-digit (ACCA00001)', () => {
+      expect(rackCodeForSequence(rackPrefix('ACC', 'A'), 1)).toBe('ACCA00001');
+    });
+    it('grows naturally past 99999 (no cap)', () => {
+      expect(rackCodeForSequence('ACCA', 100000)).toBe('ACCA100000');
+    });
+    it('maxSequenceForPrefix ignores other prefixes', () => {
+      expect(maxSequenceForPrefix(['ACCA00001', 'ACCA00002', 'HANB00009'], 'ACCA')).toBe(2);
+    });
+  });
+
+  describe('capacity default', () => {
+    it('defaults to 30 pcs for new racks', () => {
+      expect(DEFAULT_RACK_CAPACITY).toBe(30);
+    });
+  });
+
+  describe('resolveRackProduct', () => {
+    const tx = (overrides: any = {}) =>
+      ({
+        category: { findUnique: jest.fn().mockResolvedValue(null) },
+        productGrade: { findUnique: jest.fn().mockResolvedValue(null) },
+        rack: { findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
+        rackStock: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
+        ...overrides,
+      }) as any;
+
+    it('prefers free-text grade over the linked ProductGrade', async () => {
+      const t = tx({
+        category: { findUnique: jest.fn().mockResolvedValue({ rackPrefix: 'ACC', name: 'Accessories' }) },
+        productGrade: { findUnique: jest.fn().mockResolvedValue({ name: 'B', code: 'B' }) },
+      });
+      const r = await resolveRackProduct(
+        t,
+        { productId: 'p1', categoryId: 'c1', gradeText: 'A', gradeId: 'g1' },
+        new Map(),
+      );
+      expect(r.gradeDisplay).toBe('A');
+      expect(r.prefix3).toBe('ACC');
+    });
+
+    it('falls back to ProductGrade.name when free text is empty (GRADE(1) source)', async () => {
+      const t = tx({
+        category: { findUnique: jest.fn().mockResolvedValue({ rackPrefix: 'HAN', name: 'Handphone' }) },
+        productGrade: { findUnique: jest.fn().mockResolvedValue({ name: 'B', code: 'B' }) },
+      });
+      const r = await resolveRackProduct(
+        t,
+        { productId: 'p1', categoryId: 'c1', gradeText: null, gradeId: 'g1' },
+        new Map(),
+      );
+      expect(r.gradeDisplay).toBe('B');
+      expect(rackPrefix(r.prefix3, r.gradeDisplay)).toBe('HANB');
+    });
+
+    it('derives prefix from category name when rackPrefix is missing (pre-backfill)', async () => {
+      const t = tx({
+        category: { findUnique: jest.fn().mockResolvedValue({ rackPrefix: null, name: 'Laptop' }) },
+      });
+      const r = await resolveRackProduct(
+        t,
+        { productId: 'p1', categoryId: 'c1', gradeText: 'A', gradeId: null },
+        new Map(),
+      );
+      expect(r.prefix3).toBe('LAP');
+    });
+
+    it('never throws — degrades to XXX/X', async () => {
+      const t = tx({
+        category: { findUnique: jest.fn().mockRejectedValue(new Error('db down')) },
+      });
+      const r = await resolveRackProduct(
+        t,
+        { productId: 'p1', categoryId: 'c1', gradeText: null, gradeId: null },
+        new Map(),
+      );
+      expect(rackPrefix(r.prefix3, r.gradeDisplay)).toBe('XXXX');
+    });
+  });
+
+  describe('placeIntoRacks (FIFO + auto-create)', () => {
+    function mockTx(existing: any[] = [], stocks: Record<string, any> = {}) {
+      const racks = [...existing];
+      return {
+        racks,
+        rack: {
+          findMany: jest.fn().mockImplementation(async () => [...racks].sort((a, b) => (a.code < b.code ? -1 : 1))),
+          create: jest.fn().mockImplementation(async ({ data }: any) => {
+            const row = { id: `r-${data.code}`, ...data };
+            racks.push(row);
+            return row;
+          }),
+          update: jest.fn().mockImplementation(async ({ where, data }: any) => {
+            const row = racks.find((r) => r.id === where.id)!;
+            Object.assign(row, { quantity: data.quantity });
+            return row;
+          }),
+        },
+        rackStock: {
+          findUnique: jest.fn().mockImplementation(async ({ where }: any) => {
+            const key = `${where.rackId_productId.rackId}:${where.rackId_productId.productId}`;
+            return stocks[key] ?? null;
+          }),
+          create: jest.fn().mockImplementation(async ({ data }: any) => {
+            const row = { id: `rs-${data.rackId}-${data.productId}`, ...data };
+            stocks[`${data.rackId}:${data.productId}`] = row;
+            return row;
+          }),
+          update: jest.fn().mockImplementation(async ({ where, data }: any) => {
+            const row = Object.values(stocks).find((s: any) => s.id === where.id) as any;
+            Object.assign(row, { quantity: data.quantity });
+            return row;
+          }),
+        },
+        category: { findUnique: jest.fn().mockResolvedValue({ rackPrefix: 'ACC', name: 'Accessories' }) },
+        productGrade: { findUnique: jest.fn().mockResolvedValue({ name: 'A', code: 'A' }) },
+      } as any;
+    }
+
+    const prod = { productId: 'p1', categoryId: 'c1', gradeText: 'A', gradeId: null };
+
+    it('fills the oldest rack with free space first (FIFO)', async () => {
+      const t = mockTx([
+        { id: 'r1', code: 'ACCA00001', warehouseId: 'w1', prefix: 'ACCA', seq: 1, capacity: 30, quantity: new Decimal(20) },
+        { id: 'r2', code: 'ACCA00002', warehouseId: 'w1', prefix: 'ACCA', seq: 2, capacity: 30, quantity: new Decimal(0) },
+      ]);
+      await placeIntoRacks(t, { warehouseId: 'w1', product: prod, quantity: 15, capacity: 30 });
+      const r1 = t.racks.find((r: any) => r.id === 'r1');
+      const r2 = t.racks.find((r: any) => r.id === 'r2');
+      // r1 takes 10 to fill 30/30, r2 takes the remaining 5 — no new rack.
+      expect(Number(r1.quantity)).toBe(30);
+      expect(Number(r2.quantity)).toBe(5);
+      expect(t.racks).toHaveLength(2);
+    });
+
+    it('auto-creates new racks at capacity with KAT+GRADE+seq codes', async () => {
+      const t = mockTx([]);
+      await placeIntoRacks(t, { warehouseId: 'w1', product: prod, quantity: 65, capacity: 30 });
+      const codes = t.racks.map((r: any) => r.code).sort();
+      expect(codes).toEqual(['ACCA00001', 'ACCA00002', 'ACCA00003']);
+      expect(t.racks.map((r: any) => Number(r.quantity))).toEqual([30, 30, 5]);
+      for (const r of t.racks) {
+        expect(r.prefix).toBe('ACCA');
+        expect(r.capacity).toBe(30);
+      }
+    });
+
+    it('upserts the same product into an existing rack row', async () => {
+      const t = mockTx(
+        [{ id: 'r1', code: 'ACCA00001', warehouseId: 'w1', prefix: 'ACCA', seq: 1, capacity: 30, quantity: new Decimal(10) }],
+        { 'r1:p1': { id: 'rs1', rackId: 'r1', productId: 'p1', quantity: new Decimal(10) } },
+      );
+      await placeIntoRacks(t, { warehouseId: 'w1', product: prod, quantity: 5, capacity: 30 });
+      expect(t.rackStock.update).toHaveBeenCalled();
+      expect(t.rackStock.create).not.toHaveBeenCalled();
+    });
+
+    it('does nothing for zero quantity', async () => {
+      const t = mockTx([]);
+      await placeIntoRacks(t, { warehouseId: 'w1', product: prod, quantity: 0, capacity: 30 });
+      expect(t.rack.create).not.toHaveBeenCalled();
+    });
+  });
+});

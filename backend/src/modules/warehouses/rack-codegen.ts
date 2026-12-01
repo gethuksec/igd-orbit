@@ -1,0 +1,257 @@
+import { Decimal } from '@prisma/client/runtime/library';
+
+/**
+ * Rack codegen helpers (IGDERP-324 R1, good-stock only).
+ * Pure-ish functions over a Prisma transaction client — used by GR approve
+ * (auto-create + FIFO-fill). R2 (IGDERP-326) adds the -B bad-stock path.
+ *
+ * Code format: KATEGORI(3)+GRADE(1)+5-digit sequence, e.g. ACCA00001.
+ * KATEGORI(3) = frozen Category.rackPrefix (first-3 alpha of name, fallback
+ * scan on collision, pad X when short, admin-overridable, never recomputed
+ * on rename). GRADE(1) = first alpha char of ProductGrade.name, falling
+ * back to the product free-text `grade` column (import template), then X.
+ * Sequence is per-(warehouseId, prefix), min-width 5, grows naturally
+ * (ACCA100000 allowed — no cap).
+ */
+
+export const DEFAULT_RACK_CAPACITY = 30;
+export const RACK_CODE_SEQUENCE_MIN_WIDTH = 5;
+
+/** Minimal tx surface used by the helpers (keeps specs mock-light). */
+export interface RackTx {
+  rack: {
+    findMany: (args: any) => Promise<any[]>;
+    create: (args: any) => Promise<any>;
+    update: (args: any) => Promise<any>;
+  };
+  rackStock: {
+    findUnique: (args: any) => Promise<any | null>;
+    findMany?: (args: any) => Promise<any[]>;
+    create: (args: any) => Promise<any>;
+    update: (args: any) => Promise<any>;
+  };
+  category: { findUnique: (args: any) => Promise<{ rackPrefix: string | null; name: string } | null> };
+  productGrade: { findUnique: (args: any) => Promise<{ name: string; code: string } | null> };
+}
+
+export interface RackProductRef {
+  productId: string;
+  categoryId: string | null;
+  gradeText: string | null;
+  gradeId: string | null;
+}
+
+/** Keep A-Z only, uppercased. */
+function alphaOnly(value: string | null | undefined): string {
+  return (value ?? '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '');
+}
+
+/** First 3 alpha chars of a category name, padded with X (HP → HPX). */
+export function prefixFromCategoryName(name: string | null | undefined): string {
+  return (alphaOnly(name) + 'XXX').slice(0, 3);
+}
+
+/**
+ * Suggest a frozen rack prefix for a category name given taken prefixes.
+ * Primary = first 3 alpha. On collision, keep the 1st letter and scan the
+ * name left-to-right for the next 2 letters forming an unused combo (stays
+ * in name order, stays readable: ACC taken → ACE, then AES, …).
+ * Throws when the name cannot yield a free combo (admin must override).
+ */
+export function suggestRackPrefix(
+  name: string | null | undefined,
+  taken: Set<string> | string[],
+): string {
+  const takenSet = taken instanceof Set ? taken : new Set(taken);
+  const norm = alphaOnly(name);
+  const primary = (norm + 'XXX').slice(0, 3);
+  if (!takenSet.has(primary)) return primary;
+  for (let i = 1; i < norm.length; i++) {
+    for (let j = i + 1; j < norm.length; j++) {
+      const cand = norm[0] + norm[i] + norm[j];
+      if (!takenSet.has(cand)) return cand;
+    }
+  }
+  throw new Error(`Cannot suggest rack prefix for "${name ?? ''}" — all combos taken, set rackPrefix manually`);
+}
+
+/** First alphanumeric char uppercased; X when nothing usable. */
+export function gradeLetter(gradeDisplay: string | null | undefined): string {
+  const clean = (gradeDisplay ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return clean ? clean[0] : 'X';
+}
+
+/** Full 4-char prefix: frozen KAT(3) + GRADE(1). */
+export function rackPrefix(prefix3: string | null | undefined, gradeDisplay: string | null | undefined): string {
+  return `${prefix3 ?? 'XXX'}${gradeLetter(gradeDisplay)}`;
+}
+
+export function rackCodeForSequence(prefix: string, sequence: number): string {
+  return `${prefix}${String(sequence).padStart(RACK_CODE_SEQUENCE_MIN_WIDTH, '0')}`;
+}
+
+const SEQUENCE_RE = /(\d{5,})$/;
+
+/** Highest numeric sequence among existing codes with this prefix (0 = none). */
+export function maxSequenceForPrefix(codes: string[], prefix?: string): number {
+  let max = 0;
+  for (const code of codes) {
+    if (prefix && !code.startsWith(prefix)) continue;
+    const m = SEQUENCE_RE.exec(code);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (Number.isFinite(n) && n > max) max = n;
+    }
+  }
+  return max;
+}
+
+export interface ResolvedRackProduct {
+  categoryId: string | null;
+  prefix3: string | null;
+  gradeDisplay: string | null;
+  productGradeId: string | null;
+}
+
+/**
+ * Resolve frozen prefix + grade display for codegen. Free-text `grade`
+ * wins when populated (import template); ProductGrade.name is the fallback
+ * (and the source of truth post-IGDERP-333). Category.rackPrefix is used as
+ * stored; when missing (pre-backfill row), derive from the category name.
+ * Never throws — degrades to XXX/X prefixes instead of breaking approval.
+ */
+export async function resolveRackProduct(
+  tx: RackTx,
+  product: RackProductRef,
+  cache: Map<string, ResolvedRackProduct>,
+): Promise<ResolvedRackProduct> {
+  const cached = cache.get(product.productId);
+  if (cached) return cached;
+  const resolved: ResolvedRackProduct = {
+    categoryId: product.categoryId,
+    prefix3: null,
+    gradeDisplay: (product.gradeText ?? '').trim() || null,
+    productGradeId: product.gradeId,
+  };
+  try {
+    if (product.categoryId) {
+      const category = await tx.category.findUnique({ where: { id: product.categoryId } });
+      resolved.prefix3 = category?.rackPrefix ?? prefixFromCategoryName(category?.name ?? null);
+    }
+    if (!resolved.gradeDisplay && product.gradeId) {
+      const grade = await tx.productGrade.findUnique({ where: { id: product.gradeId } });
+      resolved.gradeDisplay = grade?.name ?? grade?.code ?? null;
+    }
+  } catch {
+    // Pre-migration tables or lookup failure — keep nulls, prefix degrades.
+  }
+  cache.set(product.productId, resolved);
+  return resolved;
+}
+
+export interface PlaceIntoRacksOptions {
+  warehouseId: string;
+  product: RackProductRef;
+  /** Resolved display names (skips lookups when provided, e.g. in specs). */
+  resolved?: ResolvedRackProduct;
+  quantity: number;
+  capacity: number;
+  cache?: Map<string, ResolvedRackProduct>;
+}
+
+/**
+ * Fill existing racks with free space (lowest code first), auto-creating new
+ * ones at `capacity` pcs each until `quantity` is fully placed.
+ * Rack rows carry prefix/seq/category/grade links; per-product quantities
+ * live in rack_stocks (upserted per rack+product).
+ * Enhancement-only: callers wrap in try/catch so a missing table/column
+ * pre-migration degrades to legacy stock-only behavior.
+ */
+export async function placeIntoRacks(tx: RackTx, opts: PlaceIntoRacksOptions): Promise<void> {
+  let remaining = Number(opts.quantity);
+  if (!Number.isFinite(remaining) || remaining <= 0) return;
+  const cache = opts.cache ?? new Map<string, ResolvedRackProduct>();
+  const resolved =
+    opts.resolved ?? (await resolveRackProduct(tx, opts.product, cache));
+  const prefix = rackPrefix(resolved.prefix3 ?? 'XXX', resolved.gradeDisplay);
+  const capacity = Number(opts.capacity) > 0 ? Math.floor(Number(opts.capacity)) : DEFAULT_RACK_CAPACITY;
+
+  // Existing racks for this prefix with free space, lowest code first.
+  const existing = await tx.rack.findMany({
+    where: { warehouseId: opts.warehouseId, prefix },
+    orderBy: { code: 'asc' },
+  });
+  for (const rack of existing) {
+    if (remaining <= 0) break;
+    const filled = Number(rack.quantity ?? 0);
+    const free = capacity - filled;
+    if (free <= 0) continue;
+    const put = Math.min(free, remaining);
+    await tx.rack.update({
+      where: { id: rack.id },
+      data: { quantity: new Decimal(filled + put) },
+    });
+    const prev = await tx.rackStock.findUnique({
+      where: { rackId_productId: { rackId: rack.id, productId: opts.product.productId } },
+    });
+    if (prev) {
+      await tx.rackStock.update({
+        where: { id: prev.id },
+        data: { quantity: new Decimal(Number(prev.quantity) + put) },
+      });
+    } else {
+      await tx.rackStock.create({
+        data: { rackId: rack.id, productId: opts.product.productId, quantity: new Decimal(put) },
+      });
+    }
+    remaining -= put;
+  }
+
+  // Auto-create new racks until everything is placed.
+  let guard = 0;
+  while (remaining > 0) {
+    if (++guard > 1000) throw new Error('placeIntoRacks: runaway loop guard');
+    const seq = maxSequenceForPrefix(
+      (
+        await tx.rack.findMany({
+          where: { warehouseId: opts.warehouseId, prefix },
+          select: { code: true },
+          orderBy: { code: 'desc' },
+          take: 50,
+        })
+      ).map((r: any) => r.code),
+    );
+    const code = rackCodeForSequence(prefix, seq + 1);
+    let rack: any;
+    try {
+      rack = await tx.rack.create({
+        data: {
+          code,
+          warehouseId: opts.warehouseId,
+          categoryId: resolved.categoryId,
+          productGradeId: resolved.productGradeId,
+          prefix,
+          seq: seq + 1,
+          capacity,
+          quantity: new Decimal(0),
+        },
+      });
+    } catch (err: any) {
+      if (err?.code === 'P2002') continue; // concurrent approval raced us — recompute
+      throw err;
+    }
+    const put = Math.min(capacity, remaining);
+    await tx.rack.update({
+      where: { id: rack.id },
+      data: { quantity: new Decimal(put) },
+    });
+    await tx.rackStock.create({
+      data: { rackId: rack.id, productId: opts.product.productId, quantity: new Decimal(put) },
+    });
+    remaining -= put;
+  }
+}

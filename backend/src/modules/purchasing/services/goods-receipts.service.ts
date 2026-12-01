@@ -12,6 +12,7 @@ import { ApproveGoodsReceiptDto } from '../dto/approve-goods-receipt.dto';
 import { RevisitGoodsReceiptDto, UpdateReceivingDto } from '../dto/receiving.dto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { assertNoFreezeOpname } from '../../inventory/opname-freeze.guard';
+import { DEFAULT_RACK_CAPACITY, placeIntoRacks } from '../../warehouses/rack-codegen';
 
 @Injectable()
 export class GoodsReceiptsService {
@@ -528,6 +529,25 @@ export class GoodsReceiptsService {
             createdBy: userId,
           },
         });
+
+        // IGDERP-324 R1: auto-create + FIFO-fill good-stock racks for accepted qty.
+        // Enhancement-only — pre-migration (missing racks table) degrades to
+        // legacy stock-only behavior instead of failing the approval.
+        try {
+          await placeIntoRacks(tx as any, {
+            warehouseId: warehouse.id,
+            product: {
+              productId: item.productId,
+              categoryId: item.product?.categoryId ?? null,
+              gradeText: item.product?.grade ?? null,
+              gradeId: item.product?.gradeId ?? null,
+            },
+            quantity: item.quantityAccepted.toNumber(),
+            capacity: DEFAULT_RACK_CAPACITY,
+          });
+        } catch (rackErr) {
+          console.warn('[rack] placement skipped (GR approve continues stock-only):', (rackErr as Error)?.message);
+        }
 
         // Update PO item quantityReceived if linked
         if (item.purchaseOrderItemId) {
