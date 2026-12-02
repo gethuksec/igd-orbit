@@ -54,4 +54,18 @@ export const mandatoryRulesService = {
       throw error;
     }
   },
+
+  async resolve(menuKey: string): Promise<{
+    menuKey: string;
+    configured: boolean;
+    legacy: boolean;
+    caps: Record<string, boolean>;
+  }> {
+    try {
+      const response = await api.get('/mandatory-rules/resolve', { params: { menu: menuKey } });
+      return response.data;
+    } catch (error: any) {
+      return handleApiError(error, { menuKey, configured: false, legacy: true, caps: {} });
+    }
+  },
 };

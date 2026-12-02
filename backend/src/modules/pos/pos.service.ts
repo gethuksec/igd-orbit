@@ -1,6 +1,7 @@
 import {
   Injectable,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services';
 import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
@@ -9,16 +10,20 @@ import { recordOpenOpnameMovements } from '../inventory/opname-movement.recorder
 import type { OpenMovementEntry } from '../inventory/opname-movement.recorder';
 import { CreatePosTransactionDto } from './dto/create-pos-transaction.dto';
 import { randomBytes } from 'crypto';
+import { MandatoryRulesService } from '../mandatory-rules/mandatory-rules.service';
 
 @Injectable()
 export class PosService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private readonly mandatoryRules?: MandatoryRulesService,
+  ) {}
 
   // ════════════════════════════════════════════
   // TRANSACTION
   // ════════════════════════════════════════════
 
-  async createTransaction(dto: CreatePosTransactionDto, userId: string) {
+  async createTransaction(dto: CreatePosTransactionDto, userId: string, roleCodes: string[] = []) {
     // Validate items
     if (!dto.items || dto.items.length === 0) {
       throw new BadRequestException('Transaction must have at least one item');
@@ -32,6 +37,17 @@ export class PosService {
         include: { items: true, payments: true },
       });
       if (existing) return existing;
+    }
+
+    // IGDERP-334: capability gate — configured roles only (zero rows = legacy).
+    if (!roleCodes.includes('SUPERADMIN') && this.mandatoryRules) {
+      const resolved = await this.mandatoryRules.resolveForRequest(roleCodes, 'pos');
+      if (resolved.configured) {
+        const status = dto.status || (dto.payment ? 'completed' : 'pending');
+        this.mandatoryRules.assertPosCapabilities(dto, resolved.caps, {
+          completed: status === 'completed' || status === 'held',
+        });
+      }
     }
 
     // Resolve the outlet-owned GOOD warehouse. Legacy callers may still send
@@ -109,6 +125,9 @@ export class PosService {
           salesPersonId: dto.salesPersonId || null,
           warehouseId: warehouse.id,
           customerTypeId: dto.customerTypeId || null,
+          // IGDERP-334: capability-enforced dates
+          invoiceDate: dto.invoiceDate ? new Date(dto.invoiceDate) : null,
+          dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
           status,
           subtotal,
           discountAmount: discountValue,

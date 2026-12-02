@@ -53,7 +53,7 @@ export class SalesTransactionsController {
       throw new BadRequestException('branchId is required for creating transactions.');
     }
 
-    return this.salesTransactionsService.create(createDto, req.user.id, branchId);
+    return this.salesTransactionsService.create(createDto, req.user.id, branchId, req.user.roles ?? []);
   }
 
   /**
