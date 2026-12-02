@@ -54,8 +54,9 @@ services:
       - redisdata:/data
     networks: [igd-orbit-network]
     healthcheck:
-      # NOTE $$ — compose escaping; single $ would be interpolated by compose.
-      test: ["CMD-SHELL", "redis-cli -a $${REDIS_PASSWORD} ping | grep -q PONG"]
+      # Single $ — compose interpolates the password at config time. ($$ would
+      # leave a literal for the container shell, which has no such env var.)
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD} ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
