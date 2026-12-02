@@ -16,6 +16,7 @@ export function getHostApp(hostname: string = window.location.hostname): HostApp
     return 'employee';
   if (
     h.startsWith('orbit-igd') ||
+    h.startsWith('orbit.') ||
     h.startsWith('dashboard.') ||
     h.startsWith('admin.')
   )
