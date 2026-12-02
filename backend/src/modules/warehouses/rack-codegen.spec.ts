@@ -7,6 +7,7 @@ import {
   prefixFromCategoryName,
   rackCodeForSequence,
   rackPrefix,
+  reconcileImportPlacement,
   removeFromRacks,
   resolveRackProduct,
   suggestRackPrefix,
@@ -329,6 +330,125 @@ describe('rack-codegen (IGDERP-324 R1)', () => {
       const t = mockTxRacks([], {});
       const { taken } = await removeFromRacks(t, { warehouseId: 'w1', productId: 'p1', quantity: 0 });
       expect(taken).toBe(0);
+      expect(t.rack.findMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('reconcileImportPlacement (import delta)', () => {
+    function mockTxImport(existing: any[] = [], stocks: Record<string, any> = {}) {
+      const racks = [...existing];
+      return {
+        racks,
+        rack: {
+          findMany: jest.fn().mockImplementation(async () => [...racks].sort((a, b) => (a.code < b.code ? -1 : 1))),
+          create: jest.fn().mockImplementation(async ({ data }: any) => {
+            const row = { id: `r-${data.code}`, ...data };
+            racks.push(row);
+            return row;
+          }),
+          update: jest.fn().mockImplementation(async ({ where, data }: any) => {
+            const row = racks.find((r) => r.id === where.id)!;
+            Object.assign(row, { quantity: data.quantity });
+            return row;
+          }),
+        },
+        rackStock: {
+          findUnique: jest.fn().mockImplementation(async ({ where }: any) => {
+            const key = `${where.rackId_productId.rackId}:${where.rackId_productId.productId}`;
+            return stocks[key] ?? null;
+          }),
+          create: jest.fn().mockImplementation(async ({ data }: any) => {
+            const row = { id: `rs-${data.rackId}-${data.productId}`, ...data };
+            stocks[`${data.rackId}:${data.productId}`] = row;
+            return row;
+          }),
+          update: jest.fn().mockImplementation(async ({ where, data }: any) => {
+            const row = Object.values(stocks).find((s: any) => s.id === where.id) as any;
+            Object.assign(row, { quantity: data.quantity });
+            return row;
+          }),
+          delete: jest.fn().mockImplementation(async ({ where }: any) => {
+            const key = Object.keys(stocks).find((k) => stocks[k].id === where.id)!;
+            delete stocks[key];
+            return { id: where.id };
+          }),
+        },
+        category: { findUnique: jest.fn().mockResolvedValue({ rackPrefix: 'ACC', name: 'Accessories' }) },
+        productGrade: { findUnique: jest.fn().mockResolvedValue({ name: 'A', code: 'A' }) },
+      } as any;
+    }
+
+    const prod = { productId: 'p1', categoryId: 'c1', gradeText: 'A', gradeId: null };
+    const goodWh = { id: 'w1', scope: 'SYSTEM', type: 'GOOD' };
+    const badWh = { id: 'wb', scope: 'SYSTEM', type: 'BAD' };
+    const outletWh = { id: 'wo', scope: 'OUTLET', type: 'GOOD' };
+
+    it('places delta on increase (new − old)', async () => {
+      const t = mockTxImport([]);
+      const r = await reconcileImportPlacement(t, {
+        warehouse: goodWh,
+        product: prod,
+        oldQuantity: 0,
+        newQuantity: 25,
+        capacity: 30,
+      });
+      expect(r).toEqual({ delta: 25, action: 'placed', quantity: 25 });
+      expect(t.racks).toHaveLength(1);
+      expect(Number(t.racks[0].quantity)).toBe(25);
+    });
+
+    it('removes delta on decrease (absolute overwrite shrink)', async () => {
+      const t = mockTxImport(
+        [{ id: 'r1', code: 'ACCA00001', warehouseId: 'w1', prefix: 'ACCA', seq: 1, capacity: 30, quantity: new Decimal(30) }],
+        { 'r1:p1': { id: 's1', rackId: 'r1', productId: 'p1', quantity: new Decimal(30) } },
+      );
+      const r = await reconcileImportPlacement(t, {
+        warehouse: goodWh,
+        product: prod,
+        oldQuantity: 30,
+        newQuantity: 10,
+        capacity: 30,
+      });
+      expect(r).toEqual({ delta: -20, action: 'removed', quantity: 20 });
+      expect(Number(t.racks[0].quantity)).toBe(10);
+    });
+
+    it('skips outlet warehouses (no racks)', async () => {
+      const t = mockTxImport([]);
+      const r = await reconcileImportPlacement(t, {
+        warehouse: outletWh,
+        product: prod,
+        oldQuantity: 0,
+        newQuantity: 25,
+        capacity: 30,
+      });
+      expect(r.action).toBe('skipped');
+      expect(t.racks).toHaveLength(0);
+      expect(t.rack.findMany).not.toHaveBeenCalled();
+    });
+
+    it('maps BAD type to the -B side', async () => {
+      const t = mockTxImport([]);
+      await reconcileImportPlacement(t, {
+        warehouse: badWh,
+        product: prod,
+        oldQuantity: 0,
+        newQuantity: 10,
+        capacity: 30,
+      });
+      expect(t.racks.map((r: any) => r.code)).toEqual(['ACCA00001-B']);
+    });
+
+    it('skips zero delta', async () => {
+      const t = mockTxImport([]);
+      const r = await reconcileImportPlacement(t, {
+        warehouse: goodWh,
+        product: prod,
+        oldQuantity: 10,
+        newQuantity: 10,
+        capacity: 30,
+      });
+      expect(r.action).toBe('skipped');
       expect(t.rack.findMany).not.toHaveBeenCalled();
     });
   });
