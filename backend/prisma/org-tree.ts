@@ -71,7 +71,7 @@ export const RETIRED_ROLE_CODES = ['CFO', 'CSO', 'CMO', 'CHR', 'MGR', 'SPV', 'AR
 
 export const ORG_DEPARTMENTS = [
   { code: 'DEPT-MKT', name: 'Marketing' },
-  { code: 'DEPT-OPS', name: 'Operasional & Toko' },
+  { code: 'DEPT-OPS', name: 'Operasional' },
   { code: 'DEPT-SUP', name: 'Support' },
 ];
 

@@ -1,7 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import * as bcrypt from 'bcrypt';
-import { RETIRED_ROLE_CODES, ROLE_TREE, ORG_DEPARTMENTS, RETIRED_DEPARTMENT_CODES } from './org-tree';
+import { RETIRED_ROLE_CODES, ROLE_TREE, ORG_DEPARTMENTS } from './org-tree';
 import {
   ORG_DIVISIONS,
   ORG_GRADES,
@@ -69,7 +69,7 @@ async function main() {
     },
   });
 
-  await prisma.branch.upsert({
+  const branch3 = await prisma.branch.upsert({
     where: { code: 'BR-003' },
     update: {
       name: 'iSaid Jember',
@@ -1657,8 +1657,7 @@ async function main() {
   console.log('✅ Chart of Accounts seeded');
 
   // 16. Create Departments — ORG-DEPT-DIV-GRADE (IGDERP-277)
-  // 3 roots (level 1): Marketing / Operasional & Toko / Support.
-  // SC/FIN/HRD retire as departments → divisions under Support.
+  // 3 roots (level 1): Marketing / Operasional / Support.
   console.log('🏢 Creating departments...');
   const deptByCode = new Map<string, { id: string }>();
   for (const d of ORG_DEPARTMENTS) {
@@ -1669,8 +1668,6 @@ async function main() {
     });
     deptByCode.set(d.code, saved);
   }
-  // Divisions seed before the remap (employees moving off retired
-  // departments land in their matching Support division).
   console.log('🏗️ Creating divisions...');
   const divByCode = new Map<string, { id: string }>();
   for (const d of ORG_DIVISIONS) {
@@ -1682,126 +1679,7 @@ async function main() {
     });
     divByCode.set(d.code, saved);
   }
-  // FK-safe remap off the retired departments before deactivating them.
-  const supportDept = deptByCode.get('DEPT-SUP')!;
-  const retiredRemap: Record<string, { department: string; division: string }> = {
-    'DEPT-SC': { department: 'DEPT-SUP', division: 'DIV-SUP-SC' },
-    'DEPT-FIN': { department: 'DEPT-SUP', division: 'DIV-SUP-FIN' },
-    'DEPT-HRD': { department: 'DEPT-SUP', division: 'DIV-SUP-HRD' },
-  };
-  for (const [oldCode, target] of Object.entries(retiredRemap)) {
-    const old = await prisma.department.findUnique({ where: { code: oldCode } });
-    if (!old || !old.isActive) continue;
-    // Divisions land first (needed for the employee remap below).
-    const targetDiv = await prisma.division.findUnique({ where: { code: target.division } });
-    await prisma.employee.updateMany({
-      where: { departmentId: old.id },
-      data: { departmentId: supportDept.id, divisionId: targetDiv?.id ?? null },
-    });
-    await prisma.expense.updateMany({
-      where: { departmentId: old.id },
-      data: { departmentId: supportDept.id },
-    });
-    await prisma.journalEntryLine.updateMany({
-      where: { departmentId: old.id },
-      data: { departmentId: supportDept.id },
-    });
-    await prisma.position.updateMany({
-      where: { departmentId: old.id },
-      data: { departmentId: supportDept.id },
-    });
-    await prisma.department.update({ where: { id: old.id }, data: { isActive: false } });
-    console.log(`🚫 Retired department ${oldCode} → ${target.division}`);
-  }
-  console.log('🚫 Retired department codes:', RETIRED_DEPARTMENT_CODES.join(', '));
-
-  // 16a. KPI master per division (IGDERP-266) — seed aspect lists from the
-  // Format_HR_ORBIT.xlsx Kpi sheet. default_amount stays 0 until HR sets it
-  // (lock requires > 0). Marketing / Finance / HRD divisions get no aspects
-  // yet — their lists are still pending from the business side.
-  console.log('📊 Seeding KPI division masters...');
-  const KPI_SEED: Array<{
-    division: string;
-    aspects: Array<{
-      code: string;
-      name: string;
-      description: string;
-      weight: number;
-      targetType: 'FIXED' | 'PERIOD';
-      fixedTarget: number | null;
-      isKolektif: boolean;
-      sortOrder: number;
-    }>;
-  }> = [
-    {
-      division: 'DIV-OPS-SRV',
-      aspects: [
-        { code: 'HP_DONE', name: 'HP Done (kolektif)', description: '(Pencapaian : Target done) * 100%', weight: 0.2, targetType: 'FIXED', fixedTarget: 100, isKolektif: false, sortOrder: 1 },
-        { code: 'KUALITAS', name: 'Kualitas kerja', description: 'Tingkat produktifitas pengerjaan service', weight: 0.3, targetType: 'FIXED', fixedTarget: 100, isKolektif: false, sortOrder: 2 },
-        { code: 'PENGEMBANGAN', name: 'Pengembangan diri', description: 'Upgrade kemampuan pengerjaan service', weight: 0.1, targetType: 'FIXED', fixedTarget: 100, isKolektif: false, sortOrder: 3 },
-        { code: 'TEAMWORK', name: 'Teamwork', description: 'Kerjasama antar tim dan kontribusi ke perusahaan', weight: 0.2, targetType: 'FIXED', fixedTarget: 100, isKolektif: false, sortOrder: 4 },
-        { code: 'INTEGRITAS', name: 'Integritas', description: 'Etika atau sikap kerja dan religiusitas', weight: 0.2, targetType: 'FIXED', fixedTarget: 100, isKolektif: false, sortOrder: 5 },
-      ],
-    },
-    {
-      division: 'DIV-OPS-SE',
-      aspects: [
-        { code: 'CSAT', name: 'CSAT', description: '(Pencapaian : Target rating) * 100%', weight: 0.1, targetType: 'FIXED', fixedTarget: 100, isKolektif: false, sortOrder: 1 },
-        { code: 'TRANSAKSI', name: 'Transaksi', description: '(Jumlah deal : Target deal) * 100%', weight: 0.3, targetType: 'FIXED', fixedTarget: 100, isKolektif: false, sortOrder: 2 },
-        { code: 'OMZET', name: 'Omzet', description: '(Value : Target omzet) * 100% + Cross/Up Selling', weight: 0.2, targetType: 'FIXED', fixedTarget: 100, isKolektif: false, sortOrder: 3 },
-        { code: 'TEAMWORK', name: 'Teamwork', description: 'Kerjasama antar tim, profesionalisme, sesuai arahan', weight: 0.2, targetType: 'FIXED', fixedTarget: 100, isKolektif: false, sortOrder: 4 },
-        { code: 'INTEGRITAS', name: 'Integritas', description: 'Etika atau sikap kerja dan religiusitas serta menjalankan komitmen', weight: 0.2, targetType: 'FIXED', fixedTarget: 100, isKolektif: false, sortOrder: 5 },
-      ],
-    },
-    {
-      division: 'DIV-SUP-SC',
-      aspects: [
-        { code: 'OMZET_KOL', name: 'Omzet (kolektif)', description: '(Value : Target omzet) * 100% + Cross/Up Selling', weight: 0.1, targetType: 'FIXED', fixedTarget: 100, isKolektif: false, sortOrder: 1 },
-        { code: 'TRANSAKSI_KOL', name: 'Transaksi (kolektif)', description: '(Jumlah deal : Target deal) * 100%', weight: 0.3, targetType: 'FIXED', fixedTarget: 100, isKolektif: false, sortOrder: 2 },
-        { code: 'STOCK_BAL', name: 'Stock Balancing', description: 'Akurasi stok fisik vs system dan kelengkapan (request Stock/drop list)', weight: 0.2, targetType: 'FIXED', fixedTarget: 100, isKolektif: false, sortOrder: 3 },
-        { code: 'ACC_RESP', name: 'Accounting & Response', description: 'Akurasi saldo outlet + pengelolaan keuangan dan kecepatan respon online', weight: 0.2, targetType: 'FIXED', fixedTarget: 100, isKolektif: false, sortOrder: 4 },
-        { code: 'INTEGRITAS', name: 'Integritas', description: 'Etika atau sikap kerja dan religiusitas, kerjasama serta menjalankan komitmen', weight: 0.2, targetType: 'FIXED', fixedTarget: 100, isKolektif: false, sortOrder: 5 },
-      ],
-    },
-  ];
-  for (const group of KPI_SEED) {
-    const div = divByCode.get(group.division);
-    if (!div) continue;
-    await prisma.kpiDivisionConfig.upsert({
-      where: { divisionId: div.id },
-      update: { isActive: true },
-      create: { divisionId: div.id, defaultAmount: 0, isActive: true },
-    });
-    for (const a of group.aspects) {
-      await prisma.kpiAspect.upsert({
-        where: { divisionId_code: { divisionId: div.id, code: a.code } },
-        update: {
-          name: a.name,
-          description: a.description,
-          weight: a.weight,
-          targetType: a.targetType,
-          fixedTarget: a.fixedTarget,
-          isKolektif: a.isKolektif,
-          sortOrder: a.sortOrder,
-          isActive: true,
-        },
-        create: {
-          divisionId: div.id,
-          code: a.code,
-          name: a.name,
-          description: a.description,
-          weight: a.weight,
-          targetType: a.targetType,
-          fixedTarget: a.fixedTarget,
-          isKolektif: a.isKolektif,
-          sortOrder: a.sortOrder,
-          isActive: true,
-        },
-      });
-    }
-  }
-
-  // 16b. Grades + Positions (IGDERP-277)
+  // 16a. Grades + Positions — flat 26 title rows, no grade expansion (IGDERP-277).
   console.log('🏗️ Creating grades, positions...');
   const gradeByCode = new Map<string, { id: string }>();
   for (const g of ORG_GRADES) {
@@ -1817,43 +1695,23 @@ async function main() {
     const divisionId = t.division ? divByCode.get(t.division)!.id : null;
     const departmentId = t.department ? deptByCode.get(t.department)!.id : null;
     const defaultRoleId = roleByCode.get(t.titleCode)?.id ?? null;
-    if (t.rank === 6) {
-      // Staff titles expand to one row per grade (e.g. CR-1..CR-6).
-      for (const g of ORG_GRADES) {
-        await prisma.position.upsert({
-          where: { code: `${t.titleCode}-${g.rank}` },
-          update: {
-            name: `${t.name} ${g.rank}`, rank: 6, divisionId, departmentId,
-            gradeId: gradeByCode.get(g.code)!.id, defaultRoleId, isActive: true,
-          },
-          create: {
-            code: `${t.titleCode}-${g.rank}`, name: `${t.name} ${g.rank}`, rank: 6,
-            divisionId, departmentId, gradeId: gradeByCode.get(g.code)!.id,
-            defaultRoleId, isActive: true,
-          },
-        });
-        positionCount++;
-      }
-    } else {
-      await prisma.position.upsert({
-        where: { code: t.titleCode },
-        update: {
-          name: t.name, rank: t.rank, divisionId, departmentId,
-          gradeId: null, defaultRoleId, isActive: true,
-        },
-        create: {
-          code: t.titleCode, name: t.name, rank: t.rank, divisionId, departmentId,
-          defaultRoleId, isActive: true,
-        },
-      });
-      positionCount++;
-    }
+    // Flat titles: one row per title code, no grade (gradeId always null).
+    await prisma.position.upsert({
+      where: { code: t.titleCode },
+      update: {
+        name: t.name, rank: t.rank, divisionId, departmentId,
+        gradeId: null, defaultRoleId, isActive: true,
+      },
+      create: {
+        code: t.titleCode, name: t.name, rank: t.rank, divisionId, departmentId,
+        gradeId: null, defaultRoleId, isActive: true,
+      },
+    });
+    positionCount++;
   }
   console.log(`✅ Positions seeded: ${positionCount} rows`);
-  // 16b2. N+1 wiring (thread 20261125-hierarchy): second pass sets
-  // parentPositionId from ORG_POSITION_TITLES.parentTitleCode (grade rows
-  // share their family's parent) and backfills G1 on non-staff rows.
-  const g1Grade = gradeByCode.get('G1')!;
+  // N+1 wiring (thread 20261125-hierarchy): second pass sets
+  // parentPositionId from ORG_POSITION_TITLES.parentTitleCode.
   for (const t of ORG_POSITION_TITLES) {
     const parentCode = t.parentTitleCode ?? null;
     let parentId: string | null = null;
@@ -1864,31 +1722,12 @@ async function main() {
       if (!parentRow) throw new Error(`N+1 seed: parent title ${parentCode} has no position row`);
       parentId = parentRow.id;
     }
-    if (t.rank === 6) {
-      for (const g of ORG_GRADES) {
-        await prisma.position.update({
-          where: { code: `${t.titleCode}-${g.rank}` },
-          data: { parentPositionId: parentId },
-        });
-      }
-    } else {
-      await prisma.position.update({
-        where: { code: t.titleCode },
-        data: { parentPositionId: parentId },
-      });
-      // Non-staff defaults to G1; never overwrite a grade HR set deliberately.
-      await prisma.position.updateMany({
-        where: { code: t.titleCode, gradeId: null },
-        data: { gradeId: g1Grade.id },
-      });
-    }
+    await prisma.position.update({
+      where: { code: t.titleCode },
+      data: { parentPositionId: parentId },
+    });
   }
-  // Legacy rows predating the G1 default: fill nulls on non-staff titles.
-  await prisma.position.updateMany({
-    where: { rank: { not: 6 }, gradeId: null },
-    data: { gradeId: g1Grade.id },
-  });
-  console.log('✅ N+1 chain wired + non-staff grades backfilled to G1');
+  console.log('✅ N+1 chain wired (flat titles, no grades)');
   // 16b. HR master data — IGDERP-261 (7-Nov agreed rules; nominal HR fills denda amounts)
   console.log('📋 Creating HR master data...');
   const leaveTypes = [
@@ -1950,14 +1789,27 @@ async function main() {
       create: { ...rest, isActive: isActive ?? true },
     });
   }
-  // 16c. Working locations (IGDERP-270) — HQ seed. HQ-like sites live here,
-  // never as branches, so outlet dropdowns stay pure. Supports N HQ-like rows.
+  // 16c. Working locations (IGDERP-270) — HQ + one row per branch,
+  // each branch row linked via branchId. HQ-like sites live here, never
+  // as branches, so outlet dropdowns stay pure.
   console.log('📍 Creating working locations...');
   await prisma.workingLocation.upsert({
     where: { code: 'HQ-JBR' },
-    update: { name: 'HQ Jember', address: 'Jl. Sudirman No. 123, Jember', latitude: -8.1845, longitude: 113.6687, radiusM: 100, isActive: true },
+    update: { name: 'HQ Jember', address: 'Jl. Sudirman No. 123, Jember', latitude: -8.1845, longitude: 113.6687, radiusM: 100, branchId: null, isActive: true },
     create: { code: 'HQ-JBR', name: 'HQ Jember', address: 'Jl. Sudirman No. 123, Jember', latitude: -8.1845, longitude: 113.6687, radiusM: 100, isActive: true },
   });
+  const branchLocations = [
+    { code: 'WL-JBR', name: 'IGD Jember', address: 'Jl. Sudirman No. 123', branchId: branch1.id },
+    { code: 'WL-KLS', name: 'IGD Kalisat', address: 'Jl. PB. Sudirman No. 2, Kalisat', branchId: branch2.id },
+    { code: 'WL-ISA', name: 'iSaid Jember', address: 'Jl. Imam Bonjol No. 10, Jember', branchId: branch3.id },
+  ];
+  for (const wl of branchLocations) {
+    await prisma.workingLocation.upsert({
+      where: { code: wl.code },
+      update: { name: wl.name, address: wl.address, branchId: wl.branchId, radiusM: 100, isActive: true },
+      create: { code: wl.code, name: wl.name, address: wl.address, branchId: wl.branchId, radiusM: 100, isActive: true },
+    });
+  }
   console.log('🔄 Creating service returns...');
   if (createdServiceOrders.length > 0) {
     // Find a completed/delivered service order for return
