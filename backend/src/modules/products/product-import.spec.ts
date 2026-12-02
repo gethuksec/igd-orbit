@@ -265,13 +265,22 @@ describe('ProductsService — XLSX product import', () => {
       expect(out.rows[0].brandName).toBe('Merek Baru');
     });
 
-    it('flags empty stock cells as required-numeric errors', async () => {
+    it('defaults empty stock cells to 0 (no error)', async () => {
       const buf = await xlsx(HEADERS, [fullRow({ 'Stok Gudang Pusat': '' })]);
       const out = await service.previewProductImport(buf);
-      expect(out.validCount).toBe(0);
-      expect(out.errorCount).toBe(1);
-      expect(out.rows[0].errors).toHaveLength(1);
-      expect(out.rows[0].errors[0]).toBe(`Stok 'Stok Gudang Pusat' wajib diisi angka >= 0`);
+      expect(out.errorCount).toBe(0);
+      expect(out.validCount).toBe(1);
+      const byWh = new Map(out.rows[0].stocks.map((s: any) => [s.warehouseId, s.quantity]));
+      expect(byWh.get('wh-0')).toBe(0);
+      expect(byWh.get('wh-1')).toBe(0);
+    });
+
+    it('defaults fully blank stock columns to 0 across all warehouses', async () => {
+      const buf = await xlsx(HEADERS, [fullRow({ 'Stok Gudang Pusat': '', 'Stok Gudang Cabang': '' })]);
+      const out = await service.previewProductImport(buf);
+      expect(out.errorCount).toBe(0);
+      expect(out.rows[0].stocks).toHaveLength(2);
+      expect(out.rows[0].stocks.every((s: any) => s.quantity === 0)).toBe(true);
     });
 
     it('flags non-numeric and negative stock cells', async () => {

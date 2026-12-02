@@ -2486,8 +2486,9 @@ export class ProductsService {
       }
 
       // Per-warehouse opening stocks — stock columns whose label has no DB
-      // warehouse match are SKIPPED (no error, no stock entry); required
-      // numeric >= 0 applies only to labels with a DB warehouse match.
+      // warehouse match are SKIPPED (no error, no stock entry). Blank cells
+      // on matched warehouses default to 0 (the downloaded template ships
+      // unfilled stock blank); only non-numeric or negative values error.
       // Both legacy static labels and dynamic `Stok {Warehouse}` headers
       // from the fixated template are accepted here.
       const stocks: Array<{ warehouseId: string; warehouseName: string; quantity: number }> = [];
@@ -2498,7 +2499,7 @@ export class ProductsService {
         seenStockLabels.add(label);
         const qtyRaw = raw.stocksRaw[label];
         if (qtyRaw === '' || qtyRaw === null || qtyRaw === undefined) {
-          errors.push(`Stok '${label}' wajib diisi angka >= 0`);
+          stocks.push({ warehouseId: wh.id, warehouseName: wh.name, quantity: 0 });
           continue;
         }
         const qty = parseProductImportNumber(qtyRaw);
@@ -2517,7 +2518,7 @@ export class ProductsService {
           const byWhName = m ? warehouseMap.get(m[1].toLowerCase()) : undefined;
           if (!byWhName) continue;
           if (qtyRaw === '' || qtyRaw === null || qtyRaw === undefined) {
-            errors.push(`Stok '${label}' wajib diisi angka >= 0`);
+            stocks.push({ warehouseId: (byWhName as any).id, warehouseName: (byWhName as any).name, quantity: 0 });
             continue;
           }
           const qty = parseProductImportNumber(qtyRaw);
@@ -2529,7 +2530,7 @@ export class ProductsService {
           continue;
         }
         if (qtyRaw === '' || qtyRaw === null || qtyRaw === undefined) {
-          errors.push(`Stok '${label}' wajib diisi angka >= 0`);
+          stocks.push({ warehouseId: wh.id, warehouseName: wh.name, quantity: 0 });
           continue;
         }
         const qty = parseProductImportNumber(qtyRaw);

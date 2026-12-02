@@ -440,7 +440,7 @@ const CATATAN_LINES = [
   '3. KATEGORI + GRADE tidak auto-create — pilih dari dropdown (sumber _KATEGORI/_GRADE). Nilai baru DITOLAK.',
   '4. MEREK + WARNA auto-create (header kuning) — nilai baru dibuat saat import dan dilaporkan.',
   '5. Harga tier/outlet + stok gudang di-generate dari master Orbit saat unduh — nama harus sama dengan master.',
-  '6. Kolom harga default 0 — ubah sesuai harga berlaku sebelum import.',
+  '6. Kolom harga & stok default 0 — sel yang dikosongkan dibaca sebagai 0; ubah sesuai kondisi berlaku sebelum import.',
   '7. Maksimal 5000 baris per import. Baris kosong penuh dilewati.',
 ];
 
