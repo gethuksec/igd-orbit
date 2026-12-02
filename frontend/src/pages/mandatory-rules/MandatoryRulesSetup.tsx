@@ -182,7 +182,13 @@ export default function MandatoryRulesSetup() {
         </div>
         <div className="divide-y divide-gray-100 dark:divide-gray-800">
           {filtered.map((item) => (
-            <div key={item.fieldKey} className="flex items-center gap-3 px-4 py-2.5">
+            <div
+              key={item.fieldKey}
+              className={cn(
+                'flex items-center gap-3 px-4 py-2.5',
+                DEAD_FIELD_KEYS.has(item.fieldKey) && 'opacity-50',
+              )}
+            >
               <div className="flex-1 min-w-0 text-[13.5px] font-medium text-foreground">
                 {item.label}
               </div>
