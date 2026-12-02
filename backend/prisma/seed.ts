@@ -26,7 +26,7 @@ async function main() {
   const branch1 = await prisma.branch.upsert({
     where: { code: 'BR-001' },
     update: {
-      name: 'IGD Jember Pusat',
+      name: 'IGD Jember',
       phone: '0331-123456',
       email: 'jember.pusat@igdgroup.com',
       address: 'Jl. Sudirman No. 123',
@@ -36,7 +36,7 @@ async function main() {
     },
     create: {
       code: 'BR-001',
-      name: 'IGD Jember Pusat',
+      name: 'IGD Jember',
       phone: '0331-123456',
       email: 'jember.pusat@igdgroup.com',
       address: 'Jl. Sudirman No. 123',
@@ -49,7 +49,7 @@ async function main() {
   const branch2 = await prisma.branch.upsert({
     where: { code: 'BR-002' },
     update: {
-      name: 'IGD Jember Kalisat',
+      name: 'IGD Kalisat',
       phone: '0331-234567',
       email: 'jember.kalisat@igdgroup.com',
       address: 'Jl. PB. Sudirman No. 2, Kalisat',
@@ -59,7 +59,7 @@ async function main() {
     },
     create: {
       code: 'BR-002',
-      name: 'IGD Jember Kalisat',
+      name: 'IGD Kalisat',
       phone: '0331-234567',
       email: 'jember.kalisat@igdgroup.com',
       address: 'Jl. PB. Sudirman No. 2, Kalisat',
@@ -72,7 +72,7 @@ async function main() {
   await prisma.branch.upsert({
     where: { code: 'BR-003' },
     update: {
-      name: 'IGD Jember iSaid',
+      name: 'iSaid Jember',
       phone: '0331-345678',
       email: 'jember.isaid@igdgroup.com',
       address: 'Jl. Imam Bonjol No. 10, Jember',
@@ -82,7 +82,7 @@ async function main() {
     },
     create: {
       code: 'BR-003',
-      name: 'IGD Jember iSaid',
+      name: 'iSaid Jember',
       phone: '0331-345678',
       email: 'jember.isaid@igdgroup.com',
       address: 'Jl. Imam Bonjol No. 10, Jember',
@@ -435,6 +435,22 @@ async function main() {
     },
   });
 
+  // IGDERP seeder update 2026-12-02: sparepart sub-categories (skip existing)
+  const extraCategories = [
+    { code: 'BACKCOVER1', name: 'BACK COVER', description: 'Back cover / housing' },
+    { code: 'BATERAI001', name: 'BATERAI', description: 'Baterai handphone dan laptop' },
+    { code: 'BUZZER0001', name: 'BUZZER', description: 'Buzzer / speaker sparepart' },
+    { code: 'LCDTS00001', name: 'LCD+TS', description: 'LCD + touchscreen' },
+    { code: 'TOOLS00001', name: 'TOOLS', description: 'Tools / alat servis' },
+  ];
+  for (const c of extraCategories) {
+    await prisma.category.upsert({
+      where: { code: c.code },
+      update: {},
+      create: { code: c.code, name: c.name, description: c.description, isActive: true },
+    });
+  }
+
   // 6. Create Brands
   console.log('🏷️ Creating brands...');
   const brandSamsung = await prisma.brand.upsert({
@@ -491,6 +507,32 @@ async function main() {
       isActive: true,
     },
   });
+
+  // IGDERP seeder update 2026-12-02: sparepart/accessory brands (dedupe ODM/BP, skip existing)
+  const extraBrands = [
+    { code: 'ESSAGER001', name: 'ESSAGER' },
+    { code: 'ODM0000001', name: 'ODM' },
+    { code: 'TITON00001', name: 'TITON' },
+    { code: 'BP00000001', name: 'BP' },
+    { code: 'BT00000001', name: 'BT' },
+    { code: 'HCB0000001', name: 'HCB' },
+    { code: '100A000001', name: '100A' },
+    { code: 'ROBOT00001', name: 'ROBOT' },
+    { code: 'BASEUS0001', name: 'BASEUS' },
+    { code: 'UGREEN0001', name: 'UGREEN' },
+    { code: 'OG00000001', name: 'OG' },
+    { code: 'MEETOO0001', name: 'MEETOO' },
+    { code: 'ZHANLIDA01', name: 'ZHANLIDA' },
+    { code: 'GVM0000001', name: 'GVM' },
+    { code: 'RELIFE0001', name: 'RELIFE' },
+  ];
+  for (const b of extraBrands) {
+    await prisma.brand.upsert({
+      where: { code: b.code },
+      update: {},
+      create: { code: b.code, name: b.name, description: b.name, isActive: true },
+    });
+  }
 
   // 7. Create Units
   console.log('📦 Creating units...');
