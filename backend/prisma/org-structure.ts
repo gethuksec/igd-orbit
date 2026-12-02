@@ -9,12 +9,12 @@ export interface OrgDivisionDef {
 }
 
 export const ORG_DIVISIONS: OrgDivisionDef[] = [
-  { code: 'DIV-MKT', name: 'SPV Marketing', department: 'DEPT-MKT' },
-  { code: 'DIV-OPS-SE', name: 'Assistant Store Sales', department: 'DEPT-OPS' },
-  { code: 'DIV-OPS-SRV', name: 'Assistant Store Service', department: 'DEPT-OPS' },
-  { code: 'DIV-SUP-SC', name: 'SPV Supply Chain', department: 'DEPT-SUP' },
-  { code: 'DIV-SUP-FIN', name: 'SPV Finance & Accounting', department: 'DEPT-SUP' },
-  { code: 'DIV-SUP-HRD', name: 'SPV HRD', department: 'DEPT-SUP' },
+  { code: 'DIV-MKT', name: 'Marketing', department: 'DEPT-MKT' },
+  { code: 'DIV-OPS-SE', name: 'Store Sales', department: 'DEPT-OPS' },
+  { code: 'DIV-OPS-SRV', name: 'Store Service', department: 'DEPT-OPS' },
+  { code: 'DIV-SUP-SC', name: 'Supply Chain', department: 'DEPT-SUP' },
+  { code: 'DIV-SUP-FIN', name: 'Finance & Accounting', department: 'DEPT-SUP' },
+  { code: 'DIV-SUP-HRD', name: 'HRD', department: 'DEPT-SUP' },
 ];
 
 export interface OrgGradeDef {
