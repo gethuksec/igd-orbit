@@ -29,7 +29,7 @@ export default function PlaceholderPage({ title, description }: PlaceholderPageP
             Fitur ini akan segera hadir untuk meningkatkan pengalaman Anda
           </p>
           <button
-            onClick={() => navigate('/dashboard')}
+            onClick={() => navigate('/admin')}
             className="px-6 py-3 bg-gradient-to-r from-primary-600 to-primary-500 text-white rounded-lg font-semibold hover:from-primary-700 hover:to-primary-600 shadow-lg hover:shadow-xl transition-all"
           >
             Kembali ke Dashboard

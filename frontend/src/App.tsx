@@ -223,7 +223,8 @@ const queryClient = new QueryClient({
   },
 });
 
-// Opt-1 multi-host landing: subdomains boot into their module, main host keeps LandingPage.
+// Opt-1 multi-host landing: subdomains boot into their module, landing hosts
+// keep the public LandingPage, dashboard hosts boot into /admin.
 // All routes stay reachable on every host — entry point differs, the app is the same.
 function HostLanding() {
   switch (getHostApp()) {
@@ -233,6 +234,8 @@ function HostLanding() {
       return <Navigate to="/services/smart-repair" replace />;
     case 'employee':
       return <Navigate to="/m" replace />;
+    case 'admin':
+      return <Navigate to="/admin" replace />;
     default:
       return <LandingPage />;
   }
@@ -293,7 +296,7 @@ function App() {
             
             {/* Protected Routes with DashboardLayout */}
             <Route
-              path="/dashboard"
+              path="/admin"
               element={
                 <ProtectedRoute>
                   <DashboardLayout>
@@ -303,7 +306,7 @@ function App() {
               }
             />
             <Route
-              path="/dashboard/executive"
+              path="/admin/executive"
               element={
                 <ProtectedRoute>
                   <DashboardLayout>
@@ -313,7 +316,7 @@ function App() {
               }
             />
             <Route
-              path="/dashboard/sales"
+              path="/admin/sales"
               element={
                 <ProtectedRoute>
                   <DashboardLayout>
@@ -323,7 +326,7 @@ function App() {
               }
             />
             <Route
-              path="/dashboard/inventory"
+              path="/admin/inventory"
               element={
                 <ProtectedRoute>
                   <DashboardLayout>
@@ -333,7 +336,7 @@ function App() {
               }
             />
             <Route
-              path="/dashboard/service"
+              path="/admin/service"
               element={
                 <ProtectedRoute>
                   <DashboardLayout>

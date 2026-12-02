@@ -10,11 +10,11 @@ export interface Crumb {
   href?: string;
 }
 
-const HOME: Crumb = { label: 'Beranda', href: '/dashboard' };
+const HOME: Crumb = { label: 'Beranda', href: '/admin' };
 
 const TRAILS: Record<string, Crumb[]> = {
   // ── Dashboard ────────────────────────────────────────────────
-  '/dashboard': [],
+  '/admin': [],
 
   // ── Master Data ──────────────────────────────────────────────
   '/branches': [{ label: 'Cabang' }],
