@@ -108,6 +108,28 @@ services:
     command: ["gotenberg", "--chromium-disable-javascript=true", "--api-timeout=30s"]
     networks: [igd-orbit-network]
 
+  caddy:
+    image: caddy:2-alpine
+    container_name: igd-orbit-caddy
+    restart: unless-stopped
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [frontend]
+    networks: [igd-orbit-network]
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
   frontend:
     build:
       context: ./frontend
@@ -120,7 +142,7 @@ services:
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
-    ports: ["80:80"]
+    # No published ports — Caddy is the only entrypoint (:80/:443).
     depends_on: [backend]
     networks: [igd-orbit-network]
     healthcheck:
@@ -130,5 +152,5 @@ services:
       retries: 3
       start_period: 10s
 
-volumes: { pgdata: {}, redisdata: {}, backend_uploads: {} }
+volumes: { pgdata: {}, redisdata: {}, backend_uploads: {}, caddy_data: {}, caddy_config: {} }
 networks: { igd-orbit-network: { driver: bridge } }

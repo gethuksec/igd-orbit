@@ -1,0 +1,23 @@
+# Caddy — TLS termination + per-host reverse proxy for the prod stack.
+# Caddy owns :80/:443 and obtains/renews Let's Encrypt certs automatically
+# (HTTP-01 + ALPN). The frontend stays internal-only; all 5 hosts serve the
+# same nginx, which resolves per-host manifests itself.
+igdponsel.com {
+	reverse_proxy frontend:80
+}
+
+orbit.igdponsel.com {
+	reverse_proxy frontend:80
+}
+
+myorbit.igdponsel.com {
+	reverse_proxy frontend:80
+}
+
+pos.igdponsel.com {
+	reverse_proxy frontend:80
+}
+
+sr.igdponsel.com {
+	reverse_proxy frontend:80
+}
