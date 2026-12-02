@@ -8,6 +8,7 @@ import {
   Min,
   Max,
   IsString,
+  IsDateString,
   IsIn,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -111,6 +112,15 @@ export class CreatePosTransactionDto {
   @IsString()
   @IsOptional()
   keterangan?: string;
+
+  // IGDERP-334: capability-enforced dates (whitelist previously stripped them)
+  @IsDateString({}, { message: 'Tanggal faktur must be a valid date' })
+  @IsOptional()
+  invoiceDate?: string;
+
+  @IsDateString({}, { message: 'Tanggal jatuh tempo must be a valid date' })
+  @IsOptional()
+  dueDate?: string;
 
   // IGDERP-239: offline PoS sync idempotency key (FE-generated uuid v4)
   @IsUUID('4', { message: 'clientMutationId must be a valid UUID' })

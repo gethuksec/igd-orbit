@@ -15,7 +15,18 @@ import { cn } from '@/lib/utils';
  * IGDERP-329 — Mandatory Rules per-role setup (locked mock 2026-12-01).
  * Menu tabs (POS active, others Belum ada aturan), in-card search filter,
  * name + switch rows, every flip auto-saves (no save button).
+ * IGDERP-334: the 7 dead keys are not wired anywhere yet — their switches
+ * stay disabled until the underlying feature exists.
  */
+const DEAD_FIELD_KEYS = new Set([
+  'transfer_outlet',
+  'pengiriman',
+  'info_bahan',
+  'simpan_cetak',
+  'faktur_manual',
+  'duplikasi',
+  'tukar_tambah',
+]);
 export default function MandatoryRulesSetup() {
   const { roleId } = useParams();
   const queryClient = useQueryClient();
@@ -177,9 +188,15 @@ export default function MandatoryRulesSetup() {
               </div>
               <Switch
                 checked={item.isRequired}
-                disabled={!canEdit || pendingKeys.has(item.fieldKey)}
+                disabled={!canEdit || pendingKeys.has(item.fieldKey) || DEAD_FIELD_KEYS.has(item.fieldKey)}
                 onCheckedChange={(checked) => toggle(item.fieldKey, checked)}
-                title={item.isRequired ? 'Wajib aktif — klik untuk menonaktifkan' : 'Jadikan wajib'}
+                title={
+                  DEAD_FIELD_KEYS.has(item.fieldKey)
+                    ? 'Belum tersedia — fitur ini belum di-wire'
+                    : item.isRequired
+                      ? 'Wajib aktif — klik untuk menonaktifkan'
+                      : 'Jadikan wajib'
+                }
               />
             </div>
           ))}
@@ -192,8 +209,8 @@ export default function MandatoryRulesSetup() {
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Semua baris dapat diubah — geser switch untuk menjadikan wajib. {requiredCount} wajib dari{' '}
-        {total} kolom untuk {role.name} ({role.code}).
+        Geser switch untuk menjadikan wajib. {requiredCount} wajib dari{' '}
+        {total} kolom untuk {role.name} ({role.code}). 7 baris Belum tersedia dikunci sampai fiturnya di-wire.
       </p>
     </div>
   );

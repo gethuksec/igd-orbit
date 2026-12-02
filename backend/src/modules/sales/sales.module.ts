@@ -8,13 +8,14 @@ import { CustomerDepositsService } from './customer-deposits.service';
 import { PrismaService } from '../../shared/services';
 import { CustomersModule } from '../customers/customers.module';
 import { FinanceModule } from '../finance/finance.module';
+import { MandatoryRulesModule } from '../mandatory-rules/mandatory-rules.module';
 
 /**
  * Sales Module
  * Handles sales and POS transaction operations
  */
 @Module({
-  imports: [CustomersModule, FinanceModule],
+  imports: [CustomersModule, FinanceModule, MandatoryRulesModule],
   controllers: [
     SalesTransactionsController,
     SalesReturnsController,

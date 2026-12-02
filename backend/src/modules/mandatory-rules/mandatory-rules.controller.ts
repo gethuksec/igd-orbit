@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Patch, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Patch, Put, Query, Request, UseGuards } from '@nestjs/common';
+import { Request as ExpressRequest } from 'express';
 import { MandatoryRulesService } from './mandatory-rules.service';
 import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
 import { Roles } from '../../shared/decorators';
@@ -21,6 +22,17 @@ export class MandatoryRulesController {
   @Get('menus')
   listMenus() {
     return this.service.listMenus();
+  }
+
+  /**
+   * IGDERP-334 — capability resolution for the caller's own roles.
+   * Open to any authenticated user (method guards replace the class-level
+   * SUPERADMIN gate): POS resolves its single role + menu in one call.
+   */
+  @Get('resolve')
+  @UseGuards(JwtAuthGuard)
+  resolve(@Query('menu') menu: string, @Request() req: ExpressRequest & { user: any }) {
+    return this.service.resolveForRequest(req.user?.roles ?? [], menu);
   }
 
   @Get()

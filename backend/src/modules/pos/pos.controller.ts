@@ -28,7 +28,8 @@ export class PosController {
     @Request() req: ExpressRequest & { user: any },
   ) {
     // T21: cashierId comes from the JWT user, not from the payload
-    return this.posService.createTransaction(dto, req.user.id);
+    // IGDERP-334: role codes drive the capability gate
+    return this.posService.createTransaction(dto, req.user.id, req.user.roles ?? []);
   }
 
   // ─── Supporting list endpoints ───

@@ -163,8 +163,12 @@ async function main() {
   }
   console.log('🚫 Retired legacy role codes:', RETIRED_ROLE_CODES.join(', '));
 
-  // 2.4. Mandatory rules seed (IGDERP-330, locked mock 2026-12-01):
-  // 28 POS rows for CR (Cashier), 4 wajib. Other roles start empty.
+  // 2.4. Mandatory rules seed (IGDERP-330, locked mock 2026-12-01;
+  // IGDERP-334: capabilities model — CR gets 20 ON: everything visible
+  // today. OFF: tanggal_jatuh_tempo (never worked) + dead 7
+  // (transfer_outlet, pengiriman, info_bahan, simpan_cetak,
+  // faktur_manual, duplikasi, tukar_tambah — always disabled).
+  // Other roles start empty (= legacy behavior until configured).
   console.log('✅ Seeding mandatory rules (CR/POS)...');
   const crRole = roleByCode.get('CR');
   if (crRole) {
@@ -176,7 +180,12 @@ async function main() {
       'simpan_cetak', 'shortcut_f2', 'shortcut_f3', 'shortcut_f5',
       'faktur_manual', 'duplikasi', 'draf', 'tukar_tambah',
     ];
-    const requiredDefaults = new Set(['pelanggan', 'tipe_pelanggan', 'daftar_barang', 'metode_bayar']);
+    const offDefaults = new Set([
+      'tanggal_jatuh_tempo',
+      'transfer_outlet', 'pengiriman', 'info_bahan', 'simpan_cetak',
+      'faktur_manual', 'duplikasi', 'tukar_tambah',
+    ]);
+    const requiredDefaults = new Set(posFields.filter((f) => !offDefaults.has(f)));
     for (const fieldKey of posFields) {
       await prisma.mandatoryRule.upsert({
         where: { roleId_menuKey_fieldKey: { roleId: crRole.id, menuKey: 'pos', fieldKey } },

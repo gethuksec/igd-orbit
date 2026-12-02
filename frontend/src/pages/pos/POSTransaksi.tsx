@@ -36,6 +36,17 @@ import {
   Save,
 } from 'lucide-react';
 import { usePermissions } from '@/hooks/usePermissions';
+import { mandatoryRulesService } from '@/services/mandatory-rules.service';
+
+// IGDERP-334: legacy required set (pre-capability behavior — SUPERADMIN,
+// unconfigured roles, or offline without cached caps keep today's checks).
+const LEGACY_REQUIRED: Record<string, boolean> = {
+  outlet: true,
+  sales: true,
+  tipe_pelanggan: true,
+  pelanggan: true,
+  daftar_barang: true,
+};
 
 // ─── Types ───────────────────────────────────────
 
@@ -98,6 +109,20 @@ export default function POSTransaksi() {
   const { hasPermission } = usePermissions();
   const navigate = useNavigate();
   const today = new Date().toISOString().slice(0, 10);
+
+  // IGDERP-334: capability set for the cashier's role (one call).
+  // enforced = configured non-SUPERADMIN role. OFF = locked at default.
+  const { data: capsData } = useQuery({
+    queryKey: ['pos-capabilities'],
+    queryFn: () => mandatoryRulesService.resolve('pos'),
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
+    networkMode: 'always',
+  });
+  const enforced = !!capsData && !capsData.legacy && capsData.configured;
+  const caps: Record<string, boolean> = capsData?.caps ?? {};
+  const locked = (k: string) => enforced && !caps[k];
+  const required = (k: string) => (enforced ? !!caps[k] : !!LEGACY_REQUIRED[k]);
 
   // ── Form State ──
   const [form, setForm] = useState<FormData>({
@@ -508,6 +533,9 @@ export default function POSTransaksi() {
       salesPersonId: form.sales || undefined,
       warehouseId: form.gudang || undefined,
       customerTypeId: typeId,
+      // IGDERP-334: capability-enforced dates
+      invoiceDate: form.tanggalFaktur || undefined,
+      dueDate: form.tanggalJatuhTempo || undefined,
       taxPercentage: 0, // T21: tax disabled by decision — charge what's shown
       items,
       internalNotes: form.keterangan || undefined,
@@ -577,12 +605,27 @@ export default function POSTransaksi() {
 
   // ── Save transaction (real POST — T21 rewiring) ──
   const saveTransaction = async (status: 'completed' | 'held') => {
-    if (!form.outletPenjual) { toast.error('Outlet Penjual wajib diisi'); return; }
-    if (!form.sales) { toast.error('Sales wajib diisi'); return; }
-    if (!form.tipeCustomer) { toast.error('Tipe Customer wajib diisi'); return; }
-    if (!form.pelangganId) { toast.error('Pelanggan wajib diisi'); return; }
+    // IGDERP-334: capability-driven required checks (legacy set when !enforced).
+    const need = (k: string, v: unknown, label: string) => {
+      const empty = v === undefined || v === null || v === '' || (typeof v === 'string' && !v.trim());
+      if (required(k) && empty) {
+        toast.error(`${label} wajib diisi`);
+        return false;
+      }
+      return true;
+    };
+    if (!need('outlet', form.outletPenjual, 'Outlet Penjual')) return;
+    if (!need('sales', form.sales, 'Sales')) return;
+    if (!need('tipe_pelanggan', form.tipeCustomer, 'Tipe Customer')) return;
+    if (!need('pelanggan', form.pelangganId, 'Pelanggan')) return;
+    if (!need('gudang', form.gudang, 'Gudang')) return;
+    if (!need('termin', form.termin, 'Termin')) return;
+    if (!need('tanggal_faktur', form.tanggalFaktur, 'Tanggal Faktur')) return;
+    if (!need('tanggal_jatuh_tempo', form.tanggalJatuhTempo, 'Tanggal Jatuh Tempo')) return;
     const items = rows.filter((r) => r.productId);
-    if (items.length === 0) { toast.error('Minimal satu barang wajib diisi'); return; }
+    if (required('daftar_barang') && items.length === 0) { toast.error('Minimal satu barang wajib diisi'); return; }
+    if (required('jumlah') && items.some((r) => (r.quantity || 0) < 1)) { toast.error('Jumlah wajib diisi (minimal 1)'); return; }
+    if (required('harga') && items.some((r) => r.price === undefined || r.price === null)) { toast.error('Harga wajib diisi'); return; }
 
     const payload = buildPayload(status);
 
@@ -638,20 +681,24 @@ export default function POSTransaksi() {
   };
 
   // ── Keyboard shortcuts ──
+  // IGDERP-334: capability-gated (OFF = hotkey inert).
   useHotkeys('f2', (e) => {
     e.preventDefault();
     if (!hasPermission('action.pos.create')) return;
+    if (enforced && !caps.shortcut_f2) return;
     saveTransaction('completed');
   }, { enableOnFormTags: true });
 
   useHotkeys('f3', (e) => {
     e.preventDefault();
     if (!hasPermission('action.pos.create')) return;
+    if (enforced && !caps.shortcut_f3 && !caps.draf) return;
     saveTransaction('held');
   }, { enableOnFormTags: true });
 
   useHotkeys('f5', (e) => {
     e.preventDefault();
+    if (enforced && !caps.shortcut_f5) return;
     // Refresh - reload page
     window.location.reload();
   }, { enableOnFormTags: true });
@@ -732,6 +779,32 @@ export default function POSTransaksi() {
       setForm((prev) => ({ ...prev, gudang: warehouses[0].id }));
     }
   }, [warehouses, form.gudang]);
+
+  // IGDERP-334: lock OFF-capability fields at their defaults once the set arrives.
+  useEffect(() => {
+    if (!enforced) return;
+    setForm((prev) => {
+      const next = { ...prev };
+      if (locked('termin')) next.termin = 'Tunai';
+      if (locked('tanggal_faktur')) next.tanggalFaktur = today;
+      if (locked('tanggal_jatuh_tempo')) next.tanggalJatuhTempo = '';
+      if (locked('pelanggan')) {
+        next.pelanggan = '';
+        next.pelangganId = '';
+      }
+      if (locked('catatan_internal')) next.keterangan = '';
+      if (locked('catatan_struk')) next.keteranganStruk = '';
+      if (locked('tipe_pelanggan')) {
+        const direct = customerTypes.find((t: any) =>
+          String(t.name || '').toLowerCase() === 'direct',
+        );
+        next.tipeCustomer = direct ? direct.name : '';
+      }
+      return next;
+    });
+    if (locked('metode_bayar')) setPaymentMethod('cash');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enforced, customerTypes.length]);
 
   // D5: outlet change resets outlet-scoped selections (warehouse + salesperson)
   const handleOutletChange = (outletId: string) => {
@@ -837,15 +910,18 @@ export default function POSTransaksi() {
           <div>
             <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100">Pencatatan Transaksi Penjualan</h1>
             <label className="flex items-center gap-2 mt-1 text-xs text-gray-600 dark:text-gray-400 cursor-pointer">
+              {/* IGDERP-334: dead control — always disabled until wired */}
               <Checkbox
                 checked={form.manualFaktur}
                 onCheckedChange={(v) => setForm((prev) => ({ ...prev, manualFaktur: Boolean(v) }))}
+                disabled
               />
               Centang untuk menentukan No Faktur Penjualan secara manual
             </label>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" className="text-xs border-primary text-primary hover:bg-primary-50 dark:hover:bg-primary-950">
+            {/* IGDERP-334: dead control — always disabled until wired */}
+            <Button variant="outline" size="sm" className="text-xs border-primary text-primary hover:bg-primary-50 dark:hover:bg-primary-950" disabled>
               <Copy className="w-3.5 h-3.5 mr-1" />
               Duplikasi Penjualan
             </Button>
@@ -854,11 +930,13 @@ export default function POSTransaksi() {
               size="sm"
               className="text-xs border-primary text-primary hover:bg-primary-50 dark:hover:bg-primary-950"
               onClick={() => saveTransaction('held')}
+              disabled={locked('draf')}
             >
               <FileText className="w-3.5 h-3.5 mr-1" />
               Draf Penjualan
             </Button>
-            <Button size="sm" className="text-xs bg-primary text-primary-foreground hover:bg-primary-700">
+            {/* IGDERP-334: dead control — always disabled until wired */}
+            <Button size="sm" className="text-xs bg-primary text-primary-foreground hover:bg-primary-700" disabled>
               <Repeat className="w-3.5 h-3.5 mr-1" />
               Tukar Tambah
             </Button>
@@ -873,11 +951,12 @@ export default function POSTransaksi() {
               {/* Outlet Penjual */}
               <div>
                 <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">
-                  <span className="text-red-500 dark:text-red-400">*</span> Outlet Penjual
+                  {required('outlet') && (<span className="text-red-500 dark:text-red-400">*</span>)} Outlet Penjual
                 </Label>
                 <select
                   value={form.outletPenjual}
                   onChange={(e) => handleOutletChange(e.target.value)}
+                  disabled={locked('outlet')}
                   className="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-md px-2 text-sm focus:ring-2 focus:ring-primary focus:border-primary bg-white dark:bg-gray-900"
                 >
                   <option value="">Please select</option>
@@ -890,12 +969,13 @@ export default function POSTransaksi() {
               {/* Termin */}
               <div>
                 <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">
-                  <span className="text-red-500 dark:text-red-400">*</span> Termin
+                  {required('termin') && (<span className="text-red-500 dark:text-red-400">*</span>)} Termin
                 </Label>
                 <div className="flex items-center gap-1">
                   <select
                     value={form.termin}
                     onChange={(e) => setForm((prev) => ({ ...prev, termin: e.target.value }))}
+                    disabled={locked('termin')}
                     className="flex-1 h-9 border border-gray-300 dark:border-gray-600 rounded-md px-2 text-sm focus:ring-2 focus:ring-primary focus:border-primary bg-white dark:bg-gray-900"
                   >
                     <option value="Tunai">Tunai</option>
@@ -914,6 +994,7 @@ export default function POSTransaksi() {
                   type="date"
                   value={form.tanggalJatuhTempo}
                   onChange={(e) => setForm((prev) => ({ ...prev, tanggalJatuhTempo: e.target.value }))}
+                  disabled={locked('tanggal_jatuh_tempo')}
                   className="h-9 text-sm"
                 />
               </div>
@@ -921,12 +1002,13 @@ export default function POSTransaksi() {
               {/* Sales */}
               <div>
                 <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">
-                  <span className="text-red-500 dark:text-red-400">*</span> Sales
+                  {required('sales') && (<span className="text-red-500 dark:text-red-400">*</span>)} Sales
                 </Label>
                 <div className="flex items-center gap-1">
                   <select
                     value={form.sales}
                     onChange={(e) => setForm((prev) => ({ ...prev, sales: e.target.value }))}
+                    disabled={locked('sales')}
                     className="flex-1 h-9 border border-gray-300 dark:border-gray-600 rounded-md px-2 text-sm focus:ring-2 focus:ring-primary focus:border-primary bg-white dark:bg-gray-900"
                   >
                     <option value="">Please select</option>
@@ -941,11 +1023,12 @@ export default function POSTransaksi() {
               {/* Tipe Customer */}
               <div>
                 <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">
-                  <span className="text-red-500 dark:text-red-400">*</span> Tipe Customer
+                  {required('tipe_pelanggan') && (<span className="text-red-500 dark:text-red-400">*</span>)} Tipe Customer
                 </Label>
                 <select
                   value={form.tipeCustomer}
                   onChange={(e) => setForm((prev) => ({ ...prev, tipeCustomer: e.target.value }))}
+                  disabled={locked('tipe_pelanggan')}
                   className="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-md px-2 text-sm focus:ring-2 focus:ring-primary focus:border-primary bg-white dark:bg-gray-900"
                 >
                   <option value="">Please select</option>
@@ -961,13 +1044,13 @@ export default function POSTransaksi() {
               {/* Gudang */}
               <div>
                 <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">
-                  <span className="text-red-500 dark:text-red-400">*</span> Gudang
+                  {required('gudang') && (<span className="text-red-500 dark:text-red-400">*</span>)} Gudang
                 </Label>
                 <select
                   value={form.gudang}
                   onChange={(e) => setForm((prev) => ({ ...prev, gudang: e.target.value }))}
                   className="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-md px-2 text-sm focus:ring-2 focus:ring-primary focus:border-primary bg-white dark:bg-gray-900"
-                  disabled={!form.outletPenjual}
+                  disabled={!form.outletPenjual || locked('gudang')}
                 >
                   <option value="">{form.outletPenjual ? 'Pilih Gudang' : 'Tentukan Outlet Penjual'}</option>
                   {warehouses.map((w: any) => (
@@ -981,12 +1064,13 @@ export default function POSTransaksi() {
               {/* Tanggal Faktur */}
               <div>
                 <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">
-                  <span className="text-red-500 dark:text-red-400">*</span> Tanggal Faktur
+                  {required('tanggal_faktur') && (<span className="text-red-500 dark:text-red-400">*</span>)} Tanggal Faktur
                 </Label>
                 <Input
                   type="date"
                   value={form.tanggalFaktur}
                   onChange={(e) => setForm((prev) => ({ ...prev, tanggalFaktur: e.target.value }))}
+                  disabled={locked('tanggal_faktur')}
                   className="h-9 text-sm"
                 />
               </div>
@@ -994,7 +1078,7 @@ export default function POSTransaksi() {
               {/* Pelanggan */}
               <div className="relative" ref={customerRef}>
                 <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">
-                  <span className="text-red-500 dark:text-red-400">*</span> Pelanggan
+                  {required('pelanggan') && (<span className="text-red-500 dark:text-red-400">*</span>)} Pelanggan
                 </Label>
                 <div className="flex items-center gap-1">
                   <div className="relative flex-1">
@@ -1004,6 +1088,7 @@ export default function POSTransaksi() {
                         setCustomerSearch(e.target.value);
                         setShowCustomerResults(true);
                       }}
+                      disabled={locked('pelanggan')}
                       onFocus={() => setShowCustomerResults(true)}
                       placeholder="Cari pelanggan..."
                       className="h-9 text-sm pr-8"
@@ -1040,6 +1125,7 @@ export default function POSTransaksi() {
                     <Checkbox
                       checked={form.transferOutlet}
                       onCheckedChange={(v) => setForm((prev) => ({ ...prev, transferOutlet: Boolean(v) }))}
+                      disabled
                     />
                     Transfer Outlet
                   </label>
@@ -1047,6 +1133,7 @@ export default function POSTransaksi() {
                     <Checkbox
                       checked={form.barangDikirim}
                       onCheckedChange={(v) => setForm((prev) => ({ ...prev, barangDikirim: Boolean(v) }))}
+                      disabled
                     />
                     Barang Dikirim
                   </label>
@@ -1104,10 +1191,14 @@ export default function POSTransaksi() {
               <h2 className="text-sm font-bold text-gray-800 dark:text-gray-200">Daftar Barang</h2>
               <div className="flex items-center gap-4">
                 <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-400 cursor-pointer">
-                  <Checkbox />
+                  {/* IGDERP-334: dead control — always disabled until wired */}
+                  <Checkbox disabled />
                   Tampilkan Data Bahan
                 </label>
-                <button className="text-xs text-primary hover:text-primary-800 dark:hover:text-primary-200 underline flex items-center gap-1">
+                <button
+                  className="text-xs text-primary hover:text-primary-800 dark:hover:text-primary-200 underline flex items-center gap-1"
+                  disabled={locked('isi_excel')}
+                >
                   <FileText className="w-3.5 h-3.5" />
                   Isi Table via Excel
                 </button>
@@ -1203,6 +1294,7 @@ export default function POSTransaksi() {
                           min="0"
                           value={row.quantity || ''}
                           onChange={(e) => updateRow(i, 'quantity', parseInt(e.target.value) || 0)}
+                          disabled={locked('jumlah')}
                           className="w-full h-8 px-2 border border-gray-300 dark:border-gray-600 rounded text-xs text-center focus:ring-2 focus:ring-primary focus:border-primary"
                         />
                       </td>
@@ -1214,6 +1306,7 @@ export default function POSTransaksi() {
                           min="0"
                           value={row.price || ''}
                           onChange={(e) => updateRow(i, 'price', parseInt(e.target.value) || 0)}
+                          disabled={locked('harga')}
                           className="w-full h-8 px-2 border border-gray-300 dark:border-gray-600 rounded text-xs text-right focus:ring-2 focus:ring-primary focus:border-primary"
                         />
                       </td>
@@ -1225,6 +1318,7 @@ export default function POSTransaksi() {
                           min="0"
                           value={row.discount || ''}
                           onChange={(e) => updateRow(i, 'discount', parseInt(e.target.value) || 0)}
+                          disabled={locked('diskon')}
                           className="w-full h-8 px-2 border border-gray-300 dark:border-gray-600 rounded text-xs text-right focus:ring-2 focus:ring-primary focus:border-primary"
                         />
                       </td>
@@ -1245,6 +1339,7 @@ export default function POSTransaksi() {
                 <Button
                   onClick={addRow}
                   size="sm"
+                  disabled={locked('tambah_baris')}
                   className="bg-primary text-primary-foreground hover:bg-primary-700 text-xs"
                 >
                   <Plus className="w-3.5 h-3.5 mr-1" />
@@ -1264,6 +1359,7 @@ export default function POSTransaksi() {
               <Textarea
                 value={form.keterangan}
                 onChange={(e) => setForm((prev) => ({ ...prev, keterangan: e.target.value }))}
+                disabled={locked('catatan_internal')}
                 className="w-full min-h-[80px] resize-y"
                 placeholder="Catatan untuk tim internal (tidak tercetak di struk)..."
               />
@@ -1273,6 +1369,7 @@ export default function POSTransaksi() {
               <Textarea
                 value={form.keteranganStruk}
                 onChange={(e) => setForm((prev) => ({ ...prev, keteranganStruk: e.target.value }))}
+                disabled={locked('catatan_struk')}
                 className="w-full min-h-[80px] resize-y"
                 placeholder="Catatan yang tercetak di struk pembeli..."
               />
@@ -1298,7 +1395,7 @@ export default function POSTransaksi() {
                 <select
                   value={paymentMethod}
                   onChange={(e) => setPaymentMethod(e.target.value as any)}
-                  disabled={!isOnline}
+                  disabled={!isOnline || locked('metode_bayar')}
                   title={!isOnline ? 'Offline: Tunai saja' : undefined}
                   className="h-8 border border-gray-300 dark:border-gray-600 rounded-md px-2 text-sm focus:ring-2 focus:ring-primary focus:border-primary bg-white dark:bg-gray-900 disabled:bg-gray-100 dark:disabled:bg-gray-800"
                 >

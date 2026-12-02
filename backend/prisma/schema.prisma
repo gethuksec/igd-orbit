@@ -972,6 +972,9 @@ model SalesTransaction {
   voidReason         String?   @map("void_reason")
   voidedAt           DateTime? @map("voided_at")
   voidedBy           String?   @map("voided_by")
+  // IGDERP-334: capability-enforced dates (previously form-only, never persisted)
+  invoiceDate        DateTime? @map("invoice_date") @db.Date
+  dueDate            DateTime? @map("due_date") @db.Date
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 

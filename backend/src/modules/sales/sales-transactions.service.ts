@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   ServiceUnavailableException,
   Inject,
+  Optional,
   forwardRef,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services';
@@ -16,6 +17,7 @@ import { CreateSalesTransactionDto, VoidTransactionDto, HoldTransactionDto } fro
 import { CustomersService } from '../customers/customers.service';
 import { CustomerDepositsService } from './customer-deposits.service';
 import { JournalEntriesService } from '../finance/services/journal-entries.service';
+import { MandatoryRulesService } from '../mandatory-rules/mandatory-rules.service';
 import { randomBytes } from 'crypto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { buildSalesReceiptHtml } from './receipt-html';
@@ -42,6 +44,7 @@ export class SalesTransactionsService {
     private customerDepositsService: CustomerDepositsService,
     @Inject(forwardRef(() => JournalEntriesService))
     private journalEntriesService?: JournalEntriesService,
+    @Optional() private readonly mandatoryRules?: MandatoryRulesService,
   ) {}
 
   /**
@@ -175,7 +178,7 @@ export class SalesTransactionsService {
    * @param branchId - Branch ID (from user context or request)
    * @returns Created transaction
    */
-  async create(createDto: CreateSalesTransactionDto, userId: string, branchId: string) {
+  async create(createDto: CreateSalesTransactionDto, userId: string, branchId: string, roleCodes: string[] = []) {
     // Validate items not empty
     if (!createDto.items || createDto.items.length === 0) {
       throw new BadRequestException('Transaction must have at least one item');
@@ -189,6 +192,14 @@ export class SalesTransactionsService {
       });
       if (existing) {
         return this.findById(existing.id);
+      }
+    }
+
+    // IGDERP-334: capability gate — configured roles only (zero rows = legacy).
+    if (!roleCodes.includes('SUPERADMIN') && this.mandatoryRules) {
+      const resolved = await this.mandatoryRules.resolveForRequest(roleCodes, 'pos');
+      if (resolved.configured) {
+        this.mandatoryRules.assertPosCapabilities(createDto, resolved.caps, { completed: true });
       }
     }
 
@@ -353,6 +364,12 @@ export class SalesTransactionsService {
             clientMutationId: createDto.clientMutationId || null,
             cashierId: userId,
           warehouseId: warehouse.id,
+          // IGDERP-334: capability-enforced refs + dates (were dropped/never sent)
+          paymentTermId: createDto.paymentTermId || null,
+          salesPersonId: createDto.salesPersonId || null,
+          customerTypeId: createDto.customerTypeId || null,
+          invoiceDate: createDto.invoiceDate ? new Date(createDto.invoiceDate) : null,
+          dueDate: createDto.dueDate ? new Date(createDto.dueDate) : null,
           status: 'completed', // All transactions are completed once created (pending is for held transactions)
           subtotal: calculation.subtotal,
           discountAmount: calculation.discount,
