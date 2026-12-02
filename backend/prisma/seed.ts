@@ -1,6 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-import { RETIRED_ROLE_CODES, ROLE_TREE, ORG_DEPARTMENTS } from './org-tree';
+import { ROLE_TREE, ORG_DEPARTMENTS } from './org-tree';
 import {
   ORG_DIVISIONS,
   ORG_GRADES,
@@ -147,11 +147,6 @@ async function main() {
   const superadminRole = roleByCode.get('SUPERADMIN')!;
   const ownerRole = roleByCode.get('OWNER')!;
 
-  // Retired legacy codes (ORG-REAL): deactivated in place so history never breaks
-  for (const code of RETIRED_ROLE_CODES) {
-    await prisma.role.updateMany({ where: { code }, data: { isActive: false } });
-  }
-  console.log('🚫 Retired legacy role codes:', RETIRED_ROLE_CODES.join(', '));
 
   // 2.4. Mandatory rules seed (IGDERP-330, locked mock 2026-12-01):
   // 28 POS rows for CR (Cashier), 4 wajib. Other roles start empty.
@@ -186,32 +181,6 @@ async function main() {
   const moduleAccessByRole: Record<string, string[]> = {
     SUPERADMIN: moduleWildcards,
     OWNER: moduleWildcards,
-    MU: ['dashboard.*.view', 'master_data.*.view', 'sales.*.view', 'service.*.view', 'inventory.*.view', 'finance.*.view', 'hr.*.view', 'purchasing.*.view'],
-    MM: ['dashboard.*.view', 'master_data.*.view', 'sales.*.view', 'service.*.view'],
-    MO: ['dashboard.*.view', 'master_data.*.view', 'sales.*.view', 'service.*.view', 'inventory.*.view', 'purchasing.*.view'],
-    MS: ['dashboard.*.view', 'master_data.*.view', 'finance.*.view', 'hr.*.view', 'purchasing.*.view'],
-    'SPV-MKT': ['dashboard.*.view', 'master_data.*.view', 'sales.*.view', 'service.*.view'],
-    HS: ['dashboard.*.view', 'master_data.*.view', 'sales.*.view', 'service.*.view', 'inventory.*.view', 'hr.*.view'], // IGDERP-308: superior sees approval queues
-    'SPV-SC': ['dashboard.*.view', 'master_data.*.view', 'sales.*.view', 'inventory.*.view', 'purchasing.*.view'],
-    'SPV-FO': ['dashboard.*.view', 'master_data.*.view', 'sales.*.view', 'finance.*.view'],
-    'SPV-HRD': ['dashboard.*.view', 'master_data.*.view', 'hr.*.view', 'users.*.view', 'roles.*.view'],
-    'AS-SE': ['dashboard.*.view', 'sales.*.view'],
-    'AS-SRV': ['dashboard.*.view', 'service.*.view'],
-    SMO: ['dashboard.*.view', 'master_data.*.view', 'sales.*.view'],
-    ADV: ['dashboard.*.view', 'sales.*.view'],
-    SM: ['dashboard.*.view', 'master_data.*.view', 'sales.*.view'],
-    CRM: ['dashboard.*.view', 'sales.*.view'],
-    SE: ['dashboard.*.view', 'sales.*.view'],
-    CR: ['dashboard.*.view', 'sales.*.view'],
-    FL: ['dashboard.*.view', 'service.*.view'],
-    CS: ['dashboard.*.view', 'master_data.*.view', 'sales.*.view', 'service.*.view'],
-    TC: ['dashboard.*.view', 'service.*.view'],
-    SODO: ['dashboard.*.view', 'service.*.view', 'inventory.*.view'],
-    MP: ['dashboard.*.view', 'master_data.*.view', 'sales.*.view', 'inventory.*.view'],
-    AO: ['dashboard.*.view', 'finance.*.view'],
-    HR: ['dashboard.*.view', 'hr.*.view'],
-    MT: ['dashboard.*.view', 'sales.*.view', 'service.*.view'],
-    IT: ['dashboard.*.view', 'users.*.view'],
   };
   for (const [roleCode, keys] of Object.entries(moduleAccessByRole)) {
     const role = await prisma.role.findUnique({ where: { code: roleCode } });
@@ -231,9 +200,6 @@ async function main() {
   const requestApproveByRole: Record<string, string[]> = {
     SUPERADMIN: ['inventory.request.approve'],
     OWNER: ['inventory.request.approve'],
-    MU: ['inventory.request.approve'],
-    MO: ['inventory.request.approve'],
-    SODO: ['inventory.request.approve'],
   };
   for (const [roleCode, keys] of Object.entries(requestApproveByRole)) {
     const role = await prisma.role.findUnique({ where: { code: roleCode } });
@@ -253,7 +219,6 @@ async function main() {
   const rackCapacityByRole: Record<string, string[]> = {
     SUPERADMIN: ['inventory.rack.capacity.edit'],
     OWNER: ['inventory.rack.capacity.edit'],
-    MU: ['inventory.rack.capacity.edit'],
   };
   for (const [roleCode, keys] of Object.entries(rackCapacityByRole)) {
     const role = await prisma.role.findUnique({ where: { code: roleCode } });
