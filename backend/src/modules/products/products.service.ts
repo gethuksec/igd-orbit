@@ -10,6 +10,7 @@ import { CreateProductDto, UpdateProductDto, ListProductsDto } from './dto';
 import { ProductTransformer, TransformedProduct, ProductListAnnotations, emptyAnnotations } from './transformers/product.transformer';
 import { Prisma } from '@prisma/client';
 import { assertNoFreezeOpname } from '../inventory/opname-freeze.guard';
+import { rackDefaultCapacity, reconcileImportPlacement } from '../warehouses/rack-codegen';
 import { randomBytes } from 'crypto';
 import { generateMasterCode } from '../../common/master-code.util';
 
@@ -2622,6 +2623,9 @@ export class ProductsService {
     const warehouseById = new Map((warehouses as any[]).map((w) => [w.id, w]));
     const duplicateMode = dto.duplicateMode ?? 'overwrite';
     const result = { created: 0, updated: 0, skipped: 0, failed: 0, errors: [] as Array<{ row: string; error: string }>, productIds: [] as string[] };
+    // IGDERP-324 import follow-up: shared resolve cache + capacity for rack reconcile.
+    const importRackCache = new Map<string, { categoryId: string | null; prefix3: string | null; gradeDisplay: string | null; productGradeId: string | null }>();
+    const importRackCapacity = await rackDefaultCapacity(this.prisma as any);
 
     for (const row of dto.rows) {
       const label = row.rowNumbers ? `baris ${row.rowNumbers.join(',')}` : `produk '${row.name}'`;
@@ -2778,11 +2782,41 @@ export class ProductsService {
           if (!s.warehouseId || !(s.quantity > 0)) continue;
           // IGDERP-259: freeze — active SO warehouse cannot transact (product import)
           await assertNoFreezeOpname(this.prisma, s.warehouseId, 'import opening stock');
+          let prevQty = 0;
+          try {
+            const prevStock = await this.prisma.productStock.findUnique({
+              where: { productId_warehouseId: { productId, warehouseId: s.warehouseId } },
+            });
+            prevQty = Number((prevStock as any)?.quantityAvailable ?? 0);
+            if (!Number.isFinite(prevQty)) prevQty = 0;
+          } catch {
+            prevQty = 0;
+          }
           await this.prisma.productStock.upsert({
             where: { productId_warehouseId: { productId, warehouseId: s.warehouseId } },
             create: { productId, warehouseId: s.warehouseId, quantityAvailable: s.quantity },
             update: { quantityAvailable: s.quantity },
           });
+          // IGDERP-324 import follow-up: auto-fill racks on delta (new − old),
+          // same as other intakes. Enhancement-only — rack failures degrade to
+          // stock-only instead of failing the import row.
+          try {
+            await reconcileImportPlacement(this.prisma as any, {
+              warehouse: (warehouseById.get(s.warehouseId) as any) ?? { id: s.warehouseId },
+              product: {
+                productId,
+                categoryId: categoryId ?? null,
+                gradeText: gradeText ?? null,
+                gradeId: gradeId ?? null,
+              },
+              oldQuantity: prevQty,
+              newQuantity: s.quantity,
+              capacity: importRackCapacity,
+              cache: importRackCache as any,
+            });
+          } catch (rackErr) {
+            console.warn('[rack] placement skipped (import continues stock-only):', (rackErr as Error)?.message);
+          }
         }
       } catch (error: any) {
         result.failed++;

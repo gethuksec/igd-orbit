@@ -348,3 +348,64 @@ export async function removeFromRacks(
   }
   return { taken };
 }
+
+export interface ReconcileImportPlacementOptions {
+  warehouse: { id: string; scope: string | null | undefined; type: string | null | undefined };
+  product: RackProductRef;
+  oldQuantity: number;
+  newQuantity: number;
+  capacity: number;
+  cache?: Map<string, ResolvedRackProduct>;
+}
+
+export type ImportPlacementAction = 'placed' | 'removed' | 'skipped';
+
+/**
+ * Reconcile rack placement after a product-import opening-stock write
+ * (IGDERP-324 follow-up, same as other intakes).
+ *
+ * Import confirm writes absolute `quantityAvailable` via productStock.upsert
+ * (skipping zero cells); racks are the placement view and must follow the
+ * delta `new − old`:
+ * - delta > 0 → `placeIntoRacks` (auto-create + FIFO-fill)
+ * - delta < 0 → `removeFromRacks` (FIFO, best-effort shortfall left in place)
+ * - outlet warehouses (`scope !== 'SYSTEM'`) have no racks → skip.
+ * `type BAD` = central-bad `-B` side, otherwise good side.
+ * Enhancement-only: callers wrap in try/catch so pre-migration tables degrade
+ * to stock-only behavior.
+ */
+export async function reconcileImportPlacement(
+  tx: RackTx,
+  opts: ReconcileImportPlacementOptions,
+): Promise<{ delta: number; action: ImportPlacementAction; quantity: number }> {
+  const warehouse = opts.warehouse as any;
+  if (!warehouse || warehouse.scope !== 'SYSTEM') {
+    return { delta: 0, action: 'skipped', quantity: 0 };
+  }
+  const oldQty = Number(opts.oldQuantity);
+  const newQty = Number(opts.newQuantity);
+  const delta =
+    Number.isFinite(oldQty) && Number.isFinite(newQty) ? newQty - oldQty : 0;
+  if (!Number.isFinite(delta) || delta === 0) {
+    return { delta: 0, action: 'skipped', quantity: 0 };
+  }
+  const isBad = warehouse.type === 'BAD';
+  if (delta > 0) {
+    await placeIntoRacks(tx, {
+      warehouseId: warehouse.id,
+      product: opts.product,
+      quantity: delta,
+      capacity: opts.capacity,
+      isBad,
+      cache: opts.cache,
+    });
+    return { delta, action: 'placed', quantity: delta };
+  }
+  await removeFromRacks(tx, {
+    warehouseId: warehouse.id,
+    productId: opts.product.productId,
+    quantity: -delta,
+    isBad,
+  });
+  return { delta, action: 'removed', quantity: -delta };
+}
