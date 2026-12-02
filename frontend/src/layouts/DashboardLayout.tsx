@@ -246,7 +246,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     {
       icon: LayoutDashboard,
       label: 'Dashboard',
-      path: '/dashboard',
+      path: '/admin',
       permission: 'dashboard.*.view',
       roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'],
     },

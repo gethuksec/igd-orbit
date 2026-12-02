@@ -16,8 +16,8 @@ const getDefaultRouteForUser = (user: any): string => {
     return '/service-orders';
   }
 
-  // Default executive / other roles -> dashboard
-  return '/dashboard';
+  // Default executive / other roles -> admin
+  return '/admin';
 };
 
 // T22 — a safe destination from the ?next= query param (local paths only)

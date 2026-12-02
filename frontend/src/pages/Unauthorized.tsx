@@ -29,7 +29,7 @@ export default function Unauthorized() {
             Kembali
           </button>
           <button
-            onClick={() => navigate('/dashboard')}
+            onClick={() => navigate('/admin')}
             className="flex items-center gap-2 px-6 py-3 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
           >
             <Home className="w-4 h-4" />
