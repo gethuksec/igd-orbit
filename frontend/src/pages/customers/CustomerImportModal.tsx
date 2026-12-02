@@ -39,7 +39,6 @@ export default function CustomerImportModal({
   const [preview, setPreview] = useState<CustomerImportPreview | null>(null);
   const [result, setResult] = useState<CustomerImportResult | null>(null);
   const [busyTemplate, setBusyTemplate] = useState(false);
-  const [busyExport, setBusyExport] = useState(false);
 
   const reset = () => {
     setStep(1);
@@ -63,18 +62,6 @@ export default function CustomerImportModal({
       toast.error('Gagal mengunduh template');
     } finally {
       setBusyTemplate(false);
-    }
-  };
-
-  const exportCurrent = async () => {
-    setBusyExport(true);
-    try {
-      const blob = await customersService.exportCustomersXlsx();
-      saveBlob(blob, `ekspor-pelanggan-${new Date().toISOString().split('T')[0]}.xlsx`);
-    } catch {
-      toast.error('Gagal mengekspor data pelanggan');
-    } finally {
-      setBusyExport(false);
     }
   };
 
@@ -179,14 +166,15 @@ export default function CustomerImportModal({
     >
       {step === 1 && (
         <>
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={downloadTemplate} disabled={busyTemplate}>
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busyTemplate}
+              onClick={downloadTemplate}
+            >
               {busyTemplate ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Download className="w-4 h-4 mr-2" />}
-              Download Template Pelanggan (.xlsx)
-            </Button>
-            <Button type="button" variant="secondary" onClick={exportCurrent} disabled={busyExport}>
-              {busyExport ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Download className="w-4 h-4 mr-2" />}
-              ⬇ Export data saat ini (.xlsx)
+              Unduh Template
             </Button>
           </div>
 

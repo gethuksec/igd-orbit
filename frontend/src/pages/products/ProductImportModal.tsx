@@ -39,7 +39,6 @@ export default function ProductImportModal({
   const [preview, setPreview] = useState<ProductImportPreview | null>(null);
   const [result, setResult] = useState<ProductImportResult | null>(null);
   const [busyTemplate, setBusyTemplate] = useState(false);
-  const [busyExport, setBusyExport] = useState(false);
 
   const reset = () => {
     setStep(1);
@@ -63,18 +62,6 @@ export default function ProductImportModal({
       toast.error('Gagal mengunduh template');
     } finally {
       setBusyTemplate(false);
-    }
-  };
-
-  const exportCurrent = async () => {
-    setBusyExport(true);
-    try {
-      const blob = await productsService.exportProductsXlsx();
-      saveBlob(blob, `ekspor-produk-${new Date().toISOString().split('T')[0]}.xlsx`);
-    } catch {
-      toast.error('Gagal mengekspor data produk');
-    } finally {
-      setBusyExport(false);
     }
   };
 
@@ -133,7 +120,7 @@ export default function ProductImportModal({
     <ImportDialog
       open={open}
       onClose={close}
-      title="Import Excel Produk"
+      title="Import Product"
       step={step}
       footer={
         step === 1 ? (
@@ -168,14 +155,15 @@ export default function ProductImportModal({
     >
       {step === 1 && (
         <>
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={downloadTemplate} disabled={busyTemplate}>
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busyTemplate}
+              onClick={downloadTemplate}
+            >
               {busyTemplate ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Download className="w-4 h-4 mr-2" />}
-              Download Template Produk (.xlsx)
-            </Button>
-            <Button type="button" variant="secondary" onClick={exportCurrent} disabled={busyExport}>
-              {busyExport ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Download className="w-4 h-4 mr-2" />}
-              ⬇ Export data saat ini (.xlsx)
+              Unduh Template
             </Button>
           </div>
 
