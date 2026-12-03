@@ -53,6 +53,19 @@ services:
       - database
     command: ["npm", "run", "dev", "--", "--host"]
 
+  # Receipt PDF renderer (IGDERP-241 pattern): internal only, reached by
+  # backend via GOTENBERG_URL. No ports published, nothing stored.
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    container_name: igd-orbit-dev-gotenberg
+    restart: unless-stopped
+    command:
+      - "gotenberg"
+      - "--chromium-disable-javascript=true"
+      - "--api-timeout=30s"
+    networks:
+      - database
+
 volumes:
   backend_uploads:
     name: igd-orbit-dev_backend_uploads
