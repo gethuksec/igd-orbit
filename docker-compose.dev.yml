@@ -19,8 +19,9 @@ services:
     environment:
       NODE_ENV: development
       PORT: 3000
-      # Browser origin allowed by the dev API (CORS). Override per box if needed.
-      FRONTEND_URL: http://192.168.1.6:5173
+      # Browser origin allowed by the dev API (HTTP CORS accepts a list,
+      # but the socket.io gateway takes ONE origin — keep canonical).
+      FRONTEND_URL: https://igd.ad8ya.cloud
     ports:
       - "3000:3000"
     volumes:
@@ -39,9 +40,9 @@ services:
     restart: unless-stopped
     environment:
       # Baked when `npm run dev` starts (container env, restart container to change).
-      # LAN clients use the box IP; ssh-tunnel users swap to http://localhost:3000.
-      VITE_API_URL: http://192.168.1.6:3000/api/v1
-      VITE_WS_URL: ws://192.168.1.6:3000
+      # Same-origin via NPM — works on LAN and public, no mixed-content issues.
+      VITE_API_URL: https://igd.ad8ya.cloud/api/v1
+      VITE_WS_URL: wss://igd.ad8ya.cloud
     ports:
       - "5173:5173"
     volumes:
