@@ -1,20 +1,23 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Loader2, Search, X } from "lucide-react";
+import { ArrowRightLeft, ChevronRight, Flag, FlagOff, Loader2, Search, Settings2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   warehousesService,
   type RackDetail,
+  type RackRow,
   type Warehouse,
 } from "../../services/warehouses.service";
 import { usePermissions } from "../../hooks/usePermissions";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 /**
  * Rak Penyimpanan tab (IGDERP-325, mock rak-mandatory-mock.html ?s=rak&view=rak).
  * Central warehouses only — the parent hides this tab for outlets.
- * No Tambah/Status/legenda by design; racks come from GR approval only.
+ * Avalon actions (IGDERP-342/344): transfer antar avalon, tandai-penuh toggle,
+ * per-avalon capacity edit (obscure, max 30, confirm).
  */
 
 function barClass(filled: number, capacity: number): string {
@@ -40,6 +43,15 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [capacityInput, setCapacityInput] = useState<string | null>(null);
 
+  // IGDERP-344 dialog state.
+  const [transferRack, setTransferRack] = useState<RackRow | null>(null);
+  const [transferProduct, setTransferProduct] = useState("");
+  const [transferQty, setTransferQty] = useState("1");
+  const [transferDest, setTransferDest] = useState("");
+  const [transferCreateNew, setTransferCreateNew] = useState(false);
+  const [capacityRack, setCapacityRack] = useState<RackRow | null>(null);
+  const [capacityValue, setCapacityValue] = useState("");
+
   const racksQuery = useQuery({
     queryKey: ["racks", warehouse.id],
     queryFn: () => warehousesService.listRacks(warehouse.id),
@@ -56,6 +68,17 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
     enabled: !!selectedId,
   });
 
+  const transferItemsQuery = useQuery({
+    queryKey: ["rack", warehouse.id, transferRack?.id],
+    queryFn: () => warehousesService.getRack(warehouse.id, transferRack!.id),
+    enabled: !!transferRack,
+  });
+
+  const invalidateRacks = () => {
+    queryClient.invalidateQueries({ queryKey: ["racks", warehouse.id] });
+    queryClient.invalidateQueries({ queryKey: ["rack", warehouse.id] });
+  };
+
   const saveCapacity = useMutation({
     mutationFn: (value: number) => warehousesService.setRackDefaultCapacity(value),
     onSuccess: (row) => {
@@ -65,6 +88,44 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
     },
     onError: (error: any) => {
       toast.error(error.response?.data?.message || "Gagal menyimpan kapasitas");
+    },
+  });
+
+  const markFull = useMutation({
+    mutationFn: ({ rackId, value }: { rackId: string; value: boolean }) =>
+      warehousesService.markRackFull(warehouse.id, rackId, value),
+    onSuccess: (row) => {
+      invalidateRacks();
+      toast.success(row.isMarkedFull ? `${row.code} ditandai penuh` : `${row.code} dibuka kembali`);
+    },
+    onError: (error: any) => {
+      toast.error(error.response?.data?.message || "Gagal mengubah status penuh");
+    },
+  });
+
+  const transfer = useMutation({
+    mutationFn: (payload: { productId: string; quantity: number; destRackId?: string; createNew?: boolean }) =>
+      warehousesService.transferAvalon(warehouse.id, transferRack!.id, payload),
+    onSuccess: (row) => {
+      invalidateRacks();
+      setTransferRack(null);
+      toast.success(`Dipindahkan ${row.quantity} pcs ke ${row.dest.code}`);
+    },
+    onError: (error: any) => {
+      toast.error(error.response?.data?.message || "Gagal transfer stok");
+    },
+  });
+
+  const saveAvalonCapacity = useMutation({
+    mutationFn: ({ rackId, value }: { rackId: string; value: number }) =>
+      warehousesService.setAvalonCapacity(warehouse.id, rackId, value),
+    onSuccess: (row) => {
+      invalidateRacks();
+      setCapacityRack(null);
+      toast.success(`Kapasitas ${row.code} menjadi ${row.capacity} pcs`);
+    },
+    onError: (error: any) => {
+      toast.error(error.response?.data?.message || "Gagal menyimpan kapasitas avalon");
     },
   });
 
@@ -81,16 +142,78 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
   }, [racksQuery.data, search]);
 
   const detail: RackDetail | undefined = detailQuery.data;
-  const capacityValue =
+  const capacityValue_ =
     capacityInput ?? (capacityQuery.data ? String(capacityQuery.data.defaultCapacity) : "");
 
   const handleSaveCapacity = () => {
-    const value = Math.floor(Number(capacityValue));
+    const value = Math.floor(Number(capacityValue_));
     if (!Number.isInteger(value) || value < 1 || value > 500) {
       toast.error("Kapasitas harus bilangan 1–500");
       return;
     }
     saveCapacity.mutate(value);
+  };
+
+  const transferItems = transferItemsQuery.data?.items || [];
+  const destOptions = useMemo(() => {
+    if (!transferRack) return [];
+    const qty = Number(transferQty) || 0;
+    return (racksQuery.data || []).filter(
+      (r) =>
+        r.id !== transferRack.id &&
+        (r.category || "") === (transferRack.category || "") &&
+        (r.grade || "") === (transferRack.grade || "") &&
+        !r.isMarkedFull &&
+        r.filled + qty <= r.capacity,
+    );
+  }, [racksQuery.data, transferRack, transferQty]);
+
+  const openTransfer = (rack: RackRow) => {
+    setTransferRack(rack);
+    setTransferProduct("");
+    setTransferQty("1");
+    setTransferDest("");
+    setTransferCreateNew(false);
+  };
+
+  const submitTransfer = () => {
+    const qty = Math.floor(Number(transferQty));
+    if (!transferProduct) {
+      toast.error("Pilih produk dulu");
+      return;
+    }
+    if (!Number.isInteger(qty) || qty < 1) {
+      toast.error("Qty harus bilangan ≥ 1");
+      return;
+    }
+    if (!transferCreateNew && !transferDest) {
+      toast.error("Pilih avalon tujuan atau buat baru");
+      return;
+    }
+    transfer.mutate({
+      productId: transferProduct,
+      quantity: qty,
+      ...(transferCreateNew ? { createNew: true } : { destRackId: transferDest }),
+    });
+  };
+
+  const openCapacity = (rack: RackRow) => {
+    setCapacityRack(rack);
+    setCapacityValue(String(rack.capacity));
+  };
+
+  const submitCapacity = () => {
+    if (!capacityRack) return;
+    const value = Math.floor(Number(capacityValue));
+    if (!Number.isInteger(value) || value < 1 || value > 30) {
+      toast.error("Kapasitas avalon 1–30 pcs (paten maks 30)");
+      return;
+    }
+    if (value < capacityRack.filled) {
+      toast.error(`Tidak boleh di bawah isi (${capacityRack.filled} pcs)`);
+      return;
+    }
+    saveAvalonCapacity.mutate({ rackId: capacityRack.id, value });
   };
 
   return (
@@ -106,7 +229,7 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
               type="number"
               min={1}
               max={500}
-              value={capacityValue}
+              value={capacityValue_}
               disabled={capacityQuery.isLoading}
               onChange={(e) => setCapacityInput(e.target.value)}
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent bg-white dark:bg-gray-900 text-sm"
@@ -186,7 +309,14 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
                     onClick={() => setSelectedId(r.id)}
                     className="border-t border-gray-100 dark:border-gray-800 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-900"
                   >
-                    <td className="px-4 py-3 font-mono text-sm font-semibold">{r.code}</td>
+                    <td className="px-4 py-3 font-mono text-sm font-semibold">
+                      {r.code}
+                      {r.isMarkedFull && (
+                        <span className="ml-2 inline-block text-[10px] font-sans font-semibold px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-200 align-middle">
+                          PENUH
+                        </span>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-sm">{r.category || "-"}</td>
                     <td className="px-4 py-3 text-sm">{r.grade || "-"}</td>
                     <td className="px-4 py-3">
@@ -200,8 +330,45 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
                         />
                       </div>
                     </td>
-                    <td className="px-2 py-3 text-right text-gray-300 dark:text-gray-600">
-                      <ChevronRight className="w-4 h-4 inline" />
+                    <td className="px-2 py-3 text-right whitespace-nowrap">
+                      <button
+                        title="Transfer stok antar avalon"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openTransfer(r);
+                        }}
+                        className="p-1.5 rounded-lg text-gray-400 hover:text-primary-600 hover:bg-primary-50 dark:hover:bg-gray-800"
+                      >
+                        <ArrowRightLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        title={r.isMarkedFull ? "Buka kembali (lepas tanda penuh)" : "Tandai penuh"}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          markFull.mutate({ rackId: r.id, value: !r.isMarkedFull });
+                        }}
+                        disabled={markFull.isPending}
+                        className={`p-1.5 rounded-lg hover:bg-primary-50 dark:hover:bg-gray-800 ${
+                          r.isMarkedFull
+                            ? "text-orange-600 dark:text-orange-400"
+                            : "text-gray-400 hover:text-primary-600"
+                        }`}
+                      >
+                        {r.isMarkedFull ? <Flag className="w-4 h-4" /> : <FlagOff className="w-4 h-4" />}
+                      </button>
+                      {canEditCapacity && (
+                        <button
+                          title="Ubah kapasitas avalon (maks 30)"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openCapacity(r);
+                          }}
+                          className="p-1.5 rounded-lg text-gray-300 hover:text-gray-600 hover:bg-gray-100 dark:text-gray-600 dark:hover:text-gray-300 dark:hover:bg-gray-800"
+                        >
+                          <Settings2 className="w-4 h-4" />
+                        </button>
+                      )}
+                      <ChevronRight className="w-4 h-4 inline text-gray-300 dark:text-gray-600" />
                     </td>
                   </tr>
                 ))}
@@ -210,6 +377,129 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
           </div>
         )}
       </Card>
+
+      {/* Transfer dialog */}
+      <Dialog
+        open={!!transferRack}
+        onOpenChange={(open) => {
+          if (!open) setTransferRack(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Transfer stok — {transferRack?.code}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                Produk
+              </label>
+              <select
+                value={transferProduct}
+                onChange={(e) => setTransferProduct(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
+              >
+                <option value="">— Pilih produk —</option>
+                {transferItems.map((it: { productId: string; productName: string; quantity: number }) => (
+                  <option key={it.productId} value={it.productId}>
+                    {it.productName} ({it.quantity} pcs)
+                  </option>
+                ))}
+              </select>
+              {transferItemsQuery.isLoading && (
+                <p className="text-xs text-gray-400 mt-1">Memuat isi avalon…</p>
+              )}
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                Qty
+              </label>
+              <input
+                type="number"
+                min={1}
+                value={transferQty}
+                onChange={(e) => setTransferQty(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                Avalon tujuan (kategori+grade sama)
+              </label>
+              <select
+                value={transferCreateNew ? "" : transferDest}
+                disabled={transferCreateNew}
+                onChange={(e) => setTransferDest(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm disabled:opacity-50"
+              >
+                <option value="">— Pilih avalon —</option>
+                {destOptions.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.code} ({d.filled}/{d.capacity})
+                  </option>
+                ))}
+              </select>
+              <label className="flex items-center gap-2 mt-2 text-sm text-gray-600 dark:text-gray-400">
+                <input
+                  type="checkbox"
+                  checked={transferCreateNew}
+                  onChange={(e) => setTransferCreateNew(e.target.checked)}
+                  className="rounded"
+                />
+                Buat avalon baru
+              </label>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setTransferRack(null)}>
+                Batal
+              </Button>
+              <Button onClick={submitTransfer} disabled={transfer.isPending}>
+                {transfer.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : "Pindahkan"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Capacity dialog (obscure + confirm, paten maks 30) */}
+      <Dialog
+        open={!!capacityRack}
+        onOpenChange={(open) => {
+          if (!open) setCapacityRack(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Ubah kapasitas — {capacityRack?.code}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Paten maks 30 pcs (boleh kurang, tidak boleh lebih) dan tidak boleh
+              di bawah isi saat ini ({capacityRack?.filled} pcs).
+            </p>
+            <input
+              type="number"
+              min={1}
+              max={30}
+              value={capacityValue}
+              onChange={(e) => setCapacityValue(e.target.value)}
+              className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
+            />
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setCapacityRack(null)}>
+                Batal
+              </Button>
+              <Button onClick={submitCapacity} disabled={saveAvalonCapacity.isPending}>
+                {saveAvalonCapacity.isPending ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  "Simpan kapasitas"
+                )}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Contents modal */}
       {selectedId && (

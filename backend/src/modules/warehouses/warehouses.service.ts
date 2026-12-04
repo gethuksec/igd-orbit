@@ -7,7 +7,13 @@ import {
 import { PrismaService } from '../../shared/services';
 import { CreateWarehouseDto, UpdateWarehouseDto, ListWarehousesDto } from './dto';
 import { normalizeWarehouseIdentity } from './warehouse-rules';
-import { PHYSICAL_RACK_SLOTS, physicalRackCodeForSequence } from './rack-codegen';
+import {
+  PHYSICAL_RACK_SLOTS,
+  ensurePhysicalRackSlot,
+  physicalRackCodeForSequence,
+  rackCodeForSequence,
+  rackDefaultCapacity,
+} from './rack-codegen';
 import { Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { FREEZE_BLOCKED_STATUSES } from '../inventory/opname-freeze.guard';
@@ -761,6 +767,196 @@ export class WarehousesService {
       physicalRackCode: updated.physicalRack?.code ?? null,
       isMarkedFull: (updated as any).isMarkedFull === true,
       isFull: (updated as any).isMarkedFull === true || filled >= updated.capacity,
+    };
+  }
+
+  /**
+   * Transfer stock between avalons inside one warehouse (IGDERP-344).
+   * Lintas rak allowed; cross-warehouse stays on mutasi. Destination must
+   * share kategori+grade with the source (or be a fresh avalon via
+   * `createNew`). Marked-full / full destinations are rejected; the source
+   * may be marked-full (explicit manual move, unlike auto intake).
+   */
+  async transferAvalonStock(
+    warehouseId: string,
+    sourceRackId: string,
+    dto: { productId: string; quantity: number; destRackId?: string; createNew?: boolean },
+  ) {
+    const warehouse = await this.assertCentralWarehouse(warehouseId);
+    const qty = Number(dto.quantity);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      throw new BadRequestException('Quantity must be positive');
+    }
+    if (!dto.productId) {
+      throw new BadRequestException('productId is required');
+    }
+
+    return this.prisma.$transaction(async (tx: any) => {
+      const source = await tx.rack.findFirst({
+        where: { id: sourceRackId, warehouseId },
+        include: {
+          category: { select: { name: true } },
+          productGrade: { select: { name: true } },
+        },
+      });
+      if (!source) throw new NotFoundException('Source avalon not found');
+      const srcRow = await tx.rackStock.findUnique({
+        where: { rackId_productId: { rackId: source.id, productId: dto.productId } },
+      });
+      const have = Number(srcRow?.quantity ?? 0);
+      if (!srcRow || have < qty) {
+        throw new BadRequestException('Stok avalon tidak mencukupi');
+      }
+
+      let dest: any;
+      if (dto.createNew === true || !dto.destRackId) {
+        // Fresh avalon under the same prefix/side (same kategori+grade by construction).
+        const isBad = String(source.code ?? '').endsWith('-B');
+        const letter = isBad ? 'B' : this.physicalLetter(warehouse);
+        const seqRows = await tx.rack.findMany({
+          where: { warehouseId, prefix: source.prefix },
+          select: { code: true },
+          orderBy: { code: 'desc' },
+          take: 50,
+        });
+        let seq = 0;
+        for (const r of seqRows as any[]) {
+          const m = /(\d{5,})(-B)?$/.exec(String(r.code ?? ''));
+          if (m && (m[2] ? true : false) === isBad) seq = Math.max(seq, parseInt(m[1], 10));
+        }
+        const physicalRackId = await ensurePhysicalRackSlot(tx, warehouseId, letter);
+        dest = await tx.rack.create({
+          data: {
+            code: rackCodeForSequence(source.prefix, seq + 1, isBad),
+            warehouseId,
+            categoryId: source.categoryId ?? null,
+            productGradeId: source.productGradeId ?? null,
+            prefix: source.prefix,
+            seq: seq + 1,
+            capacity: await rackDefaultCapacity(tx),
+            quantity: 0,
+            ...(physicalRackId ? { physicalRackId } : {}),
+          },
+        });
+        if (physicalRackId) {
+          try {
+            await tx.physicalRack.update({
+              where: { id: physicalRackId },
+              data: { slotUsed: { increment: 1 } },
+            });
+          } catch {
+            // Slot accounting is best-effort; placement already succeeded.
+          }
+        }
+      } else {
+        if (dto.destRackId === source.id) {
+          throw new BadRequestException('Avalon tujuan harus berbeda');
+        }
+        dest = await tx.rack.findFirst({
+          where: { id: dto.destRackId, warehouseId },
+          include: {
+            category: { select: { name: true } },
+            productGrade: { select: { name: true } },
+          },
+        });
+        if (!dest) throw new NotFoundException('Destination avalon not found');
+        if ((dest.categoryId ?? null) !== (source.categoryId ?? null) || (dest.productGradeId ?? null) !== (source.productGradeId ?? null)) {
+          throw new BadRequestException('Avalon tujuan harus kategori+grade yang sama');
+        }
+        if (dest.isMarkedFull === true) {
+          throw new BadRequestException('Avalon tujuan ditandai penuh');
+        }
+        const destFilled = Number(dest.quantity ?? 0);
+        if (destFilled + qty > dest.capacity) {
+          throw new BadRequestException('Avalon tujuan tidak cukup (melebihi kapasitas)');
+        }
+      }
+
+      // Move the stock.
+      const destHave = await tx.rackStock.findUnique({
+        where: { rackId_productId: { rackId: dest.id, productId: dto.productId } },
+      });
+      if (destHave) {
+        await tx.rackStock.update({
+          where: { id: destHave.id },
+          data: { quantity: Number(destHave.quantity) + qty },
+        });
+      } else {
+        await tx.rackStock.create({
+          data: { rackId: dest.id, productId: dto.productId, quantity: qty },
+        });
+      }
+      await tx.rack.update({
+        where: { id: dest.id },
+        data: { quantity: Number(dest.quantity ?? 0) + qty },
+      });
+      const left = have - qty;
+      if (left <= 0) {
+        await tx.rackStock.delete({ where: { id: srcRow.id } });
+      } else {
+        await tx.rackStock.update({ where: { id: srcRow.id }, data: { quantity: left } });
+      }
+      await tx.rack.update({
+        where: { id: source.id },
+        data: { quantity: Number(source.quantity ?? 0) - qty },
+      });
+
+      const summarize = (r: any, adjust: number) => {
+        const filled = Number(r.quantity ?? 0) + adjust;
+        const marked = r.isMarkedFull === true;
+        return {
+          id: r.id,
+          code: r.code,
+          filled,
+          capacity: r.capacity,
+          isMarkedFull: marked,
+          isFull: marked || filled >= r.capacity,
+        };
+      };
+      return {
+        productId: dto.productId,
+        quantity: qty,
+        source: summarize(source, -qty),
+        dest: summarize(dest, qty),
+      };
+    });
+  }
+
+  /**
+   * Per-avalon capacity edit (IGDERP-344). Paten maks 30 (boleh kurang, tidak
+   * boleh lebih); never below current fill.
+   */
+  async setAvalonCapacity(warehouseId: string, rackId: string, capacity: number) {
+    await this.assertCentralWarehouse(warehouseId);
+    if (!Number.isInteger(capacity) || capacity < 1 || capacity > 30) {
+      throw new BadRequestException('Capacity must be an integer between 1 and 30');
+    }
+    const rack = await this.prisma.rack.findFirst({
+      where: { id: rackId, warehouseId },
+      include: { physicalRack: { select: { id: true, code: true } } },
+    });
+    if (!rack) {
+      throw new NotFoundException('Rack not found');
+    }
+    const filled = Number(rack.quantity ?? 0);
+    if (capacity < filled) {
+      throw new BadRequestException('Capacity tidak boleh di bawah isi avalon');
+    }
+    const updated = await this.prisma.rack.update({
+      where: { id: rackId },
+      data: { capacity },
+      include: { physicalRack: { select: { id: true, code: true } } },
+    });
+    const marked = (updated as any).isMarkedFull === true;
+    return {
+      id: updated.id,
+      code: updated.code,
+      filled: Number(updated.quantity ?? 0),
+      capacity: updated.capacity,
+      physicalRackId: (updated as any).physicalRackId ?? null,
+      physicalRackCode: updated.physicalRack?.code ?? null,
+      isMarkedFull: marked,
+      isFull: marked || Number(updated.quantity ?? 0) >= updated.capacity,
     };
   }
 

@@ -23,6 +23,8 @@ import {
   ListWarehousesDto,
   UpdateRackCapacityDto,
   MarkRackFullDto,
+  TransferAvalonDto,
+  AvalonCapacityDto,
 } from './dto';
 
 /**
@@ -128,6 +130,37 @@ export class WarehousesController {
     @Body() dto: MarkRackFullDto,
   ) {
     return this.warehousesService.setAvalonMarkedFull(id, rackId, dto.isMarkedFull);
+  }
+
+  /**
+   * Transfer stock between avalons, same warehouse (IGDERP-344)
+   * POST /api/v1/warehouses/:id/racks/:rackId/transfer
+   */
+  @Post(':id/racks/:rackId/transfer')
+  @UseGuards(RolesGuard)
+  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @HttpCode(HttpStatus.OK)
+  async transferAvalonStock(
+    @Param('id') id: string,
+    @Param('rackId') rackId: string,
+    @Body() dto: TransferAvalonDto,
+  ) {
+    return this.warehousesService.transferAvalonStock(id, rackId, dto);
+  }
+
+  /**
+   * Per-avalon capacity edit, max 30 (IGDERP-344)
+   * PATCH /api/v1/warehouses/:id/racks/:rackId/capacity
+   */
+  @Patch(':id/racks/:rackId/capacity')
+  @UseGuards(RolesGuard)
+  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  async setAvalonCapacity(
+    @Param('id') id: string,
+    @Param('rackId') rackId: string,
+    @Body() dto: AvalonCapacityDto,
+  ) {
+    return this.warehousesService.setAvalonCapacity(id, rackId, dto.capacity);
   }
 
   /**
