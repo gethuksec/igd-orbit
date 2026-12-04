@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsEmail,
   IsNotEmpty,
   IsOptional,
@@ -60,4 +61,8 @@ export class CreateWarehouseDto {
 
   @IsOptional()
   isActive?: boolean; // Defaults to true on creation
+
+  @IsBoolean({ message: 'isMarketplace must be a boolean' })
+  @IsOptional()
+  isMarketplace?: boolean; // IGDERP-342: dedicated marketplace warehouse (SYSTEM, single active)
 }

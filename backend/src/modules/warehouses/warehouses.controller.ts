@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Put,
+  Patch,
   Delete,
   Body,
   Param,
@@ -21,6 +22,7 @@ import {
   UpdateWarehouseDto,
   ListWarehousesDto,
   UpdateRackCapacityDto,
+  MarkRackFullDto,
 } from './dto';
 
 /**
@@ -111,6 +113,55 @@ export class WarehousesController {
   @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
   async getRack(@Param('id') id: string, @Param('rackId') rackId: string) {
     return this.warehousesService.getRack(id, rackId);
+  }
+
+  /**
+   * Tandai-penuh toggle for an avalon (IGDERP-342, reversible)
+   * PATCH /api/v1/warehouses/:id/racks/:rackId/mark-full
+   */
+  @Patch(':id/racks/:rackId/mark-full')
+  @UseGuards(RolesGuard)
+  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  async setAvalonMarkedFull(
+    @Param('id') id: string,
+    @Param('rackId') rackId: string,
+    @Body() dto: MarkRackFullDto,
+  ) {
+    return this.warehousesService.setAvalonMarkedFull(id, rackId, dto.isMarkedFull);
+  }
+
+  /**
+   * List physical racks of a central warehouse (IGDERP-342)
+   * GET /api/v1/warehouses/:id/physical-racks?search=
+   */
+  @Get(':id/physical-racks')
+  @UseGuards(RolesGuard)
+  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  async listPhysicalRacks(@Param('id') id: string, @Query('search') search?: string) {
+    return this.warehousesService.listPhysicalRacks(id, search);
+  }
+
+  /**
+   * Manual pre-create of an empty physical rack (IGDERP-342)
+   * POST /api/v1/warehouses/:id/physical-racks
+   */
+  @Post(':id/physical-racks')
+  @UseGuards(RolesGuard)
+  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @HttpCode(HttpStatus.CREATED)
+  async createPhysicalRack(@Param('id') id: string) {
+    return this.warehousesService.createPhysicalRack(id);
+  }
+
+  /**
+   * Physical-rack detail with avalons + contents (IGDERP-342)
+   * GET /api/v1/warehouses/:id/physical-racks/:prId
+   */
+  @Get(':id/physical-racks/:prId')
+  @UseGuards(RolesGuard)
+  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  async getPhysicalRack(@Param('id') id: string, @Param('prId') prId: string) {
+    return this.warehousesService.getPhysicalRack(id, prId);
   }
 
   /**

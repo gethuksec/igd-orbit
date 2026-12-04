@@ -542,6 +542,7 @@ export class GoodsReceiptsService {
               gradeText: item.product?.grade ?? null,
               gradeId: item.product?.gradeId ?? null,
             },
+            warehouse: { type: warehouse.type ?? null, isMarketplace: (warehouse as any).isMarketplace ?? null },
             quantity: item.quantityAccepted.toNumber(),
             capacity: await rackDefaultCapacity(tx as any),
           });
@@ -670,6 +671,7 @@ export class GoodsReceiptsService {
                 gradeText: item.product?.grade ?? null,
                 gradeId: item.product?.gradeId ?? null,
               },
+              warehouse: { type: badWarehouse.type ?? null, isMarketplace: (badWarehouse as any).isMarketplace ?? null },
               quantity: item.quantityRejected.toNumber(),
               capacity: await rackDefaultCapacity(tx as any),
               isBad: true,

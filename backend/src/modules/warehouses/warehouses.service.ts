@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../../shared/services';
 import { CreateWarehouseDto, UpdateWarehouseDto, ListWarehousesDto } from './dto';
 import { normalizeWarehouseIdentity } from './warehouse-rules';
+import { PHYSICAL_RACK_SLOTS, physicalRackCodeForSequence } from './rack-codegen';
 import { Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { FREEZE_BLOCKED_STATUSES } from '../inventory/opname-freeze.guard';
@@ -146,7 +147,7 @@ export class WarehousesService {
 
     const list = await this.prisma.warehouse.findMany({
       where,
-      select: { id: true, code: true, name: true, outletId: true, type: true, scope: true },
+      select: { id: true, code: true, name: true, outletId: true, type: true, scope: true, isMarketplace: true },
       orderBy: { name: 'asc' },
     });
     // IGDERP-259: flag warehouses locked by an unresolved FREEZE session
@@ -196,6 +197,11 @@ export class WarehousesService {
    */
   async create(dto: CreateWarehouseDto) {
     const identity = normalizeWarehouseIdentity(dto);
+    // IGDERP-342: marketplace is a dedicated SYSTEM warehouse (single active).
+    const isMarketplace = dto.isMarketplace === true;
+    if (isMarketplace && identity.scope !== 'SYSTEM') {
+      throw new BadRequestException('Marketplace warehouse must be SYSTEM scope');
+    }
 
     // Verify outlet exists only for outlet-owned GOOD warehouses.
     if (identity.outletId) {
@@ -217,6 +223,9 @@ export class WarehousesService {
             ? 'The active Central Bad Stock warehouse already exists'
             : 'The active Central Good Stock warehouse already exists',
         );
+      }
+      if (isMarketplace) {
+        await this.assertNoActiveMarketplace(null);
       }
     }
 
@@ -252,6 +261,7 @@ export class WarehousesService {
         type: identity.type,
         scope: identity.scope,
         outletId: identity.outletId,
+        isMarketplace,
         city: dto.city,
         address: dto.address,
         phone: dto.phone,
@@ -261,6 +271,22 @@ export class WarehousesService {
         isActive: dto.isActive !== false,
       },
     });
+  }
+
+  /**
+   * Single-active guard for the dedicated marketplace warehouse (IGDERP-342).
+   */
+  private async assertNoActiveMarketplace(exceptId: string | null) {
+    const existing = await this.prisma.warehouse.findFirst({
+      where: {
+        isMarketplace: true,
+        isActive: true,
+        ...(exceptId ? { id: { not: exceptId } } : {}),
+      },
+    });
+    if (existing) {
+      throw new ConflictException('The active Marketplace warehouse already exists');
+    }
   }
 
   /**
@@ -283,6 +309,13 @@ export class WarehousesService {
       scope: dto.scope ?? warehouse.scope,
       outletId: dto.outletId !== undefined ? dto.outletId : warehouse.outletId,
     });
+
+    // IGDERP-342: marketplace flag follows the same SYSTEM + single-active rules.
+    const isMarketplace =
+      dto.isMarketplace !== undefined ? dto.isMarketplace === true : (warehouse as any).isMarketplace === true;
+    if (isMarketplace && identity.scope !== 'SYSTEM') {
+      throw new BadRequestException('Marketplace warehouse must be SYSTEM scope');
+    }
 
     if (identity.outletId && identity.outletId !== warehouse.outletId) {
       const outlet = await this.prisma.branch.findUnique({
@@ -330,6 +363,9 @@ export class WarehousesService {
             : 'The active Central Good Stock warehouse already exists',
         );
       }
+      if (isMarketplace && (dto.isActive !== false || warehouse.isActive)) {
+        await this.assertNoActiveMarketplace(id);
+      }
     }
 
     if (dto.name && dto.name !== warehouse.name) {
@@ -366,6 +402,7 @@ export class WarehousesService {
 
     if (dto.name !== undefined) updateData.name = dto.name;
     if (dto.code !== undefined) updateData.code = dto.code;
+    if (dto.isMarketplace !== undefined) updateData.isMarketplace = dto.isMarketplace === true;
     if (dto.city !== undefined) updateData.city = dto.city;
     if (dto.address !== undefined) updateData.address = dto.address;
     if (dto.phone !== undefined) updateData.phone = dto.phone;
@@ -472,8 +509,9 @@ export class WarehousesService {
   }
 
   /**
-   * List racks of a central warehouse with category/grade names + fill.
+   * List racks (avalons) of a central warehouse with category/grade names + fill.
    * Search matches code, category name, or grade name (case-insensitive).
+   * Payload carries the physical-rack link + full flags (IGDERP-342).
    */
   async listRacks(warehouseId: string, search?: string) {
     await this.assertCentralWarehouse(warehouseId);
@@ -482,6 +520,7 @@ export class WarehousesService {
       include: {
         category: { select: { name: true } },
         productGrade: { select: { name: true } },
+        physicalRack: { select: { id: true, code: true } },
       },
       orderBy: { code: 'asc' },
     });
@@ -495,18 +534,27 @@ export class WarehousesService {
           (r.productGrade?.name ?? '').toLowerCase().includes(q)
         );
       })
-      .map((r) => ({
-        id: r.id,
-        code: r.code,
-        category: r.category?.name ?? null,
-        grade: r.productGrade?.name ?? null,
-        filled: Number(r.quantity),
-        capacity: r.capacity,
-      }));
+      .map((r) => {
+        const filled = Number(r.quantity);
+        return {
+          id: r.id,
+          code: r.code,
+          category: r.category?.name ?? null,
+          grade: r.productGrade?.name ?? null,
+          filled,
+          capacity: r.capacity,
+          physicalRackId: (r as any).physicalRackId ?? null,
+          physicalRackCode: r.physicalRack?.code ?? null,
+          isMarkedFull: (r as any).isMarkedFull === true,
+          // Auto-full triggers at max capacity (IGDERP-342).
+          isFull: (r as any).isMarkedFull === true || filled >= r.capacity,
+        };
+      });
   }
 
   /**
    * Rack contents for the Rak modal: product rows with qty + last-fill time.
+   * Payload carries the physical-rack link + full flags (IGDERP-342).
    */
   async getRack(warehouseId: string, rackId: string) {
     await this.assertCentralWarehouse(warehouseId);
@@ -515,6 +563,7 @@ export class WarehousesService {
       include: {
         category: { select: { name: true } },
         productGrade: { select: { name: true } },
+        physicalRack: { select: { id: true, code: true } },
         stocks: {
           include: { product: { select: { id: true, name: true } } },
           orderBy: { updatedAt: 'desc' },
@@ -524,19 +573,194 @@ export class WarehousesService {
     if (!rack) {
       throw new NotFoundException('Rack not found');
     }
+    const filled = Number(rack.quantity);
+    const isMarkedFull = (rack as any).isMarkedFull === true;
     return {
       id: rack.id,
       code: rack.code,
       category: rack.category?.name ?? null,
       grade: rack.productGrade?.name ?? null,
-      filled: Number(rack.quantity),
+      filled,
       capacity: rack.capacity,
+      physicalRackId: (rack as any).physicalRackId ?? null,
+      physicalRackCode: rack.physicalRack?.code ?? null,
+      isMarkedFull,
+      isFull: isMarkedFull || filled >= rack.capacity,
       items: rack.stocks.map((s) => ({
         productId: s.productId,
         productName: s.product.name,
         quantity: Number(s.quantity),
         lastFilled: s.updatedAt,
       })),
+    };
+  }
+
+  /**
+   * Physical-rack letter for a warehouse row (IGDERP-342):
+   * marketplace M, bad-stock B, else G.
+   */
+  private physicalLetter(warehouse: any): string {
+    if (warehouse?.isMarketplace === true) return 'M';
+    return String(warehouse?.type ?? 'GOOD').toUpperCase() === 'BAD' ? 'B' : 'G';
+  }
+
+  /**
+   * List physical racks of a central warehouse with slot usage + fill.
+   * Search matches code (case-insensitive).
+   */
+  async listPhysicalRacks(warehouseId: string, search?: string) {
+    await this.assertCentralWarehouse(warehouseId);
+    const racks = await this.prisma.physicalRack.findMany({
+      where: { warehouseId },
+      include: {
+        avalons: {
+          select: { id: true, code: true, quantity: true, capacity: true, isMarkedFull: true },
+          orderBy: { code: 'asc' },
+        },
+      },
+      orderBy: { seq: 'asc' },
+    });
+    const q = (search ?? '').trim().toLowerCase();
+    return racks
+      .filter((r) => {
+        if (!q) return true;
+        return r.code.toLowerCase().includes(q);
+      })
+      .map((r) => {
+        const filled = r.avalons.reduce((sum, a) => sum + Number(a.quantity ?? 0), 0);
+        const openSlots = Math.max(0, r.slotCapacity - r.avalons.length);
+        return {
+          id: r.id,
+          code: r.code,
+          letter: r.letter,
+          seq: r.seq,
+          slotCapacity: r.slotCapacity,
+          slotUsed: r.avalons.length,
+          openSlots,
+          avalonCount: r.avalons.length,
+          filled,
+          isFull: openSlots === 0,
+          avalons: r.avalons.map((a) => ({
+            id: a.id,
+            code: a.code,
+            filled: Number(a.quantity ?? 0),
+            capacity: a.capacity,
+            isMarkedFull: a.isMarkedFull === true,
+            isFull: a.isMarkedFull === true || Number(a.quantity ?? 0) >= a.capacity,
+          })),
+        };
+      });
+  }
+
+  /**
+   * Physical-rack detail with avalons + their contents (name + qty per SKU).
+   */
+  async getPhysicalRack(warehouseId: string, physicalRackId: string) {
+    await this.assertCentralWarehouse(warehouseId);
+    const rack = await this.prisma.physicalRack.findFirst({
+      where: { id: physicalRackId, warehouseId },
+      include: {
+        avalons: {
+          include: {
+            category: { select: { name: true } },
+            productGrade: { select: { name: true } },
+            stocks: {
+              include: { product: { select: { id: true, name: true } } },
+              orderBy: { updatedAt: 'desc' },
+            },
+          },
+          orderBy: { code: 'asc' },
+        },
+      },
+    });
+    if (!rack) {
+      throw new NotFoundException('Physical rack not found');
+    }
+    return {
+      id: rack.id,
+      code: rack.code,
+      letter: rack.letter,
+      seq: rack.seq,
+      slotCapacity: rack.slotCapacity,
+      slotUsed: rack.avalons.length,
+      openSlots: Math.max(0, rack.slotCapacity - rack.avalons.length),
+      avalons: rack.avalons.map((a) => {
+        const filled = Number(a.quantity ?? 0);
+        const isMarkedFull = a.isMarkedFull === true;
+        return {
+          id: a.id,
+          code: a.code,
+          category: a.category?.name ?? null,
+          grade: a.productGrade?.name ?? null,
+          filled,
+          capacity: a.capacity,
+          isMarkedFull,
+          isFull: isMarkedFull || filled >= a.capacity,
+          items: a.stocks.map((s) => ({
+            productId: s.productId,
+            productName: s.product.name,
+            quantity: Number(s.quantity),
+            lastFilled: s.updatedAt,
+          })),
+        };
+      }),
+    };
+  }
+
+  /**
+   * Manual pre-create of an empty physical rack (IGDERP-342).
+   * Code auto-increments per warehouse (RAK-{letter}+4-digit); capacity fixed
+   * at 7 avalon slots.
+   */
+  async createPhysicalRack(warehouseId: string) {
+    const warehouse = await this.assertCentralWarehouse(warehouseId);
+    const letter = this.physicalLetter(warehouse);
+    const latest = await this.prisma.physicalRack.findMany({
+      where: { warehouseId, letter },
+      select: { seq: true },
+      orderBy: { seq: 'desc' },
+      take: 1,
+    });
+    const seq = (latest[0]?.seq ?? 0) + 1;
+    return this.prisma.physicalRack.create({
+      data: {
+        code: physicalRackCodeForSequence(letter, seq),
+        warehouseId,
+        letter,
+        seq,
+        slotCapacity: PHYSICAL_RACK_SLOTS,
+        slotUsed: 0,
+      },
+    });
+  }
+
+  /**
+   * Tandai-penuh toggle for an avalon (IGDERP-342, reversible).
+   * Auto-full stays derived (filled >= capacity); this flips the manual side.
+   */
+  async setAvalonMarkedFull(warehouseId: string, rackId: string, isMarkedFull: boolean) {
+    await this.assertCentralWarehouse(warehouseId);
+    const rack = await this.prisma.rack.findFirst({
+      where: { id: rackId, warehouseId },
+    });
+    if (!rack) {
+      throw new NotFoundException('Rack not found');
+    }
+    const updated = await this.prisma.rack.update({
+      where: { id: rackId },
+      data: { isMarkedFull },
+      include: { physicalRack: { select: { id: true, code: true } } },
+    });
+    const filled = Number(updated.quantity);
+    return {
+      id: updated.id,
+      code: updated.code,
+      filled,
+      capacity: updated.capacity,
+      physicalRackId: (updated as any).physicalRackId ?? null,
+      physicalRackCode: updated.physicalRack?.code ?? null,
+      isMarkedFull: (updated as any).isMarkedFull === true,
+      isFull: (updated as any).isMarkedFull === true || filled >= updated.capacity,
     };
   }
 

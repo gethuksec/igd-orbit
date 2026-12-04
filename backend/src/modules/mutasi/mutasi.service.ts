@@ -351,6 +351,7 @@ export class MutasiService {
             gradeText: prod?.grade ?? null,
             gradeId: prod?.gradeId ?? null,
           },
+          warehouse: { type: toWarehouse.type ?? null, isMarketplace: (toWarehouse as any).isMarketplace ?? null },
           quantity: qty,
           capacity: await rackDefaultCapacity(tx),
           isBad: toWarehouse.type === 'BAD',

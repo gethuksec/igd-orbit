@@ -5,3 +5,4 @@ export * from './create-warehouse.dto';
 export * from './update-warehouse.dto';
 export * from './list-warehouses.dto';
 export * from './update-rack-capacity.dto';
+export * from './mark-rack-full.dto';
