@@ -5,7 +5,7 @@
 // Future: add field-level layer (Level 4) under relevant actions.
 //
 // Restructured 2026-08-22 per client sidebar reference:
-//   Dashboard | Master Data | Expense | Quotation | Service | Inventory
+//   Dashboard | Master Data | Purchase | Quotation | Service | Inventory
 //   | Finance | Staff | Report | Administrator
 // New modules behind placeholder pages reuse existing module keys so they
 // are visible to roles that already hold the module wildcard.
@@ -79,16 +79,10 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
     ],
   },
 
-  // ── Expense (was Pembelian) ──
+  // ── Purchase (was Expense, was Pembelian) ──
   {
-    label: 'Expense',
+    label: 'Purchase',
     children: [
-      {
-        label: 'Faktur',
-        children: [
-          { label: 'Kelola Faktur', key: 'purchasing.invoice.view' },
-        ],
-      },
       {
         label: 'Purchase Order',
         children: [
@@ -285,6 +279,12 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
         label: 'Hutang',
         children: [
           { label: 'Kelola Hutang', key: 'finance.ap.view' },
+        ],
+      },
+      {
+        label: 'Expense',
+        children: [
+          { label: 'Kelola Faktur', key: 'purchasing.invoice.view' },
         ],
       },
       {

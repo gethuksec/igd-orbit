@@ -118,6 +118,7 @@ import BranchDetail from './pages/branches/BranchDetail';
 import WarehouseLanding from './pages/warehouse/WarehouseLanding';
 import WarehouseList from './pages/warehouse/WarehouseList';
 import WarehouseDetail from './pages/warehouse/WarehouseDetail';
+import RakListPage from './pages/warehouse/RakListPage';
 import SalesLanding from './pages/sales/SalesLanding';
 import ServiceLanding from './pages/services/ServiceLanding';
 import SmartRepairPage from './pages/services/SmartRepairPage';
@@ -927,6 +928,17 @@ function App() {
                 <ProtectedRoute>
                   <DashboardLayout>
                     <WarehouseDetail />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            {/* Rak list (IGDERP-345, Master Data > Product) */}
+            <Route
+              path="/racks"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <RakListPage />
                   </DashboardLayout>
                 </ProtectedRoute>
               }
@@ -1784,7 +1796,7 @@ function App() {
               element={
                 <ProtectedRoute>
                   <DashboardLayout>
-                    <PlaceholderPage title="Faktur Pembelian" description="Kelola faktur pembelian dari supplier" />
+                    <PlaceholderPage title="Expense" description="Kelola faktur pembelian dari supplier" />
                   </DashboardLayout>
                 </ProtectedRoute>
               }

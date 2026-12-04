@@ -277,6 +277,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
             { icon: Ruler, label: 'Satuan', path: '/units', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
             { icon: Maximize, label: 'Ukuran', path: '/sizes', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
             { icon: Award, label: 'Grade', path: '/product-grades', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
+            { icon: Boxes, label: 'Rak', path: '/racks', permission: 'master_data.warehouse.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA'] },
           ],
         },
         {
@@ -302,11 +303,10 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     },
     {
       icon: FileText,
-      label: 'Expense',
+      label: 'Purchase',
       permission: 'purchasing.*.view',
       roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'],
       children: [
-        { icon: FileText, label: 'Faktur', path: '/purchasing/invoices', permission: 'purchasing.invoice.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
         { icon: FileText, label: 'Purchase Order', path: '/purchasing/po', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
         { icon: Truck, label: 'Goods Receipt', path: '/purchasing/goods-receipt', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
         { icon: RotateCcw, label: 'Retur', path: '/purchasing/returns', permission: 'purchasing.return.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
@@ -363,6 +363,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         { icon: FileText, label: 'Chart of Accounts', path: '/finance/coa', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
         { icon: ReceiptText, label: 'Mutasi', path: '/finance/journal', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
         { icon: CreditCard, label: 'Hutang', path: '/finance/ap', permission: 'finance.ap.view', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
+        { icon: FileText, label: 'Expense', path: '/purchasing/invoices', permission: 'purchasing.invoice.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
         { icon: Receipt, label: 'Piutang', path: '/finance/ar', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
         { icon: Banknote, label: 'Aset', path: '/finance/assets', permission: 'finance.asset.view', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
         { icon: User, label: 'Prive', path: '/finance/prive', permission: 'finance.prive.view', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
