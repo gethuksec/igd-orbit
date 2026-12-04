@@ -285,6 +285,11 @@ export interface PlaceIntoRacksOptions {
  * live in rack_stocks (upserted per rack+product). Every auto-created avalon
  * is linked into a physical Rak slot (IGDERP-342, earliest open RAK- row,
  * auto-created when full); tandai-penuh (isMarkedFull) avalons are skipped.
+ * Same-SKU consolidation (IGDERP-343): the fill pass only touches pure
+ * single-SKU avalons (or empty ones, which stay pure); when stock remains,
+ * X is evacuated out of mixed avalons into the new avalon(s), so mixed rows
+ * resolve back to pure rows. Locked example: A = sku1-20 + sku2-10, inbound
+ * sku2-5 → A = sku1-20, B = sku2-15.
  * Enhancement-only: callers wrap in try/catch so a missing table/column
  * pre-migration degrades to legacy stock-only behavior.
  */
@@ -307,10 +312,45 @@ export async function placeIntoRacks(tx: RackTx, opts: PlaceIntoRacksOptions): P
       orderBy: { code: 'asc' },
     })
   ).filter((r: any) => matchesSide(r.code));
+
+  // Stock map for purity checks (IGDERP-343): rackId → productIds with qty > 0.
+  // Null when the delegate is missing (legacy specs) → legacy fill-all behavior.
+  const productId = opts.product.productId;
+  let stockMap: Record<string, string[]> | null = null;
+  try {
+    const finder = (tx.rackStock as any)?.findMany;
+    if (typeof finder === 'function' && existing.length > 0) {
+      stockMap = {};
+      const rows = (await finder({ where: { rackId: { in: existing.map((r: any) => r.id) } } })) ?? [];
+      for (const row of rows as any[]) {
+        if (Number(row?.quantity ?? 0) <= 0) continue;
+        const key = String(row?.rackId ?? '');
+        if (!key) continue;
+        (stockMap[key] ??= []).push(String(row?.productId ?? ''));
+      }
+    }
+  } catch {
+    stockMap = null;
+  }
+  // Pure = holds at most this SKU (empty rows stay pure when filled with X).
+  // Legacy (null map) treats every rack as pure.
+  const purityOf = (rack: any): 'pure-hit' | 'pure-empty' | 'mixed' | 'other' => {
+    if (!stockMap) return 'pure-hit';
+    const ids = stockMap[String(rack.id)] ?? [];
+    if (ids.length === 0) return 'pure-empty';
+    if (ids.length === 1 && ids[0] === productId) return 'pure-hit';
+    if (ids.includes(productId)) return 'mixed';
+    return 'other';
+  };
+
   for (const rack of existing) {
     if (remaining <= 0) break;
     // Tandai-penuh avalons are blocked for the next intake (IGDERP-342).
     if ((rack as any).isMarkedFull === true) continue;
+    // Same-SKU priority (IGDERP-343): only pure-X (or empty) avalons are
+    // filled; mixed avalons are consolidation sources, handled below.
+    const purity = purityOf(rack);
+    if (purity !== 'pure-hit' && purity !== 'pure-empty') continue;
     const filled = Number(rack.quantity ?? 0);
     const free = capacity - filled;
     if (free <= 0) continue;
@@ -333,6 +373,34 @@ export async function placeIntoRacks(tx: RackTx, opts: PlaceIntoRacksOptions): P
       });
     }
     remaining -= put;
+  }
+
+  // Same-SKU consolidation (IGDERP-343): when stock remains, evacuate X out
+  // of mixed avalons (oldest first) so the pending total lands in new pure
+  // avalon(s) and the sources resolve back to pure rows. Marked-full avalons
+  // are never touched automatically (manual arrangement is preserved).
+  if (remaining > 0 && stockMap) {
+    for (const rack of existing) {
+      if (purityOf(rack) !== 'mixed') continue;
+      if ((rack as any).isMarkedFull === true) continue;
+      const row = await tx.rackStock.findUnique({
+        where: { rackId_productId: { rackId: rack.id, productId } },
+      });
+      const have = Number(row?.quantity ?? 0);
+      if (!row || have <= 0) continue;
+      if (tx.rackStock.delete) {
+        await tx.rackStock.delete({ where: { id: row.id } });
+      } else {
+        await tx.rackStock.update({ where: { id: row.id }, data: { quantity: new Decimal(0) } });
+      }
+      const before = Number(rack.quantity ?? 0);
+      await tx.rack.update({
+        where: { id: rack.id },
+        data: { quantity: new Decimal(before - have) },
+      });
+      rack.quantity = before - have;
+      remaining += have;
+    }
   }
 
   // Auto-create new racks until everything is placed.
