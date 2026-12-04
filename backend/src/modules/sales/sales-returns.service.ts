@@ -165,6 +165,7 @@ export class SalesReturnsService {
           await placeIntoRacks(tx as any, {
             warehouseId: badWarehouse.id,
             product: { productId: item.productId, ...ref },
+            warehouse: { type: (badWarehouse as any).type ?? 'BAD', isMarketplace: (badWarehouse as any).isMarketplace ?? null },
             quantity: qty,
             capacity: await rackDefaultCapacity(tx as any),
             isBad: true,

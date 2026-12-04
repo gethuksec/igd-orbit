@@ -16,8 +16,9 @@ describe('WarehousesService — racks (IGDERP-324 R3/R4)', () => {
 
   beforeEach(async () => {
     prisma = {
-      warehouse: { findUnique: jest.fn().mockResolvedValue(centralGood) },
-      rack: { findMany: jest.fn(), findFirst: jest.fn() },
+      warehouse: { findUnique: jest.fn().mockResolvedValue(centralGood), findFirst: jest.fn() },
+      rack: { findMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
+      physicalRack: { findMany: jest.fn(), findFirst: jest.fn(), create: jest.fn() },
       rackSetting: { upsert: jest.fn() },
     };
 
@@ -60,8 +61,8 @@ describe('WarehousesService — racks (IGDERP-324 R3/R4)', () => {
 
     const rows = await service.listRacks('wh-good');
     expect(rows).toEqual([
-      { id: 'r1', code: 'ACCA00001', category: 'Accessories', grade: 'A', filled: 12, capacity: 30 },
-      { id: 'r2', code: 'ACCA00001-B', category: 'Accessories', grade: 'A', filled: 5, capacity: 30 },
+      { id: 'r1', code: 'ACCA00001', category: 'Accessories', grade: 'A', filled: 12, capacity: 30, physicalRackId: null, physicalRackCode: null, isMarkedFull: false, isFull: false },
+      { id: 'r2', code: 'ACCA00001-B', category: 'Accessories', grade: 'A', filled: 5, capacity: 30, physicalRackId: null, physicalRackCode: null, isMarkedFull: false, isFull: false },
     ]);
     expect(prisma.rack.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { warehouseId: 'wh-good' }, orderBy: { code: 'asc' } }),
@@ -150,5 +151,125 @@ describe('WarehousesService — racks (IGDERP-324 R3/R4)', () => {
         update: expect.objectContaining({ defaultCapacity: 50, updatedBy: 'user-mu' }),
       }),
     );
+  });
+
+  it('lists physical racks with slot usage + avalon flags', async () => {
+    prisma.physicalRack.findMany.mockResolvedValue([
+      {
+        id: 'pr-1',
+        code: 'RAK-G0001',
+        letter: 'G',
+        seq: 1,
+        slotCapacity: 7,
+        avalons: [
+          { id: 'a1', code: 'ACCA00001', quantity: new Decimal(30), capacity: 30, isMarkedFull: false },
+          { id: 'a2', code: 'ACCA00002', quantity: new Decimal(5), capacity: 30, isMarkedFull: true },
+        ],
+      },
+    ]);
+    const rows = await service.listPhysicalRacks('wh-good');
+    expect(rows).toEqual([
+      expect.objectContaining({
+        id: 'pr-1',
+        code: 'RAK-G0001',
+        slotCapacity: 7,
+        slotUsed: 2,
+        openSlots: 5,
+        avalonCount: 2,
+        filled: 35,
+        isFull: false,
+        avalons: [
+          expect.objectContaining({ id: 'a1', isMarkedFull: false, isFull: true }),
+          expect.objectContaining({ id: 'a2', isMarkedFull: true, isFull: true }),
+        ],
+      }),
+    ]);
+  });
+
+  it('rejects physical-rack listing for outlet warehouses', async () => {
+    prisma.warehouse.findUnique.mockResolvedValue(outletWh);
+    await expect(service.listPhysicalRacks('wh-out')).rejects.toThrow(BadRequestException);
+  });
+
+  it('returns physical-rack detail with avalon contents', async () => {
+    const updatedAt = new Date('2026-12-01T10:00:00Z');
+    prisma.physicalRack.findFirst.mockResolvedValue({
+      id: 'pr-1',
+      code: 'RAK-G0001',
+      letter: 'G',
+      seq: 1,
+      slotCapacity: 7,
+      avalons: [
+        {
+          id: 'a1',
+          code: 'ACCA00001',
+          quantity: new Decimal(12),
+          capacity: 30,
+          isMarkedFull: false,
+          category: { name: 'Accessories' },
+          productGrade: { name: 'A' },
+          stocks: [{ productId: 'p1', quantity: new Decimal(12), updatedAt, product: { id: 'p1', name: 'ADAPTOR' } }],
+        },
+      ],
+    });
+    const detail = await service.getPhysicalRack('wh-good', 'pr-1');
+    expect(detail.code).toBe('RAK-G0001');
+    expect(detail.openSlots).toBe(6);
+    expect(detail.avalons[0]).toMatchObject({ code: 'ACCA00001', isFull: false });
+    expect(detail.avalons[0].items).toEqual([
+      { productId: 'p1', productName: 'ADAPTOR', quantity: 12, lastFilled: updatedAt },
+    ]);
+  });
+
+  it('404s unknown physical racks', async () => {
+    prisma.physicalRack.findFirst.mockResolvedValue(null);
+    await expect(service.getPhysicalRack('wh-good', 'nope')).rejects.toThrow(NotFoundException);
+  });
+
+  it('manual-creates the next RAK-G code with 7 slots', async () => {
+    prisma.physicalRack.findMany.mockResolvedValue([{ seq: 3 }]);
+    prisma.physicalRack.create.mockImplementation(async ({ data }: any) => ({ id: 'pr-new', ...data }));
+    const row = await service.createPhysicalRack('wh-good');
+    expect(row).toMatchObject({ code: 'RAK-G0004', seq: 4, slotCapacity: 7, slotUsed: 0 });
+    expect(prisma.physicalRack.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ warehouseId: 'wh-good', letter: 'G' }) }),
+    );
+  });
+
+  it('manual-creates RAK-B for bad warehouses and RAK-M for marketplace', async () => {
+    prisma.warehouse.findUnique.mockResolvedValue({ id: 'wh-bad', type: 'BAD', scope: 'SYSTEM' });
+    prisma.physicalRack.findMany.mockResolvedValue([]);
+    prisma.physicalRack.create.mockImplementation(async ({ data }: any) => ({ id: 'pr-b', ...data }));
+    await expect(service.createPhysicalRack('wh-bad')).resolves.toMatchObject({ code: 'RAK-B0001' });
+
+    prisma.warehouse.findUnique.mockResolvedValue({ id: 'wh-m', type: 'GOOD', scope: 'SYSTEM', isMarketplace: true });
+    prisma.physicalRack.create.mockImplementation(async ({ data }: any) => ({ id: 'pr-m', ...data }));
+    await expect(service.createPhysicalRack('wh-m')).resolves.toMatchObject({ code: 'RAK-M0001' });
+  });
+
+  it('toggles tandai-penuh on and off (reversible)', async () => {
+    prisma.rack.findFirst.mockResolvedValue({ id: 'a1', quantity: new Decimal(10), capacity: 30 });
+    prisma.rack.update.mockImplementation(async ({ data }: any) => ({
+      id: 'a1',
+      code: 'ACCA00001',
+      quantity: new Decimal(10),
+      capacity: 30,
+      physicalRackId: 'pr-1',
+      isMarkedFull: data.isMarkedFull,
+      physicalRack: { id: 'pr-1', code: 'RAK-G0001' },
+    }));
+    await expect(service.setAvalonMarkedFull('wh-good', 'a1', true)).resolves.toMatchObject({
+      isMarkedFull: true,
+      isFull: true,
+    });
+    await expect(service.setAvalonMarkedFull('wh-good', 'a1', false)).resolves.toMatchObject({
+      isMarkedFull: false,
+      isFull: false,
+    });
+  });
+
+  it('404s mark-full for unknown avalons', async () => {
+    prisma.rack.findFirst.mockResolvedValue(null);
+    await expect(service.setAvalonMarkedFull('wh-good', 'nope', true)).rejects.toThrow(NotFoundException);
   });
 });

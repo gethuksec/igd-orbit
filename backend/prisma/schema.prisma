@@ -227,6 +227,7 @@ model Warehouse {
   type          String   @default("GOOD") // GOOD or BAD; BAD = centralized damaged-stock, GOOD = central storage (PO stock) — both SYSTEM scope
   scope         String  @default("OUTLET") // OUTLET or SYSTEM; SYSTEM warehouses are the three central warehouses (good / bad / marketplace)
   outletId      String?  @map("outlet_id") // null for SYSTEM-scoped warehouses (central-good / central-bad / central-marketplace)
+  isMarketplace Boolean  @default(false) @map("is_marketplace") // IGDERP-342: dedicated marketplace warehouse (SYSTEM scope, single active)
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
@@ -234,6 +235,7 @@ model Warehouse {
   outlet             Branch?            @relation(fields: [outletId], references: [id], onDelete: Restrict)
   productStocks      ProductStock[]
   racks              Rack[] // IGDERP-324: auto-created storage slots (central warehouses only)
+  physicalRacks      PhysicalRack[] // IGDERP-342: physical Rak rows (RAK-G/B/M, 7 avalon slots each)
   stockMovements     StockMovement[]
   stockTransfersFrom StockTransfer[]    @relation("StockTransferFromWarehouse")
   stockTransfersTo   StockTransfer[]    @relation("StockTransferToWarehouse")
@@ -799,17 +801,21 @@ model Rack {
   capacity       Int       @default(30) // global default 30 pcs, new-racks-only
   quantity       Decimal   @default(0) @db.Decimal(15, 3) // filled qty (sum of stocks)
   isActive       Boolean   @default(true) @map("is_active")
+  physicalRackId String?   @map("physical_rack_id") // IGDERP-342: containing physical Rak (null = pre-migration legacy row)
+  isMarkedFull   Boolean   @default(false) @map("is_marked_full") // IGDERP-342: manual tandai-penuh toggle (dimensionally full before cap)
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
   // Relations
   warehouse    Warehouse     @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  physicalRack PhysicalRack? @relation(fields: [physicalRackId], references: [id], onDelete: SetNull)
   category     Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   productGrade ProductGrade? @relation(fields: [productGradeId], references: [id], onDelete: SetNull)
   stocks       RackStock[]
 
   @@unique([warehouseId, prefix, seq])
   @@index([warehouseId])
+  @@index([physicalRackId])
   @@index([categoryId])
   @@index([productGradeId])
   @@index([prefix])
@@ -832,6 +838,34 @@ model RackStock {
   @@index([rackId])
   @@index([productId])
   @@map("rack_stocks")
+}
+
+// PHYSICAL RACK (IGDERP-342): lokasi fisik rak, kode RAK-{G/B/M}+4-digit seq
+// per warehouse (G = central good, B = central bad, M = marketplace).
+// Capacity = 7 avalon slots (multi kategori+grade allowed inside one rack).
+// Avalon rows (Rack) link here via physicalRackId; slotUsed counts linked
+// avalons (avalon rows are never deleted, only zeroed, so the counter is
+// monotonic and self-consistent). Manual pre-create via POST
+// /warehouses/:id/physical-racks; auto-create when intake finds no open rack.
+model PhysicalRack {
+  id           String   @id @default(uuid())
+  code         String   @unique // RAK-G0001
+  warehouseId  String   @map("warehouse_id")
+  letter       String // G | B | M
+  seq          Int // per-warehouse counter, min-width 4, grows naturally
+  slotCapacity Int      @default(7) @map("slot_capacity")
+  slotUsed     Int      @default(0) @map("slot_used")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  avalons   Rack[]
+
+  @@unique([warehouseId, seq])
+  @@index([warehouseId])
+  @@map("physical_racks")
 }
 
 // RACK SETTING (IGDERP-324 R3/R4): global default capacity (pcs) applied to

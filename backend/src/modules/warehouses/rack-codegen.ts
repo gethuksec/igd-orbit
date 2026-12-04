@@ -19,6 +19,13 @@ export const RACK_CODE_SEQUENCE_MIN_WIDTH = 5;
 export const RACK_BAD_SUFFIX = '-B';
 
 /**
+ * Physical rack (IGDERP-342): fixed avalon slots per physical Rak, and the
+ * 4-digit zero-padded per-warehouse counter width (RAK-G0001).
+ */
+export const PHYSICAL_RACK_SLOTS = 7;
+export const PHYSICAL_RACK_CODE_WIDTH = 4;
+
+/**
  * Global default capacity for new racks (IGDERP-324 R3/R4, Rak tab Simpan).
  * Reads the single rack_settings row; falls back to 30 pre-migration or
  * when the row is missing/invalid. Existing racks keep their own capacity.
@@ -52,6 +59,15 @@ export interface RackTx {
   };
   category: { findUnique: (args: any) => Promise<{ rackPrefix: string | null; name: string } | null> };
   productGrade: { findUnique: (args: any) => Promise<{ name: string; code: string } | null> };
+  /**
+   * Physical-rack delegate (IGDERP-342). Optional so pre-migration callers
+   * and legacy specs without the table degrade to link-less placement.
+   */
+  physicalRack?: {
+    findMany: (args: any) => Promise<any[]>;
+    create: (args: any) => Promise<any>;
+    update: (args: any) => Promise<any>;
+  };
 }
 
 export interface RackProductRef {
@@ -178,11 +194,83 @@ export async function resolveRackProduct(
   return resolved;
 }
 
+export interface RackWarehouseDescriptor {
+  type?: string | null;
+  isMarketplace?: boolean | null;
+}
+
+/** Physical-rack letter for a warehouse: marketplace M, bad-stock B, else G. */
+export function physicalRackLetter(warehouse?: RackWarehouseDescriptor | null): string {
+  if (warehouse?.isMarketplace === true) return 'M';
+  return String(warehouse?.type ?? 'GOOD').toUpperCase() === 'BAD' ? 'B' : 'G';
+}
+
+/** Physical-rack code: RAK-{letter}+4-digit seq (RAK-G0001). */
+export function physicalRackCodeForSequence(letter: string, seq: number): string {
+  return `RAK-${letter}${String(seq).padStart(PHYSICAL_RACK_CODE_WIDTH, '0')}`;
+}
+
+const PHYSICAL_RACK_CODE_RE = /^RAK-([GBM])(\d{4,})$/;
+
+/** Highest physical-rack seq among RAK- codes (0 = none). Filters by letter when given. */
+export function maxPhysicalRackSequence(codes: string[], letter?: string): number {
+  let max = 0;
+  for (const code of codes) {
+    const m = PHYSICAL_RACK_CODE_RE.exec(code);
+    if (!m) continue;
+    if (letter && m[1] !== letter) continue;
+    const n = parseInt(m[2], 10);
+    if (Number.isFinite(n) && n > max) max = n;
+  }
+  return max;
+}
+
+/**
+ * Find the earliest physical rack with a free avalon slot, auto-creating the
+ * next RAK-{letter} row when all are full (or none exist yet).
+ * Returns the physical rack id, or null when the delegate is unavailable
+ * (legacy specs / pre-migration) — callers then place link-less.
+ */
+export async function ensurePhysicalRackSlot(
+  tx: RackTx,
+  warehouseId: string,
+  letter: string,
+): Promise<string | null> {
+  const pr = tx.physicalRack;
+  if (!pr) return null;
+  try {
+    const rows = await pr.findMany({
+      where: { warehouseId, letter },
+      orderBy: { seq: 'asc' },
+    });
+    const open = (rows as any[]).find(
+      (r) => Number(r.slotUsed ?? 0) < (Number(r.slotCapacity ?? PHYSICAL_RACK_SLOTS) || PHYSICAL_RACK_SLOTS),
+    );
+    if (open) return open.id;
+    const maxSeq = (rows as any[]).reduce((m: number, r: any) => Math.max(m, Number(r.seq ?? 0)), 0);
+    const created = await pr.create({
+      data: {
+        code: physicalRackCodeForSequence(letter, maxSeq + 1),
+        warehouseId,
+        letter,
+        seq: maxSeq + 1,
+        slotCapacity: PHYSICAL_RACK_SLOTS,
+        slotUsed: 0,
+      },
+    });
+    return created.id;
+  } catch {
+    return null;
+  }
+}
+
 export interface PlaceIntoRacksOptions {
   warehouseId: string;
   product: RackProductRef;
   /** Resolved display names (skips lookups when provided, e.g. in specs). */
   resolved?: ResolvedRackProduct;
+  /** Warehouse descriptor for the physical-rack letter (M/B/G). */
+  warehouse?: RackWarehouseDescriptor | null;
   quantity: number;
   capacity: number;
   /** Bad-stock path (IGDERP-326): -B suffixed codes, independent counters. */
@@ -194,7 +282,9 @@ export interface PlaceIntoRacksOptions {
  * Fill existing racks with free space (lowest code first), auto-creating new
  * ones at `capacity` pcs each until `quantity` is fully placed.
  * Rack rows carry prefix/seq/category/grade links; per-product quantities
- * live in rack_stocks (upserted per rack+product).
+ * live in rack_stocks (upserted per rack+product). Every auto-created avalon
+ * is linked into a physical Rak slot (IGDERP-342, earliest open RAK- row,
+ * auto-created when full); tandai-penuh (isMarkedFull) avalons are skipped.
  * Enhancement-only: callers wrap in try/catch so a missing table/column
  * pre-migration degrades to legacy stock-only behavior.
  */
@@ -207,6 +297,7 @@ export async function placeIntoRacks(tx: RackTx, opts: PlaceIntoRacksOptions): P
   const prefix = rackPrefix(resolved.prefix3 ?? 'XXX', resolved.gradeDisplay);
   const capacity = Number(opts.capacity) > 0 ? Math.floor(Number(opts.capacity)) : DEFAULT_RACK_CAPACITY;
   const isBad = opts.isBad === true;
+  const letter = isBad ? 'B' : physicalRackLetter(opts.warehouse);
   const matchesSide = (code: string) => code.endsWith(RACK_BAD_SUFFIX) === isBad;
 
   // Existing racks for this prefix on the right side, lowest code first.
@@ -218,6 +309,8 @@ export async function placeIntoRacks(tx: RackTx, opts: PlaceIntoRacksOptions): P
   ).filter((r: any) => matchesSide(r.code));
   for (const rack of existing) {
     if (remaining <= 0) break;
+    // Tandai-penuh avalons are blocked for the next intake (IGDERP-342).
+    if ((rack as any).isMarkedFull === true) continue;
     const filled = Number(rack.quantity ?? 0);
     const free = capacity - filled;
     if (free <= 0) continue;
@@ -261,6 +354,7 @@ export async function placeIntoRacks(tx: RackTx, opts: PlaceIntoRacksOptions): P
     const code = rackCodeForSequence(prefix, seq + 1, isBad);
     let rack: any;
     try {
+      const physicalRackId = await ensurePhysicalRackSlot(tx, opts.warehouseId, letter);
       rack = await tx.rack.create({
         data: {
           code,
@@ -271,8 +365,19 @@ export async function placeIntoRacks(tx: RackTx, opts: PlaceIntoRacksOptions): P
           seq: seq + 1,
           capacity,
           quantity: new Decimal(0),
+          ...(physicalRackId ? { physicalRackId } : {}),
         },
       });
+      if (physicalRackId && tx.physicalRack) {
+        try {
+          await tx.physicalRack.update({
+            where: { id: physicalRackId },
+            data: { slotUsed: { increment: 1 } },
+          });
+        } catch {
+          // Slot accounting is best-effort; placement already succeeded.
+        }
+      }
     } catch (err: any) {
       if (err?.code === 'P2002') continue; // concurrent approval raced us — recompute
       throw err;
@@ -350,7 +455,12 @@ export async function removeFromRacks(
 }
 
 export interface ReconcileImportPlacementOptions {
-  warehouse: { id: string; scope: string | null | undefined; type: string | null | undefined };
+  warehouse: {
+    id: string;
+    scope: string | null | undefined;
+    type: string | null | undefined;
+    isMarketplace?: boolean | null;
+  };
   product: RackProductRef;
   oldQuantity: number;
   newQuantity: number;
@@ -394,6 +504,7 @@ export async function reconcileImportPlacement(
     await placeIntoRacks(tx, {
       warehouseId: warehouse.id,
       product: opts.product,
+      warehouse: { type: warehouse.type ?? null, isMarketplace: warehouse.isMarketplace ?? null },
       quantity: delta,
       capacity: opts.capacity,
       isBad,
