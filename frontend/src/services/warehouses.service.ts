@@ -58,6 +58,11 @@ export interface RackRow {
   grade: string | null;
   filled: number;
   capacity: number;
+  // IGDERP-342 payload additions (optional for old-payload tolerance).
+  physicalRackId?: string | null;
+  physicalRackCode?: string | null;
+  isMarkedFull?: boolean;
+  isFull?: boolean;
 }
 
 export interface RackItemRow {
@@ -168,6 +173,30 @@ export const warehousesService = {
   async setRackDefaultCapacity(defaultCapacity: number): Promise<RackCapacity> {
     const response = await api.put('/warehouses/rack-settings/default-capacity', {
       defaultCapacity,
+    });
+    return response.data.data || response.data;
+  },
+
+  // ── Avalon actions (IGDERP-342/344) ──
+  async markRackFull(warehouseId: string, rackId: string, isMarkedFull: boolean): Promise<RackRow> {
+    const response = await api.patch(`/warehouses/${warehouseId}/racks/${rackId}/mark-full`, {
+      isMarkedFull,
+    });
+    return response.data.data || response.data;
+  },
+
+  async transferAvalon(
+    warehouseId: string,
+    rackId: string,
+    payload: { productId: string; quantity: number; destRackId?: string; createNew?: boolean },
+  ): Promise<{ productId: string; quantity: number; source: RackRow; dest: RackRow }> {
+    const response = await api.post(`/warehouses/${warehouseId}/racks/${rackId}/transfer`, payload);
+    return response.data.data || response.data;
+  },
+
+  async setAvalonCapacity(warehouseId: string, rackId: string, capacity: number): Promise<RackRow> {
+    const response = await api.patch(`/warehouses/${warehouseId}/racks/${rackId}/capacity`, {
+      capacity,
     });
     return response.data.data || response.data;
   },
