@@ -367,7 +367,8 @@ export function ContractImportButton({ onImported }: { onImported: () => void })
         open={open}
         onClose={() => setOpen(false)}
         onImported={() => {
-          setOpen(false);
+          // Keep the dialog open so step 3 (Import selesai) stays visible;
+          // user closes via Tutup.
           onImported();
         }}
       />

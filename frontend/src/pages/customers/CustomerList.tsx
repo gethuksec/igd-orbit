@@ -419,7 +419,8 @@ export default function CustomerList() {
         open={showImportModal}
         onClose={() => setShowImportModal(false)}
         onImported={() => {
-          setShowImportModal(false);
+          // Keep the modal open so step 3 (Import selesai) stays visible;
+          // user closes via Tutup.
           refetch();
           queryClient.invalidateQueries({ queryKey: ['customers'] });
           queryClient.invalidateQueries({ queryKey: ['customers-statistics'] });
