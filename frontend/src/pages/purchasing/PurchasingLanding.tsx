@@ -38,7 +38,7 @@ export default function PurchasingLanding() {
   return (
     <div className="w-full space-y-3">
       {/* Page Header */}
-      <BreadcrumbHeader title="Pembelian" subtitle="Kelola pembelian dan supplier" />
+      <BreadcrumbHeader title="Purchase" subtitle="Kelola purchase dan supplier" />
 
       {/* Menu Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">

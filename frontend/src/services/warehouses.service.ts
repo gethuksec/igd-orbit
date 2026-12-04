@@ -82,6 +82,46 @@ export interface RackCapacity {
   updatedAt: string;
 }
 
+export interface PhysicalAvalonSummary {
+  id: string;
+  code: string;
+  filled: number;
+  capacity: number;
+  isMarkedFull: boolean;
+  isFull: boolean;
+}
+
+export interface PhysicalRackRow {
+  id: string;
+  code: string;
+  letter: string;
+  seq: number;
+  slotCapacity: number;
+  slotUsed: number;
+  openSlots: number;
+  avalonCount: number;
+  filled: number;
+  isFull: boolean;
+  avalons: PhysicalAvalonSummary[];
+}
+
+export interface PhysicalAvalonDetail extends PhysicalAvalonSummary {
+  category: string | null;
+  grade: string | null;
+  items: RackItemRow[];
+}
+
+export interface PhysicalRackDetail {
+  id: string;
+  code: string;
+  letter: string;
+  seq: number;
+  slotCapacity: number;
+  slotUsed: number;
+  openSlots: number;
+  avalons: PhysicalAvalonDetail[];
+}
+
 export const warehousesService = {
   async getAll(params?: {
     page?: number;
@@ -198,6 +238,24 @@ export const warehousesService = {
     const response = await api.patch(`/warehouses/${warehouseId}/racks/${rackId}/capacity`, {
       capacity,
     });
+    return response.data.data || response.data;
+  },
+
+  // ── Physical racks (IGDERP-342/345) ──
+  async listPhysicalRacks(warehouseId: string, search?: string): Promise<PhysicalRackRow[]> {
+    const response = await api.get(`/warehouses/${warehouseId}/physical-racks`, {
+      params: search ? { search } : undefined,
+    });
+    return response.data.data || response.data;
+  },
+
+  async getPhysicalRack(warehouseId: string, physicalRackId: string): Promise<PhysicalRackDetail> {
+    const response = await api.get(`/warehouses/${warehouseId}/physical-racks/${physicalRackId}`);
+    return response.data.data || response.data;
+  },
+
+  async createPhysicalRack(warehouseId: string): Promise<PhysicalRackRow> {
+    const response = await api.post(`/warehouses/${warehouseId}/physical-racks`);
     return response.data.data || response.data;
   },
 };

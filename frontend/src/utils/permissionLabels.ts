@@ -180,7 +180,7 @@ export function groupForPermission(key: string): string {
   if (key.startsWith('service.') || key.startsWith('action.service')) return 'Servis';
   if (key.startsWith('inventory.')) return 'Inventory';
   if (key.startsWith('finance.')) return 'Keuangan';
-  if (key.startsWith('purchasing.')) return 'Pembelian';
+  if (key.startsWith('purchasing.')) return 'Purchase';
   if (key.startsWith('hr.')) return 'Karyawan / HR';
   if (key.startsWith('users.') || key.startsWith('roles.')) return 'User & Role';
   if (key.startsWith('action.')) return 'Aksi Umum';
@@ -194,7 +194,7 @@ export const PERMISSION_GROUP_ORDER = [
   'Servis',
   'Inventory',
   'Keuangan',
-  'Pembelian',
+  'Purchase',
   'Karyawan / HR',
   'User & Role',
   'Menu & Navigasi',
