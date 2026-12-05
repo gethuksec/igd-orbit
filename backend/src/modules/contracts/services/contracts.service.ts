@@ -803,8 +803,9 @@ export class ContractsService {
       throw new BadRequestException('PKWTT is permanent — end date must be empty');
     }
     if (dto.type !== 'pkwtt') {
-      if (!endDate) throw new BadRequestException(`End date is required for type '${dto.type}'`);
-      if (endDate <= startDate) throw new BadRequestException('End date must be after start date');
+      // Import-as-draft path: HR files leave TGL SELESAI empty. Accept null
+      // here (draft); the activation gate still enforces a real date.
+      if (endDate && endDate <= startDate) throw new BadRequestException('End date must be after start date');
     }
     const takenEmail = await this.prisma.user.findUnique({ where: { email: dto.email } });
     if (takenEmail) throw new ConflictException('Email already registered');

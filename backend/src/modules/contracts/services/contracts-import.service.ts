@@ -6,7 +6,7 @@ import {
   excelSerialToDate,
   parseContractImportNumber,
   buildContractImportTemplate,
-  normalizeEducation,
+  resolveEducation,
   ContractImportPrefillRow,
   RawContractImportRow,
 } from '../../../shared/utils/contract-import-template';
@@ -100,6 +100,9 @@ const LEVEL_HEAD_MAP: Record<string, string> = {
   'assistantstore(as)': 'AS',
   'assistantstore': 'AS',
   as: 'AS',
+  'as-srv': 'AS-SRV',
+  'as-sls': 'AS-SLS',
+  'as-sls+srv': 'AS-SLS+SRV',
   sodo: 'SODO',
   mp: 'MP',
   ao: 'AO',
@@ -354,7 +357,10 @@ export class ContractsImportService {
       errors.push('PKWTT permanen — TGL SELESAI harus kosong/"-"');
     }
     if (type && type !== 'pkwtt' && !endDate) {
-      errors.push('TGL SELESAI wajib untuk kontrak non-PKWTT');
+      // HR files leave this empty — import as an incomplete draft, the
+      // activation gate (assertCaps) still enforces a real date.
+      incomplete.push('tgl selesai');
+      notes.push('TGL SELESAI kosong — lengkapi sebelum aktivasi');
     }
     if (startDate && endDate && endDate <= startDate) {
       errors.push('TGL SELESAI harus setelah TGL MULAI');
@@ -367,10 +373,16 @@ export class ContractsImportService {
     let headRaw = jabatanRaw;
     let legacySuffix: string | null = null;
     if (!gradeRaw && jabatanRaw) {
-      const m = jabatanRaw.match(/^(.+?)[\s\-–—]+([A-Za-z0-9]+)$/);
-      if (m) {
-        headRaw = m[1].trim();
-        legacySuffix = m[2];
+      // Hyphenated head codes (SPV-SC, AS-SRV…) are titles, not legacy
+      // "title grade" pairs — only split when the whole value isn't known.
+      const wholeKnown =
+        LEVEL_HEAD_MAP[normKey(jabatanRaw).replace(/[()]/g, '')] ?? LEVEL_HEAD_MAP[normKey(jabatanRaw)];
+      if (!wholeKnown) {
+        const m = jabatanRaw.match(/^(.+?)[\s\-–—]+([A-Za-z0-9]+)$/);
+        if (m) {
+          headRaw = m[1].trim();
+          legacySuffix = m[2];
+        }
       }
     }
     let gradeRank: number | null = null;
@@ -508,13 +520,15 @@ export class ContractsImportService {
     if (salary === null) errors.push('GAJI POKOK kosong / tidak valid');
     else preview.basicSalary = salary;
 
-    // Education: PENDIDIKAN TERAKHIR* required, validated vs jenjang list.
-    const eduCode = normalizeEducation(raw.education);
-    if (!eduCode) {
+    // Education: PENDIDIKAN TERAKHIR* required — known jenjang normalize
+    // to codes, unknown non-empty values pass through as raw snapshots.
+    const edu = resolveEducation(raw.education);
+    if (!edu) {
       const shown = String(raw.education ?? '').trim() || '(kosong)';
-      errors.push(`PENDIDIKAN TERAKHIR "${shown}" tidak dikenal — lihat sheet Daftar Pendidikan`);
+      errors.push(`PENDIDIKAN TERAKHIR "${shown}" kosong — lihat sheet Daftar Pendidikan`);
     } else {
-      preview.education = eduCode;
+      preview.education = edu.code;
+      if (!edu.isStandard) notes.push(`PENDIDIKAN "${edu.code}" tidak standar — ditampung mentah`);
     }
 
     return {

@@ -103,6 +103,8 @@ function stubMasters(prisma: any) {
     { id: 'pos-tc2', code: 'TC-2', rank: 6, departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true },
     { id: 'pos-hs', code: 'HS', rank: 4, departmentId: 'dept-ops', divisionId: null, isActive: true },
     { id: 'pos-cs', code: 'CS', rank: 6, departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true },
+    { id: 'pos-spv-sc', code: 'SPV-SC', rank: 4, departmentId: 'dept-sup', divisionId: null, isActive: true },
+    { id: 'pos-as-srv', code: 'AS-SRV', rank: 4, departmentId: 'dept-ops', divisionId: null, isActive: true },
   ]);
   prisma.grade.findMany.mockResolvedValue([{ id: 'g-2', code: 'G2' }]);
   prisma.division.findMany.mockResolvedValue([
@@ -122,7 +124,11 @@ function stubMasters(prisma: any) {
         ? { id: 'pos-hs', departmentId: 'dept-ops', divisionId: null, isActive: true }
         : a.where.code === 'CS' || a.where.id === 'pos-cs'
           ? { id: 'pos-cs', departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true }
-          : null,
+          : a.where.code === 'SPV-SC' || a.where.id === 'pos-spv-sc'
+            ? { id: 'pos-spv-sc', departmentId: 'dept-sup', divisionId: null, isActive: true }
+            : a.where.code === 'AS-SRV' || a.where.id === 'pos-as-srv'
+              ? { id: 'pos-as-srv', departmentId: 'dept-ops', divisionId: null, isActive: true }
+              : null,
   );
   prisma.grade.findUnique.mockImplementation(async (a: any) =>
     a.where.code === 'G2' || a.where.id === 'g-2' ? { id: 'g-2' } : null,
@@ -230,11 +236,33 @@ describe('ContractsImportService dryRun (IGDERP-298)', () => {
     stubMasters(prisma);
     const noSalary = [...CLEAN_ROW];
     noSalary[11] = '';
-    const badEdu = [...CLEAN_ROW];
-    badEdu[12] = 'DOKTORAL';
-    const res = await imports.dryRun(await payrollBuffer([noSalary, badEdu]));
+    const emptyEdu = [...CLEAN_ROW];
+    emptyEdu[12] = '';
+    const res = await imports.dryRun(await payrollBuffer([noSalary, emptyEdu]));
     expect(res.rows[0].errors.join(' ')).toContain('GAJI POKOK');
     expect(res.rows[1].errors.join(' ')).toContain('PENDIDIKAN TERAKHIR');
+  });
+
+  it('passes off-list education through as a raw snapshot with a note', async () => {
+    const { imports, prisma }: any = await boot();
+    stubMasters(prisma);
+    const odd = [...CLEAN_ROW];
+    odd[12] = 'PAKET C';
+    const res = await imports.dryRun(await payrollBuffer([odd]));
+    expect(res.rows[0].status).toBe('ok');
+    expect(res.rows[0].preview.education).toBe('PAKET C');
+    expect(res.rows[0].notes.join(' ')).toContain('tidak standar');
+  });
+
+  it('imports missing TGL SELESAI (non-PKWTT) as an incomplete draft, not an error', async () => {
+    const { imports, prisma }: any = await boot();
+    stubMasters(prisma);
+    const noEnd = [...CLEAN_ROW];
+    noEnd[9] = '';
+    const res = await imports.dryRun(await payrollBuffer([noEnd]));
+    expect(res.rows[0].status).toBe('ok');
+    expect(res.rows[0].incomplete).toContain('tgl selesai');
+    expect(res.rows[0].preview.endDate).toBeNull();
   });
 
   it('splits legacy combined LEVEL ("teknisi 2") without explicit GRADE', async () => {
@@ -262,6 +290,24 @@ describe('ContractsImportService dryRun (IGDERP-298)', () => {
     expect(res.rows[0].preview.divisionCode).toBeUndefined();
     expect(res.rows[0].preview.departmentCode).toBe('DEPT-OPS');
     expect(res.rows[0].incomplete).not.toContain('grade');
+  });
+
+  it('resolves hyphenated heads without grade (SPV-SC, AS-SRV — not legacy splits)', async () => {
+    const { imports, prisma }: any = await boot();
+    stubMasters(prisma);
+    const spv = [...CLEAN_ROW];
+    spv[4] = 'SPV-SC';
+    spv[5] = '';
+    const as = [...CLEAN_ROW];
+    as[4] = 'AS-SRV';
+    as[5] = '';
+    const res = await imports.dryRun(await payrollBuffer([spv, as]));
+    expect(res.rows[0].status).toBe('ok');
+    expect(res.rows[0].preview.positionCode).toBe('SPV-SC');
+    expect(res.rows[0].incomplete).not.toContain('jabatan');
+    expect(res.rows[1].status).toBe('ok');
+    expect(res.rows[1].preview.positionCode).toBe('AS-SRV');
+    expect(res.rows[1].incomplete).not.toContain('jabatan');
   });
 
   it('splits "/" names and tolerates unknown grade suffixes', async () => {
