@@ -66,6 +66,34 @@ export interface CustomerSearchResult {
   creditUsed: number;
 }
 
+// ── XLSX transaction import: template → preview (read-only) → confirm (writes) ──
+// Endpoints land with the BE import module; the Riwayat UI is wired-ready.
+export type SalesDuplicateMode = 'skip' | 'overwrite';
+
+export interface SalesImportPreviewRow {
+  rowNumber: number;
+  rowNumbers?: number[];
+  transactionNumber?: string;
+  customerCode?: string;
+  barcode?: string;
+  errors: string[];
+  isUpdate: boolean;
+}
+
+export interface SalesImportPreview {
+  rows: SalesImportPreviewRow[];
+  validCount: number;
+  errorCount: number;
+}
+
+export interface SalesImportResult {
+  created: number;
+  updated: number;
+  skipped: number;
+  failed: number;
+  errors: Array<{ row: number; error: string }>;
+}
+
 export const salesService = {
   async getAll(params?: {
     page?: number;
@@ -289,6 +317,35 @@ export const salesService = {
 
   async getReturnByTransaction(transactionId: string): Promise<any> {
     const response = await api.get(`/sales-returns/by-transaction/${transactionId}`);
+    return response.data;
+  },
+
+  // ── XLSX import: template → preview (read-only) → confirm (writes) ──
+  async downloadSalesImportTemplate(): Promise<Blob> {
+    const response = await api.get('/sales/transactions/import/template', { responseType: 'blob' });
+    return response.data;
+  },
+
+  async previewSalesImport(file: File): Promise<SalesImportPreview> {
+    const form = new FormData();
+    form.append('file', file);
+    const response = await api.post('/sales/transactions/import/preview', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return response.data;
+  },
+
+  async confirmSalesImport(payload: {
+    fileName: string;
+    rows: Array<{
+      rowNumbers: number[];
+      transactionNumber?: string;
+      customerCode?: string;
+      barcode?: string;
+    }>;
+    duplicateMode: SalesDuplicateMode;
+  }): Promise<SalesImportResult> {
+    const response = await api.post('/sales/transactions/import/confirm', payload);
     return response.data;
   },
 };
