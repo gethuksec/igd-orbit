@@ -26,6 +26,20 @@ const emptyForm = {
   isActive: true,
 };
 
+// IGDERP-352: FE speaks PKWT/PKWTT, canonical API/DB values are
+// contract/full-time. Map both ways so old rows still display.
+const toApiEmploymentType = (v: string): string | undefined => {
+  if (!v) return undefined;
+  if (v === 'PKWT') return 'contract';
+  if (v === 'PKWTT') return 'full-time';
+  return v;
+};
+const fromApiEmploymentType = (v: unknown): 'PKWT' | 'PKWTT' | '' => {
+  if (v === 'contract' || v === 'PKWT') return 'PKWT';
+  if (v === 'full-time' || v === 'PKWTT') return 'PKWTT';
+  return '';
+};
+
 export default function EmployeeList() {
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState('');
@@ -156,7 +170,7 @@ export default function EmployeeList() {
       positionId: user.employee?.positionId || '',
       basicSalary: user.employee?.basicSalary?.toString() ?? '',
       hireDate: user.employee?.hireDate ? formatDateForInput(user.employee.hireDate) : '',
-      employmentType: (user.employee?.employmentType as 'PKWT' | 'PKWTT') || '',
+      employmentType: fromApiEmploymentType(user.employee?.employmentType),
       endDate: user.employee?.endDate ? formatDateForInput(user.employee.endDate) : '',
       isActive: user.employee?.isActive !== undefined ? user.employee.isActive : true,
     });
@@ -175,7 +189,7 @@ export default function EmployeeList() {
       basicSalary: form.basicSalary === '' ? undefined : Number(form.basicSalary),
       hireDate: norm(form.hireDate),
       endDate: norm(form.endDate),
-      employmentType: norm(form.employmentType),
+      employmentType: toApiEmploymentType(form.employmentType),
     };
     if (editId) {
       updateMutation.mutate({ id: editId, data: payload });
@@ -320,8 +334,8 @@ export default function EmployeeList() {
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="flex items-center gap-2">
                           {user.employee?.employmentType ? (
-                            <StatusDot tone={user.employee.employmentType === 'PKWT' ? 'warn' : 'ok'}>
-                              {user.employee.employmentType === 'PKWT' ? 'PKWT' : 'PKWTT'}
+                            <StatusDot tone={fromApiEmploymentType(user.employee.employmentType) === 'PKWT' ? 'warn' : 'ok'}>
+                              {fromApiEmploymentType(user.employee.employmentType) || user.employee.employmentType}
                             </StatusDot>
                           ) : <span className="text-sm text-gray-400 dark:text-gray-500">-</span>}
                         </div>
