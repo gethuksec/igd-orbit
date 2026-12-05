@@ -8,6 +8,7 @@ import {
   ImportDropzone,
   ImportFooter,
   ImportNotice,
+  ImportProgress,
   saveBlob,
 } from "@/components/shared";
 import {
@@ -37,6 +38,8 @@ export default function ContractImportDialog({
   const [result, setResult] = useState<ContractImportCommit | null>(null);
   const [confirmBox, setConfirmBox] = useState(false);
   const [busyTemplate, setBusyTemplate] = useState(false);
+  // Chunked commit progress (dev2-346): done/total valid rows sent so far.
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
 
   const reset = () => {
     setStep(1);
@@ -44,6 +47,7 @@ export default function ContractImportDialog({
     setDryRun(null);
     setResult(null);
     setConfirmBox(false);
+    setProgress(null);
   };
 
   const close = () => {
@@ -62,8 +66,49 @@ export default function ContractImportDialog({
     },
   });
 
+  // Chunked commit (dev2-346): the old single-POST commit held one HTTP
+  // request open for the whole payroll file (sequential intake/create
+  // transactions server-side). Valid rows now go oldest-first in sequential
+  // 50-row batches — each re-uploads the same file with a `rowNumbers`
+  // filter the backend honors — with a real bar; per-batch results are
+  // aggregated. Sequential (not parallel) so same-NIP chains provision once.
+  const COMMIT_CHUNK_SIZE = 50;
   const commitMutation = useMutation({
-    mutationFn: () => contractsService.commitImport(file!),
+    mutationFn: async (): Promise<ContractImportCommit> => {
+      const validRows = (dryRun?.rows || [])
+        .filter((r) => r.status === "ok")
+        .sort((a, b) => (a.preview.startDate ?? "").localeCompare(b.preview.startDate ?? ""));
+      const total = validRows.length;
+      setProgress({ done: 0, total });
+      const created: ContractImportCommit["created"] = [];
+      const skipped: ContractImportCommit["skipped"] = [];
+      for (let i = 0; i < validRows.length; i += COMMIT_CHUNK_SIZE) {
+        const batch = validRows.slice(i, i + COMMIT_CHUNK_SIZE);
+        try {
+          const r = await contractsService.commitImport(
+            file!,
+            batch.map((x) => x.rowNumber),
+          );
+          created.push(...r.created);
+          skipped.push(...r.skipped);
+        } catch (e: any) {
+          const msg = e?.response?.data?.message || "Batch gagal — lanjut ke batch berikut";
+          for (const x of batch) {
+            skipped.push({ rowNumber: x.rowNumber, nip: x.nip, errors: [String(msg)] });
+          }
+        }
+        setProgress({ done: Math.min(i + COMMIT_CHUNK_SIZE, total), total });
+      }
+      return {
+        total: dryRun?.total ?? total,
+        valid: dryRun?.valid ?? total,
+        invalid: dryRun?.invalid ?? skipped.length,
+        rows: dryRun?.rows ?? [],
+        multiRowEmployees: dryRun?.multiRowEmployees ?? [],
+        created,
+        skipped,
+      };
+    },
     onSuccess: (data) => {
       setResult(data);
       setStep(3);
@@ -256,8 +301,11 @@ export default function ContractImportDialog({
                 diperiksa saat aktivasi per kontrak. NIP baru ikut membuat akun login (password sementara
                 tampil sekali setelah import — salin dan teruskan ke karyawan).
               </p>
+              <p className="text-xs text-amber-700 dark:text-amber-300 mt-2 font-medium">
+                Import berjalan di background dan tidak dapat dibatalkan — menutup dialog tidak menghentikannya.
+              </p>
               <div className="flex gap-2 mt-3">
-                <Button type="button" variant="outline" onClick={() => setConfirmBox(false)}>
+                <Button type="button" variant="outline" onClick={() => setConfirmBox(false)} disabled={commitMutation.isPending}>
                   Batal
                 </Button>
                 <Button type="button" onClick={() => commitMutation.mutate()} disabled={commitMutation.isPending}>
@@ -265,6 +313,15 @@ export default function ContractImportDialog({
                   Ya, Import Sekarang
                 </Button>
               </div>
+              {commitMutation.isPending && progress && (
+                <div className="mt-3">
+                  <ImportProgress
+                    done={progress.done}
+                    total={progress.total}
+                    label={`Mengimpor ${progress.done}/${progress.total} draft…`}
+                  />
+                </div>
+              )}
             </div>
           )}
         </>

@@ -603,13 +603,18 @@ export class ContractsImportService {
     };
   }
 
-  async commit(buffer: Buffer): Promise<ContractImportCommitResult> {
+  async commit(buffer: Buffer, rowNumbers?: number[]): Promise<ContractImportCommitResult> {
     const report = await this.dryRun(buffer);
     const created: ContractImportCommitResult['created'] = [];
     const skipped: ContractImportCommitResult['skipped'] = [];
+    // Chunked commit (dev2-346): the FE re-uploads the same file per batch
+    // with the batch's rowNumbers so long payroll files get a real progress
+    // bar instead of one hanging request. No filter = whole file (legacy).
+    const only = rowNumbers && rowNumbers.length > 0 ? new Set(rowNumbers) : null;
     // Oldest-first per employee so the chain reads chronologically.
     const valid = report.rows
       .filter((r) => r.status === 'ok')
+      .filter((r) => !only || only.has(r.rowNumber))
       .sort((a, b) => (a.preview.startDate ?? '').localeCompare(b.preview.startDate ?? ''));
     // NIPs provisioned earlier in this same run become existing rows.
     const provisioned = new Map<string, string>();
@@ -679,7 +684,9 @@ export class ContractsImportService {
         skipped.push({ rowNumber: row.rowNumber, nip: row.nip, errors: [e?.message ?? 'Gagal membuat kontrak'] });
       }
     }
-    for (const row of report.rows.filter((r) => r.status === 'error')) {
+    for (const row of report.rows
+      .filter((r) => r.status === 'error')
+      .filter((r) => !only || only.has(r.rowNumber))) {
       skipped.push({ rowNumber: row.rowNumber, nip: row.nip, errors: row.errors });
     }
     return { ...report, created, skipped };

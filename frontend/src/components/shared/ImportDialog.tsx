@@ -207,3 +207,38 @@ export function ImportFooter({
     </div>
   );
 }
+
+/** Shared chunked-import progress bar (dev2-346). FE sends previewed rows
+ * in sequential batches; this renders done/total + % so long confirms
+ * don't look frozen. Pure presentational — page owns the loop. */
+export function ImportProgress({
+  done,
+  total,
+  label,
+}: {
+  done: number;
+  total: number;
+  label?: string;
+}) {
+  const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+  return (
+    <div className="rounded-lg border border-primary-300 dark:border-primary-700 bg-primary-50/50 dark:bg-primary-950/50 px-3 py-2">
+      <div className="flex items-center justify-between text-xs font-medium text-gray-700 dark:text-gray-300">
+        <span>{label ?? `Mengimpor ${done}/${total}…`}</span>
+        <span className="tabular-nums">{pct}%</span>
+      </div>
+      <div
+        className="mt-1.5 h-2 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700"
+        role="progressbar"
+        aria-valuenow={done}
+        aria-valuemin={0}
+        aria-valuemax={total}
+      >
+        <div
+          className="h-2 rounded-full bg-primary transition-[width] duration-300"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+    </div>
+  );
+}
