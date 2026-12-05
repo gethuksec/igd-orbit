@@ -118,6 +118,7 @@ import BranchDetail from './pages/branches/BranchDetail';
 import WarehouseLanding from './pages/warehouse/WarehouseLanding';
 import WarehouseList from './pages/warehouse/WarehouseList';
 import WarehouseDetail from './pages/warehouse/WarehouseDetail';
+import CorrectionLogPage from './pages/warehouse/CorrectionLogPage';
 import RakListPage from './pages/warehouse/RakListPage';
 import RakAvalonPage from './pages/warehouse/RakAvalonPage';
 import SalesLanding from './pages/sales/SalesLanding';
@@ -919,6 +920,17 @@ function App() {
                 <ProtectedRoute>
                   <DashboardLayout>
                     <WarehouseList />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            {/* Stock correction log (IGDERP-339) — static path before :id */}
+            <Route
+              path="/warehouses/corrections"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <CorrectionLogPage />
                   </DashboardLayout>
                 </ProtectedRoute>
               }

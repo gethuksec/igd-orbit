@@ -9,11 +9,14 @@ import {
   Param,
   Query,
   Request,
+  Res,
   UseGuards,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { WarehousesService } from './warehouses.service';
+import { StockCorrectionsService } from './stock-corrections.service';
 import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
 import { PermissionsGuard } from '../../shared/guards/permissions.guard';
 import { Permissions, Roles } from '../../shared/decorators';
@@ -21,10 +24,13 @@ import {
   CreateWarehouseDto,
   UpdateWarehouseDto,
   ListWarehousesDto,
+  ListCorrectionsDto,
   UpdateRackCapacityDto,
   MarkRackFullDto,
   TransferAvalonDto,
   AvalonCapacityDto,
+  RequestStockCorrectionDto,
+  ReviewStockCorrectionDto,
 } from './dto';
 
 /**
@@ -34,7 +40,10 @@ import {
 @Controller('warehouses')
 @UseGuards(JwtAuthGuard)
 export class WarehousesController {
-  constructor(private readonly warehousesService: WarehousesService) {}
+  constructor(
+    private readonly warehousesService: WarehousesService,
+    private readonly correctionsService: StockCorrectionsService,
+  ) {}
 
   /**
    * List all warehouses
@@ -92,7 +101,101 @@ export class WarehousesController {
   @Roles('SUPERADMIN', 'OWNER', 'MU')
   @Permissions('inventory.rack.capacity.edit')
   async setRackDefaultCapacity(@Body() dto: UpdateRackCapacityDto, @Request() req: any) {
-    return this.warehousesService.setRackDefaultCapacity(dto.defaultCapacity, req.user?.id ?? 'system');
+    return this.warehousesService.setRackDefaultCapacity(
+      dto.defaultCapacity,
+      req.user?.id ?? 'system',
+      dto.correctionThreshold,
+    );
+  }
+
+  /**
+   * Global correction log (IGDERP-339)
+   * GET /api/v1/warehouses/corrections?warehouseId=&status=&kind=&from=&to=
+   * NOTE: static route — registered before ':id' so Express doesn't swallow it.
+   */
+  @Get('corrections')
+  @UseGuards(RolesGuard)
+  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  async listCorrections(@Query() query: ListCorrectionsDto) {
+    return this.correctionsService.listCorrections(query);
+  }
+
+  /**
+   * Export the filtered correction log as XLSX (IGDERP-339)
+   * GET /api/v1/warehouses/corrections/export?...
+   * NOTE: static route — registered before ':id' so Express doesn't swallow it.
+   */
+  @Get('corrections/export')
+  @UseGuards(RolesGuard)
+  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  async exportCorrections(@Query() query: ListCorrectionsDto, @Res() res: Response): Promise<void> {
+    const buffer = await this.correctionsService.exportCorrectionsXlsx(query);
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    res.setHeader('Content-Disposition', 'attachment; filename="koreksi-stok.xlsx"');
+    res.send(buffer);
+  }
+
+  /**
+   * Approve a pending correction and apply its stock effect (IGDERP-339)
+   * POST /api/v1/warehouses/corrections/:correctionId/approve
+   */
+  @Post('corrections/:correctionId/approve')
+  @UseGuards(RolesGuard, PermissionsGuard)
+  @Roles('SUPERADMIN', 'OWNER', 'MU')
+  @Permissions('inventory.rack.correction.review')
+  async approveCorrection(@Param('correctionId') correctionId: string, @Request() req: any) {
+    return this.correctionsService.approveCorrection(correctionId, req.user?.id ?? 'system');
+  }
+
+  /**
+   * Reject a pending correction — no stock effect (IGDERP-339)
+   * POST /api/v1/warehouses/corrections/:correctionId/reject
+   */
+  @Post('corrections/:correctionId/reject')
+  @UseGuards(RolesGuard, PermissionsGuard)
+  @Roles('SUPERADMIN', 'OWNER', 'MU')
+  @Permissions('inventory.rack.correction.review')
+  async rejectCorrection(
+    @Param('correctionId') correctionId: string,
+    @Body() dto: ReviewStockCorrectionDto,
+    @Request() req: any,
+  ) {
+    return this.correctionsService.rejectCorrection(correctionId, req.user?.id ?? 'system', dto.notes);
+  }
+
+  /**
+   * File a per-avalon correction (IGDERP-339)
+   * POST /api/v1/warehouses/:id/racks/:rackId/corrections
+   */
+  @Post(':id/racks/:rackId/corrections')
+  @UseGuards(RolesGuard, PermissionsGuard)
+  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions('inventory.rack.correction.request')
+  async requestCorrection(
+    @Param('id') id: string,
+    @Param('rackId') rackId: string,
+    @Body() dto: RequestStockCorrectionDto,
+    @Request() req: any,
+  ) {
+    return this.correctionsService.requestCorrection(id, rackId, dto, req.user?.id ?? 'system');
+  }
+
+  /**
+   * Correction history for one avalon (IGDERP-339)
+   * GET /api/v1/warehouses/:id/racks/:rackId/corrections?productId=
+   */
+  @Get(':id/racks/:rackId/corrections')
+  @UseGuards(RolesGuard)
+  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  async listRackCorrections(
+    @Param('id') id: string,
+    @Param('rackId') rackId: string,
+    @Query('productId') productId?: string,
+  ) {
+    return this.correctionsService.listByRack(id, rackId, productId);
   }
 
   /**

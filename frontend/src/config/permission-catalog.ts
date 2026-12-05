@@ -252,6 +252,8 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
         label: 'Rak Penyimpanan',
         children: [
           { label: 'Ubah Kapasitas Rak', key: 'inventory.rack.capacity.edit' },
+          { label: 'Ajukan Koreksi Stok', key: 'inventory.rack.correction.request' },
+          { label: 'Setujui Koreksi Stok', key: 'inventory.rack.correction.review' },
         ],
       },
     ],
