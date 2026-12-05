@@ -100,6 +100,7 @@ const LEVEL_HEAD_MAP: Record<string, string> = {
   'assistantstore(as)': 'AS',
   'assistantstore': 'AS',
   as: 'AS',
+  'as-se': 'AS-SE',
   'as-srv': 'AS-SRV',
   'as-sls': 'AS-SLS',
   'as-sls+srv': 'AS-SLS+SRV',

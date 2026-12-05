@@ -105,6 +105,7 @@ function stubMasters(prisma: any) {
     { id: 'pos-cs', code: 'CS', rank: 6, departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true },
     { id: 'pos-spv-sc', code: 'SPV-SC', rank: 4, departmentId: 'dept-sup', divisionId: null, isActive: true },
     { id: 'pos-as-srv', code: 'AS-SRV', rank: 4, departmentId: 'dept-ops', divisionId: null, isActive: true },
+    { id: 'pos-as-se', code: 'AS-SE', rank: 5, departmentId: 'dept-ops', divisionId: null, isActive: true },
   ]);
   prisma.grade.findMany.mockResolvedValue([{ id: 'g-2', code: 'G2' }]);
   prisma.division.findMany.mockResolvedValue([
@@ -128,7 +129,9 @@ function stubMasters(prisma: any) {
             ? { id: 'pos-spv-sc', departmentId: 'dept-sup', divisionId: null, isActive: true }
             : a.where.code === 'AS-SRV' || a.where.id === 'pos-as-srv'
               ? { id: 'pos-as-srv', departmentId: 'dept-ops', divisionId: null, isActive: true }
-              : null,
+              : a.where.code === 'AS-SE' || a.where.id === 'pos-as-se'
+                ? { id: 'pos-as-se', departmentId: 'dept-ops', divisionId: null, isActive: true }
+                : null,
   );
   prisma.grade.findUnique.mockImplementation(async (a: any) =>
     a.where.code === 'G2' || a.where.id === 'g-2' ? { id: 'g-2' } : null,
@@ -308,6 +311,19 @@ describe('ContractsImportService dryRun (IGDERP-298)', () => {
     expect(res.rows[1].status).toBe('ok');
     expect(res.rows[1].preview.positionCode).toBe('AS-SRV');
     expect(res.rows[1].incomplete).not.toContain('jabatan');
+  });
+
+  it('resolves AS-SE (live head, rank 5) without grade', async () => {
+    const { imports, prisma }: any = await boot();
+    stubMasters(prisma);
+    const row = [...CLEAN_ROW];
+    row[4] = 'AS-SE';
+    row[5] = '';
+    const res = await imports.dryRun(await payrollBuffer([row]));
+    expect(res.rows[0].status).toBe('ok');
+    expect(res.rows[0].preview.positionCode).toBe('AS-SE');
+    expect(res.rows[0].incomplete).not.toContain('jabatan');
+    expect(res.rows[0].incomplete).not.toContain('grade');
   });
 
   it('splits "/" names and tolerates unknown grade suffixes', async () => {
