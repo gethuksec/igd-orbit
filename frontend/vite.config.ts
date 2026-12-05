@@ -20,6 +20,9 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // Dev behind NPM (igd.ad8ya.cloud / igd.homelab): allow the proxy domains.
+    // (dev-server-only option — ignored by `vite build`, prod unaffected.)
+    allowedHosts: ['igd.ad8ya.cloud', 'igd.homelab'],
     proxy: {
       '/api': {
         target: 'http://localhost:3000',
