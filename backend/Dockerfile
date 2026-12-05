@@ -1,7 +1,8 @@
-# Backend Dockerfile
-# Use Debian-based image instead of Alpine to get OpenSSL 3.x,
-# which is compatible with Prisma query engine out of the box.
-FROM node:20 AS base
+# Backend Dockerfile (production)
+# Debian-based image (not Alpine) to get OpenSSL 3.x, compatible with the
+# Prisma query engine out of the box.
+# Node 26 — same major as dev (Dockerfile.dev uses node:26-alpine).
+FROM node:26 AS base
 
 # Install dependencies only when needed
 FROM base AS deps
