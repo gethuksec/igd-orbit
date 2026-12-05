@@ -4,20 +4,33 @@ import { CustomersService } from './customers.service';
 
 /**
  * Customer XLSX export specs (mocked Prisma):
- * header order byte-identical, field mapping (incl. dd/mm/yyyy),
+ * header order byte-identical (21 cols), field mapping (incl. dd/mm/yyyy),
  * and export → parse → preview round-trip with 0 errors.
  */
 const ExcelJS = require('exceljs');
 
 const HEADERS = [
-  'Kode',
-  'Nama',
-  'Kontak',
-  'Alamat',
-  'Tanggal Lahir(dd/mm/yyyy)',
-  'Jenis Kelamin(L/P)',
-  'Type Customer',
-  'Keterangan',
+  'KODE',
+  'NAMA',
+  'KONTAK (WHATSAPP)',
+  'ALAMAT',
+  'KELURAHAN',
+  'KECAMATAN',
+  'KABUPATEN/KOTA',
+  'PROVINSI',
+  'PROFESI',
+  'AGAMA',
+  'LEVEL',
+  'JENIS PELANGGAN',
+  'JENIS IDENTITAS',
+  'NOMOR IDENTITAS',
+  'NAMA IDENTITAS',
+  'NOMOR NPWP',
+  'NAMA NPWP',
+  'TANGGAL LAHIR(DD/MM/YYYY)',
+  'JENIS KELAMIN(L/P)',
+  'PLAFON NILAI',
+  'KETERANGAN',
 ];
 
 describe('CustomersService customer XLSX export (round-trip)', () => {
@@ -39,9 +52,22 @@ describe('CustomersService customer XLSX export (round-trip)', () => {
     name: 'Budi Santoso',
     phone: '081234567890',
     address: 'Jl. Merdeka No. 1',
+    kelurahan: 'Kepatihan',
+    subdistrict: 'Kaliwates',
+    city: 'Jember',
+    province: 'Jawa Timur',
+    occupation: 'Wiraswasta',
+    religion: 'Islam',
+    tier: { code: 'SILVER' },
+    customerType: 'retail',
+    idType: 'KTP',
+    idNumber: '3509010101900001',
+    idName: 'BUDI SANTOSO',
+    taxId: '',
+    taxName: '',
     dateOfBirth: new Date('1990-01-15T00:00:00.000Z'),
     gender: 'L',
-    customerType: 'retail',
+    creditLimit: 1500000,
     notes: 'Pelanggan setia',
   };
 
@@ -84,9 +110,22 @@ describe('CustomersService customer XLSX export (round-trip)', () => {
       'Budi Santoso',
       '081234567890',
       'Jl. Merdeka No. 1',
+      'Kepatihan',
+      'Kaliwates',
+      'Jember',
+      'Jawa Timur',
+      'Wiraswasta',
+      'Islam',
+      'SILVER',
+      'retail',
+      'KTP',
+      '3509010101900001',
+      'BUDI SANTOSO',
+      '',
+      '',
       '15/01/1990',
       'L',
-      'retail',
+      '1500000',
       'Pelanggan setia',
     ]);
   });
@@ -97,7 +136,7 @@ describe('CustomersService customer XLSX export (round-trip)', () => {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf as any);
     const values = (wb.getWorksheet('Import Pelanggan')!.getRow(2).values as any[]).slice(1);
-    expect(values[4]).toBe('');
+    expect(values[17]).toBe('');
   });
 
   it('round-trips: export → parse → preview yields 0 errors', async () => {
@@ -109,9 +148,20 @@ describe('CustomersService customer XLSX export (round-trip)', () => {
     expect(out.rows[0]).toMatchObject({
       name: 'Budi Santoso',
       phone: '081234567890',
+      kelurahan: 'Kepatihan',
+      subdistrict: 'Kaliwates',
+      city: 'Jember',
+      province: 'Jawa Timur',
+      occupation: 'Wiraswasta',
+      religion: 'Islam',
+      tierCode: 'SILVER',
       dateOfBirth: '1990-01-15',
       gender: 'L',
       customerType: 'retail',
+      idType: 'KTP',
+      idNumber: '3509010101900001',
+      idName: 'BUDI SANTOSO',
+      creditLimit: 1500000,
     });
   });
 });

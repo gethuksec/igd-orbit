@@ -78,6 +78,10 @@ export class CreateCustomerDto {
   @IsOptional()
   subdistrict?: string; // Kecamatan
 
+  @IsString({ message: 'Kelurahan must be a string' })
+  @IsOptional()
+  kelurahan?: string; // Kelurahan (free-text)
+
   @IsString({ message: 'City must be a string' })
   @IsOptional()
   city?: string;
@@ -98,13 +102,21 @@ export class CreateCustomerDto {
   @IsOptional()
   religion?: string; // Agama
 
+  @IsString({ message: 'Occupation must be a string' })
+  @IsOptional()
+  occupation?: string; // Profesi
+
   @IsString({ message: 'ID type must be a string' })
   @IsOptional()
-  idType?: string; // Jenis Identitas (KTP, SIM, dll)
+  idType?: string; // Jenis Identitas (KTP, SIM, PASSPORT, KITAS, ...)
 
   @IsString({ message: 'ID number must be a string' })
   @IsOptional()
   idNumber?: string; // Nomor Identitas
+
+  @IsString({ message: 'ID name must be a string' })
+  @IsOptional()
+  idName?: string; // Nama pada identitas
 
   @IsString({ message: 'Tax ID must be a string' })
   @IsOptional()

@@ -3,21 +3,48 @@ import { PrismaService } from '../../shared/services/prisma.service';
 import { CustomersService } from './customers.service';
 
 /**
- * Customer XLSX import specs (mocked Prisma):
+ * Customer XLSX import specs (mocked Prisma), 21-col template:
  * preview is read-only, confirm routes through create()/update().
  */
 const ExcelJS = require('exceljs');
 
 const HEADERS = [
-  'Kode',
-  'Nama',
-  'Kontak',
-  'Alamat',
-  'Tanggal Lahir(dd/mm/yyyy)',
-  'Jenis Kelamin(L/P)',
-  'Type Customer',
-  'Keterangan',
+  'KODE',
+  'NAMA',
+  'KONTAK (WHATSAPP)',
+  'ALAMAT',
+  'KELURAHAN',
+  'KECAMATAN',
+  'KABUPATEN/KOTA',
+  'PROVINSI',
+  'PROFESI',
+  'AGAMA',
+  'LEVEL',
+  'JENIS PELANGGAN',
+  'JENIS IDENTITAS',
+  'NOMOR IDENTITAS',
+  'NAMA IDENTITAS',
+  'NOMOR NPWP',
+  'NAMA NPWP',
+  'TANGGAL LAHIR(DD/MM/YYYY)',
+  'JENIS KELAMIN(L/P)',
+  'PLAFON NILAI',
+  'KETERANGAN',
 ];
+
+// Column indexes for readable row building.
+const C = {
+  code: 0, name: 1, phone: 2, address: 3, kelurahan: 4, kecamatan: 5,
+  city: 6, province: 7, occupation: 8, religion: 9, level: 10, type: 11,
+  idType: 12, idNumber: 13, idName: 14, taxId: 15, taxName: 16,
+  dob: 17, gender: 18, plafon: 19, notes: 20,
+} as const;
+
+function R(o: Partial<Record<keyof typeof C, string>>): string[] {
+  const a = new Array(21).fill('');
+  for (const [k, v] of Object.entries(o)) a[(C as any)[k]] = v;
+  return a;
+}
 
 async function toBuffer(rows: any[][]): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
@@ -62,6 +89,10 @@ describe('CustomersService customer XLSX import', () => {
   function mockCreateOk(id = 'cust-new') {
     prisma.customer.findUnique.mockResolvedValue(null);
     prisma.customer.findFirst.mockResolvedValue(null);
+    prisma.customerTier.findUnique.mockImplementation(async ({ where }: any) => {
+      if (where?.code) return { id: `tier-${String(where.code).toLowerCase()}`, code: where.code };
+      return null;
+    });
     prisma.customer.create.mockImplementation(async ({ data }: any) => ({
       id,
       ...data,
@@ -92,21 +123,32 @@ describe('CustomersService customer XLSX import', () => {
   }
 
   describe('previewCustomerImport (read-only)', () => {
-    it('flags valid rows and performs no writes', async () => {
+    it('flags valid 21-col rows and performs no writes', async () => {
       prisma.customer.findMany.mockResolvedValue([]);
       const buf = await toBuffer([
-        ['', 'Budi', '081234567890', 'Jl. A', '15/01/1990', 'L', 'retail', 'x'],
+        R({ code: 'C-1', name: 'Budi', phone: '081234567890', address: 'Jl. A', kelurahan: 'Kepatihan', kecamatan: 'Kaliwates', occupation: 'Wiraswasta', religion: 'Islam', level: 'SILVER', type: 'retail', idType: 'KTP', idNumber: '3509010101900001', idName: 'BUDI SANTOSO', dob: '15/01/1990', gender: 'L', plafon: '1500000', notes: 'x' }),
       ]);
       const res = await service.previewCustomerImport(buf);
       expect(res.validCount).toBe(1);
       expect(res.errorCount).toBe(0);
       expect(res.rows[0]).toMatchObject({
         rowNumber: 2,
+        rowNumbers: [2],
         name: 'Budi',
         phone: '081234567890',
+        kelurahan: 'Kepatihan',
+        subdistrict: 'Kaliwates',
+        occupation: 'Wiraswasta',
+        religion: 'Islam',
+        tierCode: 'SILVER',
+        level: 'SILVER',
         dateOfBirth: '1990-01-15',
         gender: 'L',
         customerType: 'retail',
+        idType: 'KTP',
+        idNumber: '3509010101900001',
+        idName: 'BUDI SANTOSO',
+        creditLimit: 1500000,
         isUpdate: false,
         errors: [],
       });
@@ -121,9 +163,9 @@ describe('CustomersService customer XLSX import', () => {
         return [];
       });
       const buf = await toBuffer([
-        ['', 'Budi', '081234567890', '', '', '', '', ''],
-        ['C-9', 'Baru', '081999999999', '', '', '', '', ''],
-        ['', 'Baru2', '081888888888', '', '', '', '', ''],
+        R({ name: 'Budi', phone: '081234567890' }),
+        R({ code: 'C-9', name: 'Baru', phone: '081999999999' }),
+        R({ name: 'Baru2', phone: '081888888888' }),
       ]);
       const res = await service.previewCustomerImport(buf);
       expect(res.rows.map((r) => r.isUpdate)).toEqual([true, true, false]);
@@ -133,10 +175,10 @@ describe('CustomersService customer XLSX import', () => {
     it('reports phone/date/gender/type errors per row', async () => {
       prisma.customer.findMany.mockResolvedValue([]);
       const buf = await toBuffer([
-        ['', 'Bad Phone', '123', '', '', '', '', ''],
-        ['', 'Bad Date', '081234567890', '', '31/02/2020', '', '', ''],
-        ['', 'Bad Gender', '081234567891', '', '', 'X', '', ''],
-        ['', 'Bad Type', '081234567892', '', '', '', 'gold', ''],
+        R({ name: 'Bad Phone', phone: '123' }),
+        R({ name: 'Bad Date', phone: '081234567890', dob: '31/02/2020' }),
+        R({ name: 'Bad Gender', phone: '081234567891', gender: 'X' }),
+        R({ name: 'Bad Type', phone: '081234567892', type: 'gold' }),
       ]);
       const res = await service.previewCustomerImport(buf);
       expect(res.validCount).toBe(0);
@@ -144,15 +186,15 @@ describe('CustomersService customer XLSX import', () => {
       expect(res.rows[0].errors.join(' ')).toMatch(/Kontak/);
       expect(res.rows[1].errors.join(' ')).toMatch(/Tanggal Lahir/);
       expect(res.rows[2].errors.join(' ')).toMatch(/Jenis Kelamin/);
-      expect(res.rows[3].errors.join(' ')).toMatch(/Type Customer/);
+      expect(res.rows[3].errors.join(' ')).toMatch(/Jenis Pelanggan/);
     });
 
     it('defaults empty type to retail and accepts case-insensitive types', async () => {
       prisma.customer.findMany.mockResolvedValue([]);
       const buf = await toBuffer([
-        ['', 'A', '081234567890', '', '', '', '', ''],
-        ['', 'B', '081234567891', '', '', '', 'WHOLESALE', ''],
-        ['', 'C', '081234567892', '', '', '', 'Corporate', ''],
+        R({ name: 'A', phone: '081234567890' }),
+        R({ name: 'B', phone: '081234567891', type: 'WHOLESALE' }),
+        R({ name: 'C', phone: '081234567892', type: 'Corporate' }),
       ]);
       const res = await service.previewCustomerImport(buf);
       expect(res.rows.map((r) => r.customerType)).toEqual([
@@ -160,6 +202,87 @@ describe('CustomersService customer XLSX import', () => {
         'wholesale',
         'corporate',
       ]);
+      expect(res.errorCount).toBe(0);
+    });
+
+    it('validates kecamatan strictly (case-insensitive, blank allowed)', async () => {
+      prisma.customer.findMany.mockResolvedValue([]);
+      const buf = await toBuffer([
+        R({ name: 'Ok', phone: '081234567890', kecamatan: 'sumbersari' }),
+        R({ name: 'Bad', phone: '081234567891', kecamatan: 'TAPEN' }),
+        R({ name: 'Blank', phone: '081234567892' }),
+      ]);
+      const res = await service.previewCustomerImport(buf);
+      expect(res.rows[0].subdistrict).toBe('Sumbersari'); // canonical spelling
+      expect(res.rows[0].errors).toEqual([]);
+      expect(res.rows[1].errors.join(' ')).toMatch(/Kecamatan/);
+      expect(res.rows[2].subdistrict).toBeUndefined();
+      expect(res.rows[2].errors).toEqual([]);
+    });
+
+    it('maps USER level to REGULAR and rejects unknown levels', async () => {
+      prisma.customer.findMany.mockResolvedValue([]);
+      const buf = await toBuffer([
+        R({ name: 'A', phone: '081234567890', level: 'USER' }),
+        R({ name: 'B', phone: '081234567891', level: 'silver' }),
+        R({ name: 'C', phone: '081234567892', level: 'VIP' }),
+      ]);
+      const res = await service.previewCustomerImport(buf);
+      expect(res.rows[0].tierCode).toBe('REGULAR');
+      expect(res.rows[1].tierCode).toBe('SILVER');
+      expect(res.rows[2].errors.join(' ')).toMatch(/Level/);
+    });
+
+    it('requires identity jenis+nomor paired, normalizes PASPOR', async () => {
+      prisma.customer.findMany.mockResolvedValue([]);
+      const buf = await toBuffer([
+        R({ name: 'A', phone: '081234567890', idType: 'paspor', idNumber: 'X123' }),
+        R({ name: 'B', phone: '081234567891', idType: 'KTP' }),
+        R({ name: 'C', phone: '081234567892', idNumber: '999' }),
+      ]);
+      const res = await service.previewCustomerImport(buf);
+      expect(res.rows[0].idType).toBe('PASSPORT');
+      expect(res.rows[0].errors).toEqual([]);
+      expect(res.rows[1].errors.join(' ')).toMatch(/Identitas/);
+      expect(res.rows[2].errors.join(' ')).toMatch(/Identitas/);
+    });
+
+    it('accepts plain-digit plafon and rejects formatted values', async () => {
+      prisma.customer.findMany.mockResolvedValue([]);
+      const buf = await toBuffer([
+        R({ name: 'A', phone: '081234567890', plafon: '1500000' }),
+        R({ name: 'B', phone: '081234567891', plafon: '1.500.000' }),
+        R({ name: 'C', phone: '081234567892', plafon: 'abc' }),
+      ]);
+      const res = await service.previewCustomerImport(buf);
+      expect(res.rows[0].creditLimit).toBe(1500000);
+      expect(res.rows[0].errors).toEqual([]);
+      expect(res.rows[1].errors.join(' ')).toMatch(/Plafon/);
+      expect(res.rows[2].errors.join(' ')).toMatch(/Plafon/);
+    });
+
+    it('errors on within-file phone duplicates with different names', async () => {
+      prisma.customer.findMany.mockResolvedValue([]);
+      const buf = await toBuffer([
+        R({ name: 'ERHA CELL', phone: '081216330473' }),
+        R({ name: 'RA CELL JBR', phone: '081216330473' }),
+      ]);
+      const res = await service.previewCustomerImport(buf);
+      expect(res.rows).toHaveLength(2);
+      expect(res.rows[0].errors).toEqual([]);
+      expect(res.rows[1].errors.join(' ')).toMatch(/duplikat/);
+      expect(res.errorCount).toBe(1);
+    });
+
+    it('merges within-file phone duplicates for the same person', async () => {
+      prisma.customer.findMany.mockResolvedValue([]);
+      const buf = await toBuffer([
+        R({ name: 'Budi', phone: '081234567890' }),
+        R({ name: 'Budi', phone: '081234567890' }),
+      ]);
+      const res = await service.previewCustomerImport(buf);
+      expect(res.rows).toHaveLength(1);
+      expect(res.rows[0].rowNumbers).toEqual([2, 3]);
       expect(res.errorCount).toBe(0);
     });
 
@@ -174,7 +297,7 @@ describe('CustomersService customer XLSX import', () => {
   });
 
   describe('confirmCustomerImport', () => {
-    it('creates new customers via create()', async () => {
+    it('creates new customers via create() with 21-col fields and city defaults', async () => {
       mockCreateOk();
       const res = await service.confirmCustomerImport(
         {
@@ -185,6 +308,15 @@ describe('CustomersService customer XLSX import', () => {
               name: 'Budi',
               phone: '081234567890',
               customerType: 'retail',
+              kelurahan: 'Kepatihan',
+              subdistrict: 'Kaliwates',
+              occupation: 'Wiraswasta',
+              religion: 'Islam',
+              tierCode: 'SILVER',
+              idType: 'KTP',
+              idNumber: '3509010101900001',
+              idName: 'BUDI SANTOSO',
+              creditLimit: 1500000,
             },
           ],
         },
@@ -192,7 +324,49 @@ describe('CustomersService customer XLSX import', () => {
       );
       expect(res).toMatchObject({ created: 1, updated: 0, skipped: 0, failed: 0 });
       expect(res.customerIds).toHaveLength(1);
-      expect(prisma.customer.create).toHaveBeenCalled();
+      expect(prisma.customer.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            name: 'Budi',
+            kelurahan: 'Kepatihan',
+            subdistrict: 'Kaliwates',
+            city: 'Jember',
+            province: 'Jawa Timur',
+            occupation: 'Wiraswasta',
+            religion: 'Islam',
+            tierId: 'tier-silver',
+            idType: 'KTP',
+            idNumber: '3509010101900001',
+            idName: 'BUDI SANTOSO',
+            creditLimit: 1500000,
+          }),
+        }),
+      );
+    });
+
+    it('uses file city/province when provided', async () => {
+      mockCreateOk();
+      await service.confirmCustomerImport(
+        {
+          fileName: 'import.xlsx',
+          rows: [
+            {
+              rowNumbers: [2],
+              name: 'Budi',
+              phone: '081234567890',
+              customerType: 'retail',
+              city: 'Banyuwangi',
+              province: 'Jawa Timur',
+            },
+          ],
+        },
+        'user-1',
+      );
+      expect(prisma.customer.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ city: 'Banyuwangi', province: 'Jawa Timur' }),
+        }),
+      );
     });
 
     it('updates the existing customer matched by phone', async () => {
@@ -222,6 +396,37 @@ describe('CustomersService customer XLSX import', () => {
       expect(res).toMatchObject({ created: 0, updated: 1, skipped: 0, failed: 0 });
       expect(res.customerIds).toEqual(['cust-1']);
       expect(prisma.customer.create).not.toHaveBeenCalled();
+    });
+
+    it('does not clobber stored city/province on update when file blanks them', async () => {
+      prisma.customer.findFirst.mockResolvedValue({
+        id: 'cust-1',
+        phone: '081234567890',
+      });
+      prisma.customer.findUnique.mockImplementation(async ({ where }: any) => {
+        if (where.id === 'cust-1') return { id: 'cust-1', phone: '081234567890' };
+        return null;
+      });
+      mockUpdateOk('cust-1', '081234567890');
+      await service.confirmCustomerImport(
+        {
+          fileName: 'import.xlsx',
+          rows: [
+            {
+              rowNumbers: [2],
+              name: 'Budi Baru',
+              phone: '081234567890',
+              customerType: 'retail',
+            },
+          ],
+        },
+        'user-1',
+      );
+      expect(prisma.customer.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.not.objectContaining({ city: expect.anything(), province: expect.anything() }),
+        }),
+      );
     });
 
     it('prefers customerCode match over phone match', async () => {

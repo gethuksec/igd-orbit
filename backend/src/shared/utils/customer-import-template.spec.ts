@@ -7,17 +7,32 @@ const {
   IMPORT_COLUMNS,
   buildCustomerImportTemplate,
   parseCustomerImportBuffer,
+  KECAMATAN_JEMBER,
+  MASTER_LEVELS,
 } = require('./customer-import-template');
 
 const EXPECTED_HEADERS = [
-  'Kode',
-  'Nama',
-  'Kontak',
-  'Alamat',
-  'Tanggal Lahir(dd/mm/yyyy)',
-  'Jenis Kelamin(L/P)',
-  'Type Customer',
-  'Keterangan',
+  'KODE',
+  'NAMA',
+  'KONTAK (WHATSAPP)',
+  'ALAMAT',
+  'KELURAHAN',
+  'KECAMATAN',
+  'KABUPATEN/KOTA',
+  'PROVINSI',
+  'PROFESI',
+  'AGAMA',
+  'LEVEL',
+  'JENIS PELANGGAN',
+  'JENIS IDENTITAS',
+  'NOMOR IDENTITAS',
+  'NAMA IDENTITAS',
+  'NOMOR NPWP',
+  'NAMA NPWP',
+  'TANGGAL LAHIR(DD/MM/YYYY)',
+  'JENIS KELAMIN(L/P)',
+  'PLAFON NILAI',
+  'KETERANGAN',
 ];
 
 async function toBuffer(headers: string[], rows: any[][]): Promise<Buffer> {
@@ -29,28 +44,51 @@ async function toBuffer(headers: string[], rows: any[][]): Promise<Buffer> {
 }
 
 describe('customer IMPORT_COLUMNS', () => {
-  it('matches the user template exactly (8 cols, header order)', () => {
+  it('matches the 21-col template exactly (header order)', () => {
     expect(IMPORT_COLUMNS.map((c: any) => c.label)).toEqual(EXPECTED_HEADERS);
   });
 });
 
 describe('customer template round-trip', () => {
-  it("template has 'Import Pelanggan' (headers only) + 'Contoh' (sample rows) sheets", async () => {
+  it("template has main + 'Contoh' + Master sheets", async () => {
     const buf = await buildCustomerImportTemplate();
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf as any);
-    expect(wb.worksheets.map((w: any) => w.name)).toEqual(['Import Pelanggan', 'Contoh']);
+    expect(wb.worksheets.map((w: any) => w.name)).toEqual([
+      'Import Pelanggan',
+      'Master Kecamatan',
+      'Master Level',
+      'Master Tipe',
+      'Master Identitas',
+      'Contoh',
+    ]);
     const main = wb.getWorksheet('Import Pelanggan')!;
     expect(main.rowCount).toBe(1); // headers only
     expect((main.getRow(1).values as any[]).slice(1)).toEqual(EXPECTED_HEADERS);
     expect(wb.getWorksheet('Contoh')!.rowCount).toBeGreaterThan(1);
   });
 
+  it('master sheets carry the dropdown sources of truth', async () => {
+    const buf = await buildCustomerImportTemplate();
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf as any);
+    const kec = wb.getWorksheet('Master Kecamatan')!;
+    expect(kec.rowCount).toBe(KECAMATAN_JEMBER.length + 1);
+    expect((kec.getRow(2).values as any[])[1]).toBe(KECAMATAN_JEMBER[0]);
+    const level = wb.getWorksheet('Master Level')!;
+    const levels = level.getColumn(1).values.slice(2);
+    expect(levels).toEqual(MASTER_LEVELS.map((m: any) => m.level));
+  });
+
   it('template parses back through the import parser', async () => {
     const tpl = await buildCustomerImportTemplate();
     // Contoh sheet is samples; main sheet is headers-only -> build a data copy
     const buf = await toBuffer(EXPECTED_HEADERS, [
-      ['C-1', 'Budi', '081234567890', 'Jl. A', '15/01/1990', 'L', 'retail', 'ok'],
+      [
+        'C-1', 'Budi', '081234567890', 'Jl. A', 'Kepatihan', 'Kaliwates',
+        '', '', 'Wiraswasta', 'Islam', 'SILVER', 'retail',
+        'KTP', '3509010101900001', 'BUDI SANTOSO', '', '', '15/01/1990', 'L', '1500000', 'ok',
+      ],
     ]);
     expect(tpl).toBeInstanceOf(Buffer);
     const rows = await parseCustomerImportBuffer(buf);
@@ -59,20 +97,48 @@ describe('customer template round-trip', () => {
       customerCode: 'C-1',
       name: 'Budi',
       phone: '081234567890',
+      kelurahan: 'Kepatihan',
+      subdistrictRaw: 'Kaliwates',
+      occupation: 'Wiraswasta',
+      religion: 'Islam',
+      levelRaw: 'SILVER',
+      customerTypeRaw: 'retail',
+      idTypeRaw: 'KTP',
+      idNumber: '3509010101900001',
+      idName: 'BUDI SANTOSO',
       dateOfBirthRaw: '15/01/1990',
       genderRaw: 'L',
-      customerTypeRaw: 'retail',
+      creditLimitRaw: '1500000',
     });
   });
 
-  it('matches Indonesian/English header aliases', async () => {
+  it('legacy 8-col template still parses (absent cols resolve to empty)', async () => {
     const buf = await toBuffer(
-      ['kode', 'nama', 'telepon', 'alamat', 'tanggal lahir', 'jenis kelamin', 'customer type', 'notes'],
+      ['Kode', 'Nama', 'Kontak', 'Alamat', 'Tanggal Lahir(dd/mm/yyyy)', 'Jenis Kelamin(L/P)', 'Type Customer', 'Keterangan'],
       [['C-1', 'Budi', '081234567890', 'Jl. A', '15/01/1990', 'L', 'retail', 'x']],
     );
     const rows = await parseCustomerImportBuffer(buf);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ name: 'Budi', phone: '081234567890' });
+    expect(rows[0].subdistrictRaw).toBeUndefined();
+    expect(rows[0].levelRaw).toBeUndefined();
+  });
+
+  it('matches Indonesian/English header aliases', async () => {
+    const buf = await toBuffer(
+      ['kode', 'nama', 'telepon', 'alamat', 'kelurahan', 'kecamatan', 'kota', 'provinsi', 'profesi', 'agama', 'tier', 'customer type', 'id type', 'id number', 'tax id', 'tanggal lahir', 'jenis kelamin', 'plafon', 'notes'],
+      [['C-1', 'Budi', '081234567890', 'Jl. A', 'Kep', 'Kaliwates', 'Jember', 'Jawa Timur', 'Wiraswasta', 'Islam', 'SILVER', 'retail', 'KTP', '123', '456', '15/01/1990', 'L', '1500000', 'x']],
+    );
+    const rows = await parseCustomerImportBuffer(buf);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      name: 'Budi',
+      phone: '081234567890',
+      kelurahan: 'Kep',
+      subdistrictRaw: 'Kaliwates',
+      cityRaw: 'Jember',
+      levelRaw: 'SILVER',
+    });
   });
 
   it('tolerates required-star and parenthetical headers', async () => {
@@ -86,7 +152,7 @@ describe('customer template round-trip', () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Import Pelanggan');
     ws.addRow(EXPECTED_HEADERS);
-    ws.addRow(['', 'Budi', '081234567890', '', new Date(1990, 0, 15), 'L', 'retail', '']);
+    ws.addRow(['', 'Budi', '081234567890', '', '', '', '', '', '', '', '', 'retail', '', '', '', '', '', new Date(1990, 0, 15), 'L', '', '']);
     const buf = (await wb.xlsx.writeBuffer()) as Buffer;
     const rows = await parseCustomerImportBuffer(buf);
     expect(rows[0].dateOfBirthRaw).toBe('15/01/1990');

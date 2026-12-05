@@ -4,6 +4,7 @@ import {
   IsIn,
   IsInt,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
   IsString,
   Matches,
@@ -50,6 +51,63 @@ export class ConfirmCustomerImportRowDto {
   @IsString({ message: 'Address must be a string' })
   @IsOptional()
   address?: string;
+
+  @IsString({ message: 'Kelurahan must be a string' })
+  @IsOptional()
+  kelurahan?: string;
+
+  @IsString({ message: 'Subdistrict must be a string' })
+  @IsOptional()
+  subdistrict?: string;
+
+  @IsString({ message: 'City must be a string' })
+  @IsOptional()
+  city?: string;
+
+  @IsString({ message: 'Province must be a string' })
+  @IsOptional()
+  province?: string;
+
+  @IsString({ message: 'Occupation must be a string' })
+  @IsOptional()
+  occupation?: string;
+
+  @IsString({ message: 'Religion must be a string' })
+  @IsOptional()
+  religion?: string;
+
+  @IsString({ message: 'Level must be a string' })
+  @IsOptional()
+  level?: string;
+
+  @IsString({ message: 'Tier code must be a string' })
+  @IsOptional()
+  tierCode?: string;
+
+  @IsString({ message: 'ID type must be a string' })
+  @IsOptional()
+  idType?: string;
+
+  @IsString({ message: 'ID number must be a string' })
+  @IsOptional()
+  idNumber?: string;
+
+  @IsString({ message: 'ID name must be a string' })
+  @IsOptional()
+  idName?: string;
+
+  @IsString({ message: 'Tax ID must be a string' })
+  @IsOptional()
+  taxId?: string;
+
+  @IsString({ message: 'Tax name must be a string' })
+  @IsOptional()
+  taxName?: string;
+
+  @IsNumber({}, { message: 'Credit limit must be a number' })
+  @Min(0, { message: 'Credit limit must be greater than or equal to 0' })
+  @IsOptional()
+  creditLimit?: number;
 
   @IsString({ message: 'Date of birth must be a string' })
   @IsOptional()
