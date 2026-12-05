@@ -649,8 +649,16 @@ export class UsersService {
         employeeUpdateData.hireDate = updateUserDto.hireDate
           ? new Date(updateUserDto.hireDate)
           : null;
-      if (updateUserDto.employmentType !== undefined)
-        employeeUpdateData.employmentType = updateUserDto.employmentType;
+      if (updateUserDto.employmentType !== undefined) {
+        // IGDERP-352: FE sends Indonesian codes (PKWT/PKWTT); canonical DB
+        // values are full-time/part-time/contract. Normalize on write.
+        const empTypeMap: Record<string, string> = {
+          PKWT: 'contract',
+          PKWTT: 'full-time',
+        };
+        employeeUpdateData.employmentType =
+          empTypeMap[updateUserDto.employmentType] ?? updateUserDto.employmentType;
+      }
       if (updateUserDto.basicSalary !== undefined)
         employeeUpdateData.basicSalary =
           updateUserDto.basicSalary !== null

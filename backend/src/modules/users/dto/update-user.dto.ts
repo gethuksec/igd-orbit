@@ -7,7 +7,7 @@ import {
   IsUUID,
   IsBoolean,
   IsDateString,
-  IsEnum,
+  IsIn,
   IsNumber,
   Min,
 } from 'class-validator';
@@ -83,11 +83,11 @@ export class UpdateUserDto {
   @IsOptional()
   hireDate?: string;
 
-  @IsEnum(['full-time', 'part-time', 'contract'], {
+  @IsIn(['full-time', 'part-time', 'contract', 'PKWT', 'PKWTT'], {
     message: 'Employment type must be full-time, part-time, or contract',
   })
   @IsOptional()
-  employmentType?: 'full-time' | 'part-time' | 'contract';
+  employmentType?: string;
 
   @IsNumber({}, { message: 'Basic salary must be a number' })
   @Min(0, { message: 'Basic salary cannot be negative' })

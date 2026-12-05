@@ -79,6 +79,13 @@ export default function EmployeeEditForm() {
   // Populate form when user data is loaded
   useEffect(() => {
     if (user && user.employee) {
+      const empType = user.employee.employmentType;
+      const mappedType =
+        empType === 'contract' || empType === 'PKWT'
+          ? 'PKWT'
+          : empType === 'full-time' || empType === 'PKWTT'
+            ? 'PKWTT'
+            : '';
       setFormData({
         fullName: user.fullName || '',
         email: user.email || '',
@@ -90,7 +97,7 @@ export default function EmployeeEditForm() {
         divisionId: user.employee.divisionId || '',
         positionId: user.employee.positionId || '',
         hireDate: user.employee.hireDate ? formatDateForInput(user.employee.hireDate) : '',
-        employmentType: (user.employee.employmentType as 'PKWT' | 'PKWTT') || '',
+        employmentType: mappedType as 'PKWT' | 'PKWTT' | '',
         endDate: user.employee.endDate ? formatDateForInput(user.employee.endDate) : '',
         basicSalary: user.employee.basicSalary || 0,
         hourlyRate: user.employee.hourlyRate || 0,
@@ -142,7 +149,16 @@ export default function EmployeeEditForm() {
       return;
     }
 
-    updateMutation.mutate(formData);
+    updateMutation.mutate({
+      ...formData,
+      // IGDERP-352: normalize Indonesian codes to canonical API values
+      employmentType:
+        formData.employmentType === 'PKWT'
+          ? 'contract'
+          : formData.employmentType === 'PKWTT'
+            ? 'full-time'
+            : formData.employmentType,
+    } as typeof formData);
   };
 
   if (isLoading) {
