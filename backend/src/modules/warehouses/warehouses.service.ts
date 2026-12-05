@@ -633,7 +633,22 @@ export class WarehousesService {
       where: { warehouseId },
       include: {
         avalons: {
-          select: { id: true, code: true, quantity: true, capacity: true, isMarkedFull: true },
+          select: {
+            id: true,
+            code: true,
+            quantity: true,
+            capacity: true,
+            isMarkedFull: true,
+            stocks: {
+              select: {
+                productId: true,
+                quantity: true,
+                updatedAt: true,
+                product: { select: { id: true, name: true } },
+              },
+              orderBy: { updatedAt: 'desc' },
+            },
+          },
           orderBy: { code: 'asc' },
         },
       },
@@ -666,6 +681,12 @@ export class WarehousesService {
             capacity: a.capacity,
             isMarkedFull: a.isMarkedFull === true,
             isFull: a.isMarkedFull === true || Number(a.quantity ?? 0) >= a.capacity,
+            items: (a.stocks || []).map((s: any) => ({
+              productId: s.productId,
+              productName: s.product?.name ?? s.productId,
+              quantity: Number(s.quantity),
+              lastFilled: s.updatedAt,
+            })),
           })),
         };
       });

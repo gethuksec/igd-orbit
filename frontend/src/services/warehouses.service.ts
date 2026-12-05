@@ -92,6 +92,7 @@ export interface PhysicalAvalonSummary {
   capacity: number;
   isMarkedFull: boolean;
   isFull: boolean;
+  items?: RackItemRow[];
 }
 
 export interface PhysicalRackRow {
