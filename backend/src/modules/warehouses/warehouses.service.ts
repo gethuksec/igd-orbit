@@ -923,6 +923,46 @@ export class WarehousesService {
   }
 
   /**
+   * Delete an empty avalon (IGDERP-345 follow-up). Only avalons with zero
+   * fill can be deleted; frees one physical-rack slot when linked.
+   */
+  async deleteAvalon(warehouseId: string, rackId: string) {
+    await this.assertCentralWarehouse(warehouseId);
+    const rack = await this.prisma.rack.findFirst({
+      where: { id: rackId, warehouseId },
+    });
+    if (!rack) {
+      throw new NotFoundException('Rack not found');
+    }
+    const filled = Number(rack.quantity ?? 0);
+    if (filled > 0) {
+      throw new BadRequestException('Hanya avalon kosong yang bisa dihapus');
+    }
+    const leftover = await this.prisma.rackStock.findMany({
+      where: { rackId },
+      select: { quantity: true },
+    });
+    if (leftover.some((s: any) => Number(s.quantity ?? 0) > 0)) {
+      throw new BadRequestException('Hanya avalon kosong yang bisa dihapus');
+    }
+    await this.prisma.rackStock.deleteMany({ where: { rackId } });
+    await this.prisma.rack.delete({ where: { id: rackId } });
+    const physicalRackId = (rack as any).physicalRackId ?? null;
+    if (physicalRackId) {
+      try {
+        const pr = await this.prisma.physicalRack.findUnique({ where: { id: physicalRackId } });
+        await this.prisma.physicalRack.update({
+          where: { id: physicalRackId },
+          data: { slotUsed: Math.max(0, Number((pr as any)?.slotUsed ?? 1) - 1) },
+        });
+      } catch {
+        // Slot accounting is best-effort; placement already deleted.
+      }
+    }
+    return { id: rack.id, code: rack.code, physicalRackId };
+  }
+
+  /**
    * Per-avalon capacity edit (IGDERP-344). Paten maks 30 (boleh kurang, tidak
    * boleh lebih); never below current fill.
    */
