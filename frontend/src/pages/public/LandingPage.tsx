@@ -69,12 +69,6 @@ export default function LandingPage() {
                   <span>Buka setiap hari 08.00 – 21.00 WIB</span>
                 </div>
               </div>
-              <button
-                onClick={() => navigate('/login')}
-                className="px-4 py-2 rounded-lg text-sm font-semibold text-primary-600 border border-primary-200 bg-white hover:bg-primary-50 transition-colors"
-              >
-                Masuk / Login
-              </button>
             </div>
           </div>
         </header>

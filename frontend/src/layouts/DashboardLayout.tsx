@@ -590,18 +590,6 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     });
   };
 
-  // Quick-access header buttons gated by catalog nodes (e.g. POS, Smart Repair)
-  const hasQuickAccess = (label: string): boolean => {
-    const currentUser = getUser();
-    const userRoles = currentUser?.roles || (currentUser?.role?.code ? [currentUser.role.code] : []);
-    if (userRoles.includes('SUPERADMIN')) return true;
-    for (const topNode of PERMISSION_CATALOG) {
-      const found = findChildInTree(topNode, label);
-      if (found) return isBranchVisible(found, userPermSet);
-    }
-    return false;
-  };
-
   // Recursive sidebar renderer (supports group → subgroup → item, arbitrary depth)
   const renderMenuItems = (items: MenuItem[], parentKey?: string): ReactNode[] =>
     items.map((item) => {
@@ -805,32 +793,6 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
             {/* Right: Notifications & User */}
             <div className="flex items-center gap-3 flex-shrink-0">
-              {/* Quick actions — full-page tools, open in new tab */}
-            {hasQuickAccess('POS') && (
-              <Button asChild variant="default" size="sm" className="hidden md:inline-flex items-center gap-1.5 font-semibold">
-                <a href="/pos" target="_blank" rel="noopener noreferrer">
-                  <ShoppingCart className="w-4 h-4" />
-                  POS
-                </a>
-              </Button>
-            )}
-            {hasQuickAccess('Smart Repair') && (
-              <Button asChild variant="outline" size="sm" className="hidden md:inline-flex items-center gap-1.5 font-semibold">
-                <a href="/services/smart-repair" target="_blank" rel="noopener noreferrer">
-                  <Zap className="w-4 h-4" />
-                  Smart Repair
-                </a>
-              </Button>
-            )}
-            {hasQuickAccess('Employee') && (
-              <Button asChild variant="outline" size="sm" className="hidden md:inline-flex items-center gap-1.5 font-semibold">
-                <a href="https://employee-igd.ad8ya.cloud" target="_blank" rel="noopener noreferrer">
-                  <Users className="w-4 h-4" />
-                  Employee
-                </a>
-              </Button>
-            )}
-
             {/* Notifications */}
               <ThemeToggle />
               <Button variant="ghost" size="icon" className="relative" aria-label="Notifications">
