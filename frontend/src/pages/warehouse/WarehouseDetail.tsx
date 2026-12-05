@@ -117,6 +117,14 @@ export default function WarehouseDetail() {
               "Jenis",
               wh.type === "BAD" ? "BAD — Central Bad Stock" : "GOOD — Stok normal",
             )}
+            {(wh as any).isMarketplace === true &&
+              infoRow(
+                <WarehouseIcon className="w-4 h-4" />,
+                "Marketplace",
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300">
+                  Gudang marketplace khusus (RAK-M / ACCA-…-M)
+                </span>,
+              )}
             {infoRow(
               <WarehouseIcon className="w-4 h-4" />,
               "Scope",

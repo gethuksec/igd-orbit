@@ -13,6 +13,7 @@ interface WarehouseFormData {
   code: string;
   type: "GOOD" | "BAD";
   scope: "OUTLET" | "SYSTEM";
+  isMarketplace: boolean;
   outletId: string;
   city: string;
   address: string;
@@ -28,6 +29,7 @@ const defaultForm: WarehouseFormData = {
   code: "",
   type: "GOOD",
   scope: "OUTLET",
+  isMarketplace: false,
   outletId: "",
   city: "",
   address: "",
@@ -73,6 +75,7 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
         code: warehouse.code || "",
         type: warehouse.type || "GOOD",
         scope: warehouse.scope || "OUTLET",
+        isMarketplace: (warehouse as any).isMarketplace === true,
         outletId: warehouse.outletId || "",
         city: warehouse.city || "",
         address: warehouse.address || "",
@@ -94,8 +97,11 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
 
   const saveMutation = useMutation({
     mutationFn: (data: WarehouseFormData) => {
+      const mp = data.type === "GOOD" && data.scope === "SYSTEM" && data.isMarketplace;
       const submitData: WarehouseInput = {
         ...data,
+        scope: mp ? "SYSTEM" : data.scope,
+        isMarketplace: mp ? true : data.type === "GOOD" && data.scope === "SYSTEM" ? false : undefined,
         outletId: data.scope === "SYSTEM" ? null : data.outletId || undefined,
       };
       if (isEdit) {
@@ -182,7 +188,9 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
                   setForm({
                     ...form,
                     type,
-                    scope: type === "BAD" ? "SYSTEM" : "OUTLET",
+                    // BAD is always system-wide; GOOD keeps the chosen scope.
+                    scope: type === "BAD" ? "SYSTEM" : form.scope === "SYSTEM" && form.type === "GOOD" ? "SYSTEM" : "OUTLET",
+                    isMarketplace: type === "BAD" ? false : form.isMarketplace,
                     outletId: type === "BAD" ? "" : form.outletId,
                   });
                 }}
@@ -195,6 +203,27 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
                 Scope: {form.scope === "SYSTEM" ? "System-wide" : "Outlet"}
               </p>
             </div>
+            {form.type === "GOOD" && (
+              <div>
+                <label className={labelCls}>Scope Gudang</label>
+                <select
+                  value={form.scope}
+                  onChange={(e) => {
+                    const scope = e.target.value as "OUTLET" | "SYSTEM";
+                    setForm({
+                      ...form,
+                      scope,
+                      isMarketplace: scope === "OUTLET" ? false : form.isMarketplace,
+                      outletId: scope === "SYSTEM" ? "" : form.outletId,
+                    });
+                  }}
+                  className={inputCls}
+                >
+                  <option value="OUTLET">OUTLET — milik satu outlet</option>
+                  <option value="SYSTEM">SYSTEM — system-wide (central)</option>
+                </select>
+              </div>
+            )}
             {form.scope === "OUTLET" ? (
               <div>
                 <label className={labelCls}>
@@ -217,6 +246,27 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
             ) : (
               <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 p-3 text-sm text-amber-900 dark:text-amber-100">
                 Central Bad Stock adalah satu gudang system-wide tanpa outlet pemilik.
+              </div>
+            )}
+            {form.scope === "SYSTEM" && form.type === "GOOD" && (
+              <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-3">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.isMarketplace}
+                    onChange={(e) =>
+                      setForm({ ...form, isMarketplace: e.target.checked })
+                    }
+                    className="h-4 w-4 rounded"
+                  />
+                  <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                    Gudang marketplace khusus
+                  </span>
+                </label>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                  Satu gudang system-wide aktif. Rak RAK-M0001…, avalon ACCA00001-M,
+                  skema sama dengan central-good/bad.
+                </p>
               </div>
             )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

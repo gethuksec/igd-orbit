@@ -1,12 +1,14 @@
 import { Decimal } from '@prisma/client/runtime/library';
 import {
   DEFAULT_RACK_CAPACITY,
+  codeMatchesSide,
   gradeLetter,
   maxSequenceForPrefix,
   placeIntoRacks,
   prefixFromCategoryName,
   rackCodeForSequence,
   rackPrefix,
+  rackSideOfCode,
   reconcileImportPlacement,
   removeFromRacks,
   resolveRackProduct,
@@ -450,6 +452,126 @@ describe('rack-codegen (IGDERP-324 R1)', () => {
       });
       expect(r.action).toBe('skipped');
       expect(t.rack.findMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('marketplace side (IGDERP-340)', () => {
+    const prod = { productId: 'p1', categoryId: 'c1', gradeText: 'A', gradeId: null };
+    const mpWh = { type: 'GOOD', isMarketplace: true };
+    const mockTxMp = (racks: any[] = [], stocks: Record<string, any> = {}) =>
+      ({
+        racks,
+        rack: {
+          findMany: jest.fn().mockImplementation(async () => racks.filter((r: any) => r !== undefined)),
+          create: jest.fn().mockImplementation(async ({ data }: any) => {
+            const row = { id: `r-${data.code}`, ...data };
+            racks.push(row);
+            return row;
+          }),
+          update: jest.fn().mockImplementation(async ({ where, data }: any) => {
+            const row = racks.find((r) => r.id === where.id)!;
+            Object.assign(row, { quantity: data.quantity });
+            return row;
+          }),
+        },
+        rackStock: {
+          findUnique: jest.fn().mockImplementation(async ({ where }: any) => {
+            const key = `${where.rackId_productId.rackId}:${where.rackId_productId.productId}`;
+            return stocks[key] ?? null;
+          }),
+          create: jest.fn().mockImplementation(async ({ data }: any) => {
+            const row = { id: `rs-${data.rackId}-${data.productId}`, ...data };
+            stocks[`${data.rackId}:${data.productId}`] = row;
+            return row;
+          }),
+          update: jest.fn().mockImplementation(async ({ where, data }: any) => {
+            const row = Object.values(stocks).find((s: any) => s.id === where.id) as any;
+            Object.assign(row, { quantity: data.quantity });
+            return row;
+          }),
+          delete: jest.fn().mockImplementation(async ({ where }: any) => {
+            const key = Object.keys(stocks).find((k) => stocks[k].id === where.id)!;
+            delete stocks[key];
+            return { id: where.id };
+          }),
+        },
+        category: { findUnique: jest.fn().mockResolvedValue({ rackPrefix: 'ACC', name: 'Accessories' }) },
+        productGrade: { findUnique: jest.fn().mockResolvedValue({ name: 'A', code: 'A' }) },
+      }) as any;
+
+    it('formats -M suffix for the marketplace side (ACCA00001-M)', () => {
+      expect(rackCodeForSequence(rackPrefix('ACC', 'A'), 1, false, 'marketplace')).toBe('ACCA00001-M');
+    });
+
+    it('classifies codes by suffix (plain → good, -B → bad, -M → marketplace)', () => {
+      expect(rackSideOfCode('ACCA00001')).toBe('good');
+      expect(rackSideOfCode('ACCA00001-B')).toBe('bad');
+      expect(rackSideOfCode('ACCA00001-M')).toBe('marketplace');
+    });
+
+    it('marketplace matches -M plus legacy plain rows, never -B', () => {
+      expect(codeMatchesSide('ACCA00001-M', 'marketplace', true)).toBe(true);
+      expect(codeMatchesSide('ACCA00001', 'marketplace', true)).toBe(true);
+      expect(codeMatchesSide('ACCA00001-B', 'marketplace', true)).toBe(false);
+      expect(codeMatchesSide('ACCA00001', 'good', false)).toBe(true);
+      expect(codeMatchesSide('ACCA00001', 'good', true)).toBe(false);
+    });
+
+    it('marketplace counter spans plain + -M (shared unique space)', () => {
+      const codes = ['ACCA00001', 'ACCA00002', 'ACCA00001-M', 'ACCA00003-M', 'ACCA00001-B'];
+      expect(maxSequenceForPrefix(codes, 'ACCA', undefined, 'marketplace')).toBe(3);
+      expect(maxSequenceForPrefix(codes, 'ACCA', true)).toBe(1);
+      expect(maxSequenceForPrefix(codes, 'ACCA', false)).toBe(2);
+    });
+
+    it('mints -M codes on an empty marketplace warehouse', async () => {
+      const t = mockTxMp([]);
+      await placeIntoRacks(t, { warehouseId: 'wm', product: prod, warehouse: mpWh, quantity: 65, capacity: 30 });
+      expect(t.racks.map((r: any) => r.code).sort()).toEqual(['ACCA00001-M', 'ACCA00002-M', 'ACCA00003-M']);
+    });
+
+    it('fills legacy plain rows first, then mints -M past the plain max', async () => {
+      const t = mockTxMp([
+        { id: 'r1', code: 'ACCA00001', warehouseId: 'wm', prefix: 'ACCA', seq: 1, capacity: 30, quantity: new Decimal(20) },
+        { id: 'rb', code: 'ACCA00001-B', warehouseId: 'wm', prefix: 'ACCA', seq: 1, capacity: 30, quantity: new Decimal(30) },
+      ]);
+      await placeIntoRacks(t, { warehouseId: 'wm', product: prod, warehouse: mpWh, quantity: 15, capacity: 30 });
+      const r1 = t.racks.find((r: any) => r.id === 'r1');
+      expect(Number(r1.quantity)).toBe(30);
+      // -B row untouched; new row is -M with seq past the plain max (1 → 2).
+      expect(t.racks.find((r: any) => r.id === 'rb').quantity).toEqual(new Decimal(30));
+      const fresh = t.racks.filter((r: any) => !['r1', 'rb'].includes(r.id));
+      expect(fresh.map((r: any) => r.code)).toEqual(['ACCA00002-M']);
+    });
+
+    it('marketplace removal drains -M plus plain rows, skips -B', async () => {
+      const t = mockTxMp(
+        [
+          { id: 'r1', code: 'ACCA00001', warehouseId: 'wm', prefix: 'ACCA', seq: 1, capacity: 30, quantity: new Decimal(10) },
+          { id: 'r2', code: 'ACCA00002-M', warehouseId: 'wm', prefix: 'ACCA', seq: 2, capacity: 30, quantity: new Decimal(30) },
+          { id: 'rb', code: 'ACCA00001-B', warehouseId: 'wm', prefix: 'ACCA', seq: 1, capacity: 30, quantity: new Decimal(30) },
+        ],
+        {
+          'r1:p1': { id: 's1', rackId: 'r1', productId: 'p1', quantity: new Decimal(10) },
+          'r2:p1': { id: 's2', rackId: 'r2', productId: 'p1', quantity: new Decimal(30) },
+          'rb:p1': { id: 'sb', rackId: 'rb', productId: 'p1', quantity: new Decimal(30) },
+        },
+      );
+      const { taken } = await removeFromRacks(t, { warehouseId: 'wm', productId: 'p1', quantity: 25, isMarketplace: true });
+      expect(taken).toBe(25);
+      expect(Number(t.racks.find((r: any) => r.id === 'rb').quantity)).toBe(30);
+    });
+
+    it('import reconcile into a marketplace warehouse places -M', async () => {
+      const t = mockTxMp([]);
+      await reconcileImportPlacement(t, {
+        warehouse: { id: 'wm', scope: 'SYSTEM', type: 'GOOD', isMarketplace: true },
+        product: prod,
+        oldQuantity: 0,
+        newQuantity: 10,
+        capacity: 30,
+      });
+      expect(t.racks.map((r: any) => r.code)).toEqual(['ACCA00001-M']);
     });
   });
 });

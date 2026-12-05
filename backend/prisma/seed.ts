@@ -110,15 +110,16 @@ async function main() {
     });
   }
   const systemWarehouses = [
-    { code: 'CENTRAL-GOOD', name: 'Central Good Stock', type: 'GOOD' },
-    { code: 'CENTRAL-BAD', name: 'Central Bad Stock', type: 'BAD' },
-    { code: 'CENTRAL-MP', name: 'Central Marketplace Stock', type: 'GOOD' },
+    { code: 'CENTRAL-GOOD', name: 'Central Good Stock', type: 'GOOD', isMarketplace: false },
+    { code: 'CENTRAL-BAD', name: 'Central Bad Stock', type: 'BAD', isMarketplace: false },
+    // IGDERP-340: dedicated marketplace warehouse (SYSTEM, single active).
+    { code: 'CENTRAL-MP', name: 'Central Marketplace Stock', type: 'GOOD', isMarketplace: true },
   ];
   for (const w of systemWarehouses) {
     await prisma.warehouse.upsert({
       where: { code: w.code },
-      update: { name: w.name, city: 'Jember', type: w.type, scope: 'SYSTEM', outletId: null, isActive: true },
-      create: { code: w.code, name: w.name, city: 'Jember', type: w.type, scope: 'SYSTEM', outletId: null, isActive: true },
+      update: { name: w.name, city: 'Jember', type: w.type, scope: 'SYSTEM', outletId: null, isActive: true, isMarketplace: w.isMarketplace },
+      create: { code: w.code, name: w.name, city: 'Jember', type: w.type, scope: 'SYSTEM', outletId: null, isActive: true, isMarketplace: w.isMarketplace },
     });
   }
 

@@ -93,8 +93,13 @@ export default function WarehouseList() {
             <WarehouseIcon className="h-5 w-5" />
           </div>
           <div>
-            <div className="text-[15px] font-medium text-foreground">
+            <div className="text-[15px] font-medium text-foreground flex items-center gap-2">
               {wh.name}
+              {wh.isMarketplace === true && (
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300">
+                  Marketplace
+                </span>
+              )}
             </div>
             <div className="text-xs text-muted-foreground mt-1 font-mono">
               {wh.code || "-"}

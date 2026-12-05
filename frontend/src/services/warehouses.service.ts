@@ -16,6 +16,7 @@ export interface Warehouse {
   isActive: boolean;
   type: WarehouseType;
   scope: WarehouseScope;
+  isMarketplace?: boolean | null;
   outletId?: string | null;
   outlet?: {
     id: string;
@@ -31,6 +32,7 @@ export interface WarehouseInput {
   code?: string;
   type?: WarehouseType;
   scope?: WarehouseScope;
+  isMarketplace?: boolean;
   outletId?: string | null;
   city?: string;
   address?: string;
