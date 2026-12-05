@@ -112,9 +112,11 @@ export class ContractsController {
   @Roles(...WRITE_ROLES)
   @UseInterceptors(FileInterceptor('file'))
   @HttpCode(HttpStatus.CREATED)
-  async importCommit(@UploadedFile() file: any) {
+  async importCommit(@UploadedFile() file: any, @Body() body: any) {
     if (!file?.buffer) throw new BadRequestException('File Excel wajib diunggah');
-    return this.importSvc.commit(file.buffer);
+    // Chunked commit (dev2-346): multipart field `rowNumbers` (JSON array of
+    // dry-run rowNumbers) limits the commit to one batch. Absent = whole file.
+    return this.importSvc.commit(file.buffer, parseCommitRowNumbers(body?.rowNumbers));
   }
 
   @Post('intake')
@@ -153,5 +155,22 @@ export class ContractsController {
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(@Param('id') id: string) {
     await this.svc.remove(id);
+  }
+}
+
+/**
+ * Parse the multipart `rowNumbers` chunk filter (dev2-346). FormData fields
+ * arrive as strings, so accept a JSON array string or a real array.
+ * Returns undefined when absent/unparseable (= commit the whole file).
+ */
+function parseCommitRowNumbers(value: any): number[] | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  try {
+    const arr = typeof value === 'string' ? JSON.parse(value) : value;
+    if (!Array.isArray(arr)) return undefined;
+    const nums = arr.map((n) => Number(n)).filter((n) => Number.isFinite(n));
+    return nums.length > 0 ? nums : undefined;
+  } catch {
+    return undefined;
   }
 }

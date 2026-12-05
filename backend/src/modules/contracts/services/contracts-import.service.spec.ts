@@ -473,6 +473,27 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
     expect(res.skipped).toHaveLength(1);
     expect(res.skipped[0].errors.join(' ')).toMatch(/EMAIL wajib/);
   });
+
+  it('commits only the requested rowNumbers when chunked (dev2-346)', async () => {
+    const { imports, prisma }: any = await boot();
+    stubMasters(prisma);
+    prisma.contract.findUnique.mockResolvedValue(null); // number availability
+    prisma.contract.create.mockImplementation(async ({ data }: any) => ({
+      id: 'c-new',
+      contractNumber: 'CTR-202611-ABCDEF',
+      ...data,
+    }));
+    const buf = await payrollBuffer([CLEAN_ROW]);
+    // CLEAN_ROW lands on Excel row 2 (row 1 = headers).
+    const chunk = await imports.commit(buf, [2]);
+    expect(chunk.created).toHaveLength(1);
+    expect(chunk.created[0]).toMatchObject({ rowNumber: 2, nip: 'IGD.23-0008' });
+    // A batch that names no valid row writes nothing (no whole-file fallback).
+    const empty = await imports.commit(buf, [99]);
+    expect(empty.created).toHaveLength(0);
+    expect(empty.skipped).toHaveLength(0);
+    expect(prisma.contract.create).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('ContractsService create (IGDERP-299 D1)', () => {

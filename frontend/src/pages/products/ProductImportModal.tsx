@@ -7,6 +7,7 @@ import {
   ImportDropzone,
   ImportFooter,
   ImportNotice,
+  ImportProgress,
   saveBlob,
 } from '@/components/shared';
 import { toast } from 'sonner';
@@ -39,6 +40,8 @@ export default function ProductImportModal({
   const [preview, setPreview] = useState<ProductImportPreview | null>(null);
   const [result, setResult] = useState<ProductImportResult | null>(null);
   const [busyTemplate, setBusyTemplate] = useState(false);
+  // Chunked confirm progress (dev2-346): done/total rows sent so far.
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
 
   const reset = () => {
     setStep(1);
@@ -46,6 +49,7 @@ export default function ProductImportModal({
     setDuplicateMode('overwrite');
     setPreview(null);
     setResult(null);
+    setProgress(null);
   };
 
   const close = () => {
@@ -76,16 +80,49 @@ export default function ProductImportModal({
     },
   });
 
+  // Chunked confirm (dev2-346): the old single-POST confirm held one HTTP
+  // request open for the whole file (sequential row-by-row writes
+  // server-side) — long files looked frozen on a spinner and risked proxy
+  // timeouts. Rows now go in sequential 50-row batches with a real bar;
+  // per-chunk results are aggregated. Sequential (not parallel) so
+  // find-or-create masters (merek/warna) can't race each other.
+  const IMPORT_CHUNK_SIZE = 50;
   const confirmMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async (): Promise<ProductImportResult> => {
       const rows = (preview?.rows || [])
         .filter((r) => r.errors.length === 0)
         .filter((r) => (duplicateMode === 'skip' ? r.action !== 'update' : true));
-      return productsService.confirmProductImport({
-        fileName: file?.name || 'import.xlsx',
-        rows,
-        duplicateMode,
-      });
+      const total = rows.length;
+      setProgress({ done: 0, total });
+      let created = 0;
+      let updated = 0;
+      let failed = 0;
+      const errors: ProductImportResult['errors'] = [];
+      const productIds: string[] = [];
+      for (let i = 0; i < rows.length; i += IMPORT_CHUNK_SIZE) {
+        const chunk = rows.slice(i, i + IMPORT_CHUNK_SIZE);
+        try {
+          const r = await productsService.confirmProductImport({
+            fileName: file?.name || 'import.xlsx',
+            rows: chunk,
+            duplicateMode,
+          });
+          created += r.created;
+          updated += r.updated;
+          failed += r.failed;
+          errors.push(...r.errors);
+          productIds.push(...(r.productIds || []));
+        } catch (e: any) {
+          const msg =
+            e?.response?.data?.message || 'Batch gagal — lanjut ke batch berikut';
+          failed += chunk.length;
+          for (const c of chunk) {
+            errors.push({ row: (c.rowNumbers || []).join(','), error: String(msg) });
+          }
+        }
+        setProgress({ done: Math.min(i + IMPORT_CHUNK_SIZE, total), total });
+      }
+      return { created, updated, failed, errors, productIds };
     },
     onSuccess: (data) => {
       setResult(data);
@@ -135,8 +172,11 @@ export default function ProductImportModal({
         ) : step === 2 ? (
           <ImportFooter
             onCancel={() => {
+              // Guard: going back mid-confirm would orphan in-flight batches.
+              if (confirmMutation.isPending) return;
               setStep(1);
               setPreview(null);
+              setProgress(null);
             }}
             onPrimary={handleImport}
             primaryLabel={`Import ${importableCount} Produk`}
@@ -215,6 +255,14 @@ export default function ProductImportModal({
             <ImportNotice tone="bad">
               Import diblokir — perbaiki {errorCount} error dulu
             </ImportNotice>
+          )}
+
+          {confirmMutation.isPending && progress && (
+            <ImportProgress
+              done={progress.done}
+              total={progress.total}
+              label={`Mengimpor ${progress.done}/${progress.total} produk…`}
+            />
           )}
 
           {errorRows.length > 0 ? (

@@ -159,9 +159,11 @@ export const contractsService = {
     return response.data;
   },
 
-  async commitImport(file: File): Promise<ContractImportCommit> {
+  async commitImport(file: File, rowNumbers?: number[]): Promise<ContractImportCommit> {
     const form = new FormData();
     form.append("file", file);
+    // Chunked commit (dev2-346): limit this batch to the given dry-run rows.
+    if (rowNumbers && rowNumbers.length > 0) form.append("rowNumbers", JSON.stringify(rowNumbers));
     const response = await api.post("/contracts/import/commit", form, {
       headers: { "Content-Type": "multipart/form-data" },
     });
