@@ -162,8 +162,28 @@ describe('WarehousesService — racks (IGDERP-324 R3/R4)', () => {
         seq: 1,
         slotCapacity: 7,
         avalons: [
-          { id: 'a1', code: 'ACCA00001', quantity: new Decimal(30), capacity: 30, isMarkedFull: false },
-          { id: 'a2', code: 'ACCA00002', quantity: new Decimal(5), capacity: 30, isMarkedFull: true },
+          {
+            id: 'a1',
+            code: 'ACCA00001',
+            quantity: new Decimal(30),
+            capacity: 30,
+            isMarkedFull: false,
+            stocks: [
+              {
+                productId: 'p1',
+                quantity: new Decimal(20),
+                updatedAt: new Date('2026-12-01T10:00:00Z'),
+                product: { id: 'p1', name: 'SKU1' },
+              },
+              {
+                productId: 'p2',
+                quantity: new Decimal(10),
+                updatedAt: new Date('2026-12-01T11:00:00Z'),
+                product: { id: 'p2', name: 'SKU2' },
+              },
+            ],
+          },
+          { id: 'a2', code: 'ACCA00002', quantity: new Decimal(5), capacity: 30, isMarkedFull: true, stocks: [] },
         ],
       },
     ]);
@@ -179,10 +199,37 @@ describe('WarehousesService — racks (IGDERP-324 R3/R4)', () => {
         filled: 35,
         isFull: false,
         avalons: [
-          expect.objectContaining({ id: 'a1', isMarkedFull: false, isFull: true }),
-          expect.objectContaining({ id: 'a2', isMarkedFull: true, isFull: true }),
+          expect.objectContaining({
+            id: 'a1',
+            isMarkedFull: false,
+            isFull: true,
+            items: [
+              expect.objectContaining({ productId: 'p1', productName: 'SKU1', quantity: 20 }),
+              expect.objectContaining({ productId: 'p2', productName: 'SKU2', quantity: 10 }),
+            ],
+          }),
+          expect.objectContaining({ id: 'a2', isMarkedFull: true, isFull: true, items: [] }),
         ],
       }),
+    ]);
+  });
+
+  it('lists physical racks with empty items when avalons have no stocks field (legacy mock tolerance)', async () => {
+    prisma.physicalRack.findMany.mockResolvedValue([
+      {
+        id: 'pr-9',
+        code: 'RAK-G0009',
+        letter: 'G',
+        seq: 9,
+        slotCapacity: 7,
+        avalons: [
+          { id: 'a9', code: 'ACCA00009', quantity: new Decimal(0), capacity: 30, isMarkedFull: false },
+        ],
+      },
+    ]);
+    const rows = await service.listPhysicalRacks('wh-good');
+    expect(rows[0].avalons).toEqual([
+      expect.objectContaining({ id: 'a9', items: [] }),
     ]);
   });
 
