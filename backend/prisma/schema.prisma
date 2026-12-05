@@ -1185,6 +1185,8 @@ model Employee {
   employmentType String?   @map("employment_type") // 'full-time', 'part-time', 'contract'
   // IGDERP-298: last education (jenjang) from contract import; D9 pendidikan master normalizes later.
   education      String?   @map("education")
+  // Contract import STATUS KELUARGA (K-0..K-3 tanggungan); feeds TUNJ-KELUARGA later.
+  familyStatus   String?   @map("family_status")
   basicSalary    Decimal?  @map("basic_salary") @db.Decimal(15, 2)
   hourlyRate     Decimal?  @map("hourly_rate") @db.Decimal(15, 2)
   bankAccount    String?   @map("bank_account")

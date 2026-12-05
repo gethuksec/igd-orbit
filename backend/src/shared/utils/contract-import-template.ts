@@ -5,9 +5,10 @@
  * strips stars so old files still load):
  *   NAMA* | NIP* | EMAIL | NO HP | JABATAN* | GRADE* | DIVISI |
  *   JENIS KONTRAK* | TGL MULAI* | TGL SELESAI | AREA | GAJI POKOK* |
- *   PENDIDIKAN TERAKHIR*
+ *   PENDIDIKAN TERAKHIR* | STATUS KELUARGA
  * - EMAIL required for new-NIP rows, ignored for existing NIP.
  * - GRADE 1-6, blank only for L0-L5 heads (MM/MO/MS/MU/HS/SPV…).
+ * - STATUS KELUARGA optional (K-0..K-3); empty stays null.
  * - DIVISI optional override (auto-derived from JABATAN otherwise).
  * - TGL SELESAI empty for PKWTT; for other types an empty date imports as
  *   an incomplete draft (HR fills it before activation enforces caps).
@@ -36,7 +37,8 @@ export interface ContractImportColumnDef {
     | 'endDate'
     | 'area'
     | 'basicSalary'
-    | 'education';
+    | 'education'
+    | 'familyStatus';
   label: string;
   aliases: string[];
   required: boolean;
@@ -126,6 +128,12 @@ export const CONTRACT_IMPORT_COLUMNS: ContractImportColumnDef[] = [
     aliases: ['pendidikanterakhir', 'pendidikan_terakhir', 'pendidikan', 'education', 'jenjang', 'jenjangpendidikan', 'pendidikanformal'],
     required: true,
   },
+  {
+    key: 'familyStatus',
+    label: 'STATUS KELUARGA',
+    aliases: ['statuskeluarga', 'status_keluarga', 'familystatus', 'family_status', 'statuskeluargakaryawan', 'tanggungan', 'tanggungan_keluarga', 'statusptkp', 'ptkp'],
+    required: false,
+  },
 ];
 
 const norm = (v: any) =>
@@ -149,6 +157,7 @@ export interface RawContractImportRow {
   area?: string;
   basicSalaryRaw: any;
   education?: string;
+  familyStatus?: string;
 }
 
 /** Parse an uploaded payroll workbook buffer into raw rows (no DB, no writes). */
@@ -217,8 +226,9 @@ export async function parseContractImportBuffer(buffer: Buffer): Promise<RawCont
     const area = str(row, 'area');
     const basicSalaryRaw = rawCell(row, 'basicSalary');
     const education = str(row, 'education');
+    const familyStatus = str(row, 'familyStatus');
     const hasAny =
-      name || nip || email || phone || jabatan || grade || divisi || area || education ||
+      name || nip || email || phone || jabatan || grade || divisi || area || education || familyStatus ||
       (contractTypeRaw !== '' && contractTypeRaw !== null && contractTypeRaw !== undefined) ||
       (startDateRaw !== '' && startDateRaw !== null && startDateRaw !== undefined) ||
       (endDateRaw !== '' && endDateRaw !== null && endDateRaw !== undefined) ||
@@ -239,6 +249,7 @@ export async function parseContractImportBuffer(buffer: Buffer): Promise<RawCont
       area: area || undefined,
       basicSalaryRaw,
       education: education || undefined,
+      familyStatus: familyStatus || undefined,
     });
   });
   if (rows.length === 0) throw new Error('Tidak ada baris data di file');
@@ -297,6 +308,21 @@ export function resolveEducation(v: any): { code: string; isStandard: boolean } 
   return { code: raw.toUpperCase(), isStandard: false };
 }
 
+/**
+ * Normalize a STATUS KELUARGA cell to a K-0..K-3 code, or null.
+ * Accepts `K-0`, `k0`, `K 1` casings; empty and off-list both yield null
+ * (the service distinguishes: empty → null snapshot, non-empty → row error).
+ */
+export function normalizeFamilyStatus(v: any): string | null {
+  const s = String(v ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[\s_]+/g, '');
+  if (!s) return null;
+  const m = s.match(/^K-?([0-3])$/);
+  return m ? `K-${m[1]}` : null;
+}
+
 export interface ContractImportOutletRef {
   code: string;
   name: string;
@@ -323,6 +349,7 @@ export interface ContractImportPrefillRow {
   area?: string | null;
   basicSalary?: number | null;
   education?: string | null;
+  familyStatus?: string | null;
 }
 
 export interface ContractImportTemplateRefs {
@@ -366,6 +393,7 @@ export async function buildContractImportTemplate(
       r.area ?? '',
       r.basicSalary ?? '',
       r.education ?? '',
+      r.familyStatus ?? '',
     ]);
   }
   data.columns = CONTRACT_IMPORT_COLUMNS.map(() => ({ width: 20 }));
@@ -424,6 +452,16 @@ export async function buildContractImportTemplate(
         // block off-list values.
         showErrorMessage: false,
         formulae: [`'Daftar Pendidikan'!$A$2:$A$${EDUCATION_LEVELS.length + 1}`],
+      });
+    }
+    const famCol = colLetter('familyStatus');
+    if (famCol) {
+      data.dataValidations.add(`${famCol}2:${famCol}${lastRow}`, {
+        type: 'list',
+        allowBlank: true,
+        // Hint only — the service strictly validates K-0..K-3.
+        showErrorMessage: false,
+        formulae: ['"K-0,K-1,K-2,K-3"'],
       });
     }
   } catch {

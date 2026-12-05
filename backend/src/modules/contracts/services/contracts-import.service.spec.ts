@@ -46,6 +46,7 @@ const HEADERS = [
   'AREA',
   'GAJI POKOK*',
   'PENDIDIKAN TERAKHIR*',
+  'STATUS KELUARGA',
 ];
 
 async function payrollBuffer(dataRows: any[][]): Promise<Buffer> {
@@ -100,13 +101,14 @@ function stubMasters(prisma: any) {
   prisma.employee.findMany.mockResolvedValue([{ id: 'emp-1', employeeCode: 'IGD.23-0008' }]);
   prisma.user.findMany.mockResolvedValue([]);
   prisma.position.findMany.mockResolvedValue([
+    { id: 'pos-tc1', code: 'TC-1', rank: 6, departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true },
     { id: 'pos-tc2', code: 'TC-2', rank: 6, departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true },
     { id: 'pos-hs', code: 'HS', rank: 4, departmentId: 'dept-ops', divisionId: null, isActive: true },
     { id: 'pos-cs', code: 'CS', rank: 6, departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true },
     { id: 'pos-spv-sc', code: 'SPV-SC', rank: 4, departmentId: 'dept-sup', divisionId: null, isActive: true },
     { id: 'pos-as-srv', code: 'AS-SRV', rank: 4, departmentId: 'dept-ops', divisionId: null, isActive: true },
   ]);
-  prisma.grade.findMany.mockResolvedValue([{ id: 'g-2', code: 'G2' }]);
+  prisma.grade.findMany.mockResolvedValue([{ id: 'g-1', code: 'G1' }, { id: 'g-2', code: 'G2' }]);
   prisma.division.findMany.mockResolvedValue([
     { id: 'div-srv', code: 'DIV-OPS-SRV' },
     { id: 'div-se', code: 'DIV-OPS-SE' },
@@ -118,7 +120,9 @@ function stubMasters(prisma: any) {
     a.where.employeeCode === 'IGD.23-0008' || a.where.id === 'emp-1' ? { id: 'emp-1' } : null,
   );
   prisma.position.findUnique.mockImplementation(async (a: any) =>
-    a.where.code === 'TC-2' || a.where.id === 'pos-tc2'
+    a.where.code === 'TC-1' || a.where.id === 'pos-tc1'
+      ? { id: 'pos-tc1', departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true }
+      : a.where.code === 'TC-2' || a.where.id === 'pos-tc2'
       ? { id: 'pos-tc2', departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true }
       : a.where.code === 'HS' || a.where.id === 'pos-hs'
         ? { id: 'pos-hs', departmentId: 'dept-ops', divisionId: null, isActive: true }
@@ -131,7 +135,11 @@ function stubMasters(prisma: any) {
               : null,
   );
   prisma.grade.findUnique.mockImplementation(async (a: any) =>
-    a.where.code === 'G2' || a.where.id === 'g-2' ? { id: 'g-2' } : null,
+    a.where.code === 'G2' || a.where.id === 'g-2'
+      ? { id: 'g-2' }
+      : a.where.code === 'G1' || a.where.id === 'g-1'
+        ? { id: 'g-1' }
+        : null,
   );
   prisma.division.findUnique.mockImplementation(async (a: any) =>
     a.where.code === 'DIV-OPS-SRV' || a.where.id === 'div-srv'
@@ -161,6 +169,7 @@ const CLEAN_ROW = [
   'BR-001',
   1400000,
   'SMA',
+  'K-0',
 ];
 
 describe('ContractsImportService dryRun (IGDERP-298)', () => {
@@ -184,6 +193,7 @@ describe('ContractsImportService dryRun (IGDERP-298)', () => {
       departmentCode: 'DEPT-OPS',
       basicSalary: 1400000,
       education: 'SMA',
+      familyStatus: 'K-0',
       isNew: false,
     });
     expect(row.preview.branchCodes).toEqual(['BR-001']);
@@ -277,7 +287,7 @@ describe('ContractsImportService dryRun (IGDERP-298)', () => {
     expect(res.rows[0].preview.gradeCode).toBe('G2');
   });
 
-  it('heads resolve without grade (HS single row)', async () => {
+  it('heads auto-fill G1 without grade (HS single row)', async () => {
     const { imports, prisma }: any = await boot();
     stubMasters(prisma);
     const head = [...CLEAN_ROW];
@@ -286,10 +296,11 @@ describe('ContractsImportService dryRun (IGDERP-298)', () => {
     const res = await imports.dryRun(await payrollBuffer([head]));
     expect(res.rows[0].status).toBe('ok');
     expect(res.rows[0].preview.positionCode).toBe('HS');
-    expect(res.rows[0].preview.gradeCode).toBeNull();
+    expect(res.rows[0].preview.gradeCode).toBe('G1');
     expect(res.rows[0].preview.divisionCode).toBeUndefined();
     expect(res.rows[0].preview.departmentCode).toBe('DEPT-OPS');
     expect(res.rows[0].incomplete).not.toContain('grade');
+    expect(res.rows[0].notes.join(' ')).toContain('G1');
   });
 
   it('resolves hyphenated heads without grade (SPV-SC, AS-SRV — not legacy splits)', async () => {
@@ -304,10 +315,62 @@ describe('ContractsImportService dryRun (IGDERP-298)', () => {
     const res = await imports.dryRun(await payrollBuffer([spv, as]));
     expect(res.rows[0].status).toBe('ok');
     expect(res.rows[0].preview.positionCode).toBe('SPV-SC');
+    expect(res.rows[0].preview.gradeCode).toBe('G1');
     expect(res.rows[0].incomplete).not.toContain('jabatan');
+    expect(res.rows[0].incomplete).not.toContain('grade');
     expect(res.rows[1].status).toBe('ok');
     expect(res.rows[1].preview.positionCode).toBe('AS-SRV');
+    expect(res.rows[1].preview.gradeCode).toBe('G1');
     expect(res.rows[1].incomplete).not.toContain('jabatan');
+    expect(res.rows[1].incomplete).not.toContain('grade');
+  });
+
+  it('validates STATUS KELUARGA strictly when present, nulls empty', async () => {
+    const { imports, prisma }: any = await boot();
+    stubMasters(prisma);
+    const bad = [...CLEAN_ROW];
+    bad[13] = 'K-5';
+    const empty = [...CLEAN_ROW];
+    empty[13] = '';
+    const lower = [...CLEAN_ROW];
+    lower[13] = 'k2';
+    const res = await imports.dryRun(await payrollBuffer([bad, empty, lower]));
+    expect(res.rows[0].status).toBe('error');
+    expect(res.rows[0].errors.join(' ')).toContain('STATUS KELUARGA');
+    expect(res.rows[1].status).toBe('ok');
+    expect(res.rows[1].preview.familyStatus).toBeNull();
+    expect(res.rows[2].status).toBe('ok');
+    expect(res.rows[2].preview.familyStatus).toBe('K-2');
+  });
+
+  it('marks grade incomplete when the G1 master row is missing', async () => {
+    const { imports, prisma }: any = await boot();
+    stubMasters(prisma);
+    prisma.grade.findMany.mockResolvedValue([{ id: 'g-2', code: 'G2' }]);
+    const head = [...CLEAN_ROW];
+    head[4] = 'HEADSTORE';
+    head[5] = '';
+    const res = await imports.dryRun(await payrollBuffer([head]));
+    expect(res.rows[0].status).toBe('ok');
+    expect(res.rows[0].preview.gradeCode).toBeNull();
+    expect(res.rows[0].incomplete).toContain('grade');
+  });
+
+  it('rejects unknown jabatan as a row error (cannot be imported)', async () => {
+    const { imports, prisma }: any = await boot();
+    stubMasters(prisma);
+    const unknown = [...CLEAN_ROW];
+    unknown[4] = 'AS-SE';
+    unknown[5] = '';
+    const empty = [...CLEAN_ROW];
+    empty[4] = '';
+    empty[5] = '';
+    const res = await imports.dryRun(await payrollBuffer([unknown, empty]));
+    expect(res.rows[0].status).toBe('error');
+    expect(res.rows[0].errors.join(' ')).toContain('JABATAN');
+    expect(res.rows[0].errors.join(' ')).toContain('AS-SE');
+    expect(res.rows[1].status).toBe('error');
+    expect(res.rows[1].errors.join(' ')).toContain('JABATAN');
   });
 
   it('splits "/" names and tolerates unknown grade suffixes', async () => {
@@ -360,6 +423,11 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
     expect(data.status).toBe('draft');
     expect(data.type).toBe('pkwt');
     expect(data.contractBranches.create).toEqual([{ branchId: 'b-1', isPrimary: true }]);
+    // Family snapshot persisted on the existing employee as well.
+    expect(prisma.employee.update).toHaveBeenCalledWith({
+      where: { id: 'emp-1' },
+      data: { familyStatus: 'K-0' },
+    });
     // Caps deferred: a 40-month PKWT draft commits without complaint.
     expect(prisma.contract.count).not.toHaveBeenCalled();
   });
@@ -371,7 +439,7 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
     const tx = stubTx(prisma);
     const res = await imports.commit(
       await payrollBuffer([
-        ['AYU LESTARI', 'IGD.26-0001', 'ayu@igd.local', '0811', 'TEKNISI', 2, '', 'TRIAL', 45200, 45290, 'BR-001', 1200000, 'S1'],
+        ['AYU LESTARI', 'IGD.26-0001', 'ayu@igd.local', '0811', 'TEKNISI', 2, '', 'TRIAL', 45200, 45290, 'BR-001', 1200000, 'S1', 'K-2'],
       ]),
     );
     expect(res.created).toHaveLength(1);
@@ -386,7 +454,7 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
       mustChangePassword: true,
     });
     const empData = tx.employee.create.mock.calls[0][0].data;
-    expect(empData).toMatchObject({ employeeCode: 'IGD.26-0001', education: 'S1' });
+    expect(empData).toMatchObject({ employeeCode: 'IGD.26-0001', education: 'S1', familyStatus: 'K-2' });
     expect(Number(empData.basicSalary)).toBe(1200000);
     const cData = tx.contract.create.mock.calls[0][0].data;
     expect(cData.status).toBe('draft');
