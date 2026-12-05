@@ -405,6 +405,11 @@ export default function POSTransaksi() {
   // Idempotency key for the in-progress sale — stable across retries, rotated after save/queue
   const saleKeyRef = useRef(crypto.randomUUID());
   const draftLoadedRef = useRef(false);
+  // IGDERP-350: single-flight guard — one POST per click, button disabled
+  // while pending. Growing 4x→5x→6x duplicate POSTs came from re-clicks
+  // during the pending request (no guard, key never rotated on 400).
+  const [isSaving, setIsSaving] = useState(false);
+  const isSavingRef = useRef(false);
 
   const refreshPending = useCallback(async () => {
     try {
@@ -512,6 +517,23 @@ export default function POSTransaksi() {
   }, [form, rows]);
 
   // ── Build transaction payload ──
+  // IGDERP-349: robust term resolution. The master list has no guaranteed
+  // 'Tunai' row name (dev had only '30 Hari'/'60 Hari'), so an exact match
+  // misses and paymentTermId was silently omitted → every Cashier sale 400d.
+  // Resolve case-insensitively, fall back to a 0-day term for Tunai/Cash.
+  const resolveTermId = (): string | undefined => {
+    const want = (form.termin || '').trim().toLowerCase();
+    if (!want) return undefined;
+    const list = paymentTerms as any[];
+    const byName = list.find((pt) => String(pt.name || '').trim().toLowerCase() === want)?.id;
+    if (byName) return byName;
+    if (['tunai', 'cash', 'cod', 'tunai/cash'].includes(want)) {
+      const zeroDay = list.find((pt) => Number(pt.days) === 0)?.id;
+      if (zeroDay) return zeroDay;
+    }
+    return undefined;
+  };
+
   const buildPayload = (status: 'completed' | 'held') => {
     const items = rows
       .filter((r) => r.productId)
@@ -521,7 +543,7 @@ export default function POSTransaksi() {
         unitPrice: r.price || 0,
         discountAmount: r.discount || 0,
       }));
-    const termId = paymentTerms.find((pt: any) => pt.name === form.termin)?.id || undefined;
+    const termId = resolveTermId();
     const typeId = customerTypes.find((st: any) => st.name === form.tipeCustomer)?.id || undefined;
     const total = items.reduce((s, i) => s + i.quantity * i.unitPrice - i.discountAmount, 0);
     const payload: any = {
@@ -627,6 +649,18 @@ export default function POSTransaksi() {
     if (required('jumlah') && items.some((r) => (r.quantity || 0) < 1)) { toast.error('Jumlah wajib diisi (minimal 1)'); return; }
     if (required('harga') && items.some((r) => r.price === undefined || r.price === null)) { toast.error('Harga wajib diisi'); return; }
 
+    // IGDERP-349: fail fast when termin is required but unresolvable —
+    // never POST a payload the backend must 400 (was: silent undefined).
+    if (required('termin') && !resolveTermId()) {
+      toast.error('Termin tidak ditemukan di master — tambah Termin Tunai di Master Data dulu');
+      return;
+    }
+
+    // IGDERP-350: single-flight — ignore re-clicks/hotkey repeats while pending.
+    if (isSavingRef.current) return;
+    isSavingRef.current = true;
+    setIsSaving(true);
+
     const payload = buildPayload(status);
 
     // IGDERP-239: drafts are server-side (held) — queue completed sales only
@@ -677,13 +711,19 @@ export default function POSTransaksi() {
         return;
       }
       await queueOfflineSale(payload, true);
+    } finally {
+      // IGDERP-350: release the single-flight guard on every path.
+      isSavingRef.current = false;
+      setIsSaving(false);
     }
   };
 
   // ── Keyboard shortcuts ──
   // IGDERP-334: capability-gated (OFF = hotkey inert).
+  // IGDERP-350: hotkeys respect the single-flight guard too.
   useHotkeys('f2', (e) => {
     e.preventDefault();
+    if (isSavingRef.current) return;
     if (!hasPermission('action.pos.create')) return;
     if (enforced && !caps.shortcut_f2) return;
     saveTransaction('completed');
@@ -691,6 +731,7 @@ export default function POSTransaksi() {
 
   useHotkeys('f3', (e) => {
     e.preventDefault();
+    if (isSavingRef.current) return;
     if (!hasPermission('action.pos.create')) return;
     if (enforced && !caps.shortcut_f3 && !caps.draf) return;
     saveTransaction('held');
@@ -772,6 +813,36 @@ export default function POSTransaksi() {
       setForm((prev) => ({ ...prev, outletPenjual: branches[0].id }));
     }
   }, [branches, form.outletPenjual]);
+
+  // IGDERP-351: outlet OFF = locked to the cashier's home branch. The old
+  // code only disabled the select and left it empty ('Please select'), which
+  // also starved Gudang + product search. Resolve home from the auth
+  // assignment (branchIds/userBranches), else IGD Jember, else first branch.
+  useEffect(() => {
+    if (!enforced || !locked('outlet') || form.outletPenjual || branches.length === 0) return;
+    let homeId = '';
+    try {
+      const raw = localStorage.getItem('user');
+      const u = raw ? JSON.parse(raw) : null;
+      const ids: string[] = Array.isArray(u?.branchIds)
+        ? u.branchIds.filter(Boolean)
+        : Array.isArray(u?.userBranches)
+          ? u.userBranches.map((b: any) => b.branchId || b.branch?.id).filter(Boolean)
+          : [];
+      const inList = ids.find((id) => (branches as any[]).some((b) => b.id === id));
+      if (inList) homeId = inList;
+    } catch {
+      // corrupt user cache — fall through to name/first-branch fallback
+    }
+    if (!homeId) {
+      const jember = (branches as any[]).find((b) =>
+        String(b.name || '').toLowerCase().includes('jember'),
+      );
+      homeId = jember?.id || (branches as any[])[0]?.id || '';
+    }
+    if (homeId) setForm((prev) => (prev.outletPenjual ? prev : { ...prev, outletPenjual: homeId }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enforced, branches, form.outletPenjual]);
 
   // D5: auto-select warehouse when the outlet has exactly one (skip frozen ones)
   useEffect(() => {
@@ -930,10 +1001,10 @@ export default function POSTransaksi() {
               size="sm"
               className="text-xs border-primary text-primary hover:bg-primary-50 dark:hover:bg-primary-950"
               onClick={() => saveTransaction('held')}
-              disabled={locked('draf')}
+              disabled={locked('draf') || isSaving}
             >
               <FileText className="w-3.5 h-3.5 mr-1" />
-              Draf Penjualan
+              {isSaving ? 'Menyimpan…' : 'Draf Penjualan'}
             </Button>
             {/* IGDERP-334: dead control — always disabled until wired */}
             <Button size="sm" className="text-xs bg-primary text-primary-foreground hover:bg-primary-700" disabled>
@@ -978,7 +1049,11 @@ export default function POSTransaksi() {
                     disabled={locked('termin')}
                     className="flex-1 h-9 border border-gray-300 dark:border-gray-600 rounded-md px-2 text-sm focus:ring-2 focus:ring-primary focus:border-primary bg-white dark:bg-gray-900"
                   >
-                    <option value="Tunai">Tunai</option>
+                    {/* IGDERP-349: keep Tunai selectable even when the master
+                        list lacks it, without duplicating once it exists. */}
+                    {!(paymentTerms as any[]).some((pt) => String(pt.name || '').trim().toLowerCase() === 'tunai') && (
+                      <option value="Tunai">Tunai</option>
+                    )}
                     {paymentTerms.map((pt: any) => (
                       <option key={pt.id} value={pt.name}>{pt.name}</option>
                     ))}
@@ -1415,10 +1490,11 @@ export default function POSTransaksi() {
                 <Button
                   onClick={() => saveTransaction('completed')}
                   size="sm"
-                  className="w-full bg-primary text-primary-foreground hover:bg-primary-700"
+                  disabled={isSaving}
+                  className="w-full bg-primary text-primary-foreground hover:bg-primary-700 disabled:opacity-60"
                 >
                   <Save className="w-3.5 h-3.5 mr-1" />
-                  Simpan
+                  {isSaving ? 'Menyimpan…' : 'Simpan'}
                 </Button>
               )}
             </div>
