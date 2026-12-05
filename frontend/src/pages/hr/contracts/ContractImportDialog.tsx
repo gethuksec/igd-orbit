@@ -301,6 +301,9 @@ export default function ContractImportDialog({
                 diperiksa saat aktivasi per kontrak. NIP baru ikut membuat akun login (password sementara
                 tampil sekali setelah import — salin dan teruskan ke karyawan).
               </p>
+              <p className="text-xs text-amber-700 dark:text-amber-300 mt-2 font-medium">
+                Import berjalan di background dan tidak dapat dibatalkan — menutup dialog tidak menghentikannya.
+              </p>
               <div className="flex gap-2 mt-3">
                 <Button type="button" variant="outline" onClick={() => setConfirmBox(false)} disabled={commitMutation.isPending}>
                   Batal
