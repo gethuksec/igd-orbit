@@ -108,3 +108,32 @@ describe('AuthService refresh tokens — multi-device (IGDERP-241/D4)', () => {
     expect(await redis.get('refresh_token:user-1')).toBeNull();
   });
 });
+
+// IGDERP-347: Redis failures (down, NOAUTH, …) must surface as 401, never 500.
+class NoAuthRedis extends FakeRedis {
+  async keys(_pattern: string): Promise<string[]> {
+    const err: any = new Error('NOAUTH Authentication required.');
+    err.name = 'ReplyError';
+    throw err;
+  }
+}
+
+class MidScanFailingRedis extends FakeRedis {
+  async hexists(_key: string, _field: string): Promise<number> {
+    throw new Error('connect ECONNREFUSED');
+  }
+}
+
+describe('AuthService refresh tokens — Redis failure maps to 401 (IGDERP-347)', () => {
+  it('NOAUTH on lookup is an UnauthorizedException, not a 500', async () => {
+    const { service } = harness(new NoAuthRedis());
+    await expect(service.refreshToken('any-token')).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('mid-scan Redis failure is an UnauthorizedException, not a 500', async () => {
+    const redis = new MidScanFailingRedis();
+    await redis.hset('refresh_tokens:user-1', 'token-A', '1000');
+    const { service } = harness(redis);
+    await expect(service.refreshToken('token-A')).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+});
