@@ -38,7 +38,8 @@ export class PurchaseReturnsService {
 
   private async getCentralWarehouses() {
     const goodWarehouse = await this.prisma.warehouse.findFirst({
-      where: { type: 'GOOD', scope: 'SYSTEM', isActive: true },
+      // IGDERP-340: the flagged marketplace warehouse is not central-good.
+      where: { type: 'GOOD', scope: 'SYSTEM', isActive: true, isMarketplace: false },
       orderBy: { createdAt: 'asc' },
     });
     const badWarehouse = await this.prisma.warehouse.findFirst({

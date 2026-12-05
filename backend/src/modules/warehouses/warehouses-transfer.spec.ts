@@ -188,6 +188,19 @@ describe('WarehousesService — avalon transfer + capacity (IGDERP-344)', () => 
     );
   });
 
+  it('creates a fresh -M avalon on createNew inside a marketplace warehouse (IGDERP-340)', async () => {
+    prisma.warehouse.findUnique.mockResolvedValue({ ...centralGood, id: 'wh-m', isMarketplace: true });
+    prisma.racks['rA'] = srcAvalon({ id: 'rA', warehouseId: 'wh-m' });
+    prisma.stocks['rA:sku2'] = { id: 's1', rackId: 'rA', productId: 'sku2', quantity: new Decimal(10) };
+    prisma.rack.findMany.mockResolvedValue([{ code: 'ACCA00001' }]);
+    const out = await service.transferAvalonStock('wh-m', 'rA', { productId: 'sku2', quantity: 4, createNew: true });
+    expect(out.dest.code).toBe('ACCA00002-M');
+    expect(out.dest.filled).toBe(4);
+    expect(prisma.physicalRack.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ code: 'RAK-M0001' }) }),
+    );
+  });
+
   it('edits per-avalon capacity within 1..30 and never below fill', async () => {
     prisma.rack.findFirst.mockResolvedValue(srcAvalon());
     prisma.rack.update.mockImplementation(async ({ data }: any) => ({ ...srcAvalon(), ...data }));

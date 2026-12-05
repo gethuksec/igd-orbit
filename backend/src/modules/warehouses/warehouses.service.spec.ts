@@ -127,13 +127,17 @@ describe('WarehousesService warehouse identity invariants', () => {
   });
 
   it('rejects creating a second active system GOOD warehouse', async () => {
-    prisma.warehouse.findFirst.mockResolvedValue({
-      id: 'central-good-existing',
-      type: 'GOOD',
-      scope: 'SYSTEM',
-      outletId: null,
-      isActive: true,
-    });
+    prisma.warehouse.findFirst.mockImplementation(async ({ where }: any) =>
+      where?.isMarketplace === true
+        ? null
+        : {
+            id: 'central-good-existing',
+            type: 'GOOD',
+            scope: 'SYSTEM',
+            outletId: null,
+            isActive: true,
+          },
+    );
 
     await expect(
       service.create({
@@ -145,6 +149,59 @@ describe('WarehousesService warehouse identity invariants', () => {
     ).rejects.toThrow(ConflictException);
 
     expect(prisma.warehouse.create).not.toHaveBeenCalled();
+  });
+
+  it('allows creating a marketplace warehouse beside central-good (IGDERP-340)', async () => {
+    prisma.warehouse.findFirst.mockImplementation(async ({ where }: any) =>
+      where?.type && where?.scope
+        ? {
+            id: 'central-good-existing',
+            type: 'GOOD',
+            scope: 'SYSTEM',
+            outletId: null,
+            isActive: true,
+          }
+        : null,
+    );
+    prisma.warehouse.findUnique.mockResolvedValue(null);
+    prisma.warehouse.create.mockImplementation(async ({ data }: any) => ({ id: 'wh-mp', ...data }));
+
+    const created = await service.create({
+      name: 'Central Marketplace Stock',
+      code: 'CENTRAL-MP',
+      type: 'GOOD',
+      scope: 'SYSTEM',
+      outletId: null,
+      isMarketplace: true,
+    } as any);
+
+    expect((created as any).isMarketplace).toBe(true);
+    expect(prisma.warehouse.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ code: 'CENTRAL-MP', isMarketplace: true }) }),
+    );
+  });
+
+  it('allows flagging CENTRAL-MP as marketplace despite central-good (IGDERP-340)', async () => {
+    prisma.warehouse.findUnique.mockResolvedValue({
+      id: 'wh-mp',
+      name: 'Central Marketplace Stock',
+      code: 'CENTRAL-MP',
+      type: 'GOOD',
+      scope: 'SYSTEM',
+      outletId: null,
+      isActive: true,
+      isMarketplace: false,
+    });
+    prisma.warehouse.findFirst.mockImplementation(async ({ where }: any) =>
+      where?.isMarketplace === true ? null : { id: 'central-good-existing', isActive: true },
+    );
+    prisma.warehouse.update.mockImplementation(async ({ data }: any) => ({ id: 'wh-mp', ...data }));
+
+    await service.update('wh-mp', { isMarketplace: true } as any);
+
+    expect(prisma.warehouse.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ isMarketplace: true }) }),
+    );
   });
 
   it('rejects deactivating the active Central Good Stock warehouse', async () => {

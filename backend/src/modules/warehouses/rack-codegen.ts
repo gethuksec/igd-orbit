@@ -17,6 +17,35 @@ import { Decimal } from '@prisma/client/runtime/library';
 export const DEFAULT_RACK_CAPACITY = 30;
 export const RACK_CODE_SEQUENCE_MIN_WIDTH = 5;
 export const RACK_BAD_SUFFIX = '-B';
+export const RACK_MARKETPLACE_SUFFIX = '-M';
+
+/** Avalon side: good (plain codes), bad (-B), marketplace (-M). IGDERP-340. */
+export type RackSide = 'good' | 'bad' | 'marketplace';
+
+export function rackSideSuffix(side: RackSide): '' | '-B' | '-M' {
+  return side === 'bad' ? RACK_BAD_SUFFIX : side === 'marketplace' ? RACK_MARKETPLACE_SUFFIX : '';
+}
+
+/** Classify an avalon code by its suffix (-B → bad, -M → marketplace, else good). */
+export function rackSideOfCode(code: string | null | undefined): RackSide {
+  const c = String(code ?? '');
+  if (c.endsWith(RACK_BAD_SUFFIX)) return 'bad';
+  if (c.endsWith(RACK_MARKETPLACE_SUFFIX)) return 'marketplace';
+  return 'good';
+}
+
+/**
+ * Side matcher (IGDERP-340): bad matches -B only; good matches plain codes
+ * in non-marketplace warehouses; marketplace matches -M plus legacy plain
+ * codes (pre -M-suffix rows already placed in the marketplace warehouse are
+ * marketplace stock and must keep filling/draining, never strand).
+ */
+export function codeMatchesSide(code: string | null | undefined, side: RackSide, warehouseIsMarketplace: boolean): boolean {
+  const s = rackSideOfCode(code);
+  if (side === 'bad') return s === 'bad';
+  if (side === 'marketplace') return s !== 'bad';
+  return s === 'good' && !warehouseIsMarketplace;
+}
 
 /**
  * Physical rack (IGDERP-342): fixed avalon slots per physical Rak, and the
@@ -126,21 +155,24 @@ export function rackPrefix(prefix3: string | null | undefined, gradeDisplay: str
   return `${prefix3 ?? 'XXX'}${gradeLetter(gradeDisplay)}`;
 }
 
-export function rackCodeForSequence(prefix: string, sequence: number, isBad = false): string {
+export function rackCodeForSequence(prefix: string, sequence: number, isBad = false, side?: RackSide): string {
+  const s: RackSide = side ?? (isBad ? 'bad' : 'good');
   const seq = String(sequence).padStart(RACK_CODE_SEQUENCE_MIN_WIDTH, '0');
-  return isBad ? `${prefix}${seq}${RACK_BAD_SUFFIX}` : `${prefix}${seq}`;
+  return `${prefix}${seq}${rackSideSuffix(s)}`;
 }
 
-const SEQUENCE_RE = /(\d{5,})(-B)?$/;
+const SEQUENCE_RE = /(\d{5,})(-[BM])?$/;
 
 /** Highest numeric sequence among existing codes with this prefix (0 = none). */
-export function maxSequenceForPrefix(codes: string[], prefix?: string, isBad?: boolean): number {
+export function maxSequenceForPrefix(codes: string[], prefix?: string, isBad?: boolean, side?: RackSide): number {
+  const s: RackSide = side ?? (isBad === true ? 'bad' : isBad === false ? 'good' : 'good');
+  // Marketplace counts -M plus legacy plain codes (same unique counter space).
+  const warehouseIsMarketplace = s === 'marketplace';
   let max = 0;
   for (const code of codes) {
     if (prefix && !code.startsWith(prefix)) continue;
-    if (isBad !== undefined) {
-      const bad = code.endsWith(RACK_BAD_SUFFIX);
-      if (bad !== isBad) continue;
+    if (isBad !== undefined || side !== undefined) {
+      if (!codeMatchesSide(code, s, warehouseIsMarketplace)) continue;
     }
     const m = SEQUENCE_RE.exec(code);
     if (m) {
@@ -275,6 +307,9 @@ export interface PlaceIntoRacksOptions {
   capacity: number;
   /** Bad-stock path (IGDERP-326): -B suffixed codes, independent counters. */
   isBad?: boolean;
+  /** Marketplace path (IGDERP-340): -M suffixed codes; derived from
+   * `warehouse.isMarketplace` when not passed explicitly. */
+  isMarketplace?: boolean;
   cache?: Map<string, ResolvedRackProduct>;
 }
 
@@ -302,8 +337,12 @@ export async function placeIntoRacks(tx: RackTx, opts: PlaceIntoRacksOptions): P
   const prefix = rackPrefix(resolved.prefix3 ?? 'XXX', resolved.gradeDisplay);
   const capacity = Number(opts.capacity) > 0 ? Math.floor(Number(opts.capacity)) : DEFAULT_RACK_CAPACITY;
   const isBad = opts.isBad === true;
-  const letter = isBad ? 'B' : physicalRackLetter(opts.warehouse);
-  const matchesSide = (code: string) => code.endsWith(RACK_BAD_SUFFIX) === isBad;
+  // IGDERP-340: marketplace side wins over good when the warehouse is flagged
+  // (explicit flag or the passed warehouse descriptor). Bad keeps precedence.
+  const warehouseIsMarketplace = opts.isMarketplace === true || opts.warehouse?.isMarketplace === true;
+  const side: RackSide = isBad ? 'bad' : warehouseIsMarketplace ? 'marketplace' : 'good';
+  const letter = side === 'bad' ? 'B' : side === 'marketplace' ? 'M' : physicalRackLetter(opts.warehouse);
+  const matchesSide = (code: string) => codeMatchesSide(code, side, warehouseIsMarketplace);
 
   // Existing racks for this prefix on the right side, lowest code first.
   const existing = (
@@ -418,8 +457,9 @@ export async function placeIntoRacks(tx: RackTx, opts: PlaceIntoRacksOptions): P
       ).map((r: any) => r.code),
       prefix,
       isBad,
+      side,
     );
-    const code = rackCodeForSequence(prefix, seq + 1, isBad);
+    const code = rackCodeForSequence(prefix, seq + 1, isBad, side);
     let rack: any;
     try {
       const physicalRackId = await ensurePhysicalRackSlot(tx, opts.warehouseId, letter);
@@ -468,6 +508,8 @@ export interface RemoveFromRacksOptions {
   quantity: number;
   /** Bad-stock side (IGDERP-326): only -B racks are touched. */
   isBad?: boolean;
+  /** Marketplace side (IGDERP-340): -M plus legacy plain racks are touched. */
+  isMarketplace?: boolean;
 }
 
 /**
@@ -484,12 +526,15 @@ export async function removeFromRacks(
   let need = Number(opts.quantity);
   if (!Number.isFinite(need) || need <= 0) return { taken: 0 };
   const isBad = opts.isBad === true;
+  // IGDERP-340: marketplace drains -M plus legacy plain rows (never -B).
+  const warehouseIsMarketplace = opts.isMarketplace === true;
+  const side: RackSide = isBad ? 'bad' : warehouseIsMarketplace ? 'marketplace' : 'good';
   const racks = (
     await tx.rack.findMany({
       where: { warehouseId: opts.warehouseId },
       orderBy: { code: 'asc' },
     })
-  ).filter((r: any) => String(r.code ?? '').endsWith(RACK_BAD_SUFFIX) === isBad && Number(r.quantity ?? 0) > 0);
+  ).filter((r: any) => codeMatchesSide(String(r.code ?? ''), side, warehouseIsMarketplace) && Number(r.quantity ?? 0) > 0);
   let taken = 0;
   for (const r of racks) {
     if (need <= 0) break;
@@ -568,6 +613,7 @@ export async function reconcileImportPlacement(
     return { delta: 0, action: 'skipped', quantity: 0 };
   }
   const isBad = warehouse.type === 'BAD';
+  const isMarketplace = (warehouse as any).isMarketplace === true;
   if (delta > 0) {
     await placeIntoRacks(tx, {
       warehouseId: warehouse.id,
@@ -576,6 +622,7 @@ export async function reconcileImportPlacement(
       quantity: delta,
       capacity: opts.capacity,
       isBad,
+      isMarketplace,
       cache: opts.cache,
     });
     return { delta, action: 'placed', quantity: delta };
@@ -585,6 +632,7 @@ export async function reconcileImportPlacement(
     productId: opts.product.productId,
     quantity: -delta,
     isBad,
+    isMarketplace,
   });
   return { delta, action: 'removed', quantity: -delta };
 }

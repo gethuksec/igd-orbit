@@ -9,10 +9,12 @@ import { CreateWarehouseDto, UpdateWarehouseDto, ListWarehousesDto } from './dto
 import { normalizeWarehouseIdentity } from './warehouse-rules';
 import {
   PHYSICAL_RACK_SLOTS,
+  codeMatchesSide,
   ensurePhysicalRackSlot,
   physicalRackCodeForSequence,
   rackCodeForSequence,
   rackDefaultCapacity,
+  type RackSide,
 } from './rack-codegen';
 import { Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
@@ -220,18 +222,23 @@ export class WarehousesService {
     }
 
     if (identity.scope === 'SYSTEM') {
-      const existingSystem = await this.prisma.warehouse.findFirst({
-        where: { type: identity.type, scope: 'SYSTEM', isActive: true },
-      });
-      if (existingSystem) {
-        throw new ConflictException(
-          identity.type === 'BAD'
-            ? 'The active Central Bad Stock warehouse already exists'
-            : 'The active Central Good Stock warehouse already exists',
-        );
-      }
+      // IGDERP-340: a marketplace warehouse lives beside central-good (it is
+      // not "another central-good"), so it skips the central conflict and is
+      // guarded only by the single-active marketplace rule. Non-marketplace
+      // creates ignore flagged marketplace rows.
       if (isMarketplace) {
         await this.assertNoActiveMarketplace(null);
+      } else {
+        const existingSystem = await this.prisma.warehouse.findFirst({
+          where: { type: identity.type, scope: 'SYSTEM', isActive: true, isMarketplace: false },
+        });
+        if (existingSystem) {
+          throw new ConflictException(
+            identity.type === 'BAD'
+              ? 'The active Central Bad Stock warehouse already exists'
+              : 'The active Central Good Stock warehouse already exists',
+          );
+        }
       }
     }
 
@@ -354,23 +361,29 @@ export class WarehousesService {
       identity.scope === 'SYSTEM' &&
       warehouse.isActive
     ) {
-      const existingSystem = await this.prisma.warehouse.findFirst({
-        where: {
-          type: identity.type,
-          scope: 'SYSTEM',
-          isActive: true,
-          id: { not: id },
-        },
-      });
-      if (existingSystem) {
-        throw new ConflictException(
-          identity.type === 'BAD'
-            ? 'The active Central Bad Stock warehouse already exists'
-            : 'The active Central Good Stock warehouse already exists',
-        );
-      }
-      if (isMarketplace && (dto.isActive !== false || warehouse.isActive)) {
-        await this.assertNoActiveMarketplace(id);
+      // IGDERP-340: same exemption as create — flagging a row as marketplace
+      // must not trip on central-good, and central rows ignore marketplace rows.
+      if (isMarketplace) {
+        if (dto.isActive !== false || warehouse.isActive) {
+          await this.assertNoActiveMarketplace(id);
+        }
+      } else {
+        const existingSystem = await this.prisma.warehouse.findFirst({
+          where: {
+            type: identity.type,
+            scope: 'SYSTEM',
+            isActive: true,
+            isMarketplace: false,
+            id: { not: id },
+          },
+        });
+        if (existingSystem) {
+          throw new ConflictException(
+            identity.type === 'BAD'
+              ? 'The active Central Bad Stock warehouse already exists'
+              : 'The active Central Good Stock warehouse already exists',
+          );
+        }
       }
     }
 
@@ -811,8 +824,12 @@ export class WarehousesService {
       let dest: any;
       if (dto.createNew === true || !dto.destRackId) {
         // Fresh avalon under the same prefix/side (same kategori+grade by construction).
-        const isBad = String(source.code ?? '').endsWith('-B');
-        const letter = isBad ? 'B' : this.physicalLetter(warehouse);
+        // IGDERP-340: side follows the destination warehouse — a marketplace
+        // warehouse mints -M codes (counter shared with legacy plain rows).
+        const srcIsBad = String(source.code ?? '').endsWith('-B');
+        const destIsMarketplace = !srcIsBad && (warehouse as any).isMarketplace === true;
+        const side: RackSide = srcIsBad ? 'bad' : destIsMarketplace ? 'marketplace' : 'good';
+        const letter = srcIsBad ? 'B' : this.physicalLetter(warehouse);
         const seqRows = await tx.rack.findMany({
           where: { warehouseId, prefix: source.prefix },
           select: { code: true },
@@ -821,13 +838,14 @@ export class WarehousesService {
         });
         let seq = 0;
         for (const r of seqRows as any[]) {
-          const m = /(\d{5,})(-B)?$/.exec(String(r.code ?? ''));
-          if (m && (m[2] ? true : false) === isBad) seq = Math.max(seq, parseInt(m[1], 10));
+          const code = String(r.code ?? '');
+          const m = /(\d{5,})(-[BM])?$/.exec(code);
+          if (m && codeMatchesSide(code, side, destIsMarketplace)) seq = Math.max(seq, parseInt(m[1], 10));
         }
         const physicalRackId = await ensurePhysicalRackSlot(tx, warehouseId, letter);
         dest = await tx.rack.create({
           data: {
-            code: rackCodeForSequence(source.prefix, seq + 1, isBad),
+            code: rackCodeForSequence(source.prefix, seq + 1, srcIsBad, side),
             warehouseId,
             categoryId: source.categoryId ?? null,
             productGradeId: source.productGradeId ?? null,

@@ -280,6 +280,8 @@ export class MutasiService {
           productId,
           quantity: qty,
           isBad: fromWarehouse.type === 'BAD',
+          // IGDERP-340: marketplace drains -M plus legacy plain rows.
+          isMarketplace: (fromWarehouse as any).isMarketplace === true,
         });
       } catch (rackErr) {
         console.warn('[rack] issue skipped (mutasi continues):', (rackErr as Error)?.message);
@@ -923,6 +925,7 @@ export class MutasiService {
         name: true,
         type: true,
         scope: true,
+        isMarketplace: true,
         outletId: true,
         outlet: { select: { id: true, name: true, code: true } },
       },

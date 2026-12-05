@@ -132,10 +132,10 @@ describe('GoodsReceiptsService.approve — central-good landing (IGDERP-159)', (
   it('lands accepted quantity in central-good with branchId null', async () => {
     await service.approve('gr-1', dto, 'user-1', ['HS']);
 
-    // Warehouse resolution targets the system GOOD warehouse, not an outlet warehouse
+    // Warehouse resolution targets the system GOOD warehouse (never marketplace), not an outlet warehouse
     expect(prisma.warehouse.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { type: 'GOOD', scope: 'SYSTEM', isActive: true },
+        where: { type: 'GOOD', scope: 'SYSTEM', isActive: true, isMarketplace: false },
       }),
     );
     expect(prisma.warehouse.findFirst).not.toHaveBeenCalledWith(

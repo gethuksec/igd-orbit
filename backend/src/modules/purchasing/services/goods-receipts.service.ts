@@ -443,6 +443,8 @@ export class GoodsReceiptsService {
         type: 'GOOD',
         scope: 'SYSTEM',
         isActive: true,
+        // IGDERP-340: the flagged marketplace warehouse is not central-good.
+        isMarketplace: false,
       },
       orderBy: { createdAt: 'asc' },
     });
