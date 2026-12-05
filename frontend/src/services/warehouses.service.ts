@@ -258,4 +258,9 @@ export const warehousesService = {
     const response = await api.post(`/warehouses/${warehouseId}/physical-racks`);
     return response.data.data || response.data;
   },
+
+  async deleteAvalon(warehouseId: string, rackId: string): Promise<{ id: string; code: string }> {
+    const response = await api.delete(`/warehouses/${warehouseId}/racks/${rackId}`);
+    return response.data.data || response.data;
+  },
 };

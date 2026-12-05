@@ -164,6 +164,18 @@ export class WarehousesController {
   }
 
   /**
+   * Delete an empty avalon (IGDERP-345 follow-up)
+   * DELETE /api/v1/warehouses/:id/racks/:rackId
+   */
+  @Delete(':id/racks/:rackId')
+  @UseGuards(RolesGuard)
+  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @HttpCode(HttpStatus.OK)
+  async deleteAvalon(@Param('id') id: string, @Param('rackId') rackId: string) {
+    return this.warehousesService.deleteAvalon(id, rackId);
+  }
+
+  /**
    * List physical racks of a central warehouse (IGDERP-342)
    * GET /api/v1/warehouses/:id/physical-racks?search=
    */

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRightLeft, ChevronRight, Flag, FlagOff, Loader2, Search, Settings2, X } from "lucide-react";
+import { ArrowRightLeft, ChevronRight, Flag, FlagOff, Loader2, Search, Settings2, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   warehousesService,
@@ -48,9 +48,9 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
   const [transferProduct, setTransferProduct] = useState("");
   const [transferQty, setTransferQty] = useState("1");
   const [transferDest, setTransferDest] = useState("");
-  const [transferCreateNew, setTransferCreateNew] = useState(false);
   const [capacityRack, setCapacityRack] = useState<RackRow | null>(null);
   const [capacityValue, setCapacityValue] = useState("");
+  const [armedDeleteId, setArmedDeleteId] = useState<string | null>(null);
 
   const racksQuery = useQuery({
     queryKey: ["racks", warehouse.id],
@@ -129,6 +129,19 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
     },
   });
 
+  const deleteAvalon = useMutation({
+    mutationFn: (rackId: string) => warehousesService.deleteAvalon(warehouse.id, rackId),
+    onSuccess: (row) => {
+      invalidateRacks();
+      setArmedDeleteId(null);
+      toast.success(`Avalon ${row.code} dihapus`);
+    },
+    onError: (error: any) => {
+      setArmedDeleteId(null);
+      toast.error(error.response?.data?.message || "Gagal menghapus avalon");
+    },
+  });
+
   const racks = useMemo(() => {
     const q = search.trim().toLowerCase();
     const all = racksQuery.data || [];
@@ -173,7 +186,6 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
     setTransferProduct("");
     setTransferQty("1");
     setTransferDest("");
-    setTransferCreateNew(false);
   };
 
   const submitTransfer = () => {
@@ -186,14 +198,14 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
       toast.error("Qty harus bilangan ≥ 1");
       return;
     }
-    if (!transferCreateNew && !transferDest) {
-      toast.error("Pilih avalon tujuan atau buat baru");
+    if (!transferDest) {
+      toast.error("Pilih avalon tujuan");
       return;
     }
     transfer.mutate({
       productId: transferProduct,
       quantity: qty,
-      ...(transferCreateNew ? { createNew: true } : { destRackId: transferDest }),
+      ...(transferDest === "__new__" ? { createNew: true } : { destRackId: transferDest }),
     });
   };
 
@@ -368,6 +380,27 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
                           <Settings2 className="w-4 h-4" />
                         </button>
                       )}
+                      {canEditCapacity && r.filled === 0 && (
+                        <button
+                          title={armedDeleteId === r.id ? "Klik lagi untuk hapus avalon kosong ini" : "Hapus avalon kosong"}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (armedDeleteId === r.id) {
+                              deleteAvalon.mutate(r.id);
+                            } else {
+                              setArmedDeleteId(r.id);
+                              setTimeout(() => setArmedDeleteId((cur) => (cur === r.id ? null : cur)), 3000);
+                            }
+                          }}
+                          className={`p-1.5 rounded-lg ${
+                            armedDeleteId === r.id
+                              ? "text-red-600 bg-red-50 dark:bg-red-950"
+                              : "text-gray-300 hover:text-red-600 hover:bg-red-50 dark:text-gray-600 dark:hover:bg-gray-800"
+                          }`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                       <ChevronRight className="w-4 h-4 inline text-gray-300 dark:text-gray-600" />
                     </td>
                   </tr>
@@ -427,10 +460,9 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
                 Avalon tujuan (kategori+grade sama)
               </label>
               <select
-                value={transferCreateNew ? "" : transferDest}
-                disabled={transferCreateNew}
+                value={transferDest}
                 onChange={(e) => setTransferDest(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm disabled:opacity-50"
+                className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
               >
                 <option value="">— Pilih avalon —</option>
                 {destOptions.map((d) => (
@@ -438,16 +470,8 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
                     {d.code} ({d.filled}/{d.capacity})
                   </option>
                 ))}
+                <option value="__new__">＋ Buat avalon baru</option>
               </select>
-              <label className="flex items-center gap-2 mt-2 text-sm text-gray-600 dark:text-gray-400">
-                <input
-                  type="checkbox"
-                  checked={transferCreateNew}
-                  onChange={(e) => setTransferCreateNew(e.target.checked)}
-                  className="rounded"
-                />
-                Buat avalon baru
-              </label>
             </div>
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setTransferRack(null)}>

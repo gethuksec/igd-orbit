@@ -1,15 +1,18 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Loader2, Plus, Search, Warehouse as WarehouseIcon } from "lucide-react";
+import { ChevronRight, Loader2, Plus, Search, Trash2, Warehouse as WarehouseIcon } from "lucide-react";
 import { toast } from "sonner";
 import {
   warehousesService,
   type PhysicalAvalonDetail,
   type PhysicalRackDetail,
+  type PhysicalRackRow,
   type Warehouse,
 } from "../../services/warehouses.service";
+import { usePermissions } from "../../hooks/usePermissions";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   Tooltip,
   TooltipContent,
@@ -18,59 +21,108 @@ import {
 } from "@/components/ui/tooltip";
 
 /**
- * Rak list (IGDERP-345): dedicated menu under Master Data > Product.
- * Physical racks (RAK-G0001…) → click reveals avalon list → hover an avalon
- * shows a tooltip with its full contents (product name + qty, scrollable).
+ * Rak list (IGDERP-345 + follow-up): dedicated menu under Master Data > Product.
+ * Click a Rak → modal with its avalon list → hover a product for its tooltip.
+ * Empty avalons can be deleted (two-tap confirm).
  */
 
-function AvalonTooltip({ avalon }: { avalon: PhysicalAvalonDetail }) {
+function formatLastFilled(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString("id-ID", {
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function ProductLine({ item }: { item: PhysicalAvalonDetail["items"][number] }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <div className="flex items-center gap-3 px-4 py-2 cursor-default hover:bg-gray-50 dark:hover:bg-gray-900">
-          <span className="font-mono text-sm font-semibold min-w-[110px]">{avalon.code}</span>
-          <span className="text-sm text-gray-500 dark:text-gray-400">
-            {avalon.category || "-"} · {avalon.grade || "-"}
-          </span>
-          <span className="text-sm ml-auto">
-            {avalon.filled} / {avalon.capacity}
-          </span>
-          {avalon.isMarkedFull && (
-            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-200">
-              PENUH
-            </span>
-          )}
+        <div className="flex items-center justify-between gap-4 px-3 py-1.5 cursor-default hover:bg-gray-50 dark:hover:bg-gray-800 rounded">
+          <span className="truncate text-sm">{item.productName}</span>
+          <span className="font-mono text-sm font-semibold shrink-0">{item.quantity}</span>
         </div>
       </TooltipTrigger>
-      <TooltipContent side="right" className="max-w-[320px] p-0">
-        <div className="px-3 py-2 border-b border-gray-100 dark:border-gray-800 text-xs font-semibold">
-          {avalon.code} — isi ({avalon.filled}/{avalon.capacity} pcs)
-        </div>
-        {avalon.items.length === 0 ? (
-          <p className="px-3 py-2 text-xs text-gray-500">Kosong.</p>
-        ) : (
-          <ul className="max-h-[240px] overflow-auto py-1">
-            {avalon.items.map((it) => (
-              <li
-                key={it.productId}
-                className="flex items-center justify-between gap-4 px-3 py-1 text-xs"
-              >
-                <span className="truncate">{it.productName}</span>
-                <span className="font-mono font-semibold shrink-0">{it.quantity}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+      <TooltipContent side="right" className="text-xs">
+        Terakhir diisi: {formatLastFilled(item.lastFilled)}
       </TooltipContent>
     </Tooltip>
   );
 }
 
+function AvalonBlock({
+  avalon,
+  onDelete,
+  canDelete,
+}: {
+  avalon: PhysicalAvalonDetail;
+  onDelete: (rackId: string, code: string) => void;
+  canDelete: boolean;
+}) {
+  const [armed, setArmed] = useState(false);
+  return (
+    <div className="border-b border-gray-100 dark:border-gray-800 last:border-b-0">
+      <div className="flex items-center gap-3 px-4 py-2">
+        <span className="font-mono text-sm font-semibold min-w-[110px]">{avalon.code}</span>
+        <span className="text-sm text-gray-500 dark:text-gray-400">
+          {avalon.category || "-"} · {avalon.grade || "-"}
+        </span>
+        <span className="text-sm ml-auto">
+          {avalon.filled} / {avalon.capacity}
+        </span>
+        {avalon.isMarkedFull && (
+          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-200">
+            PENUH
+          </span>
+        )}
+        {canDelete && avalon.filled === 0 && (
+          <button
+            title={armed ? "Klik lagi untuk hapus avalon kosong ini" : "Hapus avalon kosong"}
+            onClick={() => {
+              if (armed) {
+                setArmed(false);
+                onDelete(avalon.id, avalon.code);
+              } else {
+                setArmed(true);
+                setTimeout(() => setArmed(false), 3000);
+              }
+            }}
+            className={`p-1.5 rounded-lg ${
+              armed
+                ? "text-red-600 bg-red-50 dark:bg-red-950"
+                : "text-gray-300 hover:text-red-600 hover:bg-red-50 dark:text-gray-600 dark:hover:bg-gray-800"
+            }`}
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+      {avalon.items.length === 0 ? (
+        <p className="px-4 pb-2 text-xs text-gray-400">Kosong — bisa dihapus.</p>
+      ) : (
+        <div className="px-4 pb-2">
+          {avalon.items.map((it) => (
+            <ProductLine key={it.productId} item={it} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function RakListPage() {
   const queryClient = useQueryClient();
+  const { hasPermission } = usePermissions();
+  const canEditCapacity = hasPermission("inventory.rack.capacity.edit");
+
   const [warehouseId, setWarehouseId] = useState<string>("");
   const [search, setSearch] = useState("");
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [modalRack, setModalRack] = useState<PhysicalRackRow | null>(null);
 
   const warehousesQuery = useQuery({
     queryKey: ["warehouses", "active-central"],
@@ -90,20 +142,38 @@ export default function RakListPage() {
   });
 
   const detailQuery = useQuery({
-    queryKey: ["physical-rack", activeWarehouseId, expandedId],
-    queryFn: () => warehousesService.getPhysicalRack(activeWarehouseId, expandedId!),
-    enabled: !!activeWarehouseId && !!expandedId,
+    queryKey: ["physical-rack", activeWarehouseId, modalRack?.id],
+    queryFn: () => warehousesService.getPhysicalRack(activeWarehouseId, modalRack!.id),
+    enabled: !!activeWarehouseId && !!modalRack,
   });
   const detail: PhysicalRackDetail | undefined = detailQuery.data;
+
+  const invalidateAll = () => {
+    queryClient.invalidateQueries({ queryKey: ["physical-racks", activeWarehouseId] });
+    queryClient.invalidateQueries({ queryKey: ["physical-rack", activeWarehouseId] });
+    queryClient.invalidateQueries({ queryKey: ["racks", activeWarehouseId] });
+    queryClient.invalidateQueries({ queryKey: ["rack", activeWarehouseId] });
+  };
 
   const createRack = useMutation({
     mutationFn: () => warehousesService.createPhysicalRack(activeWarehouseId),
     onSuccess: (row) => {
-      queryClient.invalidateQueries({ queryKey: ["physical-racks", activeWarehouseId] });
+      invalidateAll();
       toast.success(`Rak ${row.code} dibuat`);
     },
     onError: (error: any) => {
       toast.error(error.response?.data?.message || "Gagal membuat rak");
+    },
+  });
+
+  const deleteAvalon = useMutation({
+    mutationFn: (rackId: string) => warehousesService.deleteAvalon(activeWarehouseId, rackId),
+    onSuccess: (row) => {
+      invalidateAll();
+      toast.success(`Avalon ${row.code} dihapus`);
+    },
+    onError: (error: any) => {
+      toast.error(error.response?.data?.message || "Gagal menghapus avalon");
     },
   });
 
@@ -119,7 +189,7 @@ export default function RakListPage() {
               value={activeWarehouseId}
               onChange={(e) => {
                 setWarehouseId(e.target.value);
-                setExpandedId(null);
+                setModalRack(null);
               }}
               className="px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
             >
@@ -170,58 +240,73 @@ export default function RakListPage() {
             </div>
           ) : (
             <div>
-              {racks.map((r) => {
-                const expanded = expandedId === r.id;
-                return (
-                  <div key={r.id} className="border-t border-gray-100 dark:border-gray-800 first:border-t-0">
-                    <button
-                      onClick={() => setExpandedId(expanded ? null : r.id)}
-                      className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-gray-900"
-                    >
-                      {expanded ? (
-                        <ChevronDown className="w-4 h-4 text-gray-400 shrink-0" />
-                      ) : (
-                        <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />
-                      )}
-                      <span className="font-mono text-sm font-semibold">{r.code}</span>
-                      <span className="text-sm text-gray-500 dark:text-gray-400">
-                        {r.slotUsed}/{r.slotCapacity} avalon
-                      </span>
-                      <span className="text-sm text-gray-500 dark:text-gray-400 ml-auto">
-                        {r.filled} pcs
-                      </span>
-                      {r.isFull && (
-                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-200">
-                          PENUH
-                        </span>
-                      )}
-                    </button>
-                    {expanded && (
-                      <div className="border-t border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-950/50">
-                        {detailQuery.isLoading || detail?.id !== r.id ? (
-                          <div className="flex items-center justify-center py-8">
-                            <Loader2 className="w-5 h-5 animate-spin text-primary-600 dark:text-primary-400" />
-                          </div>
-                        ) : !detail || detail.avalons.length === 0 ? (
-                          <p className="px-4 py-4 text-sm text-gray-500 dark:text-gray-400">
-                            Rak kosong — avalon baru akan mengisi slot ini otomatis.
-                          </p>
-                        ) : (
-                          <div className="divide-y divide-gray-100 dark:divide-gray-800">
-                            {detail.avalons.map((a) => (
-                              <AvalonTooltip key={a.id} avalon={a} />
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+              {racks.map((r) => (
+                <button
+                  key={r.id}
+                  onClick={() => setModalRack(r)}
+                  className="w-full flex items-center gap-3 px-4 py-3 text-left border-t border-gray-100 dark:border-gray-800 first:border-t-0 hover:bg-gray-50 dark:hover:bg-gray-900"
+                >
+                  <span className="font-mono text-sm font-semibold">{r.code}</span>
+                  <span className="text-sm text-gray-500 dark:text-gray-400">
+                    {r.slotUsed}/{r.slotCapacity} avalon
+                  </span>
+                  <span className="text-sm text-gray-500 dark:text-gray-400 ml-auto">
+                    {r.filled} pcs
+                  </span>
+                  {r.isFull && (
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-200">
+                      PENUH
+                    </span>
+                  )}
+                  <ChevronRight className="w-4 h-4 text-gray-300 dark:text-gray-600 shrink-0" />
+                </button>
+              ))}
             </div>
           )}
         </Card>
       </div>
+
+      {/* Avalon modal */}
+      <Dialog
+        open={!!modalRack}
+        onOpenChange={(open) => {
+          if (!open) setModalRack(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="font-mono">
+              {modalRack?.code}
+              <span className="ml-2 font-sans text-xs font-normal text-gray-500">
+                {detail ? `${detail.slotUsed}/${detail.slotCapacity} avalon` : ""}
+              </span>
+            </DialogTitle>
+          </DialogHeader>
+          {detailQuery.isLoading || detail?.id !== modalRack?.id ? (
+            <div className="flex items-center justify-center py-10">
+              <Loader2 className="w-5 h-5 animate-spin text-primary-600 dark:text-primary-400" />
+            </div>
+          ) : !detail || detail.avalons.length === 0 ? (
+            <p className="py-6 text-sm text-gray-500 dark:text-gray-400 text-center">
+              Rak kosong — avalon baru akan mengisi slot ini otomatis.
+            </p>
+          ) : (
+            <div className="max-h-[60vh] overflow-auto divide-y divide-gray-100 dark:divide-gray-800">
+              {detail.avalons.map((a) => (
+                <AvalonBlock
+                  key={a.id}
+                  avalon={a}
+                  canDelete={canEditCapacity}
+                  onDelete={(rackId, code) => {
+                    void code;
+                    deleteAvalon.mutate(rackId);
+                  }}
+                />
+              ))}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </TooltipProvider>
   );
 }
