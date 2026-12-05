@@ -308,42 +308,54 @@ export class AuthService {
   }
 
   /**
+   * IGDERP-347: locate the owner of a refresh token in Redis.
+   * Any Redis failure (down, NOAUTH, …) surfaces as an invalid token —
+   * refresh is a 401 path, never a 500.
+   */
+  private async findRefreshTokenOwner(refreshToken: string): Promise<string | null> {
+    // Find user by refresh token in Redis (per-user hashes; N devices coexist)
+    const keys = await this.redis.keys(`${this.refreshTokenPrefix}*`);
+    for (const key of keys) {
+      if (await this.redis.hexists(key, refreshToken)) {
+        return key.replace(this.refreshTokenPrefix, '');
+      }
+    }
+
+    // One-time migration: legacy single-slot key → hash (keeps old sessions alive)
+    const legacyKeys = await this.redis.keys(`${this.legacyRefreshTokenPrefix}*`);
+    for (const key of legacyKeys) {
+      const storedToken = await this.redis.get(key);
+      if (storedToken === refreshToken) {
+        const userId = key.replace(this.legacyRefreshTokenPrefix, '');
+        try {
+          await this.redis.hset(
+            `${this.refreshTokenPrefix}${userId}`,
+            refreshToken,
+            String(Date.now()),
+          );
+          await this.redis.del(key);
+        } catch {
+          // migration is best-effort; the lookup below still succeeds this once
+        }
+        return userId;
+      }
+    }
+
+    return null;
+  }
+
+  /**
    * Refresh access token using refresh token
    * @param refreshToken - Refresh token
    * @returns New access token
    */
   async refreshToken(refreshToken: string) {
-    // Find user by refresh token in Redis (per-user hashes; N devices coexist)
-    const keys = await this.redis.keys(`${this.refreshTokenPrefix}*`);
     let userId: string | null = null;
-
-    for (const key of keys) {
-      if (await this.redis.hexists(key, refreshToken)) {
-        userId = key.replace(this.refreshTokenPrefix, '');
-        break;
-      }
-    }
-
-    // One-time migration: legacy single-slot key → hash (keeps old sessions alive)
-    if (!userId) {
-      const legacyKeys = await this.redis.keys(`${this.legacyRefreshTokenPrefix}*`);
-      for (const key of legacyKeys) {
-        const storedToken = await this.redis.get(key);
-        if (storedToken === refreshToken) {
-          userId = key.replace(this.legacyRefreshTokenPrefix, '');
-          try {
-            await this.redis.hset(
-              `${this.refreshTokenPrefix}${userId}`,
-              refreshToken,
-              String(Date.now()),
-            );
-            await this.redis.del(key);
-          } catch {
-            // migration is best-effort; the lookup below still succeeds this once
-          }
-          break;
-        }
-      }
+    try {
+      userId = await this.findRefreshTokenOwner(refreshToken);
+    } catch {
+      // Redis unavailable or misconfigured (e.g. NOAUTH) — read as invalid token
+      throw new UnauthorizedException('Invalid refresh token');
     }
 
     if (!userId) {
