@@ -20,6 +20,8 @@ import { randomBytes } from 'crypto';
 import {
   buildCustomerImportTemplate as buildCustomerImportTemplateWorkbook,
   parseCustomerImportBuffer,
+  KECAMATAN_JEMBER,
+  MASTER_LEVELS,
   RawCustomerImportRow,
 } from '../../shared/utils/customer-import-template';
 import { ConfirmCustomerImportDto } from './dto/confirm-customer-import.dto';
@@ -27,6 +29,44 @@ import { ConfirmCustomerImportDto } from './dto/confirm-customer-import.dto';
 const CUSTOMER_PHONE_REGEX = /^(\+62|0)[0-9]{9,12}$/;
 
 const CUSTOMER_TYPES = ['retail', 'wholesale', 'corporate'] as const;
+
+/** Import defaults when KABUPATEN/KOTA + PROVINSI are blank. */
+const IMPORT_DEFAULT_CITY = 'Jember';
+const IMPORT_DEFAULT_PROVINCE = 'Jawa Timur';
+
+/** Canonical kecamatan lookup (case-insensitive). Returns canonical spelling or null. */
+function canonicalKecamatan(raw: string): string | null {
+  const t = raw.trim().toLowerCase();
+  if (!t) return null;
+  return KECAMATAN_JEMBER.find((k) => k.toLowerCase() === t) ?? null;
+}
+
+/**
+ * LEVEL -> tier code. USER maps to REGULAR (locked decision).
+ * Returns tier code, null when blank, or undefined when unknown (caller errors).
+ */
+function resolveImportTierCode(raw: string): string | null | undefined {
+  const t = raw.trim().toUpperCase();
+  if (!t) return null;
+  const hit = MASTER_LEVELS.find((m) => m.level === t);
+  return hit ? hit.tier : undefined;
+}
+
+/** Normalize identity type: uppercase, PASPOR -> PASSPORT. Free text otherwise. */
+function normalizeIdType(raw: string): string {
+  const t = raw.trim().toUpperCase();
+  if (t === 'PASPOR') return 'PASSPORT';
+  return t;
+}
+
+/** Strict plain-digits plafon. Returns number, null when blank, undefined when invalid. */
+function parseImportPlafon(raw: string): number | null | undefined {
+  const t = raw.trim();
+  if (!t) return null;
+  if (!/^\d+$/.test(t)) return undefined;
+  const n = parseInt(t, 10);
+  return Number.isSafeInteger(n) ? n : undefined;
+}
 
 /**
  * Strict dd/mm/yyyy -> ISO yyyy-mm-dd. Returns null when invalid
@@ -50,13 +90,28 @@ function parseCustomerDateOfBirth(raw: string): string | null {
 
 export interface CustomerImportPreviewRow {
   rowNumber: number;
+  rowNumbers: number[];
   customerCode?: string;
   name?: string;
   phone?: string;
   address?: string;
+  kelurahan?: string;
+  subdistrict?: string;
+  city?: string;
+  province?: string;
+  occupation?: string;
+  religion?: string;
+  tierCode?: string;
+  level?: string;
+  customerType: string;
+  idType?: string;
+  idNumber?: string;
+  idName?: string;
+  taxId?: string;
+  taxName?: string;
   dateOfBirth?: string;
   gender?: string;
-  customerType: string;
+  creditLimit?: number;
   notes?: string;
   isUpdate: boolean;
   errors: string[];
@@ -643,6 +698,9 @@ export class CustomersService {
     if (createCustomerDto.subdistrict) {
       customerData.subdistrict = createCustomerDto.subdistrict;
     }
+    if (createCustomerDto.kelurahan) {
+      customerData.kelurahan = createCustomerDto.kelurahan;
+    }
     if (createCustomerDto.city) {
       customerData.city = createCustomerDto.city;
     }
@@ -658,11 +716,17 @@ export class CustomersService {
     if (createCustomerDto.religion) {
       customerData.religion = createCustomerDto.religion;
     }
+    if (createCustomerDto.occupation) {
+      customerData.occupation = createCustomerDto.occupation;
+    }
     if (createCustomerDto.idType) {
       customerData.idType = createCustomerDto.idType;
     }
     if (createCustomerDto.idNumber) {
       customerData.idNumber = createCustomerDto.idNumber;
+    }
+    if (createCustomerDto.idName) {
+      customerData.idName = createCustomerDto.idName;
     }
     if (createCustomerDto.taxId) {
       customerData.taxId = createCustomerDto.taxId;
@@ -847,6 +911,9 @@ export class CustomersService {
     if (updateCustomerDto.subdistrict !== undefined) {
       updateData.subdistrict = updateCustomerDto.subdistrict || null;
     }
+    if (updateCustomerDto.kelurahan !== undefined) {
+      updateData.kelurahan = updateCustomerDto.kelurahan || null;
+    }
     if (updateCustomerDto.city !== undefined) {
       updateData.city = updateCustomerDto.city || null;
     }
@@ -862,11 +929,17 @@ export class CustomersService {
     if (updateCustomerDto.religion !== undefined) {
       updateData.religion = updateCustomerDto.religion || null;
     }
+    if (updateCustomerDto.occupation !== undefined) {
+      updateData.occupation = updateCustomerDto.occupation || null;
+    }
     if (updateCustomerDto.idType !== undefined) {
       updateData.idType = updateCustomerDto.idType || null;
     }
     if (updateCustomerDto.idNumber !== undefined) {
       updateData.idNumber = updateCustomerDto.idNumber || null;
+    }
+    if (updateCustomerDto.idName !== undefined) {
+      updateData.idName = updateCustomerDto.idName || null;
     }
     if (updateCustomerDto.taxId !== undefined) {
       updateData.taxId = updateCustomerDto.taxId || null;
@@ -1530,9 +1603,12 @@ export class CustomersService {
       'Provinsi',
       'Kota',
       'Kecamatan',
+      'Kelurahan',
       'Agama',
+      'Profesi',
       'Jenis Identitas',
       'Nomor Identitas',
+      'Nama Identitas',
       'Nama (Pajak)',
       'Jenis Identitas Pajak (NPWP/KTP)',
       'No NPWP/KTP',
@@ -1574,9 +1650,12 @@ export class CustomersService {
         this.escapeCSV((customer as any).province || '', ';'),
         this.escapeCSV((customer as any).city || '', ';'),
         this.escapeCSV((customer as any).subdistrict || '', ';'),
+        this.escapeCSV((customer as any).kelurahan || '', ';'),
         (customer as any).religion || '',
+        this.escapeCSV((customer as any).occupation || '', ';'),
         (customer as any).idType || '',
         this.escapeCSV((customer as any).idNumber || '', ';'),
+        this.escapeCSV((customer as any).idName || '', ';'),
         this.escapeCSV((customer as any).taxName || '', ';'),
         (customer as any).taxIdType || '',
         this.escapeCSV((customer as any).taxId || '', ';'),
@@ -1615,7 +1694,7 @@ export class CustomersService {
 
   /**
    * Export all active non-deleted customers to XLSX with headers byte-identical
-   * to the import template (8 cols, exact order). dateOfBirth renders as
+   * to the import template (21 cols, exact order). dateOfBirth renders as
    * dd/mm/yyyy ('' when absent); gender as L/P. Re-uploading the exported
    * file parses cleanly against the same validation.
    */
@@ -1624,6 +1703,7 @@ export class CustomersService {
     const customers = await this.prisma.customer.findMany({
       where: { deletedAt: null, isActive: true },
       orderBy: { name: 'asc' },
+      include: { tier: true },
     });
     const rows = (customers as any[]).map((c) => {
       let dob = '';
@@ -1638,9 +1718,22 @@ export class CustomersService {
         c.name || '',
         c.phone || '',
         c.address || '',
+        c.kelurahan || '',
+        c.subdistrict || '',
+        c.city || '',
+        c.province || '',
+        c.occupation || '',
+        c.religion || '',
+        c.tier?.code || '',
+        c.customerType || '',
+        c.idType || '',
+        c.idNumber || '',
+        c.idName || '',
+        c.taxId || '',
+        c.taxName || '',
         dob,
         c.gender || '',
-        c.customerType || '',
+        c.creditLimit != null ? String(c.creditLimit) : '',
         c.notes || '',
       ];
     });
@@ -1685,7 +1778,7 @@ export class CustomersService {
       for (const c of found) byCode.set(c.customerCode, c);
     }
 
-    const rows: CustomerImportPreviewRow[] = raw.map((r) => {
+    const built: CustomerImportPreviewRow[] = raw.map((r) => {
       const errors: string[] = [];
       const name = r.name?.trim() || undefined;
       const phone = r.phone?.trim() || undefined;
@@ -1725,10 +1818,62 @@ export class CustomersService {
         const t = r.customerTypeRaw.trim().toLowerCase();
         if (!(CUSTOMER_TYPES as readonly string[]).includes(t)) {
           errors.push(
-            `Baris ${r.rowNumber}: Type Customer harus salah satu: retail, wholesale, corporate`,
+            `Baris ${r.rowNumber}: Jenis Pelanggan harus salah satu: retail, wholesale, corporate`,
           );
         } else {
           customerType = t;
+        }
+      }
+
+      // Kecamatan: blank allowed (legacy files), filled must be Jember-scoped (strict).
+      let subdistrict: string | undefined;
+      if (r.subdistrictRaw) {
+        const canon = canonicalKecamatan(r.subdistrictRaw);
+        if (!canon) {
+          errors.push(
+            `Baris ${r.rowNumber}: Kecamatan "${r.subdistrictRaw.trim()}" tidak dikenal (di luar Jember)`,
+          );
+        } else {
+          subdistrict = canon;
+        }
+      }
+
+      // LEVEL -> tier code (USER maps to REGULAR). Blank = no tier change.
+      let tierCode: string | undefined;
+      let level: string | undefined;
+      if (r.levelRaw) {
+        const resolved = resolveImportTierCode(r.levelRaw);
+        if (resolved === undefined) {
+          errors.push(
+            `Baris ${r.rowNumber}: Level harus salah satu: USER, REGULAR, SILVER, GOLD, PLATINUM`,
+          );
+        } else if (resolved) {
+          tierCode = resolved;
+          level = r.levelRaw.trim().toUpperCase();
+        }
+      }
+
+      // Identity: jenis <-> nomor must be paired; nama standalone optional.
+      let idType: string | undefined;
+      if (r.idTypeRaw) idType = normalizeIdType(r.idTypeRaw);
+      const idNumber = r.idNumber?.trim() || undefined;
+      if ((idType && !idNumber) || (!idType && idNumber)) {
+        errors.push(
+          `Baris ${r.rowNumber}: Jenis dan Nomor Identitas harus diisi bersamaan`,
+        );
+      }
+      const idName = r.idName?.trim() || undefined;
+
+      // Plafon: digits only (plain 1500000).
+      let creditLimit: number | undefined;
+      if (r.creditLimitRaw) {
+        const parsed = parseImportPlafon(r.creditLimitRaw);
+        if (parsed === undefined) {
+          errors.push(
+            `Baris ${r.rowNumber}: Plafon Nilai harus angka polos (contoh 1500000)`,
+          );
+        } else if (parsed !== null) {
+          creditLimit = parsed;
         }
       }
 
@@ -1739,18 +1884,63 @@ export class CustomersService {
 
       return {
         rowNumber: r.rowNumber,
+        rowNumbers: [r.rowNumber],
         customerCode: r.customerCode,
         name,
         phone,
         address: r.address,
+        kelurahan: r.kelurahan?.trim() || undefined,
+        subdistrict,
+        city: r.cityRaw?.trim() || undefined,
+        province: r.provinceRaw?.trim() || undefined,
+        occupation: r.occupation?.trim() || undefined,
+        religion: r.religion?.trim() || undefined,
+        tierCode,
+        level,
+        customerType,
+        idType,
+        idNumber,
+        idName,
+        taxId: r.taxId?.trim() || undefined,
+        taxName: r.taxName?.trim() || undefined,
         dateOfBirth,
         gender,
-        customerType,
+        creditLimit,
         notes: r.notes,
         isUpdate: !!existing,
         errors,
       };
     });
+
+    // Within-file duplicate phone detection: same person -> merge rowNumbers
+    // into the first occurrence; different person sharing a number -> row error.
+    const phoneGroups = new Map<string, number[]>();
+    built.forEach((row, i) => {
+      if (!row.phone) return;
+      const list = phoneGroups.get(row.phone) ?? [];
+      list.push(i);
+      phoneGroups.set(row.phone, list);
+    });
+    const dropped = new Set<number>();
+    for (const [phone, idxs] of phoneGroups) {
+      if (idxs.length < 2) continue;
+      const first = built[idxs[0]];
+      for (const j of idxs.slice(1)) {
+        const dup = built[j];
+        const samePerson =
+          (dup.name || '').toLowerCase() === (first.name || '').toLowerCase() &&
+          (dup.customerCode || '') === (first.customerCode || '');
+        if (samePerson) {
+          first.rowNumbers = [...first.rowNumbers, dup.rowNumber];
+          dropped.add(j);
+        } else {
+          dup.errors.push(
+            `Baris ${dup.rowNumber}: Kontak ${phone} duplikat dalam file (baris ${first.rowNumbers.join(', ')}, nama berbeda)`,
+          );
+        }
+      }
+    }
+    const rows = built.filter((_, i) => !dropped.has(i));
 
     return {
       rows,
@@ -1805,8 +1995,46 @@ export class CustomersService {
         const customerType = (row.customerType || 'retail').trim().toLowerCase();
         if (!(CUSTOMER_TYPES as readonly string[]).includes(customerType)) {
           throw new BadRequestException(
-            'Type Customer harus salah satu: retail, wholesale, corporate',
+            'Jenis Pelanggan harus salah satu: retail, wholesale, corporate',
           );
+        }
+        let subdistrict: string | undefined;
+        if (row.subdistrict) {
+          const canon = canonicalKecamatan(row.subdistrict);
+          if (!canon) {
+            throw new BadRequestException(
+              `Kecamatan "${row.subdistrict.trim()}" tidak dikenal (di luar Jember)`,
+            );
+          }
+          subdistrict = canon;
+        }
+        let tierCode: string | undefined;
+        if (row.tierCode) {
+          const t = row.tierCode.trim().toUpperCase();
+          if (!['REGULAR', 'SILVER', 'GOLD', 'PLATINUM'].includes(t)) {
+            throw new BadRequestException(
+              'Level harus salah satu: USER, REGULAR, SILVER, GOLD, PLATINUM',
+            );
+          }
+          tierCode = t;
+        } else if (row.level) {
+          const resolved = resolveImportTierCode(row.level);
+          if (resolved === undefined) {
+            throw new BadRequestException(
+              'Level harus salah satu: USER, REGULAR, SILVER, GOLD, PLATINUM',
+            );
+          }
+          tierCode = resolved ?? undefined;
+        }
+        const idType = row.idType ? normalizeIdType(row.idType) : undefined;
+        const idNumber = row.idNumber?.trim() || undefined;
+        if ((idType && !idNumber) || (!idType && idNumber)) {
+          throw new BadRequestException(
+            'Jenis dan Nomor Identitas harus diisi bersamaan',
+          );
+        }
+        if (row.creditLimit !== undefined && row.creditLimit < 0) {
+          throw new BadRequestException('Plafon Nilai tidak boleh negatif');
         }
         let gender: string | undefined;
         if (row.gender) {
@@ -1829,8 +2057,22 @@ export class CustomersService {
         const customerCode = row.customerCode?.trim();
         if (customerCode) data.customerCode = customerCode;
         if (row.address !== undefined && row.address !== '') data.address = row.address;
+        if (row.kelurahan !== undefined && row.kelurahan !== '') data.kelurahan = row.kelurahan;
+        if (subdistrict) data.subdistrict = subdistrict;
+        // File value wins; blank falls back to Jember / Jawa Timur.
+        data.city = row.city?.trim() || IMPORT_DEFAULT_CITY;
+        data.province = row.province?.trim() || IMPORT_DEFAULT_PROVINCE;
+        if (row.occupation !== undefined && row.occupation !== '') data.occupation = row.occupation;
+        if (row.religion !== undefined && row.religion !== '') data.religion = row.religion;
+        if (tierCode) data.tierCode = tierCode;
+        if (idType) data.idType = idType;
+        if (idNumber) data.idNumber = idNumber;
+        if (row.idName !== undefined && row.idName !== '') data.idName = row.idName;
+        if (row.taxId !== undefined && row.taxId !== '') data.taxId = row.taxId;
+        if (row.taxName !== undefined && row.taxName !== '') data.taxName = row.taxName;
         if (gender) data.gender = gender;
         if (dateOfBirth) data.dateOfBirth = dateOfBirth;
+        if (row.creditLimit !== undefined) data.creditLimit = row.creditLimit;
         if (row.notes !== undefined && row.notes !== '') data.notes = row.notes;
 
         let existing: { id: string } | null = null;
@@ -1851,6 +2093,9 @@ export class CustomersService {
             continue;
           }
           const { customerCode: _omit, ...updateData } = data;
+          // On update, blank city/province in file must not clobber stored values.
+          if (!row.city?.trim()) delete updateData.city;
+          if (!row.province?.trim()) delete updateData.province;
           const result = await this.update(existing.id, updateData, userId);
           updated++;
           customerIds.push(result.id);

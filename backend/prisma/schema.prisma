@@ -886,13 +886,16 @@ model Customer {
   gender               String? // 'L', 'P'
   address              String?
   subdistrict          String?   @map("subdistrict") // Kecamatan
+  kelurahan            String?   @map("kelurahan") // Kelurahan (free-text, import)
   city                 String?
   province             String?
   postalCode           String?   @map("postal_code")
   country              String?   @default("Indonesia")
   religion             String? // Agama
-  idType               String?   @map("id_type") // Jenis Identitas (KTP, SIM, dll)
+  occupation           String?   @map("occupation") // Profesi
+  idType               String?   @map("id_type") // Jenis Identitas (KTP, SIM, PASSPORT, KITAS, ...)
   idNumber             String?   @map("id_number") // Nomor Identitas
+  idName               String?   @map("id_name") // Nama pada identitas
   taxId                String?   @map("tax_id") // No NPWP/KTP
   taxName              String?   @map("tax_name") // Nama (Pajak)
   taxIdType            String?   @map("tax_id_type") // Jenis Identitas Pajak (NPWP/KTP)
