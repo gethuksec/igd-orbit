@@ -1,5 +1,6 @@
-# Frontend Dockerfile
-FROM node:20-alpine AS base
+# Frontend Dockerfile (production build stage)
+# Node 26-alpine — same as dev (Dockerfile.dev).
+FROM node:26-alpine AS base
 
 # Install dependencies only when needed
 FROM base AS deps
