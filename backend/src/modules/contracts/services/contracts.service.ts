@@ -783,6 +783,7 @@ export class ContractsService {
     phone?: string | null;
     employeeCode: string;
     education?: string | null;
+    familyStatus?: string | null;
     type: string;
     startDate: string;
     endDate?: string | null;
@@ -850,6 +851,7 @@ export class ContractsService {
           hireDate: startDate,
           basicSalary: dto.basicSalary !== undefined && dto.basicSalary !== null ? new Decimal(dto.basicSalary) : null,
           education: dto.education ?? null,
+          familyStatus: dto.familyStatus ?? null,
           isActive: true,
         },
       });

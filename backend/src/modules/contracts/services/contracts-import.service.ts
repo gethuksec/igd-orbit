@@ -7,6 +7,7 @@ import {
   parseContractImportNumber,
   buildContractImportTemplate,
   resolveEducation,
+  normalizeFamilyStatus,
   ContractImportPrefillRow,
   RawContractImportRow,
 } from '../../../shared/utils/contract-import-template';
@@ -47,6 +48,7 @@ export interface ContractImportRowReport {
     email?: string | null;
     phone?: string | null;
     education?: string | null;
+    familyStatus?: string | null;
   };
 }
 
@@ -200,6 +202,7 @@ export class ContractsImportService {
         area: e.branch?.code ?? null,
         basicSalary: e.basicSalary == null ? null : Number(e.basicSalary),
         education: (e as any).education ?? null,
+        familyStatus: (e as any).familyStatus ?? null,
       };
     });
     const [branches, positions, departments, divisions] = await Promise.all([
@@ -457,7 +460,17 @@ export class ContractsImportService {
       } else if (positionRank !== null && positionRank < 6) {
         if (gradeRank !== null) notes.push(`GRADE diabaikan untuk jabatan struktural ${positionCode}`);
         preview.positionCode = positionCode;
-        preview.gradeCode = null;
+        // Non-staff positions carry no grade in HR files — default to G1 so
+        // activation (which requires a grade) can proceed. Falls back to
+        // incomplete when the G1 master row is missing.
+        if (masters.grades.get('G1')) {
+          preview.gradeCode = 'G1';
+          notes.push('GRADE otomatis G1 (posisi non-staff)');
+        } else {
+          preview.gradeCode = null;
+          incomplete.push('grade');
+          notes.push('GRADE G1 tidak ada di master — lengkapi manual');
+        }
       } else {
         if (gradeRank !== null && !gradeId) incomplete.push('grade');
         else if (gradeRank === null) incomplete.push('grade');
@@ -531,6 +544,19 @@ export class ContractsImportService {
       if (!edu.isStandard) notes.push(`PENDIDIKAN "${edu.code}" tidak standar — ditampung mentah`);
     }
 
+    // Family status: STATUS KELUARGA optional (K-0..K-3); strict when present.
+    const famRaw = String(raw.familyStatus ?? '').trim();
+    if (famRaw) {
+      const fam = normalizeFamilyStatus(famRaw);
+      if (!fam) {
+        errors.push(`STATUS KELUARGA "${famRaw}" tidak dikenal — gunakan K-0 s/d K-3`);
+      } else {
+        preview.familyStatus = fam;
+      }
+    } else {
+      preview.familyStatus = null;
+    }
+
     return {
       rowNumber: raw.rowNumber,
       nip: nip || undefined,
@@ -600,6 +626,7 @@ export class ContractsImportService {
             phone: row.preview.phone ?? null,
             employeeCode: row.nip!.trim(),
             education: row.preview.education ?? null,
+            familyStatus: row.preview.familyStatus ?? null,
             type: row.preview.type!,
             startDate: row.preview.startDate!,
             endDate: row.preview.endDate ?? undefined,
@@ -638,6 +665,14 @@ export class ContractsImportService {
             } as any,
             { deferCaps: true },
           );
+          // Persist the family snapshot on the existing employee as well —
+          // otherwise re-imports of current staff silently drop the column.
+          if (row.preview.familyStatus) {
+            await this.prisma.employee.update({
+              where: { id: employeeId },
+              data: { familyStatus: row.preview.familyStatus },
+            });
+          }
           created.push({ rowNumber: row.rowNumber, contractNumber: made.contractNumber, nip: row.nip! });
         }
       } catch (e: any) {

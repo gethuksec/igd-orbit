@@ -11,6 +11,7 @@ import {
   buildContractImportTemplate,
   normalizeEducation,
   resolveEducation,
+  normalizeFamilyStatus,
   EDUCATION_LEVELS,
   CONTRACT_IMPORT_COLUMNS,
 } from './contract-import-template';
@@ -33,6 +34,7 @@ const HEADERS = [
   'AREA',
   'GAJI POKOK*',
   'PENDIDIKAN TERAKHIR*',
+  'STATUS KELUARGA',
 ];
 
 const NEW_ROW = [
@@ -49,6 +51,7 @@ const NEW_ROW = [
   'BR-001',
   1400000,
   'SMA',
+  'K-1',
 ];
 
 async function buildBuffer(dataRows: any[][], headers: string[] = HEADERS): Promise<Buffer> {
@@ -78,6 +81,7 @@ describe('parseContractImportBuffer (IGDERP-298)', () => {
       area: 'BR-001',
       basicSalaryRaw: 1400000,
       education: 'SMA',
+      familyStatus: 'K-1',
     });
   });
 
@@ -180,6 +184,19 @@ describe('resolveEducation (free-text passthrough)', () => {
   });
 });
 
+describe('normalizeFamilyStatus', () => {
+  it('normalizes K-0..K-3 casings, nulls empty and off-list', () => {
+    expect(normalizeFamilyStatus('K-0')).toBe('K-0');
+    expect(normalizeFamilyStatus('k3')).toBe('K-3');
+    expect(normalizeFamilyStatus('K 1')).toBe('K-1');
+    expect(normalizeFamilyStatus('k-2')).toBe('K-2');
+    expect(normalizeFamilyStatus('')).toBeNull();
+    expect(normalizeFamilyStatus(null)).toBeNull();
+    expect(normalizeFamilyStatus('K-4')).toBeNull();
+    expect(normalizeFamilyStatus('MENIKAH')).toBeNull();
+  });
+});
+
 describe('excelSerialToDate', () => {
   it('converts serials (46446 -> 2027-02-28, 45200 -> 2023-10-01)', () => {
     expect(excelSerialToDate(46446)!.toISOString().slice(0, 10)).toBe('2027-02-28');
@@ -218,6 +235,7 @@ describe('buildContractImportTemplate', () => {
       area: 'BR-001',
       basicSalary: 1400000,
       education: 'SMA',
+      familyStatus: 'K-2',
     },
     { name: 'SLAMET TANPA GAJI', nip: 'IGD.19-0004' },
   ];
@@ -258,6 +276,7 @@ describe('buildContractImportTemplate', () => {
       grade: '2',
       basicSalaryRaw: 1400000,
       education: 'SMA',
+      familyStatus: 'K-2',
     });
     expect(parsed[1].basicSalaryRaw).toBe('');
   });
