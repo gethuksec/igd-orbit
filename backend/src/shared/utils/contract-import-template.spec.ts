@@ -10,6 +10,7 @@ import {
   parseContractImportNumber,
   buildContractImportTemplate,
   normalizeEducation,
+  resolveEducation,
   EDUCATION_LEVELS,
   CONTRACT_IMPORT_COLUMNS,
 } from './contract-import-template';
@@ -154,12 +155,28 @@ describe('normalizeEducation', () => {
     expect(normalizeEducation('s1')).toBe('S1');
     expect(normalizeEducation('Diploma 3')).toBe('D3'); // alias covers it
     expect(normalizeEducation('D3')).toBe('D3');
+    // Combined HR formats from real files.
+    expect(normalizeEducation('SMA/K/MAN')).toBe('SMA');
+    expect(normalizeEducation('SD/MI')).toBe('SD');
+    expect(normalizeEducation('SMP/MTS')).toBe('SMP');
+    expect(normalizeEducation('MAN')).toBe('SMA');
     expect(normalizeEducation('')).toBeNull();
     expect(normalizeEducation('SMPN 1')).toBeNull();
   });
 
   it('covers the reference sheet codes', () => {
     expect(EDUCATION_LEVELS.map((l) => l.code)).toEqual(['SD', 'SMP', 'SMA', 'SMK', 'D3', 'S1', 'S2', 'S3']);
+  });
+});
+
+describe('resolveEducation (free-text passthrough)', () => {
+  it('normalizes known values, passes unknown through uppercased, nulls empty', () => {
+    expect(resolveEducation('SMA/K/MAN')).toEqual({ code: 'SMA', isStandard: true });
+    expect(resolveEducation('s1')).toEqual({ code: 'S1', isStandard: true });
+    expect(resolveEducation('PAKET C')).toEqual({ code: 'PAKET C', isStandard: false });
+    expect(resolveEducation('D1')).toEqual({ code: 'D1', isStandard: false });
+    expect(resolveEducation('')).toBeNull();
+    expect(resolveEducation(null)).toBeNull();
   });
 });
 

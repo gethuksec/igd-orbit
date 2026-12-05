@@ -9,7 +9,9 @@
  * - EMAIL required for new-NIP rows, ignored for existing NIP.
  * - GRADE 1-6, blank only for L0-L5 heads (MM/MO/MS/MU/HS/SPV…).
  * - DIVISI optional override (auto-derived from JABATAN otherwise).
- * - TGL SELESAI empty for PKWTT. Legacy headers still parse:
+ * - TGL SELESAI empty for PKWTT; for other types an empty date imports as
+ *   an incomplete draft (HR fills it before activation enforces caps).
+ *   Legacy headers still parse:
  *   LEVEL→JABATAN (combined "teknisi 2" split in the service),
  *   SECTOR→DIVISI, TANGGAL MASUK→TGL MULAI, WAKTU KONTRAK→TGL SELESAI.
  * Reference sheets: `Daftar Outlet`, `Daftar Jabatan`, `Daftar Pendidikan`.
@@ -252,9 +254,9 @@ export interface EducationLevelDef {
 }
 
 export const EDUCATION_LEVELS: EducationLevelDef[] = [
-  { code: 'SD', name: 'SD', aliases: ['sd', 'sekolahdasar'] },
-  { code: 'SMP', name: 'SMP', aliases: ['smp', 'sltp', 'sekolahmenengahpertama'] },
-  { code: 'SMA', name: 'SMA', aliases: ['sma', 'smu', 'slta', 'sekolahmenengahatas'] },
+  { code: 'SD', name: 'SD', aliases: ['sd', 'sekolahdasar', 'sdmi', 'mi'] },
+  { code: 'SMP', name: 'SMP', aliases: ['smp', 'sltp', 'sekolahmenengahpertama', 'smpmts', 'mts'] },
+  { code: 'SMA', name: 'SMA', aliases: ['sma', 'smu', 'slta', 'sekolahmenengahatas', 'smakman', 'man'] },
   { code: 'SMK', name: 'SMK', aliases: ['smk', 'sekolahmenengahkejuruan'] },
   { code: 'D3', name: 'D3', aliases: ['d3', 'diploma', 'diploma3', 'akademi'] },
   { code: 'S1', name: 'S1', aliases: ['s1', 'sarjana', 'strata1', 'sarjana1'] },
@@ -275,6 +277,24 @@ export function normalizeEducation(v: any): string | null {
     if (n === normEdu(lvl.code) || lvl.aliases.includes(n)) return lvl.code;
   }
   return null;
+}
+
+/**
+ * Free-text education resolution (HR files carry combined jenjang like
+ * `SMA/K/MAN`, plus off-list values like `PAKET C`): known values
+ * normalize to codes, unknown non-empty values pass through as uppercased
+ * raw snapshots with isStandard=false (the employee.education column is a
+ * plain String snapshot awaiting the D9 master — nothing downstream
+ * validates it). Empty stays null so the required-column error still fires.
+ */
+export function resolveEducation(v: any): { code: string; isStandard: boolean } | null {
+  const std = normalizeEducation(v);
+  if (std) return { code: std, isStandard: true };
+  const raw = String(v ?? '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  if (!raw) return null;
+  return { code: raw.toUpperCase(), isStandard: false };
 }
 
 export interface ContractImportOutletRef {
@@ -398,8 +418,11 @@ export async function buildContractImportTemplate(
     if (eduCol) {
       data.dataValidations.add(`${eduCol}2:${eduCol}${lastRow}`, {
         type: 'list',
-        allowBlank: false,
-        showErrorMessage: true,
+        allowBlank: true,
+        // Dropdown is a hint, not a gate — the service accepts free-text
+        // education snapshots (passthrough with a note), so Excel must not
+        // block off-list values.
+        showErrorMessage: false,
         formulae: [`'Daftar Pendidikan'!$A$2:$A$${EDUCATION_LEVELS.length + 1}`],
       });
     }
