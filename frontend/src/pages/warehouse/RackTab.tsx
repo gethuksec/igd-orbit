@@ -1,11 +1,13 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRightLeft, ChevronRight, Flag, FlagOff, Loader2, Search, Settings2, Trash2, X } from "lucide-react";
+import { ArrowRightLeft, ChevronRight, ClipboardList, Flag, FlagOff, Loader2, Search, Settings2, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   warehousesService,
+  CORRECTION_REASONS,
   type RackDetail,
   type RackRow,
+  type StockCorrection,
   type Warehouse,
 } from "../../services/warehouses.service";
 import { usePermissions } from "../../hooks/usePermissions";
@@ -38,10 +40,12 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
   const queryClient = useQueryClient();
   const { hasPermission } = usePermissions();
   const canEditCapacity = hasPermission("inventory.rack.capacity.edit");
+  const canRequestCorrection = hasPermission("inventory.rack.correction.request");
 
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [capacityInput, setCapacityInput] = useState<string | null>(null);
+  const [thresholdInput, setThresholdInput] = useState<string | null>(null);
 
   // IGDERP-344 dialog state.
   const [transferRack, setTransferRack] = useState<RackRow | null>(null);
@@ -50,6 +54,13 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
   const [transferDest, setTransferDest] = useState("");
   const [capacityRack, setCapacityRack] = useState<RackRow | null>(null);
   const [capacityValue, setCapacityValue] = useState("");
+  // IGDERP-339 dialog state.
+  const [correctRack, setCorrectRack] = useState<RackRow | null>(null);
+  const [correctProduct, setCorrectProduct] = useState("");
+  const [correctKind, setCorrectKind] = useState<"MISCOUNT" | "DAMAGE_FOUND">("MISCOUNT");
+  const [correctQty, setCorrectQty] = useState("");
+  const [correctReason, setCorrectReason] = useState<string>(CORRECTION_REASONS[0]);
+  const [correctNotes, setCorrectNotes] = useState("");
   const [armedDeleteId, setArmedDeleteId] = useState<string | null>(null);
 
   const racksQuery = useQuery({
@@ -80,14 +91,46 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
   };
 
   const saveCapacity = useMutation({
-    mutationFn: (value: number) => warehousesService.setRackDefaultCapacity(value),
+    mutationFn: (payload: { value: number; threshold?: number }) =>
+      warehousesService.setRackDefaultCapacity(payload.value, payload.threshold),
     onSuccess: (row) => {
       queryClient.invalidateQueries({ queryKey: ["rack-default-capacity"] });
       setCapacityInput(String(row.defaultCapacity));
+      setThresholdInput(String(row.correctionThreshold ?? 5));
       toast.success(`Kapasitas default ${row.defaultCapacity} pcs tersimpan`);
     },
     onError: (error: any) => {
       toast.error(error.response?.data?.message || "Gagal menyimpan kapasitas");
+    },
+  });
+
+  // IGDERP-339 corrections.
+  const correctItemsQuery = useQuery({
+    queryKey: ["rack", warehouse.id, correctRack?.id],
+    queryFn: () => warehousesService.getRack(warehouse.id, correctRack!.id),
+    enabled: !!correctRack,
+  });
+  const correctHistoryQuery = useQuery({
+    queryKey: ["rack-corrections", warehouse.id, correctRack?.id],
+    queryFn: () => warehousesService.listRackCorrections(warehouse.id, correctRack!.id),
+    enabled: !!correctRack,
+  });
+  const requestCorrection = useMutation({
+    mutationFn: (payload: { productId: string; newQuantity: number; kind: string; reason: string; notes?: string }) =>
+      warehousesService.requestCorrection(warehouse.id, correctRack!.id, payload),
+    onSuccess: (row) => {
+      queryClient.invalidateQueries({ queryKey: ["racks", warehouse.id] });
+      queryClient.invalidateQueries({ queryKey: ["rack", warehouse.id] });
+      queryClient.invalidateQueries({ queryKey: ["rack-corrections", warehouse.id, correctRack?.id] });
+      setCorrectRack(null);
+      toast.success(
+        row.status === "PENDING"
+          ? `Koreksi ${row.rackCode} diajukan — menunggu persetujuan`
+          : `Koreksi ${row.rackCode} diterapkan (${row.oldQuantity} → ${row.newQuantity})`,
+      );
+    },
+    onError: (error: any) => {
+      toast.error(error.response?.data?.message || "Gagal mengajukan koreksi");
     },
   });
 
@@ -157,6 +200,8 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
   const detail: RackDetail | undefined = detailQuery.data;
   const capacityValue_ =
     capacityInput ?? (capacityQuery.data ? String(capacityQuery.data.defaultCapacity) : "");
+  const thresholdValue_ =
+    thresholdInput ?? (capacityQuery.data ? String(capacityQuery.data.correctionThreshold ?? 5) : "");
 
   const handleSaveCapacity = () => {
     const value = Math.floor(Number(capacityValue_));
@@ -164,7 +209,59 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
       toast.error("Kapasitas harus bilangan 1–500");
       return;
     }
-    saveCapacity.mutate(value);
+    const threshold = Math.floor(Number(thresholdValue_));
+    if (!Number.isInteger(threshold) || threshold < 0 || threshold > 1000) {
+      toast.error("Ambang persetujuan harus bilangan 0–1000");
+      return;
+    }
+    saveCapacity.mutate({ value, threshold });
+  };
+
+  const correctItems = correctItemsQuery.data?.items || [];
+  const openCorrection = (rack: RackRow) => {
+    setCorrectRack(rack);
+    setCorrectProduct("");
+    setCorrectKind("MISCOUNT");
+    setCorrectQty("");
+    setCorrectReason(CORRECTION_REASONS[0]);
+    setCorrectNotes("");
+  };
+
+  const submitCorrection = () => {
+    if (!correctProduct) {
+      toast.error("Pilih produk dulu");
+      return;
+    }
+    const qty = Number(correctQty);
+    if (!Number.isFinite(qty) || qty < 0) {
+      toast.error("Qty hasil harus bilangan ≥ 0");
+      return;
+    }
+    if (!correctReason) {
+      toast.error("Pilih alasan koreksi");
+      return;
+    }
+    if (correctReason === "Lainnya" && !correctNotes.trim()) {
+      toast.error("Catatan wajib diisi untuk alasan Lainnya");
+      return;
+    }
+    const current = correctItems.find((it: { productId: string; quantity: number }) => it.productId === correctProduct);
+    const oldQty = Number(current?.quantity ?? 0);
+    if (qty === oldQty) {
+      toast.error("Tidak ada perubahan");
+      return;
+    }
+    if (correctKind === "DAMAGE_FOUND" && qty > oldQty) {
+      toast.error("Rusak ditemukan hanya bisa mengurangi stok");
+      return;
+    }
+    requestCorrection.mutate({
+      productId: correctProduct,
+      newQuantity: qty,
+      kind: correctKind,
+      reason: correctReason,
+      ...(correctNotes.trim() ? { notes: correctNotes.trim() } : {}),
+    });
   };
 
   const transferItems = transferItemsQuery.data?.items || [];
@@ -230,7 +327,7 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
 
   return (
     <div className="space-y-4">
-      {/* Capacity control */}
+      {/* Capacity + correction-threshold control */}
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 p-4">
           <div className="max-w-[240px]">
@@ -247,6 +344,20 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent bg-white dark:bg-gray-900 text-sm"
             />
           </div>
+          <div className="max-w-[240px]">
+            <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5">
+              Ambang persetujuan koreksi (pcs)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={1000}
+              value={thresholdValue_}
+              disabled={capacityQuery.isLoading}
+              onChange={(e) => setThresholdInput(e.target.value)}
+              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent bg-white dark:bg-gray-900 text-sm"
+            />
+          </div>
           {canEditCapacity && (
             <Button onClick={handleSaveCapacity} disabled={saveCapacity.isPending}>
               {saveCapacity.isPending ? (
@@ -257,7 +368,7 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
             </Button>
           )}
           <span className="text-xs text-gray-500 dark:text-gray-400">
-            Dipakai setiap rak baru dibuat otomatis.
+            Dipakai setiap rak baru dibuat otomatis. Selisih koreksi di atas ambang butuh persetujuan.
           </span>
         </CardContent>
       </Card>
@@ -368,6 +479,18 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
                       >
                         {r.isMarkedFull ? <Flag className="w-4 h-4" /> : <FlagOff className="w-4 h-4" />}
                       </button>
+                      {canRequestCorrection && (
+                        <button
+                          title="Koreksi stok avalon"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openCorrection(r);
+                          }}
+                          className="p-1.5 rounded-lg text-gray-400 hover:text-primary-600 hover:bg-primary-50 dark:hover:bg-gray-800"
+                        >
+                          <ClipboardList className="w-4 h-4" />
+                        </button>
+                      )}
                       {canEditCapacity && (
                         <button
                           title="Ubah kapasitas avalon (maks 30)"
@@ -520,6 +643,142 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
                   "Simpan kapasitas"
                 )}
               </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Correction dialog (IGDERP-339) */}
+      <Dialog
+        open={!!correctRack}
+        onOpenChange={(open) => {
+          if (!open) setCorrectRack(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg max-h-[min(720px,90vh)] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Koreksi stok — {correctRack?.code}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Selisih di atas {thresholdValue_ || 5} pcs butuh persetujuan. Rusak
+              ditemukan memindahkan barang ke central-bad.
+            </p>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                Produk
+              </label>
+              <select
+                value={correctProduct}
+                onChange={(e) => setCorrectProduct(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
+              >
+                <option value="">— Pilih produk —</option>
+                {correctItems.map((it: { productId: string; productName: string; quantity: number }) => (
+                  <option key={it.productId} value={it.productId}>
+                    {it.productName} ({it.quantity} pcs)
+                  </option>
+                ))}
+              </select>
+              {correctItemsQuery.isLoading && (
+                <p className="text-xs text-gray-400 mt-1">Memuat isi avalon…</p>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  Jenis
+                </label>
+                <select
+                  value={correctKind}
+                  onChange={(e) => setCorrectKind(e.target.value as "MISCOUNT" | "DAMAGE_FOUND")}
+                  className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
+                >
+                  <option value="MISCOUNT">Salah hitung (betulkan)</option>
+                  <option value="DAMAGE_FOUND">Rusak ditemukan (ke bad stock)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  Qty hasil (pcs)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={correctQty}
+                  onChange={(e) => setCorrectQty(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                Alasan <span className="text-red-500">*</span>
+              </label>
+              <select
+                value={correctReason}
+                onChange={(e) => setCorrectReason(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
+              >
+                {CORRECTION_REASONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                Catatan {correctReason === "Lainnya" && <span className="text-red-500">*</span>}
+              </label>
+              <textarea
+                value={correctNotes}
+                onChange={(e) => setCorrectNotes(e.target.value)}
+                rows={2}
+                className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setCorrectRack(null)}>
+                Batal
+              </Button>
+              <Button onClick={submitCorrection} disabled={requestCorrection.isPending}>
+                {requestCorrection.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : "Ajukan koreksi"}
+              </Button>
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5">
+                Riwayat koreksi avalon ini
+              </p>
+              {correctHistoryQuery.isLoading ? (
+                <p className="text-xs text-gray-400">Memuat riwayat…</p>
+              ) : (correctHistoryQuery.data || []).length === 0 ? (
+                <p className="text-xs text-gray-400">Belum ada koreksi.</p>
+              ) : (
+                <div className="space-y-1.5 max-h-[180px] overflow-y-auto">
+                  {(correctHistoryQuery.data || []).map((c: StockCorrection) => (
+                    <div
+                      key={c.id}
+                      className="flex items-center justify-between gap-2 text-xs border border-gray-100 dark:border-gray-800 rounded-lg px-2.5 py-1.5"
+                    >
+                      <span>
+                        {c.productName || c.productId} · {c.oldQuantity} → {c.newQuantity} · {c.reason}
+                      </span>
+                      <span
+                        className={
+                          c.status === "APPROVED"
+                            ? "text-green-700 dark:text-green-300 font-semibold"
+                            : c.status === "REJECTED"
+                              ? "text-red-600 dark:text-red-400 font-semibold"
+                              : "text-amber-600 dark:text-amber-400 font-semibold"
+                        }
+                      >
+                        {c.status === "APPROVED" ? "Disetujui" : c.status === "REJECTED" ? "Ditolak" : "Menunggu"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </DialogContent>

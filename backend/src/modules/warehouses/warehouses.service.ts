@@ -1012,6 +1012,8 @@ export class WarehousesService {
     });
     return {
       defaultCapacity: row.defaultCapacity,
+      // IGDERP-339: |correction delta| above this needs approval.
+      correctionThreshold: (row as any).correctionThreshold ?? 5,
       updatedBy: row.updatedBy,
       updatedAt: row.updatedAt,
     };
@@ -1020,18 +1022,30 @@ export class WarehousesService {
   /**
    * Update the global rack default capacity. New racks only — existing racks
    * keep their own capacity. Audited via updatedBy/updatedAt.
+   * IGDERP-339: optionally updates the correction approval threshold.
    */
-  async setRackDefaultCapacity(defaultCapacity: number, userId: string) {
+  async setRackDefaultCapacity(defaultCapacity: number, userId: string, correctionThreshold?: number) {
     if (!Number.isInteger(defaultCapacity) || defaultCapacity < 1 || defaultCapacity > 500) {
       throw new BadRequestException('Capacity must be an integer between 1 and 500');
+    }
+    if (
+      correctionThreshold !== undefined &&
+      (!Number.isInteger(correctionThreshold) || correctionThreshold < 0 || correctionThreshold > 1000)
+    ) {
+      throw new BadRequestException('Correction threshold must be an integer between 0 and 1000');
     }
     const row = await this.prisma.rackSetting.upsert({
       where: { id: 'global' },
       create: { id: 'global', defaultCapacity, updatedBy: userId },
-      update: { defaultCapacity, updatedBy: userId },
+      update: {
+        defaultCapacity,
+        updatedBy: userId,
+        ...(correctionThreshold !== undefined ? { correctionThreshold } : {}),
+      },
     });
     return {
       defaultCapacity: row.defaultCapacity,
+      correctionThreshold: (row as any).correctionThreshold ?? 5,
       updatedBy: row.updatedBy,
       updatedAt: row.updatedAt,
     };

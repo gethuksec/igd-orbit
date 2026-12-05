@@ -78,6 +78,7 @@ export interface RackDetail extends RackRow {
 
 export interface RackCapacity {
   defaultCapacity: number;
+  correctionThreshold: number;
   updatedBy: string | null;
   updatedAt: string;
 }
@@ -210,9 +211,10 @@ export const warehousesService = {
     return response.data.data || response.data;
   },
 
-  async setRackDefaultCapacity(defaultCapacity: number): Promise<RackCapacity> {
+  async setRackDefaultCapacity(defaultCapacity: number, correctionThreshold?: number): Promise<RackCapacity> {
     const response = await api.put('/warehouses/rack-settings/default-capacity', {
       defaultCapacity,
+      ...(correctionThreshold !== undefined ? { correctionThreshold } : {}),
     });
     return response.data.data || response.data;
   },
@@ -263,4 +265,84 @@ export const warehousesService = {
     const response = await api.delete(`/warehouses/${warehouseId}/racks/${rackId}`);
     return response.data.data || response.data;
   },
+
+  // ── Stock corrections (IGDERP-339) ──
+  async requestCorrection(
+    warehouseId: string,
+    rackId: string,
+    payload: { productId: string; newQuantity: number; kind: string; reason: string; notes?: string },
+  ): Promise<StockCorrection> {
+    const response = await api.post(`/warehouses/${warehouseId}/racks/${rackId}/corrections`, payload);
+    return response.data.data || response.data;
+  },
+
+  async listRackCorrections(
+    warehouseId: string,
+    rackId: string,
+    productId?: string,
+  ): Promise<StockCorrection[]> {
+    const response = await api.get(`/warehouses/${warehouseId}/racks/${rackId}/corrections`, {
+      params: productId ? { productId } : undefined,
+    });
+    return response.data.data || response.data;
+  },
+
+  async listCorrections(params: Record<string, string | number | undefined>): Promise<CorrectionLogResponse> {
+    const response = await api.get('/warehouses/corrections', { params });
+    return response.data.data || response.data;
+  },
+
+  async approveCorrection(id: string): Promise<StockCorrection> {
+    const response = await api.post(`/warehouses/corrections/${id}/approve`);
+    return response.data.data || response.data;
+  },
+
+  async rejectCorrection(id: string, notes?: string): Promise<StockCorrection> {
+    const response = await api.post(`/warehouses/corrections/${id}/reject`, { notes });
+    return response.data.data || response.data;
+  },
+
+  async exportCorrections(params: Record<string, string | number | undefined>): Promise<Blob> {
+    const response = await api.get('/warehouses/corrections/export', { params, responseType: 'blob' });
+    return response.data;
+  },
 };
+
+export const CORRECTION_REASONS = [
+  'Salah hitung awal',
+  'Selisih opname',
+  'Barang rusak ditemukan',
+  'Label/kode tertukar',
+  'Retur belum tercatat',
+  'Lainnya',
+] as const;
+
+export type CorrectionKind = 'MISCOUNT' | 'DAMAGE_FOUND';
+export type CorrectionStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface StockCorrection {
+  id: string;
+  warehouseId: string;
+  rackId: string;
+  productId: string;
+  oldQuantity: number;
+  newQuantity: number;
+  kind: CorrectionKind;
+  reason: string;
+  notes: string | null;
+  status: CorrectionStatus;
+  approvalThreshold: number;
+  requestedBy: string;
+  reviewedBy: string | null;
+  createdAt: string;
+  productName: string | null;
+  rackCode: string | null;
+  warehouseName: string | null;
+  requestedByName: string | null;
+  reviewedByName: string | null;
+}
+
+export interface CorrectionLogResponse {
+  data: StockCorrection[];
+  meta: { total: number; page: number; limit: number; totalPages: number };
+}

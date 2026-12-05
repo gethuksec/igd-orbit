@@ -289,7 +289,14 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
           ],
         },
         { icon: Store, label: 'Outlet', path: '/branches', permission: 'master_data.branch.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
-        { icon: Warehouse, label: 'Gudang', path: '/warehouses', permission: 'master_data.warehouse.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA'] },
+        {
+          icon: Warehouse,
+          label: 'Gudang',
+          children: [
+            { icon: Warehouse, label: 'Gudang', path: '/warehouses', permission: 'master_data.warehouse.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA'] },
+            { icon: ScrollText, label: 'Koreksi Stok', path: '/warehouses/corrections', permission: 'master_data.warehouse.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA'] },
+          ],
+        },
         {
           icon: Wrench,
           label: 'Servis',

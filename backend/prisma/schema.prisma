@@ -235,6 +235,7 @@ model Warehouse {
   outlet             Branch?            @relation(fields: [outletId], references: [id], onDelete: Restrict)
   productStocks      ProductStock[]
   racks              Rack[] // IGDERP-324: auto-created storage slots (central warehouses only)
+  stockCorrections   StockCorrection[] // IGDERP-339: per-avalon corrections
   physicalRacks      PhysicalRack[] // IGDERP-342: physical Rak rows (RAK-G/B/M, 7 avalon slots each)
   stockMovements     StockMovement[]
   stockTransfersFrom StockTransfer[]    @relation("StockTransferFromWarehouse")
@@ -742,6 +743,7 @@ model Product {
   purchaseReturnItems PurchaseReturnItem[]  @relation("PurchaseReturnItemProduct")
   labelPrintJobs     LabelPrintJob[]        @relation("LabelPrintJobProduct")
   rackStocks         RackStock[] // IGDERP-324: placement rows in auto-created racks
+  stockCorrections   StockCorrection[] // IGDERP-339: per-avalon corrections
 
   @@index([barcode])
   @@index([sku])
@@ -812,6 +814,7 @@ model Rack {
   category     Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   productGrade ProductGrade? @relation(fields: [productGradeId], references: [id], onDelete: SetNull)
   stocks       RackStock[]
+  corrections  StockCorrection[] // IGDERP-339: per-avalon corrections
 
   @@unique([warehouseId, prefix, seq])
   @@index([warehouseId])
@@ -875,11 +878,44 @@ model PhysicalRack {
 model RackSetting {
   id              String   @id @default("global")
   defaultCapacity Int      @default(30) @map("default_capacity")
+  // IGDERP-339: |delta| above this needs correction approval (pcs).
+  correctionThreshold Int @default(5) @map("correction_threshold")
   updatedBy       String?  @map("updated_by")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
   @@map("rack_settings")
+}
+
+// IGDERP-339: per-avalon stock corrections (append-only). Miscalculate fixes
+// the avalon in place; damaged-found moves units to central-bad -B racks.
+// |new-old| above the RackSetting threshold stays PENDING until approved.
+model StockCorrection {
+  id                String   @id @default(uuid())
+  warehouseId       String   @map("warehouse_id")
+  rackId            String   @map("rack_id") // avalon corrected
+  productId         String   @map("product_id")
+  oldQuantity       Decimal  @map("old_quantity") @db.Decimal(15, 3)
+  newQuantity       Decimal  @map("new_quantity") @db.Decimal(15, 3)
+  kind              String // 'MISCOUNT' | 'DAMAGE_FOUND'
+  reason            String   @db.Text // mandatory dropdown value
+  notes             String?  @db.Text
+  status            String   @default("PENDING") // PENDING | APPROVED | REJECTED
+  approvalThreshold Int      @map("approval_threshold") // threshold snapshot
+  requestedBy       String   @map("requested_by") // User ID
+  reviewedBy        String?  @map("reviewed_by") // User ID
+  reviewedAt        DateTime? @map("reviewed_at")
+  appliedAt         DateTime? @map("applied_at")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  rack      Rack      @relation(fields: [rackId], references: [id], onDelete: Restrict)
+  product   Product   @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([warehouseId, status])
+  @@index([rackId, productId])
+  @@map("stock_corrections")
 }
 
 // ============================================
