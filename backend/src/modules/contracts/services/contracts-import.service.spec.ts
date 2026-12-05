@@ -101,6 +101,7 @@ function stubMasters(prisma: any) {
   prisma.employee.findMany.mockResolvedValue([{ id: 'emp-1', employeeCode: 'IGD.23-0008' }]);
   prisma.user.findMany.mockResolvedValue([]);
   prisma.position.findMany.mockResolvedValue([
+    { id: 'pos-tc1', code: 'TC-1', rank: 6, departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true },
     { id: 'pos-tc2', code: 'TC-2', rank: 6, departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true },
     { id: 'pos-hs', code: 'HS', rank: 4, departmentId: 'dept-ops', divisionId: null, isActive: true },
     { id: 'pos-cs', code: 'CS', rank: 6, departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true },
@@ -119,7 +120,9 @@ function stubMasters(prisma: any) {
     a.where.employeeCode === 'IGD.23-0008' || a.where.id === 'emp-1' ? { id: 'emp-1' } : null,
   );
   prisma.position.findUnique.mockImplementation(async (a: any) =>
-    a.where.code === 'TC-2' || a.where.id === 'pos-tc2'
+    a.where.code === 'TC-1' || a.where.id === 'pos-tc1'
+      ? { id: 'pos-tc1', departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true }
+      : a.where.code === 'TC-2' || a.where.id === 'pos-tc2'
       ? { id: 'pos-tc2', departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true }
       : a.where.code === 'HS' || a.where.id === 'pos-hs'
         ? { id: 'pos-hs', departmentId: 'dept-ops', divisionId: null, isActive: true }
@@ -351,6 +354,23 @@ describe('ContractsImportService dryRun (IGDERP-298)', () => {
     expect(res.rows[0].status).toBe('ok');
     expect(res.rows[0].preview.gradeCode).toBeNull();
     expect(res.rows[0].incomplete).toContain('grade');
+  });
+
+  it('rejects unknown jabatan as a row error (cannot be imported)', async () => {
+    const { imports, prisma }: any = await boot();
+    stubMasters(prisma);
+    const unknown = [...CLEAN_ROW];
+    unknown[4] = 'AS-SE';
+    unknown[5] = '';
+    const empty = [...CLEAN_ROW];
+    empty[4] = '';
+    empty[5] = '';
+    const res = await imports.dryRun(await payrollBuffer([unknown, empty]));
+    expect(res.rows[0].status).toBe('error');
+    expect(res.rows[0].errors.join(' ')).toContain('JABATAN');
+    expect(res.rows[0].errors.join(' ')).toContain('AS-SE');
+    expect(res.rows[1].status).toBe('error');
+    expect(res.rows[1].errors.join(' ')).toContain('JABATAN');
   });
 
   it('splits "/" names and tolerates unknown grade suffixes', async () => {

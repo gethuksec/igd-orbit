@@ -396,7 +396,8 @@ export class ContractsImportService {
       else notes.push(`GRADE "${gradeSrc}" tidak dikenal (1-6) — grade dikosongkan`);
     }
     if (!headRaw) {
-      incomplete.push('jabatan');
+      // Strict: no position can be derived — the row cannot be imported.
+      errors.push('JABATAN kosong — wajib diisi sesuai master Daftar Jabatan');
       incomplete.push('grade');
     } else {
       const head = LEVEL_HEAD_MAP[normKey(headRaw).replace(/[()]/g, '')] ?? LEVEL_HEAD_MAP[normKey(headRaw)];
@@ -452,9 +453,8 @@ export class ContractsImportService {
         }
       }
       if (!positionId) {
-        incomplete.push('jabatan');
-        if (gradeRank !== null && !gradeId) incomplete.push('grade');
-        else if (gradeRank === null) incomplete.push('grade');
+        // Strict (HR): jabatan not in master = row error, cannot be imported.
+        errors.push(`JABATAN "${jabatanRaw}" tidak ada di master — perbaiki di file / tambah master`);
         preview.positionCode = null;
         preview.gradeCode = null;
       } else if (positionRank !== null && positionRank < 6) {
