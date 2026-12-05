@@ -119,6 +119,7 @@ import WarehouseLanding from './pages/warehouse/WarehouseLanding';
 import WarehouseList from './pages/warehouse/WarehouseList';
 import WarehouseDetail from './pages/warehouse/WarehouseDetail';
 import RakListPage from './pages/warehouse/RakListPage';
+import RakAvalonPage from './pages/warehouse/RakAvalonPage';
 import SalesLanding from './pages/sales/SalesLanding';
 import ServiceLanding from './pages/services/ServiceLanding';
 import SmartRepairPage from './pages/services/SmartRepairPage';
@@ -939,6 +940,17 @@ function App() {
                 <ProtectedRoute>
                   <DashboardLayout>
                     <RakListPage />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            {/* Rak avalon list (IGDERP-345 rev, opened from a Rak row) */}
+            <Route
+              path="/racks/:warehouseId/:id"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <RakAvalonPage />
                   </DashboardLayout>
                 </ProtectedRoute>
               }
