@@ -26,11 +26,15 @@ export class MandatoryRulesController {
 
   /**
    * IGDERP-334 — capability resolution for the caller's own roles.
-   * Open to any authenticated user (method guards replace the class-level
-   * SUPERADMIN gate): POS resolves its single role + menu in one call.
+   * Open to any authenticated user: the empty @Roles() overrides the
+   * class-level SUPERADMIN gate (getAllAndOverride picks the handler
+   * metadata first), while JwtAuthGuard still requires a login.
+   * Without this, cashiers get 403 and PoS silently falls back to
+   * legacy mode (no termin fail-fast, no outlet lock) — IGDERP-349/351.
    */
   @Get('resolve')
   @UseGuards(JwtAuthGuard)
+  @Roles()
   resolve(@Query('menu') menu: string, @Request() req: ExpressRequest & { user: any }) {
     return this.service.resolveForRequest(req.user?.roles ?? [], menu);
   }
