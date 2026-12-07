@@ -172,6 +172,35 @@ export class SalesTransactionsService {
   }
 
   /**
+   * 05 Dec S13 (fixed warehouse seeder): prefer the split warehouse for this
+   * lane (`-SLS` sales / `-SPR` sparepart), fall back to the legacy `-GOOD`
+   * warehouse so DBs seeded before the split keep working. Explicit
+   * warehouseId (validated by the caller) always wins.
+   */
+  private async resolveOutletWarehouse(branchId: string, suffix: 'SLS' | 'SPR') {
+    const preferred = await this.prisma.warehouse.findFirst({
+      where: {
+        outletId: branchId,
+        type: 'GOOD',
+        scope: 'OUTLET',
+        isActive: true,
+        code: { endsWith: `-${suffix}` },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (preferred) return preferred;
+    return this.prisma.warehouse.findFirst({
+      where: {
+        outletId: branchId,
+        type: 'GOOD',
+        scope: 'OUTLET',
+        isActive: true,
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  /**
    * Create POS transaction
    * @param createDto - Transaction creation data
    * @param userId - Cashier user ID
@@ -241,15 +270,7 @@ export class SalesTransactionsService {
 
     const warehouse = createDto.warehouseId
       ? await this.prisma.warehouse.findUnique({ where: { id: createDto.warehouseId } })
-      : await this.prisma.warehouse.findFirst({
-          where: {
-            outletId: branchId,
-            type: 'GOOD',
-            scope: 'OUTLET',
-            isActive: true,
-          },
-          orderBy: { createdAt: 'asc' },
-        });
+      : await this.resolveOutletWarehouse(branchId, 'SLS');
 
     if (!warehouse || !warehouse.isActive || warehouse.type !== 'GOOD' || warehouse.outletId !== branchId) {
       throw new BadRequestException('An active GOOD warehouse belonging to the sale branch is required');

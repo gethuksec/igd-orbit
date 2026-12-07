@@ -91,15 +91,24 @@ async function main() {
     },
   });
 
-  // 1b. Warehouses — each branch gets GOOD + BAD (OUTLET scope, linked),
+  // 1b. Warehouses — each branch gets SPAREPART + SALES + BAD (OUTLET scope, linked),
   // plus SYSTEM central-good / central-bad / central-marketplace (no outlet).
+  // 05 Dec S13 locked: outlet 3 gudang (sparepart, sales, bad stock).
+  // Legacy WH-*-GOOD rows are kept untouched (migration-safe, old DBs keep working);
+  // new code resolves -SLS (sales) / -SPR (sparepart) first, legacy -GOOD as fallback.
   console.log('🏭 Creating warehouses...');
   const outletWarehouses = [
     { code: 'WH-JBR-GOOD', name: 'Gudang Baik - IGD Jember', city: 'Jember', address: 'Jl. Sudirman No. 123', phone: '0331-123456', email: 'jember.pusat@igdgroup.com', type: 'GOOD', scope: 'OUTLET', outletId: branch1.id },
+    { code: 'WH-JBR-SPR', name: 'Gudang Sparepart - IGD Jember', city: 'Jember', address: 'Jl. Sudirman No. 123', phone: '0331-123456', email: 'jember.pusat@igdgroup.com', type: 'GOOD', scope: 'OUTLET', outletId: branch1.id },
+    { code: 'WH-JBR-SLS', name: 'Gudang Sales - IGD Jember', city: 'Jember', address: 'Jl. Sudirman No. 123', phone: '0331-123456', email: 'jember.pusat@igdgroup.com', type: 'GOOD', scope: 'OUTLET', outletId: branch1.id },
     { code: 'WH-JBR-BAD', name: 'Gudang Rusak - IGD Jember', city: 'Jember', address: 'Jl. Sudirman No. 123', phone: '0331-123456', email: 'jember.pusat@igdgroup.com', type: 'BAD', scope: 'OUTLET', outletId: branch1.id },
     { code: 'WH-KLS-GOOD', name: 'Gudang Baik - IGD Kalisat', city: 'Jember', address: 'Jl. PB. Sudirman No. 2, Kalisat', phone: '0331-234567', email: 'jember.kalisat@igdgroup.com', type: 'GOOD', scope: 'OUTLET', outletId: branch2.id },
+    { code: 'WH-KLS-SPR', name: 'Gudang Sparepart - IGD Kalisat', city: 'Jember', address: 'Jl. PB. Sudirman No. 2, Kalisat', phone: '0331-234567', email: 'jember.kalisat@igdgroup.com', type: 'GOOD', scope: 'OUTLET', outletId: branch2.id },
+    { code: 'WH-KLS-SLS', name: 'Gudang Sales - IGD Kalisat', city: 'Jember', address: 'Jl. PB. Sudirman No. 2, Kalisat', phone: '0331-234567', email: 'jember.kalisat@igdgroup.com', type: 'GOOD', scope: 'OUTLET', outletId: branch2.id },
     { code: 'WH-KLS-BAD', name: 'Gudang Rusak - IGD Kalisat', city: 'Jember', address: 'Jl. PB. Sudirman No. 2, Kalisat', phone: '0331-234567', email: 'jember.kalisat@igdgroup.com', type: 'BAD', scope: 'OUTLET', outletId: branch2.id },
     { code: 'WH-ISA-GOOD', name: 'Gudang Baik - iSaid Jember', city: 'Jember', address: 'Jl. Imam Bonjol No. 10, Jember', phone: '0331-345678', email: 'jember.isaid@igdgroup.com', type: 'GOOD', scope: 'OUTLET', outletId: branch3.id },
+    { code: 'WH-ISA-SPR', name: 'Gudang Sparepart - iSaid Jember', city: 'Jember', address: 'Jl. Imam Bonjol No. 10, Jember', phone: '0331-345678', email: 'jember.isaid@igdgroup.com', type: 'GOOD', scope: 'OUTLET', outletId: branch3.id },
+    { code: 'WH-ISA-SLS', name: 'Gudang Sales - iSaid Jember', city: 'Jember', address: 'Jl. Imam Bonjol No. 10, Jember', phone: '0331-345678', email: 'jember.isaid@igdgroup.com', type: 'GOOD', scope: 'OUTLET', outletId: branch3.id },
     { code: 'WH-ISA-BAD', name: 'Gudang Rusak - iSaid Jember', city: 'Jember', address: 'Jl. Imam Bonjol No. 10, Jember', phone: '0331-345678', email: 'jember.isaid@igdgroup.com', type: 'BAD', scope: 'OUTLET', outletId: branch3.id },
   ];
   for (const w of outletWarehouses) {

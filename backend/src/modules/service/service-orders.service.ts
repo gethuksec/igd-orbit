@@ -175,6 +175,34 @@ export class ServiceOrdersService {
     return warehouse.id;
   }
 
+  /**
+   * 05 Dec S13 (fixed warehouse seeder): service orders default to the
+   * `-SPR` sparepart warehouse, fall back to the legacy `-GOOD` warehouse
+   * so DBs seeded before the split keep working.
+   */
+  private async resolveServiceWarehouse(branchId: string) {
+    const preferred = await this.prisma.warehouse.findFirst({
+      where: {
+        outletId: branchId,
+        type: 'GOOD',
+        scope: 'OUTLET',
+        isActive: true,
+        code: { endsWith: '-SPR' },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (preferred) return preferred;
+    return this.prisma.warehouse.findFirst({
+      where: {
+        outletId: branchId,
+        type: 'GOOD',
+        scope: 'OUTLET',
+        isActive: true,
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
   // IGDERP-136 round 5: tag dictionary helpers. Tags stored UpperFirst
   // ("Lcd", "Layar retak") so "lcd"/"LCD"/"Lcd" collapse to one suggestion.
   static normalizeTag(raw: string): string {
@@ -414,15 +442,7 @@ export class ServiceOrdersService {
 
     const serviceWarehouse = dto.warehouseId
       ? await this.prisma.warehouse.findUnique({ where: { id: dto.warehouseId } })
-      : await this.prisma.warehouse.findFirst({
-          where: {
-            outletId: branchId,
-            type: 'GOOD',
-            scope: 'OUTLET',
-            isActive: true,
-          },
-          orderBy: { createdAt: 'asc' },
-        });
+      : await this.resolveServiceWarehouse(branchId);
 
     if (
       !serviceWarehouse ||
