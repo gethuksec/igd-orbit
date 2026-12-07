@@ -216,7 +216,14 @@ export default function CustomerDetail() {
   });
   const depRows = depositHistory?.data || [];
   const depMeta = depositHistory?.meta || { page: 1, limit: depLimit, total: 0, totalPages: 1 };
-  const depositBalance = Number((customer as any)?.depositBalance || 0);
+  // IGDERP-375 follow-up: GET /customers/:id omits depositBalance —
+  // headline number comes from the dedicated balance endpoint instead.
+  const { data: depositBalanceData } = useQuery({
+    queryKey: ['customer-deposit-balance', id],
+    queryFn: () => salesService.getDepositBalance(id!),
+    enabled: !!id && tab === 'deposit',
+  });
+  const depositBalance = Number(depositBalanceData ?? 0);
 
   const tierName =
     typeof (customer as any)?.tier === 'object' && (customer as any)?.tier !== null
