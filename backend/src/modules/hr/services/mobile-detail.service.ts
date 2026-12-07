@@ -73,9 +73,16 @@ export class MobileDetailService {
   private fdate(v: any) {
     if (!v) return '-';
     try {
-      const s = v instanceof Date ? v.toISOString() : String(v);
-      if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
-      return new Date(v).toISOString().slice(0, 10);
+      const d = v instanceof Date ? v : new Date(v);
+      const s = Number.isNaN(d.getTime()) ? String(v).slice(0, 10) : d.toISOString().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}/.test(s)) return s;
+      const [y, m, day] = s.split('-').map(Number);
+      return new Date(Date.UTC(y, m - 1, day)).toLocaleDateString('id-ID', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'Asia/Jakarta',
+      });
     } catch {
       return String(v).slice(0, 10);
     }
