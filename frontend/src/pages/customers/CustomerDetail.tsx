@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Edit,
   Loader2,
   Receipt,
+  Save,
   SlidersHorizontal,
   Wallet,
   ShoppingCart,
@@ -13,7 +14,8 @@ import {
 } from 'lucide-react';
 import { customersService } from '../../services/customers.service';
 import { salesService } from '../../services/sales.service';
-import { formatSapaan } from '@/components/GreetingSelect';
+import WilayahCascade from '@/components/WilayahCascade';
+import GreetingSelect, { formatSapaan } from '@/components/GreetingSelect';
 import {
   DataTable,
   FilterToolbar,
@@ -22,6 +24,11 @@ import {
   type Column,
 } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { toast } from 'sonner';
 
 type DetailTab = 'profil' | 'riwayat' | 'deposit';
 
@@ -67,6 +74,8 @@ export default function CustomerDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [tab, setTab] = useState<DetailTab>('profil');
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState(false);
 
   const {
     data: customer,
@@ -78,6 +87,97 @@ export default function CustomerDetail() {
     enabled: !!id,
     retry: 1,
   });
+
+  // ── Profil edit state (only used in edit mode; read-only otherwise) ──
+  const [formData, setFormData] = useState({
+    greeting: '',
+    name: '',
+    gender: '',
+    customerType: 'retail',
+    tier: 'REGULAR',
+    phone: '',
+    email: '',
+    idType: '',
+    idNumber: '',
+    province: '',
+    city: '',
+    subdistrict: '',
+    postalCode: '',
+    address: '',
+    creditLimit: 0,
+    creditLimitNoteCount: 0,
+    paymentTermDays: 0,
+  });
+
+  useEffect(() => {
+    if (!customer) return;
+    const c: any = customer;
+    setEditing(false);
+    setFormData({
+      greeting: c.greeting || '',
+      name: c.name || '',
+      gender: c.gender || '',
+      customerType: c.customerType || 'retail',
+      tier:
+        typeof c.tier === 'object' && c.tier !== null
+          ? c.tier.code
+          : c.tier || 'REGULAR',
+      phone: c.phone || '',
+      email: c.email || '',
+      idType: c.idType || '',
+      idNumber: c.idNumber || '',
+      province: c.province || '',
+      city: c.city || '',
+      subdistrict: c.subdistrict || '',
+      postalCode: c.postalCode || '',
+      address: c.address || '',
+      creditLimit: c.creditLimit || 0,
+      creditLimitNoteCount: c.creditLimitNoteCount || 0,
+      paymentTermDays: c.paymentTermDays || 0,
+    });
+  }, [customer]);
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      if (!formData.name.trim()) throw new Error('Nama wajib diisi');
+      if (!formData.phone.trim()) throw new Error('Telepon wajib diisi');
+      if (!formData.subdistrict.trim()) throw new Error('Kecamatan wajib diisi');
+      const payload: any = {
+        customerType: formData.customerType,
+        greeting: formData.greeting || undefined,
+        name: formData.name.trim(),
+        phone: formData.phone.trim(),
+        email: formData.email || undefined,
+        gender: formData.gender || undefined,
+        address: formData.address || undefined,
+        subdistrict: formData.subdistrict,
+        city: formData.city || 'Jember',
+        province: formData.province || 'Jawa Timur',
+        postalCode: formData.postalCode || undefined,
+        idType: formData.idType || undefined,
+        idNumber: formData.idNumber || undefined,
+        creditLimit: formData.creditLimit || 0,
+        creditLimitNoteCount: formData.creditLimitNoteCount || 0,
+        paymentTermDays: formData.paymentTermDays || 0,
+      };
+      if (formData.tier) payload.tierCode = formData.tier;
+      return customersService.update(id!, payload);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['customers'] });
+      queryClient.invalidateQueries({ queryKey: ['customer', id] });
+      toast.success('Perubahan pelanggan berhasil disimpan');
+      setEditing(false);
+    },
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.message || err?.message || 'Gagal menyimpan perubahan');
+    },
+  });
+
+  const cancelEdit = () => {
+    setEditing(false);
+    queryClient.invalidateQueries({ queryKey: ['customer', id] });
+  };
 
   // ── Riwayat Transaksi state ──
   const [rwPage, setRwPage] = useState(1);
@@ -329,12 +429,19 @@ export default function CustomerDetail() {
             </span>
           </div>
         </div>
-        <div className="ml-auto shrink-0">
-          <Button onClick={() => navigate(`/customers/${id}/edit`)}>
-            <Edit className="w-4 h-4" />
-            Edit
-          </Button>
-        </div>
+        {!editing && (
+          <div className="ml-auto shrink-0">
+            <Button
+              onClick={() => {
+                setTab('profil');
+                setEditing(true);
+              }}
+            >
+              <Edit className="w-4 h-4" />
+              Edit
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Tab bar */}
@@ -369,57 +476,226 @@ export default function CustomerDetail() {
       {/* Panel: Profil & Pengaturan */}
       {tab === 'profil' && (
         <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6 flex flex-col gap-8">
-          <section className="flex flex-col gap-4">
-            <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
-              <h2 className={sectionTitleCls}>Informasi Dasar</h2>
-              <p className={sectionSubCls}>Identitas utama, kontak aktif, dan kategori pelanggan</p>
-            </header>
-            <dl className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-              <Field label="Sapaan" value={formatSapaan(c.greeting) || '—'} />
-              <div className="sm:col-span-2">
-                <Field label="Nama" value={c.name} />
-              </div>
-              <Field label="Jenis Kelamin" value={genderLabel(c.gender)} />
-              <Field label="Jenis Pelanggan" value={typeLabel} />
-              <Field label="Tier" value={tierName} />
-              <Field label="Telepon" value={c.phone} mono />
-              <div className="sm:col-span-2">
-                <Field label="Email" value={c.email} />
-              </div>
-              <Field label="Jenis Identitas" value={c.idType} />
-              <div className="sm:col-span-2">
-                <Field label="Nomor Identitas" value={c.idNumber} mono />
-              </div>
-            </dl>
-          </section>
+          {editing ? (
+            <>
+              <section className="flex flex-col gap-4">
+                <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
+                  <h2 className={sectionTitleCls}>Informasi Dasar</h2>
+                  <p className={sectionSubCls}>Identitas utama, kontak aktif, dan kategori pelanggan</p>
+                </header>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+                  <div>
+                    <Label className={labelCls}>Sapaan</Label>
+                    <GreetingSelect
+                      value={formData.greeting}
+                      onChange={(v) => setFormData({ ...formData, greeting: v })}
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Label className={labelCls}>Nama <span className="text-red-500">*</span></Label>
+                    <Input
+                      type="text"
+                      value={formData.name}
+                      onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                      placeholder="Masukkan nama pelanggan"
+                    />
+                  </div>
+                  <div>
+                    <Label className={labelCls}>Jenis Kelamin</Label>
+                    <Select value={formData.gender} onChange={(e) => setFormData({ ...formData, gender: e.target.value })}>
+                      <option value="">—</option>
+                      <option value="L">Laki-laki</option>
+                      <option value="P">Perempuan</option>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label className={labelCls}>Jenis Pelanggan <span className="text-red-500">*</span></Label>
+                    <Select value={formData.customerType} onChange={(e) => setFormData({ ...formData, customerType: e.target.value })}>
+                      <option value="retail">Retail</option>
+                      <option value="wholesale">Wholesale</option>
+                      <option value="corporate">Corporate</option>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label className={labelCls}>Tier</Label>
+                    <Select value={formData.tier} onChange={(e) => setFormData({ ...formData, tier: e.target.value })}>
+                      <option value="REGULAR">Regular</option>
+                      <option value="SILVER">Silver</option>
+                      <option value="GOLD">Gold</option>
+                      <option value="PLATINUM">Platinum</option>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label className={labelCls}>Telepon <span className="text-red-500">*</span></Label>
+                    <Input
+                      type="tel"
+                      value={formData.phone}
+                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                      className="font-mono tabular-nums"
+                      placeholder="08xx-xxxx-xxxx"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Label className={labelCls}>Email</Label>
+                    <Input
+                      type="email"
+                      value={formData.email}
+                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                      placeholder="email@example.com"
+                    />
+                  </div>
+                  <div>
+                    <Label className={labelCls}>Jenis Identitas</Label>
+                    <Select value={formData.idType} onChange={(e) => setFormData({ ...formData, idType: e.target.value })}>
+                      <option value="">Pilih Jenis Identitas</option>
+                      <option value="KTP">KTP</option>
+                      <option value="SIM">SIM</option>
+                      <option value="PASSPORT">Passport</option>
+                      <option value="KITAS">KITAS</option>
+                    </Select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Label className={labelCls}>Nomor Identitas</Label>
+                    <Input
+                      type="text"
+                      value={formData.idNumber}
+                      onChange={(e) => setFormData({ ...formData, idNumber: e.target.value })}
+                      className="font-mono tabular-nums"
+                      placeholder="Masukkan nomor identitas"
+                    />
+                  </div>
+                </div>
+              </section>
 
-          <section className="flex flex-col gap-4">
-            <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
-              <h2 className={sectionTitleCls}>Alamat & Lokasi</h2>
-              <p className={sectionSubCls}>Wilayah administratif dan alamat lengkap pelanggan</p>
-            </header>
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-              <Field label="Provinsi" value={c.province} />
-              <Field label="Kabupaten/Kota" value={c.city} />
-              <Field label="Kecamatan" value={c.subdistrict} />
-              <Field label="Kode Pos" value={c.postalCode} mono />
-              <div className="sm:col-span-2">
-                <Field label="Alamat" value={c.address} />
-              </div>
-            </dl>
-          </section>
+              <section className="flex flex-col gap-4">
+                <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
+                  <h2 className={sectionTitleCls}>Alamat & Lokasi</h2>
+                  <p className={sectionSubCls}>Wilayah administratif dan alamat lengkap pelanggan</p>
+                </header>
+                <WilayahCascade
+                  value={{ province: formData.province, city: formData.city, subdistrict: formData.subdistrict }}
+                  onChange={(next) => setFormData({ ...formData, ...next })}
+                  required
+                  postalCode={formData.postalCode}
+                  onPostalCodeChange={(v) => setFormData({ ...formData, postalCode: v })}
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                  <div className="sm:col-span-2">
+                    <Label className={labelCls}>Alamat</Label>
+                    <Textarea
+                      rows={2}
+                      value={formData.address}
+                      onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                      placeholder="Masukkan alamat lengkap"
+                    />
+                  </div>
+                </div>
+              </section>
 
-          <section className="flex flex-col gap-4">
-            <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
-              <h2 className={sectionTitleCls}>Kredit & Plafon</h2>
-              <p className={sectionSubCls}>Batas nilai kredit, batas jumlah nota, dan termin pembayaran</p>
-            </header>
-            <dl className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-              <Field label="Plafon Nilai (Credit Limit)" value={formatIDR(c.creditLimit)} mono />
-              <Field label="Plafon Jumlah Nota" value={c.creditLimitNoteCount ?? '—'} mono />
-              <Field label="Payment Term (Hari)" value={c.paymentTermDays ?? '—'} mono />
-            </dl>
-          </section>
+              <section className="flex flex-col gap-4">
+                <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
+                  <h2 className={sectionTitleCls}>Kredit & Plafon</h2>
+                  <p className={sectionSubCls}>Batas nilai kredit, batas jumlah nota, dan termin pembayaran</p>
+                </header>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+                  <div>
+                    <Label className={labelCls}>Plafon Nilai (Credit Limit)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      value={formData.creditLimit}
+                      onChange={(e) => setFormData({ ...formData, creditLimit: parseFloat(e.target.value) || 0 })}
+                      className="font-mono tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <Label className={labelCls}>Plafon Jumlah Nota</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      value={formData.creditLimitNoteCount}
+                      onChange={(e) => setFormData({ ...formData, creditLimitNoteCount: parseInt(e.target.value) || 0 })}
+                      className="font-mono tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <Label className={labelCls}>Payment Term (Hari)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      value={formData.paymentTermDays}
+                      onChange={(e) => setFormData({ ...formData, paymentTermDays: parseInt(e.target.value) || 0 })}
+                      className="font-mono tabular-nums"
+                    />
+                  </div>
+                </div>
+              </section>
+
+              <footer className="flex items-center justify-end gap-4 pt-6 border-t border-gray-200 dark:border-gray-700">
+                <Button type="button" variant="outline" onClick={cancelEdit}>
+                  Batal
+                </Button>
+                <Button type="button" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}>
+                  {saveMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                  Simpan Perubahan
+                </Button>
+              </footer>
+            </>
+          ) : (
+            <>
+              <section className="flex flex-col gap-4">
+                <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
+                  <h2 className={sectionTitleCls}>Informasi Dasar</h2>
+                  <p className={sectionSubCls}>Identitas utama, kontak aktif, dan kategori pelanggan</p>
+                </header>
+                <dl className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+                  <Field label="Sapaan" value={formatSapaan(c.greeting) || '—'} />
+                  <div className="sm:col-span-2">
+                    <Field label="Nama" value={c.name} />
+                  </div>
+                  <Field label="Jenis Kelamin" value={genderLabel(c.gender)} />
+                  <Field label="Jenis Pelanggan" value={typeLabel} />
+                  <Field label="Tier" value={tierName} />
+                  <Field label="Telepon" value={c.phone} mono />
+                  <div className="sm:col-span-2">
+                    <Field label="Email" value={c.email} />
+                  </div>
+                  <Field label="Jenis Identitas" value={c.idType} />
+                  <div className="sm:col-span-2">
+                    <Field label="Nomor Identitas" value={c.idNumber} mono />
+                  </div>
+                </dl>
+              </section>
+
+              <section className="flex flex-col gap-4">
+                <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
+                  <h2 className={sectionTitleCls}>Alamat & Lokasi</h2>
+                  <p className={sectionSubCls}>Wilayah administratif dan alamat lengkap pelanggan</p>
+                </header>
+                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                  <Field label="Provinsi" value={c.province} />
+                  <Field label="Kabupaten/Kota" value={c.city} />
+                  <Field label="Kecamatan" value={c.subdistrict} />
+                  <Field label="Kode Pos" value={c.postalCode} mono />
+                  <div className="sm:col-span-2">
+                    <Field label="Alamat" value={c.address} />
+                  </div>
+                </dl>
+              </section>
+
+              <section className="flex flex-col gap-4">
+                <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
+                  <h2 className={sectionTitleCls}>Kredit & Plafon</h2>
+                  <p className={sectionSubCls}>Batas nilai kredit, batas jumlah nota, dan termin pembayaran</p>
+                </header>
+                <dl className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+                  <Field label="Plafon Nilai (Credit Limit)" value={formatIDR(c.creditLimit)} mono />
+                  <Field label="Plafon Jumlah Nota" value={c.creditLimitNoteCount ?? '—'} mono />
+                  <Field label="Payment Term (Hari)" value={c.paymentTermDays ?? '—'} mono />
+                </dl>
+              </section>
+            </>
+          )}
         </div>
       )}
 
