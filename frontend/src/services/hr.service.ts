@@ -738,18 +738,22 @@ export const hrService = {
   },
 
   /**
-   * List own payslips (PIN-gated)
+   * List own payslips (PIN- or password-gated).
+   * Accepts the legacy positional PIN (desktop) or a credential object.
    */
-  async getMySlips(pin: string) {
-    const response = await api.post('/payroll/my-slips', { pin });
+  async getMySlips(cred: string | { pin?: string; password?: string }) {
+    const body = typeof cred === 'string' ? { pin: cred } : cred;
+    const response = await api.post('/payroll/my-slips', body);
     return response.data.data || response.data;
   },
 
   /**
-   * Open own payslip detail (PIN-gated)
+   * Open own payslip detail (PIN- or password-gated).
+   * Accepts the legacy positional PIN (desktop) or a credential object.
    */
-  async unlockSlip(id: string, pin: string): Promise<Payroll> {
-    const response = await api.post(`/payroll/${id}/unlock`, { pin });
+  async unlockSlip(id: string, cred: string | { pin?: string; password?: string }): Promise<Payroll> {
+    const body = typeof cred === 'string' ? { pin: cred } : cred;
+    const response = await api.post(`/payroll/${id}/unlock`, body);
     return response.data.data || response.data;
   },
 

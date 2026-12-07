@@ -28,7 +28,7 @@ export default function MHistory() {
 
   if (!rows.length) {
     return (
-      <div className="bg-white rounded-2xl p-8 text-center border border-gray-100">
+      <div className="bg-white rounded-2xl p-8 text-center border border-ess-line">
         <CalendarX2 className="w-8 h-8 text-gray-300 mx-auto mb-2" />
         <p className="text-sm text-gray-500">Belum ada riwayat absensi 30 hari terakhir</p>
       </div>
@@ -38,9 +38,9 @@ export default function MHistory() {
   return (
     <div className="space-y-2">
       {rows.map((r: any) => (
-        <div key={r.id} className="bg-white rounded-2xl p-3.5 shadow-sm border border-gray-100 flex items-center justify-between">
+        <div key={r.id} className="bg-white rounded-2xl p-3.5 shadow-sm border border-ess-line flex items-center justify-between">
           <div>
-            <p className="text-sm font-bold text-gray-800">
+            <p className="text-sm font-bold text-ess-ink">
               {new Date(r.workDate ?? r.createdAt).toLocaleDateString('id-ID', {
                 weekday: 'short',
                 day: 'numeric',

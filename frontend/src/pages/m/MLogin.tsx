@@ -41,10 +41,10 @@ export default function MLogin() {
 
   return (
     <div className="min-h-dvh bg-[#FAFAFA] flex flex-col items-center px-9 pt-14 pb-8">
-      <div className="w-[90px] h-[90px] rounded-[22px] bg-[#F04438] flex items-center justify-center shadow-[0_0_36px_rgba(240,68,56,0.45)]">
+      <div className="w-[90px] h-[90px] rounded-[22px] bg-ess-primary flex items-center justify-center shadow-[0_0_36px_rgba(164,5,9,0.45)]">
         <span className="text-white font-bold text-4xl tracking-tight">IG</span>
       </div>
-      <h1 className="mt-5 text-[27px] font-bold text-gray-900">IGD Employee</h1>
+      <h1 className="mt-5 font-ess-display text-[27px] font-bold text-ess-ink">IGD Employee</h1>
       <p className="mt-1 text-sm text-gray-500">Masuk dengan akun IGD-ERP kamu</p>
 
       <form onSubmit={handleLogin} className="w-full mt-8">
@@ -83,7 +83,7 @@ export default function MLogin() {
         <button
           type="submit"
           disabled={busy}
-          className="w-full mt-6 py-3 bg-[#F04438] text-white rounded-[10px] font-semibold text-base disabled:opacity-50 flex items-center justify-center gap-2"
+          className="w-full mt-6 py-3 bg-ess-primary text-white rounded-[10px] font-semibold text-base disabled:opacity-50 flex items-center justify-center gap-2"
         >
           {busy && <Loader2 className="w-5 h-5 animate-spin" />}
           Masuk

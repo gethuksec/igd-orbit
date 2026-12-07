@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, Loader2, Users } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronRight, Loader2, Search, Users } from 'lucide-react';
 import { usersService } from '../../services/users.service';
 import { hrService } from '../../services/hr.service';
 import { isManagerLike, useMe } from './MobileShell';
@@ -22,12 +23,12 @@ function initialsOf(name: string) {
     .toUpperCase();
 }
 
-/** IGDERP-276d: mockup-faithful Employee directory — white header,
- *  outlet + headcount, cards with initials / name / role / Cuti badge. */
+/** IGDERP-373: Stitch Karyawan directory — search, outlet + headcount, ESS cards. */
 export default function MEmployee() {
   const navigate = useNavigate();
   const { data: me } = useMe();
   const mgr = isManagerLike(me);
+  const [q, setQ] = useState('');
 
   const { data, isLoading } = useQuery({
     queryKey: ['m-employee'],
@@ -44,6 +45,14 @@ export default function MEmployee() {
   });
 
   const rows: any[] = (data as any)?.data ?? [];
+  const needle = q.trim().toLowerCase();
+  const visible = needle
+    ? rows.filter((u: any) => {
+        const empName = u.employee?.fullName || u.fullName || u.email || '';
+        const role = u.employee?.position || u.userBranches?.[0]?.branch?.name || '';
+        return `${empName} ${role}`.toLowerCase().includes(needle);
+      })
+    : rows;
   const today = new Date().toISOString().slice(0, 10);
   const onLeaveIds = new Set(
     (((leaves as any)?.data ?? []) as any[])
@@ -60,24 +69,33 @@ export default function MEmployee() {
 
   return (
     <div className="-mx-4 -mt-3">
-      <div className="bg-white px-5 pt-12 pb-3 border-b border-gray-100">
-        <h1 className="text-2xl font-bold text-gray-900">Employee</h1>
+      <div className="bg-white px-5 pt-12 pb-3 border-b border-ess-line">
+        <h1 className="font-ess-display text-2xl font-bold text-ess-ink">Karyawan</h1>
         <p className="text-sm text-gray-500 mt-0.5">
           {[outlet, `${rows.length} karyawan`].filter(Boolean).join(' · ')}
         </p>
+        <div className="mt-2 relative">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Cari nama atau divisi..."
+            className="w-full pl-9 pr-3 py-2.5 bg-ess-canvas border border-ess-line rounded-xl text-sm"
+          />
+        </div>
       </div>
       <div className="px-4 mt-3 space-y-2 pb-2">
         {isLoading ? (
           <div className="flex justify-center py-10">
             <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
           </div>
-        ) : !rows.length ? (
-          <div className="bg-white rounded-2xl p-8 text-center border border-gray-100">
+        ) : !visible.length ? (
+          <div className="bg-white rounded-2xl p-8 text-center border border-ess-line">
             <Users className="w-8 h-8 text-gray-300 mx-auto mb-2" />
             <p className="text-sm text-gray-500">Tidak ada karyawan ditemukan</p>
           </div>
         ) : (
-          rows.map((u: any, i: number) => {
+          visible.map((u: any, i: number) => {
             const empName = u.employee?.fullName || u.fullName || u.email || '?';
             const role = u.employee?.position || u.userBranches?.[0]?.branch?.name || u.email;
             const uid = u.id || u.employee?.userId;
@@ -85,7 +103,7 @@ export default function MEmployee() {
               <button
                 key={u.id ?? i}
                 onClick={() => u.id && navigate(`/m/employee/${u.id}`)}
-                className="w-full bg-white rounded-2xl p-3.5 shadow-sm border border-gray-100 flex items-center gap-3 text-left"
+                className="w-full bg-white rounded-2xl p-3.5 shadow-sm border border-ess-line flex items-center gap-3 text-left"
               >
                 <div
                   className={`w-10 h-10 rounded-full font-bold flex items-center justify-center shrink-0 ${PASTELS[i % PASTELS.length]}`}
@@ -93,7 +111,7 @@ export default function MEmployee() {
                   {initialsOf(empName)}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-gray-900 truncate">{empName}</p>
+                  <p className="text-sm font-bold text-ess-ink truncate">{empName}</p>
                   <p className="text-xs text-gray-500 truncate">{role}</p>
                 </div>
                 {uid && onLeaveIds.has(uid) && (

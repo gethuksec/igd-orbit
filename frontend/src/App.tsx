@@ -197,6 +197,9 @@ import MEmployee from './pages/m/MEmployee';
 import MEmployeeDetail from './pages/m/MEmployeeDetail';
 import MRequest from './pages/m/MRequest';
 import MRequestForm from './pages/m/MRequestForm';
+import MSlip from './pages/m/MSlip';
+import MApproval from './pages/m/MApproval';
+import MLibur from './pages/m/MLibur';
 import MProfile from './pages/m/MProfile';
 import MInbox from './pages/m/MInbox';
 import PayrollCalculationForm from './pages/hr/payroll/PayrollCalculationForm';
@@ -283,11 +286,12 @@ function App() {
               <Route index element={<MHome />} />
               <Route path="absen" element={<ClockInOut />} />
               <Route path="riwayat" element={<MHistory />} />
-              <Route path="slip" element={<MySlips />} />
+              <Route path="slip" element={<MSlip />} />
               <Route path="employee" element={<MEmployee />} />
               <Route path="employee/:id" element={<MEmployeeDetail />} />
               <Route path="request" element={<MRequest />} />
               <Route path="request/new" element={<MRequestForm />} />
+              <Route path="libur" element={<MLibur />} />
               <Route path="cuti" element={<LeaveList />} />
               <Route path="cuti/new" element={<LeaveRequestForm />} />
               <Route path="cuti/:id" element={<LeaveDetail />} />
@@ -295,7 +299,7 @@ function App() {
               <Route path="shift/new" element={<ShiftSwapForm />} />
               <Route path="jadwal" element={<MSchedule />} />
               <Route path="inbox" element={<MInbox />} />
-              <Route path="approvals" element={<ApprovalsInbox />} />
+              <Route path="approvals" element={<MApproval />} />
               <Route path="profile" element={<MProfile />} />
             </Route>
             <Route path="/track/:serviceNumber" element={<ServiceTracking />} />
