@@ -158,10 +158,14 @@ export function DataTable<T>({
   // outer card div. Inert without scrollHeightClass (no height constraint →
   // wrapper never scrolls → sticky header never engages → zero change).
   const scrollWrap = scrollHeightClass ? scrollHeightClass : undefined;
+  // IGDERP-367: border-collapse:collapse (Tailwind preflight default)
+  // disables sticky th in Chrome — separate + zero spacing keeps visuals
+  // identical while letting the frozen header engage.
+  const tableCls = scrollHeightClass ? 'border-separate [border-spacing:0]' : undefined;
   if (isLoading) {
     return (
       <div className={cn('rounded-md border', leftActions && 'bg-white dark:bg-gray-900', className)}>
-        <Table wrapperClassName={scrollWrap}>
+        <Table wrapperClassName={scrollWrap} className={tableCls}>
           <TableHeader>
             <TableRow>
               {leftActions && renderActionsHead()}
@@ -223,7 +227,7 @@ export function DataTable<T>({
 
   return (
     <div className={cn('rounded-md border', leftActions && 'bg-white dark:bg-gray-900', className)}>
-      <Table wrapperClassName={scrollWrap}>
+      <Table wrapperClassName={scrollWrap} className={tableCls}>
         <TableHeader>
           <TableRow>
             {leftActions && renderActionsHead()}
