@@ -11,7 +11,7 @@ import { CreateStockRequestDto } from './dto/create-stock-request.dto';
 import { UpdateStockRequestStatusDto } from './dto/update-stock-request-status.dto';
 import {
   INTAKE_WA_PATTERN,
-  KECAMATAN_JEMBER,
+  KECAMATAN_INTAKE,
   QuickAddIntakeCustomerDto,
 } from './dto/intake-customer.dto';
 
@@ -194,7 +194,7 @@ export class StockRequestsService {
     if (phone && !INTAKE_WA_PATTERN.test(phone)) {
       throw new BadRequestException('No. WA tidak valid. Format: 08… atau +62…');
     }
-    if (!(KECAMATAN_JEMBER as readonly string[]).includes(subdistrict)) {
+    if (!(KECAMATAN_INTAKE as readonly string[]).includes(subdistrict)) {
       throw new BadRequestException('Kecamatan tidak valid.');
     }
     const customerCode = await this.generateIntakeCustomerCode();

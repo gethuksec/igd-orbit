@@ -13,7 +13,7 @@ import {
   type IntakeCustomer,
   type IntakeProduct,
 } from '@/services/stock-requests.service';
-import kecamatanJember from '@/data/kecamatan-jember.json';
+import KecamatanSearch from '@/components/KecamatanSearch';
 
 interface RowState {
   key: string;
@@ -660,12 +660,13 @@ export default function RequestIntakePage() {
               </div>
               <div>
                 <Label className="text-[13.5px] font-semibold">Kecamatan <span className="text-red-600 dark:text-red-400">*</span></Label>
-                <select className={`${selectCls} mt-1`} value={quickKec} onChange={(e) => setQuickKec(e.target.value)}>
-                  <option value=""></option>
-                  {(kecamatanJember as string[]).map((k) => (
-                    <option key={k} value={k}>{k}</option>
-                  ))}
-                </select>
+                <KecamatanSearch
+                  value={quickKec}
+                  onChange={setQuickKec}
+                  scope="jember"
+                  placeholder="Ketik kecamatan…"
+                  className={`${selectCls} mt-1`}
+                />
               </div>
               {quickErr && <p className="text-[12.5px] text-red-600 dark:text-red-400">{quickErr}</p>}
               <div className="flex gap-2 pt-1">

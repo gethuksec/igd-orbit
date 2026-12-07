@@ -478,11 +478,14 @@ export async function buildCustomerImportTemplate(): Promise<Buffer> {
     });
   };
 
-  // Master sheets (also the dropdown sources of truth)
+  // Master sheets (also the dropdown sources of truth).
+  // Kecamatan scope: 31 Jember + Lain-lain sentinel (IGDERP-361 — import
+  // defaults hantam Jember, non-Jember as Lain-lain then edit in Orbit).
   const kecSheet = wb.addWorksheet('Master Kecamatan');
-  kecSheet.addRow(['KECAMATAN (Jember)']);
+  kecSheet.addRow(['KECAMATAN (Jember + Lain-lain)']);
   styleHeader(kecSheet.getRow(1));
   for (const k of KECAMATAN_JEMBER) kecSheet.addRow([k]);
+  kecSheet.addRow(['Lain-lain']);
   kecSheet.columns = [{ width: 24 }];
 
   const levelSheet = wb.addWorksheet('Master Level');

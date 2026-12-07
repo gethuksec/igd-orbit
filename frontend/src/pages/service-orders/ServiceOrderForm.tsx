@@ -7,7 +7,7 @@ import { api } from '../../services/api';
 import { salesService } from '../../services/sales.service';
 import { customersService } from '../../services/customers.service';
 import { toast } from 'sonner';
-import kecamatanJember from '@/data/kecamatan-jember.json';
+import KecamatanSearch from '@/components/KecamatanSearch';
 import { BreadcrumbHeader } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 
@@ -553,17 +553,13 @@ export default function ServiceOrderForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Kecamatan
               </label>
-              <select
+              <KecamatanSearch
                 value={formData.customerSubdistrict}
-                onChange={(e) => setFormData({ ...formData, customerSubdistrict: e.target.value })}
-                disabled={isEdit}
-                className={`w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent appearance-none bg-white ${isEdit ? 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 cursor-not-allowed' : ''}`}
-              >
-                <option value="">Pilih Kecamatan</option>
-                {kecamatanJember.map((kec: string) => (
-                  <option key={kec} value={kec}>{kec}</option>
-                ))}
-              </select>
+                onChange={(v) => setFormData({ ...formData, customerSubdistrict: v })}
+                scope="jember"
+                placeholder="Ketik kecamatan…"
+                className={`w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent bg-white ${isEdit ? 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 cursor-not-allowed' : ''}`}
+              />
             </div>
           </div>
         </div>
@@ -977,16 +973,13 @@ export default function ServiceOrderForm() {
               </div>
               <div>
                 <label className="block text-sm font-medium mb-2">Kecamatan</label>
-                <select
+                <KecamatanSearch
                   value={formData.customerSubdistrict}
-                  onChange={(e) => setFormData({ ...formData, customerSubdistrict: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent appearance-none bg-white dark:bg-gray-900"
-                >
-                  <option value="">Pilih Kecamatan</option>
-                  {kecamatanJember.map((kec: string) => (
-                    <option key={kec} value={kec}>{kec}</option>
-                  ))}
-                </select>
+                  onChange={(v) => setFormData({ ...formData, customerSubdistrict: v })}
+                  scope="jember"
+                  placeholder="Ketik kecamatan…"
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500"
+                />
               </div>
               <div className="flex gap-2">
                 <button

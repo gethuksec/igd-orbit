@@ -88,7 +88,7 @@ describe('customer template round-trip', () => {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf as any);
     const kec = wb.getWorksheet('Master Kecamatan')!;
-    expect(kec.rowCount).toBe(KECAMATAN_JEMBER.length + 1);
+    expect(kec.rowCount).toBe(KECAMATAN_JEMBER.length + 2); // header + 31 Jember + Lain-lain (IGDERP-361)
     expect((kec.getRow(2).values as any[])[1]).toBe(KECAMATAN_JEMBER[0]);
     const level = wb.getWorksheet('Master Level')!;
     const levels = level.getColumn(1).values.slice(2);

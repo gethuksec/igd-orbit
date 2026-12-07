@@ -35,11 +35,10 @@ const CUSTOMER_TYPES = ['retail', 'wholesale', 'corporate'] as const;
 const IMPORT_DEFAULT_CITY = 'Jember';
 const IMPORT_DEFAULT_PROVINCE = 'Jawa Timur';
 
-/** Canonical kecamatan lookup (case-insensitive). Returns canonical spelling or null. */
+/** Canonical kecamatan lookup (IGDERP-361): Jember + Jatim nasional + Lain-lain. */
 function canonicalKecamatan(raw: string): string | null {
-  const t = raw.trim().toLowerCase();
-  if (!t) return null;
-  return KECAMATAN_JEMBER.find((k) => k.toLowerCase() === t) ?? null;
+  const { canonicalKecamatanWilayah } = require('../../shared/utils/wilayah');
+  return canonicalKecamatanWilayah(raw);
 }
 
 /**
@@ -1876,7 +1875,7 @@ export class CustomersService {
         const canon = canonicalKecamatan(r.subdistrictRaw);
         if (!canon) {
           errors.push(
-            `Baris ${r.rowNumber}: Kecamatan "${r.subdistrictRaw.trim()}" tidak dikenal (di luar Jember)`,
+            `Baris ${r.rowNumber}: Kecamatan "${r.subdistrictRaw.trim()}" tidak dikenal (gunakan Lain-lain untuk luar Jember)`,
           );
         } else {
           subdistrict = canon;
@@ -2060,7 +2059,7 @@ export class CustomersService {
           const canon = canonicalKecamatan(row.subdistrict);
           if (!canon) {
             throw new BadRequestException(
-              `Kecamatan "${row.subdistrict.trim()}" tidak dikenal (di luar Jember)`,
+              `Kecamatan "${row.subdistrict.trim()}" tidak dikenal (gunakan Lain-lain untuk luar Jember)`,
             );
           }
           subdistrict = canon;

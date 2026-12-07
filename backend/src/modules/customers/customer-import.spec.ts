@@ -206,19 +206,25 @@ describe('CustomersService customer XLSX import', () => {
       expect(res.errorCount).toBe(0);
     });
 
-    it('validates kecamatan strictly (case-insensitive, blank allowed)', async () => {
+    it('validates kecamatan: Jember canonical, Jatim nasional accepted, unknown rejected (IGDERP-361)', async () => {
       prisma.customer.findMany.mockResolvedValue([]);
       const buf = await toBuffer([
         R({ name: 'Ok', phone: '081234567890', kecamatan: 'sumbersari' }),
-        R({ name: 'Bad', phone: '081234567891', kecamatan: 'TAPEN' }),
-        R({ name: 'Blank', phone: '081234567892' }),
+        R({ name: 'Nasional', phone: '081234567891', kecamatan: 'TAPEN' }),
+        R({ name: 'Luar', phone: '081234567892', kecamatan: 'Lain-lain' }),
+        R({ name: 'Bad', phone: '081234567893', kecamatan: 'Antah Berantah' }),
+        R({ name: 'Blank', phone: '081234567894' }),
       ]);
       const res = await service.previewCustomerImport(buf);
       expect(res.rows[0].subdistrict).toBe('Sumbersari'); // canonical spelling
       expect(res.rows[0].errors).toEqual([]);
-      expect(res.rows[1].errors.join(' ')).toMatch(/Kecamatan/);
-      expect(res.rows[2].subdistrict).toBeUndefined();
+      expect(res.rows[1].subdistrict).toBe('Tapen'); // Jatim nasional accepted
+      expect(res.rows[1].errors).toEqual([]);
+      expect(res.rows[2].subdistrict).toBe('Lain-lain'); // sentinel
       expect(res.rows[2].errors).toEqual([]);
+      expect(res.rows[3].errors.join(' ')).toMatch(/Kecamatan/);
+      expect(res.rows[4].subdistrict).toBeUndefined();
+      expect(res.rows[4].errors).toEqual([]);
     });
 
     it('normalizes sapaan variants, rejects unknown (IGDERP-360)', async () => {
