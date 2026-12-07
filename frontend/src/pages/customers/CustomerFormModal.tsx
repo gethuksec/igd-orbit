@@ -5,17 +5,17 @@ import {
   X,
   Loader2,
   User,
-  Phone,
-  Mail,
   MapPin,
   Award,
   CreditCard,
-  FileText,
-  Calendar,
 } from 'lucide-react';
 import { customersService } from '../../services/customers.service';
 import { toast } from 'sonner';
 import KecamatanSearch from '@/components/KecamatanSearch';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 
 interface CustomerFormModalProps {
@@ -277,13 +277,10 @@ export default function CustomerFormModal({ open, onClose, customerId }: Custome
               <div className="space-y-5">
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">
-                      Sapaan
-                    </label>
-                    <select
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Sapaan</Label>
+                    <Select
                       value={(formData as any).greeting || ''}
                       onChange={(e) => update('greeting', e.target.value)}
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base appearance-none bg-white dark:bg-gray-900 transition-all"
                     >
                       <option value="">—</option>
                       <option value="mas">mas</option>
@@ -291,104 +288,76 @@ export default function CustomerFormModal({ open, onClose, customerId }: Custome
                       <option value="bapak">bapak</option>
                       <option value="ibu">ibu</option>
                       <option value="toko">toko</option>
-                    </select>
+                    </Select>
                   </div>
                   <div className="lg:col-span-2">
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">
-                      Nama <span className="text-red-500 dark:text-red-400">*</span>
-                    </label>
-                    <input
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Nama <span className="text-red-500 dark:text-red-400">*</span></Label>
+                    <Input
                       type="text"
                       value={formData.name}
                       onChange={(e) => update('name', e.target.value)}
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                       required
                       placeholder="Masukkan nama pelanggan"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">
-                      Jenis Pelanggan <span className="text-red-500 dark:text-red-400">*</span>
-                    </label>
-                    <select
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Jenis Pelanggan <span className="text-red-500 dark:text-red-400">*</span></Label>
+                    <Select
                       value={formData.customerType}
                       onChange={(e) => update('customerType', e.target.value)}
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base appearance-none bg-white dark:bg-gray-900 transition-all"
                       required
                     >
                       <option value="retail">Retail</option>
                       <option value="wholesale">Wholesale</option>
                       <option value="corporate">Corporate</option>
-                    </select>
+                    </Select>
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">
-                      Telepon <span className="text-red-500 dark:text-red-400">*</span>
-                    </label>
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                        <Phone className="h-5 w-5 text-gray-400 dark:text-gray-500" />
-                      </div>
-                      <input
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Telepon <span className="text-red-500 dark:text-red-400">*</span></Label>
+                      <Input
                         type="tel"
                         value={formData.phone}
                         onChange={(e) => update('phone', e.target.value)}
-                        className="block w-full pl-12 pr-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                         required
                         placeholder="08xx-xxxx-xxxx"
                       />
-                    </div>
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">
-                      Kecamatan <span className="text-red-500 dark:text-red-400">*</span>
-                    </label>
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kecamatan <span className="text-red-500 dark:text-red-400">*</span></Label>
                     <KecamatanSearch
                       value={formData.subdistrict}
                       onChange={(v) => update('subdistrict', v)}
-                      scope="jatim"
+                      onPick={(hit) => setFormData((prev) => ({ ...prev, city: hit.kabupaten, province: hit.provinsi }))}
+                      scope="nasional"
                       placeholder="Ketik kecamatan…"
                       required
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Email</label>
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                        <Mail className="h-5 w-5 text-gray-400 dark:text-gray-500" />
-                      </div>
-                      <input
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Email</Label>
+                      <Input
                         type="email"
                         value={formData.email}
                         onChange={(e) => update('email', e.target.value)}
-                        className="block w-full pl-12 pr-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                         placeholder="email@example.com"
                       />
-                    </div>
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Tier</label>
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                        <Award className="h-5 w-5 text-gray-400 dark:text-gray-500" />
-                      </div>
-                      <select
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Tier</Label>
+                      <Select
                         value={formData.tier}
                         onChange={(e) => update('tier', e.target.value)}
-                        className="block w-full pl-12 pr-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base appearance-none bg-white dark:bg-gray-900 transition-all"
                       >
                         <option value="REGULAR">Regular</option>
                         <option value="SILVER">Silver</option>
                         <option value="GOLD">Gold</option>
                         <option value="PLATINUM">Platinum</option>
-                      </select>
-                    </div>
+                      </Select>
                   </div>
                 </div>
               </div>
@@ -399,111 +368,93 @@ export default function CustomerFormModal({ open, onClose, customerId }: Custome
               <div className="space-y-5">
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                   <div className="lg:col-span-2">
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Alamat</label>
-                    <div className="relative">
-                      <div className="absolute top-4 left-4 pointer-events-none">
-                        <MapPin className="h-5 w-5 text-gray-400 dark:text-gray-500" />
-                      </div>
-                      <textarea
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Alamat</Label>
+                      <Textarea
                         value={formData.address}
                         onChange={(e) => update('address', e.target.value)}
                         rows={3}
-                        className="block w-full pl-12 pr-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all resize-none"
                         placeholder="Masukkan alamat lengkap"
                       />
-                    </div>
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Kecamatan</label>
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kecamatan</Label>
                     <KecamatanSearch
                       value={formData.subdistrict}
                       onChange={(v) => update('subdistrict', v)}
-                      scope="jatim"
+                      onPick={(hit) => setFormData((prev) => ({ ...prev, city: hit.kabupaten, province: hit.provinsi }))}
+                      scope="nasional"
                       placeholder="Ketik kecamatan…"
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Kota</label>
-                    <input
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kota</Label>
+                    <Input
                       type="text"
                       value={formData.city}
                       onChange={(e) => update('city', e.target.value)}
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                       placeholder="Kota / Kabupaten"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Provinsi</label>
-                    <input
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Provinsi</Label>
+                    <Input
                       type="text"
                       value={formData.province}
                       onChange={(e) => update('province', e.target.value)}
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                       placeholder="Provinsi"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Kode Pos</label>
-                    <input
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kode Pos</Label>
+                    <Input
                       type="text"
                       value={formData.postalCode}
                       onChange={(e) => update('postalCode', e.target.value)}
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                       placeholder="Masukkan kode pos"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Negara</label>
-                    <input
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Negara</Label>
+                    <Input
                       type="text"
                       value={formData.country}
                       onChange={(e) => update('country', e.target.value)}
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                       placeholder="Masukkan negara"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Tanggal Lahir</label>
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                        <Calendar className="h-5 w-5 text-gray-400 dark:text-gray-500" />
-                      </div>
-                      <input
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Tanggal Lahir</Label>
+                      <Input
                         type="date"
                         value={formData.dateOfBirth}
                         onChange={(e) => update('dateOfBirth', e.target.value)}
-                        className="block w-full pl-12 pr-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                       />
-                    </div>
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Jenis Kelamin</label>
-                    <select
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Jenis Kelamin</Label>
+                    <Select
                       value={formData.gender}
                       onChange={(e) => update('gender', e.target.value)}
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base appearance-none bg-white dark:bg-gray-900 transition-all"
                     >
                       <option value="">Pilih Jenis Kelamin</option>
                       <option value="L">Laki-laki</option>
                       <option value="P">Perempuan</option>
-                    </select>
+                    </Select>
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Agama</label>
-                    <input
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Agama</Label>
+                    <Input
                       type="text"
                       value={formData.religion}
                       onChange={(e) => update('religion', e.target.value)}
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                       placeholder="Masukkan agama"
                     />
                   </div>
@@ -516,102 +467,89 @@ export default function CustomerFormModal({ open, onClose, customerId }: Custome
               <div className="space-y-5">
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Jenis Identitas</label>
-                    <select
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Jenis Identitas</Label>
+                    <Select
                       value={formData.idType}
                       onChange={(e) => update('idType', e.target.value)}
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base appearance-none bg-white dark:bg-gray-900 transition-all"
                     >
                       <option value="">Pilih Jenis Identitas</option>
                       <option value="KTP">KTP</option>
                       <option value="SIM">SIM</option>
                       <option value="PASSPORT">Passport</option>
                       <option value="KITAS">KITAS</option>
-                    </select>
+                    </Select>
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Nomor Identitas</label>
-                    <input
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Nomor Identitas</Label>
+                    <Input
                       type="text"
                       value={formData.idNumber}
                       onChange={(e) => update('idNumber', e.target.value)}
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                       placeholder="Masukkan nomor identitas"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Nama (Pajak)</label>
-                    <input
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Nama (Pajak)</Label>
+                    <Input
                       type="text"
                       value={formData.taxName}
                       onChange={(e) => update('taxName', e.target.value)}
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                       placeholder="Masukkan nama untuk pajak"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Jenis Identitas Pajak</label>
-                    <select
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Jenis Identitas Pajak</Label>
+                    <Select
                       value={formData.taxIdType}
                       onChange={(e) => update('taxIdType', e.target.value)}
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base appearance-none bg-white dark:bg-gray-900 transition-all"
                     >
                       <option value="">Pilih Jenis Identitas Pajak</option>
                       <option value="NPWP">NPWP</option>
                       <option value="KTP">KTP</option>
-                    </select>
+                    </Select>
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">No NPWP/KTP</label>
-                    <input
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">No NPWP/KTP</Label>
+                    <Input
                       type="text"
                       value={formData.taxId}
                       onChange={(e) => update('taxId', e.target.value)}
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                       placeholder="Masukkan nomor NPWP/KTP"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">IDTKU</label>
-                    <input
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">IDTKU</Label>
+                    <Input
                       type="text"
                       value={formData.idTKU}
                       onChange={(e) => update('idTKU', e.target.value)}
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                       placeholder="Masukkan IDTKU"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Detail Transaksi Pajak</label>
-                    <input
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Detail Transaksi Pajak</Label>
+                    <Input
                       type="text"
                       value={formData.taxTransactionDetail}
                       onChange={(e) => update('taxTransactionDetail', e.target.value)}
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                       placeholder="01/02/03..dst"
                     />
                   </div>
 
                   <div className="lg:col-span-2">
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Alamat (Pajak)</label>
-                    <div className="relative">
-                      <div className="absolute top-4 left-4 pointer-events-none">
-                        <MapPin className="h-5 w-5 text-gray-400 dark:text-gray-500" />
-                      </div>
-                      <textarea
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Alamat (Pajak)</Label>
+                      <Textarea
                         value={formData.taxAddress}
                         onChange={(e) => update('taxAddress', e.target.value)}
                         rows={3}
-                        className="block w-full pl-12 pr-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all resize-none"
                         placeholder="Masukkan alamat untuk pajak"
                       />
-                    </div>
                   </div>
                 </div>
               </div>
@@ -622,60 +560,46 @@ export default function CustomerFormModal({ open, onClose, customerId }: Custome
               <div className="space-y-5">
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Plafon Nilai (Credit Limit)</label>
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                        <CreditCard className="h-5 w-5 text-gray-400 dark:text-gray-500" />
-                      </div>
-                      <input
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Plafon Nilai (Credit Limit)</Label>
+                      <Input
                         type="number"
                         value={formData.creditLimit}
                         onChange={(e) => update('creditLimit', parseFloat(e.target.value) || 0)}
-                        className="block w-full pl-12 pr-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                         placeholder="0"
                         min={0}
                       />
-                    </div>
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Plafon Jumlah Nota</label>
-                    <input
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Plafon Jumlah Nota</Label>
+                    <Input
                       type="number"
                       value={formData.creditLimitNoteCount}
                       onChange={(e) => update('creditLimitNoteCount', parseInt(e.target.value) || 0)}
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                       placeholder="0"
                       min={0}
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Payment Term (Hari)</label>
-                    <input
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Payment Term (Hari)</Label>
+                    <Input
                       type="number"
                       value={formData.paymentTermDays}
                       onChange={(e) => update('paymentTermDays', parseInt(e.target.value) || 0)}
-                      className="block w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                       placeholder="0"
                       min={0}
                     />
                   </div>
 
                   <div className="lg:col-span-2">
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Keterangan</label>
-                    <div className="relative">
-                      <div className="absolute top-4 left-4 pointer-events-none">
-                        <FileText className="h-5 w-5 text-gray-400 dark:text-gray-500" />
-                      </div>
-                      <textarea
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Keterangan</Label>
+                      <Textarea
                         value={formData.notes}
                         onChange={(e) => update('notes', e.target.value)}
                         rows={4}
-                        className="block w-full pl-12 pr-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all resize-none"
                         placeholder="Masukkan keterangan tambahan"
                       />
-                    </div>
                   </div>
                 </div>
               </div>

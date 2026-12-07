@@ -33,6 +33,17 @@ export class WilayahController {
   }
 
   /**
+   * Search districts nasional by name
+   * GET /api/v1/wilayah/districts/search?q=suko&limit=20
+   * Powers the quick add/edit customer kecamatan search — each hit carries
+   * its regency/province so the UI can show `Kecamatan (Kabupaten)`.
+   */
+  @Get('districts/search')
+  async searchDistricts(@Query('q') q?: string, @Query('limit') limit?: string) {
+    return this.wilayahService.searchDistricts(q || '', limit ? parseInt(limit, 10) : 20);
+  }
+
+  /**
    * List districts of a regency
    * GET /api/v1/wilayah/districts?regencyCode=3509&search=
    */

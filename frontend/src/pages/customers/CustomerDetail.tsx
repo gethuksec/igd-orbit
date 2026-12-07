@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { customersService } from '../../services/customers.service';
 import { salesService } from '../../services/sales.service';
-import { wilayahService } from '../../services/wilayah.service';
+import WilayahCascade from '@/components/WilayahCascade';
 import {
   DataTable,
   FilterToolbar,
@@ -23,13 +23,14 @@ import {
 } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
 
 type DetailTab = 'profil' | 'riwayat' | 'deposit';
 
-// Shared-form label pattern (SupplierForm & friends).
+// Shared-form label pattern (ProductForm & friends).
 const labelCls = 'block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5';
 const sectionTitleCls = 'text-lg font-bold text-gray-900 dark:text-gray-100';
 const sectionSubCls = 'text-sm text-gray-500 dark:text-gray-400 mt-0.5';
@@ -157,48 +158,6 @@ export default function CustomerDetail() {
 
   const resetForm = () => {
     queryClient.invalidateQueries({ queryKey: ['customer', id] });
-  };
-
-  // ── Wilayah cascade (IGDERP-376): province → regency → district, DB-backed.
-  // Codes resolve from stored names; unmatched legacy names render as an
-  // extra option so nothing is lost, and save untouched.
-  const { data: provinces = [] } = useQuery({
-    queryKey: ['wilayah-provinces'],
-    queryFn: () => wilayahService.getProvinces(),
-    enabled: tab === 'profil',
-    staleTime: Infinity,
-  });
-  const provCode = provinces.find((p) => p.name === formData.province)?.code || '';
-  const { data: regencies = [] } = useQuery({
-    queryKey: ['wilayah-regencies', provCode],
-    queryFn: () => wilayahService.getRegencies(provCode),
-    enabled: tab === 'profil' && !!provCode,
-    staleTime: Infinity,
-  });
-  const regCode = regencies.find((r) => r.name === formData.city)?.code || '';
-  const { data: districts = [] } = useQuery({
-    queryKey: ['wilayah-districts', regCode],
-    queryFn: () => wilayahService.getDistricts(regCode),
-    enabled: tab === 'profil' && !!regCode,
-    staleTime: Infinity,
-  });
-
-  const onProvinceChange = (code: string) => {
-    const name = provinces.find((p) => p.code === code)?.name || '';
-    setFormData({ ...formData, province: name, city: '', subdistrict: '' });
-  };
-  const onRegencyChange = (code: string) => {
-    const name = regencies.find((r) => r.code === code)?.name || '';
-    setFormData((f) => ({
-      ...f,
-      city: name,
-      subdistrict: districts.some((d) => d.name === f.subdistrict && code === regCode) ? f.subdistrict : '',
-    }));
-  };
-  const onDistrictChange = (code: string) => {
-    const d = districts.find((x) => x.code === code);
-    if (!d) return;
-    setFormData((f) => ({ ...f, subdistrict: d.name }));
   };
 
   // ── Riwayat Transaksi state ──
@@ -492,7 +451,7 @@ export default function CustomerDetail() {
             </header>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
               <div>
-                <label className={labelCls}>Sapaan</label>
+                <Label className={labelCls}>Sapaan</Label>
                 <Select value={formData.greeting} onChange={(e) => setFormData({ ...formData, greeting: e.target.value })}>
                   <option value="">—</option>
                   <option value="mas">mas</option>
@@ -503,7 +462,7 @@ export default function CustomerDetail() {
                 </Select>
               </div>
               <div className="sm:col-span-2">
-                <label className={labelCls}>Nama <span className="text-red-500">*</span></label>
+                <Label className={labelCls}>Nama <span className="text-red-500">*</span></Label>
                 <Input
                   type="text"
                   value={formData.name}
@@ -512,7 +471,7 @@ export default function CustomerDetail() {
                 />
               </div>
               <div>
-                <label className={labelCls}>Jenis Kelamin</label>
+                <Label className={labelCls}>Jenis Kelamin</Label>
                 <Select value={formData.gender} onChange={(e) => setFormData({ ...formData, gender: e.target.value })}>
                   <option value="">—</option>
                   <option value="L">Laki-laki</option>
@@ -520,7 +479,7 @@ export default function CustomerDetail() {
                 </Select>
               </div>
               <div>
-                <label className={labelCls}>Jenis Pelanggan <span className="text-red-500">*</span></label>
+                <Label className={labelCls}>Jenis Pelanggan <span className="text-red-500">*</span></Label>
                 <Select value={formData.customerType} onChange={(e) => setFormData({ ...formData, customerType: e.target.value })}>
                   <option value="retail">Retail</option>
                   <option value="wholesale">Wholesale</option>
@@ -528,7 +487,7 @@ export default function CustomerDetail() {
                 </Select>
               </div>
               <div>
-                <label className={labelCls}>Tier</label>
+                <Label className={labelCls}>Tier</Label>
                 <Select value={formData.tier} onChange={(e) => setFormData({ ...formData, tier: e.target.value })}>
                   <option value="REGULAR">Regular</option>
                   <option value="SILVER">Silver</option>
@@ -537,7 +496,7 @@ export default function CustomerDetail() {
                 </Select>
               </div>
               <div>
-                <label className={labelCls}>Telepon <span className="text-red-500">*</span></label>
+                <Label className={labelCls}>Telepon <span className="text-red-500">*</span></Label>
                 <Input
                   type="tel"
                   value={formData.phone}
@@ -547,7 +506,7 @@ export default function CustomerDetail() {
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className={labelCls}>Email</label>
+                <Label className={labelCls}>Email</Label>
                 <Input
                   type="email"
                   value={formData.email}
@@ -556,7 +515,7 @@ export default function CustomerDetail() {
                 />
               </div>
               <div>
-                <label className={labelCls}>Jenis Identitas</label>
+                <Label className={labelCls}>Jenis Identitas</Label>
                 <Select value={formData.idType} onChange={(e) => setFormData({ ...formData, idType: e.target.value })}>
                   <option value="">Pilih Jenis Identitas</option>
                   <option value="KTP">KTP</option>
@@ -566,7 +525,7 @@ export default function CustomerDetail() {
                 </Select>
               </div>
               <div className="sm:col-span-2">
-                <label className={labelCls}>Nomor Identitas</label>
+                <Label className={labelCls}>Nomor Identitas</Label>
                 <Input
                   type="text"
                   value={formData.idNumber}
@@ -583,59 +542,14 @@ export default function CustomerDetail() {
               <h2 className={sectionTitleCls}>Alamat & Lokasi</h2>
               <p className={sectionSubCls}>Wilayah administratif dan alamat lengkap pelanggan</p>
             </header>
+            <WilayahCascade
+              value={{ province: formData.province, city: formData.city, subdistrict: formData.subdistrict }}
+              onChange={(next) => setFormData({ ...formData, ...next })}
+              required
+            />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
               <div>
-                <label className={labelCls}>Provinsi</label>
-                <Select value={provCode} onChange={(e) => onProvinceChange(e.target.value)}>
-                  <option value="">Pilih Provinsi</option>
-                  {provinces.map((p) => (
-                    <option key={p.code} value={p.code}>
-                      {p.name}
-                    </option>
-                  ))}
-                  {formData.province && !provCode && (
-                    <option value="__legacy">{formData.province} (tersimpan)</option>
-                  )}
-                </Select>
-              </div>
-              <div>
-                <label className={labelCls}>Kabupaten/Kota</label>
-                <Select
-                  value={regCode || (formData.city && !provCode ? '__legacy' : '')}
-                  onChange={(e) => (e.target.value === '__legacy' ? undefined : onRegencyChange(e.target.value))}
-                  disabled={!provCode}
-                >
-                  <option value="">{provCode ? 'Pilih Kabupaten / Kota' : 'Pilih provinsi dulu'}</option>
-                  {regencies.map((r) => (
-                    <option key={r.code} value={r.code}>
-                      {r.name}
-                    </option>
-                  ))}
-                  {formData.city && !regCode && (
-                    <option value="__legacy">{formData.city} (tersimpan)</option>
-                  )}
-                </Select>
-              </div>
-              <div>
-                <label className={labelCls}>Kecamatan <span className="text-red-500">*</span></label>
-                <Select
-                  value={districts.some((d) => d.name === formData.subdistrict) ? districts.find((d) => d.name === formData.subdistrict)!.code : formData.subdistrict ? '__legacy' : ''}
-                  onChange={(e) => (e.target.value === '__legacy' ? undefined : onDistrictChange(e.target.value))}
-                  disabled={!regCode}
-                >
-                  <option value="">{regCode ? 'Pilih Kecamatan' : 'Pilih kabupaten dulu'}</option>
-                  {districts.map((d) => (
-                    <option key={d.code} value={d.code}>
-                      {d.name}
-                    </option>
-                  ))}
-                  {formData.subdistrict && !districts.some((d) => d.name === formData.subdistrict) && (
-                    <option value="__legacy">{formData.subdistrict} (tersimpan)</option>
-                  )}
-                </Select>
-              </div>
-              <div>
-                <label className={labelCls}>Kode Pos</label>
+                <Label className={labelCls}>Kode Pos</Label>
                 <Input
                   type="text"
                   value={formData.postalCode}
@@ -645,7 +559,7 @@ export default function CustomerDetail() {
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className={labelCls}>Alamat</label>
+                <Label className={labelCls}>Alamat</Label>
                 <Textarea
                   rows={2}
                   value={formData.address}
@@ -663,7 +577,7 @@ export default function CustomerDetail() {
             </header>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
               <div>
-                <label className={labelCls}>Plafon Nilai (Credit Limit)</label>
+                <Label className={labelCls}>Plafon Nilai (Credit Limit)</Label>
                 <Input
                   type="number"
                   min={0}
@@ -673,7 +587,7 @@ export default function CustomerDetail() {
                 />
               </div>
               <div>
-                <label className={labelCls}>Plafon Jumlah Nota</label>
+                <Label className={labelCls}>Plafon Jumlah Nota</Label>
                 <Input
                   type="number"
                   min={0}
@@ -683,7 +597,7 @@ export default function CustomerDetail() {
                 />
               </div>
               <div>
-                <label className={labelCls}>Payment Term (Hari)</label>
+                <Label className={labelCls}>Payment Term (Hari)</Label>
                 <Input
                   type="number"
                   min={0}

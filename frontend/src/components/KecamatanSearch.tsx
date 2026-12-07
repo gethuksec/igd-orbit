@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import wilayahJatim from '@/data/wilayah-jatim.json';
+import { Input } from '@/components/ui/input';
+import { wilayahService, type DistrictSearchHit } from '../services/wilayah.service';
 
 export interface WilayahRow {
   kode: string;
@@ -22,8 +24,14 @@ export const formatKecamatanLabel = (r: WilayahRow) =>
 interface KecamatanSearchProps {
   value: string;
   onChange: (v: string) => void;
-  /** jember = outlet territory (PoS / Smart Repair / intake); jatim = master full chain */
-  scope?: 'jember' | 'jatim';
+  /**
+   * jember = outlet territory (PoS / Smart Repair / intake); jatim = master
+   * full chain (bundled); nasional = DB-backed, all Indonesia, each hit shows
+   * `Kecamatan (Kabupaten)` — used by quick add/edit customer.
+   */
+  scope?: 'jember' | 'jatim' | 'nasional';
+  /** nasional only: sync city/province from the picked hit. */
+  onPick?: (hit: { kecamatan: string; kabupaten: string; provinsi: string }) => void;
   placeholder?: string;
   required?: boolean;
   className?: string;
@@ -39,17 +47,34 @@ export default function KecamatanSearch({
   value,
   onChange,
   scope = 'jatim',
+  onPick,
   placeholder = 'Ketik kecamatan…',
   required,
   className,
 }: KecamatanSearchProps) {
   const [q, setQ] = useState(value || '');
   const [open, setOpen] = useState(false);
+  const [hits, setHits] = useState<DistrictSearchHit[]>([]);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const isNasional = scope === 'nasional';
 
   useEffect(() => {
     setQ(value || '');
   }, [value]);
+
+  // nasional: debounced DB search (server requires 2+ chars)
+  useEffect(() => {
+    if (!isNasional) return;
+    const t = q.trim();
+    if (t.length < 2) {
+      setHits([]);
+      return;
+    }
+    const h = setTimeout(() => {
+      wilayahService.searchDistricts(t).then(setHits).catch(() => setHits([]));
+    }, 250);
+    return () => clearTimeout(h);
+  }, [q, isNasional]);
 
   const options = useMemo(() => {
     const base =
@@ -67,6 +92,13 @@ export default function KecamatanSearch({
     return list;
   }, [q, scope]);
 
+  const commitNasional = (hit: DistrictSearchHit) => {
+    onChange(hit.name);
+    onPick?.({ kecamatan: hit.name, kabupaten: hit.regencyName, provinsi: hit.provinceName });
+    setQ(hit.name);
+    setOpen(false);
+  };
+
   const commit = (v: string) => {
     onChange(v);
     setQ(v);
@@ -80,6 +112,17 @@ export default function KecamatanSearch({
       const t = q.trim().toLowerCase();
       if (!t) {
         if (value) commit('');
+        return;
+      }
+      if (isNasional) {
+        // cannot add new data — revert unless typed text matches a hit
+        const exact = hits.find((h) => h.name.toLowerCase() === t);
+        if (exact) {
+          if (value !== exact.name) commitNasional(exact);
+          else setQ(value);
+        } else {
+          setQ(value || '');
+        }
         return;
       }
       const base =
@@ -103,7 +146,7 @@ export default function KecamatanSearch({
 
   return (
     <div ref={wrapRef} className="relative">
-      <input
+      <Input
         type="text"
         value={q}
         onChange={(e) => {
@@ -115,12 +158,29 @@ export default function KecamatanSearch({
         placeholder={placeholder}
         required={required}
         autoComplete="off"
-        className={
-          className ||
-          'block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all'
-        }
+        className={className}
       />
-      {open && options.length > 0 && (
+      {open && isNasional && hits.length > 0 && (
+        <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-auto rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg">
+          {hits.map((h) => (
+            <button
+              key={h.code}
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => commitNasional(h)}
+              className="block w-full px-4 py-2.5 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-800 border-b border-gray-100 dark:border-gray-800 last:border-0"
+            >
+              <span>
+                {h.name}{' '}
+                <span className="text-gray-500 dark:text-gray-400">
+                  ({shortKab(h.regencyName)})
+                </span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      {open && !isNasional && options.length > 0 && (
         <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-auto rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg">
           {options.map((r) => (
             <button

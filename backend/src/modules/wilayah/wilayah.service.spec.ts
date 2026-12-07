@@ -50,4 +50,35 @@ describe('WilayahService', () => {
       orderBy: { name: 'asc' },
     });
   });
+
+  it('searches districts nasional with regency context', async () => {
+    prisma.district.findMany.mockResolvedValue([
+      {
+        code: '3509010',
+        name: 'Sukorambi',
+        regency: { code: '3509', name: 'Kabupaten Jember', province: { name: 'Jawa Timur' } },
+      },
+    ]);
+    const res = await service.searchDistricts('suko');
+    expect(prisma.district.findMany).toHaveBeenCalledWith({
+      where: { name: { contains: 'suko', mode: 'insensitive' } },
+      include: { regency: { include: { province: true } } },
+      orderBy: { name: 'asc' },
+      take: 20,
+    });
+    expect(res).toEqual([
+      {
+        code: '3509010',
+        name: 'Sukorambi',
+        regencyCode: '3509',
+        regencyName: 'Kabupaten Jember',
+        provinceName: 'Jawa Timur',
+      },
+    ]);
+  });
+
+  it('returns empty for short search queries', async () => {
+    await expect(service.searchDistricts('a')).resolves.toEqual([]);
+    expect(prisma.district.findMany).not.toHaveBeenCalled();
+  });
 });
