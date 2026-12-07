@@ -10,7 +10,6 @@ import {
   CreditCard,
 } from 'lucide-react';
 import { BreadcrumbHeader } from '@/components/shared';
-import KecamatanSearch from '@/components/KecamatanSearch';
 import WilayahCascade from '@/components/WilayahCascade';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -283,13 +282,9 @@ export default function CustomerForm() {
                 </div>
 
                 <div>
-                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kecamatan <span className="text-red-500 dark:text-red-400">*</span></Label>
-                  <KecamatanSearch
-                    value={formData.subdistrict}
-                    onChange={(v) => setFormData({ ...formData, subdistrict: v })}
-                    onPick={(hit) => setFormData((prev) => ({ ...prev, city: hit.kabupaten, province: hit.provinsi }))}
-                    scope="nasional"
-                    placeholder="Ketik kecamatan…"
+                  <WilayahCascade
+                    value={{ province: formData.province, city: formData.city, subdistrict: formData.subdistrict }}
+                    onChange={(next) => setFormData({ ...formData, ...next })}
                     required
                   />
                 </div>

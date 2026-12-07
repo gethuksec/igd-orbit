@@ -11,7 +11,6 @@ import {
 } from 'lucide-react';
 import { customersService } from '../../services/customers.service';
 import { toast } from 'sonner';
-import KecamatanSearch from '@/components/KecamatanSearch';
 import WilayahCascade from '@/components/WilayahCascade';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -327,13 +326,9 @@ export default function CustomerFormModal({ open, onClose, customerId }: Custome
                   </div>
 
                   <div>
-                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kecamatan <span className="text-red-500 dark:text-red-400">*</span></Label>
-                    <KecamatanSearch
-                      value={formData.subdistrict}
-                      onChange={(v) => update('subdistrict', v)}
-                      onPick={(hit) => setFormData((prev) => ({ ...prev, city: hit.kabupaten, province: hit.provinsi }))}
-                      scope="nasional"
-                      placeholder="Ketik kecamatan…"
+                    <WilayahCascade
+                      value={{ province: formData.province, city: formData.city, subdistrict: formData.subdistrict }}
+                      onChange={(next) => setFormData((prev) => ({ ...prev, ...next }))}
                       required
                     />
                   </div>
