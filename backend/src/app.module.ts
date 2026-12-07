@@ -15,6 +15,7 @@ import { SizesModule } from "./modules/sizes/sizes.module";
 import { ExpeditionsModule } from "./modules/expeditions/expeditions.module";
 import { WarehousesModule } from "./modules/warehouses/warehouses.module";
 import { CustomerTypesModule } from "./modules/customer-types/customer-types.module";
+import { WilayahModule } from "./modules/wilayah/wilayah.module";
 import { LeaveTypesModule } from "./modules/leave-types/leave-types.module";
 import { PenaltyTypesModule } from "./modules/penalty-types/penalty-types.module";
 import { LiburModule } from "./modules/libur/libur.module";
@@ -67,6 +68,7 @@ import { FileAccessModule } from './modules/file-access/file-access.module';
     ExpeditionsModule,
     WarehousesModule,
     CustomerTypesModule,
+    WilayahModule,
     LeaveTypesModule,
     PenaltyTypesModule,
     LiburModule,

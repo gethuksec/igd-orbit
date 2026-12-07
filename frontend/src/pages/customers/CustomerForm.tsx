@@ -5,16 +5,17 @@ import {
   Save,
   Loader2,
   User,
-  Phone,
-  Mail,
   MapPin,
   Award,
   CreditCard,
-  FileText,
-  Calendar,
 } from 'lucide-react';
 import { BreadcrumbHeader } from '@/components/shared';
 import KecamatanSearch from '@/components/KecamatanSearch';
+import WilayahCascade from '@/components/WilayahCascade';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { customersService } from '../../services/customers.service';
 import { toast } from 'sonner';
 
@@ -233,13 +234,10 @@ export default function CustomerForm() {
             <div className="space-y-6">
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">
-                    Sapaan
-                  </label>
-                  <select
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Sapaan</Label>
+                  <Select
                     value={(formData as any).greeting || ''}
                     onChange={(e) => setFormData({ ...formData, greeting: e.target.value })}
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base appearance-none bg-white dark:bg-gray-900 transition-all"
                   >
                     <option value="">—</option>
                     <option value="mas">mas</option>
@@ -247,103 +245,76 @@ export default function CustomerForm() {
                     <option value="bapak">bapak</option>
                     <option value="ibu">ibu</option>
                     <option value="toko">toko</option>
-                  </select>
+                  </Select>
                 </div>
                 <div className="lg:col-span-2">
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">
-                    Nama <span className="text-red-500 dark:text-red-400">*</span>
-                  </label>
-                  <input
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Nama <span className="text-red-500 dark:text-red-400">*</span></Label>
+                  <Input
                     type="text"
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                     required
                     placeholder="Masukkan nama pelanggan"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">
-                    Jenis Pelanggan <span className="text-red-500 dark:text-red-400">*</span>
-                  </label>
-                  <select
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Jenis Pelanggan <span className="text-red-500 dark:text-red-400">*</span></Label>
+                  <Select
                     value={formData.customerType}
                     onChange={(e) => setFormData({ ...formData, customerType: e.target.value })}
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base appearance-none bg-white dark:bg-gray-900 transition-all"
                     required
                   >
                     <option value="retail">Retail</option>
                     <option value="wholesale">Wholesale</option>
                     <option value="corporate">Corporate</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">
-                    Telepon <span className="text-red-500 dark:text-red-400">*</span>
-                  </label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                      <Phone className="h-5 w-5 text-gray-400 dark:text-gray-500" />
-                    </div>
-                    <input
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Telepon <span className="text-red-500 dark:text-red-400">*</span></Label>
+                    <Input
                       type="tel"
                       value={formData.phone}
                       onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                      className="block w-full pl-12 pr-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                       required
                       placeholder="08xx-xxxx-xxxx"
                     />
-                  </div>
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">
-                    Kecamatan <span className="text-red-500 dark:text-red-400">*</span>
-                  </label>
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kecamatan <span className="text-red-500 dark:text-red-400">*</span></Label>
                   <KecamatanSearch
                     value={formData.subdistrict}
                     onChange={(v) => setFormData({ ...formData, subdistrict: v })}
-                    scope="jatim"
+                    onPick={(hit) => setFormData((prev) => ({ ...prev, city: hit.kabupaten, province: hit.provinsi }))}
+                    scope="nasional"
                     placeholder="Ketik kecamatan…"
                     required
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Email</label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                      <Mail className="h-5 w-5 text-gray-400 dark:text-gray-500" />
-                    </div>
-                    <input
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Email</Label>
+                    <Input
                       type="email"
                       value={formData.email}
                       onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      className="block w-full pl-12 pr-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                       placeholder="email@example.com"
                     />
-                  </div>
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Tier</label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                      <Award className="h-5 w-5 text-gray-400 dark:text-gray-500" />
-                    </div>
-                    <select
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Tier</Label>
+                    <Select
                       value={formData.tier}
                       onChange={(e) => setFormData({ ...formData, tier: e.target.value })}
-                      className="block w-full pl-12 pr-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base appearance-none bg-white dark:bg-gray-900 transition-all"
                     >
                       <option value="REGULAR">Regular</option>
                       <option value="SILVER">Silver</option>
                       <option value="GOLD">Gold</option>
                       <option value="PLATINUM">Platinum</option>
-                    </select>
-                  </div>
+                    </Select>
                 </div>
               </div>
             </div>
@@ -354,110 +325,69 @@ export default function CustomerForm() {
             <div className="space-y-6">
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div className="lg:col-span-2">
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Alamat</label>
-                  <div className="relative">
-                    <div className="absolute top-4 left-4 pointer-events-none">
-                      <MapPin className="h-5 w-5 text-gray-400 dark:text-gray-500" />
-                    </div>
-                    <textarea
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Alamat</Label>
+                    <Textarea
                       value={formData.address}
                       onChange={(e) => setFormData({ ...formData, address: e.target.value })}
                       rows={4}
-                      className="block w-full pl-12 pr-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all resize-none"
                       placeholder="Masukkan alamat lengkap"
                     />
-                  </div>
                 </div>
 
-                <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kecamatan</label>
-                  <KecamatanSearch
-                    value={formData.subdistrict}
-                    onChange={(v) => setFormData({ ...formData, subdistrict: v })}
-                    scope="jatim"
-                    placeholder="Ketik kecamatan…"
+                <div className="lg:col-span-2">
+                  <WilayahCascade
+                    value={{ province: formData.province, city: formData.city, subdistrict: formData.subdistrict }}
+                    onChange={(next) => setFormData({ ...formData, ...next })}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kota</label>
-                  <input
-                    type="text"
-                    value={formData.city}
-                    onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
-                    placeholder="Kota / Kabupaten"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Provinsi</label>
-                  <input
-                    type="text"
-                    value={formData.province}
-                    onChange={(e) => setFormData({ ...formData, province: e.target.value })}
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
-                    placeholder="Provinsi"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kode Pos</label>
-                  <input
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kode Pos</Label>
+                  <Input
                     type="text"
                     value={formData.postalCode}
                     onChange={(e) => setFormData({ ...formData, postalCode: e.target.value })}
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                     placeholder="Masukkan kode pos"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Negara</label>
-                  <input
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Negara</Label>
+                  <Input
                     type="text"
                     value={formData.country}
                     onChange={(e) => setFormData({ ...formData, country: e.target.value })}
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                     placeholder="Masukkan negara"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Tanggal Lahir</label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                      <Calendar className="h-5 w-5 text-gray-400 dark:text-gray-500" />
-                    </div>
-                    <input
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Tanggal Lahir</Label>
+                    <Input
                       type="date"
                       value={formData.dateOfBirth}
                       onChange={(e) => setFormData({ ...formData, dateOfBirth: e.target.value })}
-                      className="block w-full pl-12 pr-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                     />
-                  </div>
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Jenis Kelamin</label>
-                  <select
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Jenis Kelamin</Label>
+                  <Select
                     value={formData.gender}
                     onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base appearance-none bg-white dark:bg-gray-900 transition-all"
                   >
                     <option value="">Pilih Jenis Kelamin</option>
                     <option value="L">Laki-laki</option>
                     <option value="P">Perempuan</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Agama</label>
-                  <input
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Agama</Label>
+                  <Input
                     type="text"
                     value={formData.religion}
                     onChange={(e) => setFormData({ ...formData, religion: e.target.value })}
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                     placeholder="Masukkan agama"
                   />
                 </div>
@@ -470,102 +400,89 @@ export default function CustomerForm() {
             <div className="space-y-6">
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Jenis Identitas</label>
-                  <select
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Jenis Identitas</Label>
+                  <Select
                     value={formData.idType}
                     onChange={(e) => setFormData({ ...formData, idType: e.target.value })}
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base appearance-none bg-white dark:bg-gray-900 transition-all"
                   >
                     <option value="">Pilih Jenis Identitas</option>
                     <option value="KTP">KTP</option>
                     <option value="SIM">SIM</option>
                     <option value="PASSPORT">Passport</option>
                     <option value="KITAS">KITAS</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Nomor Identitas</label>
-                  <input
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Nomor Identitas</Label>
+                  <Input
                     type="text"
                     value={formData.idNumber}
                     onChange={(e) => setFormData({ ...formData, idNumber: e.target.value })}
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                     placeholder="Masukkan nomor identitas"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Nama (Pajak)</label>
-                  <input
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Nama (Pajak)</Label>
+                  <Input
                     type="text"
                     value={formData.taxName}
                     onChange={(e) => setFormData({ ...formData, taxName: e.target.value })}
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                     placeholder="Masukkan nama untuk pajak"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Jenis Identitas Pajak</label>
-                  <select
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Jenis Identitas Pajak</Label>
+                  <Select
                     value={formData.taxIdType}
                     onChange={(e) => setFormData({ ...formData, taxIdType: e.target.value })}
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base appearance-none bg-white dark:bg-gray-900 transition-all"
                   >
                     <option value="">Pilih Jenis Identitas Pajak</option>
                     <option value="NPWP">NPWP</option>
                     <option value="KTP">KTP</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">No NPWP/KTP</label>
-                  <input
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">No NPWP/KTP</Label>
+                  <Input
                     type="text"
                     value={formData.taxId}
                     onChange={(e) => setFormData({ ...formData, taxId: e.target.value })}
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                     placeholder="Masukkan nomor NPWP/KTP"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">IDTKU</label>
-                  <input
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">IDTKU</Label>
+                  <Input
                     type="text"
                     value={formData.idTKU}
                     onChange={(e) => setFormData({ ...formData, idTKU: e.target.value })}
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                     placeholder="Masukkan IDTKU"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Detail Transaksi Pajak</label>
-                  <input
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Detail Transaksi Pajak</Label>
+                  <Input
                     type="text"
                     value={formData.taxTransactionDetail}
                     onChange={(e) => setFormData({ ...formData, taxTransactionDetail: e.target.value })}
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                     placeholder="01/02/03..dst"
                   />
                 </div>
 
                 <div className="lg:col-span-2">
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Alamat (Pajak)</label>
-                  <div className="relative">
-                    <div className="absolute top-4 left-4 pointer-events-none">
-                      <MapPin className="h-5 w-5 text-gray-400 dark:text-gray-500" />
-                    </div>
-                    <textarea
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Alamat (Pajak)</Label>
+                    <Textarea
                       value={formData.taxAddress}
                       onChange={(e) => setFormData({ ...formData, taxAddress: e.target.value })}
                       rows={4}
-                      className="block w-full pl-12 pr-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all resize-none"
                       placeholder="Masukkan alamat untuk pajak"
                     />
-                  </div>
                 </div>
               </div>
             </div>
@@ -576,62 +493,48 @@ export default function CustomerForm() {
             <div className="space-y-6">
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Plafon Nilai (Credit Limit)</label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                      <CreditCard className="h-5 w-5 text-gray-400 dark:text-gray-500" />
-                    </div>
-                    <input
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Plafon Nilai (Credit Limit)</Label>
+                    <Input
                       type="number"
                       value={formData.creditLimit}
                       onChange={(e) => setFormData({ ...formData, creditLimit: parseFloat(e.target.value) || 0 })}
-                      className="block w-full pl-12 pr-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                       placeholder="0"
                       min={0}
                     />
-                  </div>
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Plafon Jumlah Nota</label>
-                  <input
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Plafon Jumlah Nota</Label>
+                  <Input
                     type="number"
                     value={formData.creditLimitNoteCount}
                     onChange={(e) =>
                       setFormData({ ...formData, creditLimitNoteCount: parseInt(e.target.value) || 0 })
                     }
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                     placeholder="0"
                     min={0}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Payment Term (Hari)</label>
-                  <input
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Payment Term (Hari)</Label>
+                  <Input
                     type="number"
                     value={formData.paymentTermDays}
                     onChange={(e) => setFormData({ ...formData, paymentTermDays: parseInt(e.target.value) || 0 })}
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                     placeholder="0"
                     min={0}
                   />
                 </div>
 
                 <div className="lg:col-span-2">
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Keterangan</label>
-                  <div className="relative">
-                    <div className="absolute top-4 left-4 pointer-events-none">
-                      <FileText className="h-5 w-5 text-gray-400 dark:text-gray-500" />
-                    </div>
-                    <textarea
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Keterangan</Label>
+                    <Textarea
                       value={formData.notes}
                       onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
                       rows={6}
-                      className="block w-full pl-12 pr-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all resize-none"
                       placeholder="Masukkan keterangan tambahan"
                     />
-                  </div>
                 </div>
               </div>
             </div>
