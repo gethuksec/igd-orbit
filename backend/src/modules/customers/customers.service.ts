@@ -1065,8 +1065,33 @@ export class CustomersService {
       );
     }
 
-    // TODO: Check transaction history
-    // For now, we'll just check credit used
+    // IGDERP-72: master delete guards — supplier with assigned stock or
+    // purchase history must not be deleted (soft-delete blocked, not silent).
+    if (customer.customerType === 'wholesale') {
+      const [productCount, poCount] = await Promise.all([
+        this.prisma.product.count({ where: { supplierId: id, deletedAt: null } }),
+        this.prisma.purchaseOrder.count({ where: { supplierId: id } }).catch(() => 0),
+      ]);
+      const blocking: string[] = [];
+      if (productCount > 0) blocking.push(`${productCount} produk masih menunjuk supplier ini`);
+      if (poCount > 0) blocking.push(`${poCount} purchase order terkait`);
+      if (blocking.length > 0) {
+        throw new BadRequestException(
+          `Supplier tidak bisa dihapus: ${blocking.join('; ')}. Pindahkan relasi dulu.`,
+        );
+      }
+    }
+
+    // Any customer with sales/service history keeps history safe: block.
+    const [txCount, soCount] = await Promise.all([
+      this.prisma.salesTransaction.count({ where: { customerId: id } }).catch(() => 0),
+      this.prisma.serviceOrder.count({ where: { customerId: id } }).catch(() => 0),
+    ]);
+    if (txCount + soCount > 0) {
+      throw new BadRequestException(
+        `Pelanggan tidak bisa dihapus: memiliki ${txCount} transaksi penjualan dan ${soCount} service order. Nonaktifkan saja bila perlu.`,
+      );
+    }
 
     // Soft delete
     await this.prisma.customer.update({
