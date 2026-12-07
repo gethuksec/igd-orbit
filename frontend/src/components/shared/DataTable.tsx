@@ -51,6 +51,15 @@ interface DataTableProps<T> {
   className?: string;
   onRowClick?: (item: T) => void;
   /**
+   * IGDERP-367: opt-in bounded height that turns the table wrapper into a
+   * vertical scroll container so the sticky header row engages. Without a
+   * height constraint the page scrolls and a sticky thead never sticks.
+   * Pass e.g. `"max-h-[68vh]"`. Short tables are unaffected (max-h only
+   * caps, never stretches). Tooltip contract: header cells stay at/below
+   * z-30 so portaled Radix tooltips (z-50) always paint above them.
+   */
+  scrollHeightClass?: string;
+  /**
    * Optional per-row props spread onto the TableRow (e.g. native drag-drop
    * handlers for reorderable tables). Return null/undefined for plain rows.
    */
@@ -80,6 +89,7 @@ export function DataTable<T>({
   className,
   onRowClick,
   rowProps,
+  scrollHeightClass,
 }: DataTableProps<T>) {
   const leftActions = actionsPosition === 'left' && !!actions;
   // Frozen data columns stack left-to-right past the actions column.
@@ -95,8 +105,12 @@ export function DataTable<T>({
   const isFrozen = (col: Column<T>) => leftActions && frozenOffset.has(col.key);
   const frozenLeft = (col: Column<T>) => frozenOffset.get(col.key) ?? 0;
   // Solid surfaces so frozen cells paint over horizontally-scrolled content.
+  // IGDERP-367: header row is sticky top-0 everywhere (frozen corners ride
+  // above plain header cells at z-30, both below portaled tooltips at z-50).
   const frozenBody = 'sticky z-10 bg-white dark:bg-gray-900';
-  const frozenHead = 'sticky z-20 bg-white dark:bg-gray-900';
+  const frozenHead = 'sticky top-0 z-30 bg-white dark:bg-gray-900';
+  const plainHead =
+    'sticky top-0 z-20 bg-white dark:bg-gray-900 shadow-[0_1px_0_0_rgba(0,0,0,0.06)]';
   // Only the LAST frozen column in DOM order carries the shadow divider.
   const frozenKeys = columns.filter((c) => isFrozen(c)).map((c) => c.key);
   const lastFrozenKey = frozenKeys[frozenKeys.length - 1];
@@ -106,7 +120,7 @@ export function DataTable<T>({
         className={
           leftActions
             ? cn(frozenHead, 'left-0', extra)
-            : cn('w-20', extra)
+            : cn(plainHead, 'w-20', extra)
         }
         style={leftActions ? { left: 0, width: actionsWidth, minWidth: actionsWidth } : undefined}
       >
@@ -133,10 +147,25 @@ export function DataTable<T>({
           ),
           style: { left: frozenLeft(col) },
         }
-      : { className: col.headerClassName, style: undefined };
+      : {
+          // IGDERP-367: plain header cells freeze too (solid bg + z-20).
+          className: cn(head && plainHead, col.headerClassName),
+          style: undefined,
+        };
+  // IGDERP-367: bounded-height scroll container (sticky header engages).
+  const scrollWrap = scrollHeightClass
+    ? cn('overflow-y-auto', scrollHeightClass)
+    : undefined;
   if (isLoading) {
     return (
-      <div className={cn('rounded-md border', leftActions && 'bg-white dark:bg-gray-900', className)}>
+      <div
+        className={cn(
+          'rounded-md border',
+          leftActions && 'bg-white dark:bg-gray-900',
+          className,
+          scrollWrap
+        )}
+      >
         <Table>
           <TableHeader>
             <TableRow>
@@ -198,7 +227,14 @@ export function DataTable<T>({
   }
 
   return (
-    <div className={cn('rounded-md border', leftActions && 'bg-white dark:bg-gray-900', className)}>
+    <div
+      className={cn(
+        'rounded-md border',
+        leftActions && 'bg-white dark:bg-gray-900',
+        className,
+        scrollWrap
+      )}
+    >
       <Table>
         <TableHeader>
           <TableRow>

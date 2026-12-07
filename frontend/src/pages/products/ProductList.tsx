@@ -751,6 +751,7 @@ export default function ProductList() {
         emptyMessage="Tidak ada produk ditemukan"
         emptyIcon={<Package className="w-16 h-16" />}
         actionsPosition="left"
+        scrollHeightClass="max-h-[68vh]"
         actions={(product: any) => (
           <div className="flex items-center justify-end gap-2">
             <Link

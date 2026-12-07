@@ -320,6 +320,7 @@ export default function CustomerList() {
         isLoading={isLoading}
         emptyMessage="Tidak ada pelanggan ditemukan"
         emptyIcon={<Users className="w-16 h-16" />}
+        scrollHeightClass="max-h-[68vh]"
         sortColumn={sortBy}
         sortDirection={sortOrder}
         onSort={handleSort}
