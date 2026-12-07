@@ -388,10 +388,10 @@ export class ExpensesService {
     // Determine payment account (cash or bank)
     let paymentAccountId = expense.bankAccountId;
     if (dto.payment_method === 'cash') {
-      // Find cash account (10101 or 10102 based on branch)
+      // Find cash account (1101-001, etc. — Kas)
       const cashAccount = await this.prisma.chartOfAccount.findFirst({
         where: {
-          code: { startsWith: '1010' },
+          code: { startsWith: '1101' },
           isHeader: false,
           isActive: true,
         },
