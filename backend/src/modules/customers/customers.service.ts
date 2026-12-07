@@ -21,7 +21,6 @@ import {
   buildCustomerImportTemplate as buildCustomerImportTemplateWorkbook,
   parseCustomerImportBuffer,
   normalizeGreeting,
-  KECAMATAN_JEMBER,
   MASTER_LEVELS,
   RawCustomerImportRow,
 } from '../../shared/utils/customer-import-template';
