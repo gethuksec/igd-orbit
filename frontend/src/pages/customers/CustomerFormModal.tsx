@@ -11,7 +11,8 @@ import {
 } from 'lucide-react';
 import { customersService } from '../../services/customers.service';
 import { toast } from 'sonner';
-import WilayahCascade from '@/components/WilayahCascade';
+import KecamatanSearch from '@/components/KecamatanSearch';
+import GreetingSelect from '@/components/GreetingSelect';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
@@ -278,17 +279,10 @@ export default function CustomerFormModal({ open, onClose, customerId }: Custome
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                   <div>
                     <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Sapaan</Label>
-                    <Select
+                    <GreetingSelect
                       value={(formData as any).greeting || ''}
-                      onChange={(e) => update('greeting', e.target.value)}
-                    >
-                      <option value="">—</option>
-                      <option value="mas">mas</option>
-                      <option value="mbak">mbak</option>
-                      <option value="bapak">bapak</option>
-                      <option value="ibu">ibu</option>
-                      <option value="toko">toko</option>
-                    </Select>
+                      onChange={(v) => update('greeting', v)}
+                    />
                   </div>
                   <div className="lg:col-span-2">
                     <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Nama <span className="text-red-500 dark:text-red-400">*</span></Label>
@@ -326,9 +320,13 @@ export default function CustomerFormModal({ open, onClose, customerId }: Custome
                   </div>
 
                   <div>
-                    <WilayahCascade
-                      value={{ province: formData.province, city: formData.city, subdistrict: formData.subdistrict }}
-                      onChange={(next) => setFormData((prev) => ({ ...prev, ...next }))}
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kecamatan <span className="text-red-500 dark:text-red-400">*</span></Label>
+                    <KecamatanSearch
+                      value={formData.subdistrict}
+                      onChange={(v) => update('subdistrict', v)}
+                      onPick={(hit) => setFormData((prev) => ({ ...prev, city: hit.kabupaten, province: hit.provinsi }))}
+                      scope="nasional"
+                      placeholder="Ketik kecamatan…"
                       required
                     />
                   </div>
@@ -371,13 +369,6 @@ export default function CustomerFormModal({ open, onClose, customerId }: Custome
                         rows={3}
                         placeholder="Masukkan alamat lengkap"
                       />
-                  </div>
-
-                  <div className="lg:col-span-2">
-                    <WilayahCascade
-                      value={{ province: formData.province, city: formData.city, subdistrict: formData.subdistrict }}
-                      onChange={(next) => setFormData((prev) => ({ ...prev, ...next }))}
-                    />
                   </div>
 
                   <div>

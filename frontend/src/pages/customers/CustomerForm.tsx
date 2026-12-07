@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { BreadcrumbHeader } from '@/components/shared';
 import WilayahCascade from '@/components/WilayahCascade';
+import GreetingSelect from '@/components/GreetingSelect';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
@@ -234,17 +235,10 @@ export default function CustomerForm() {
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div>
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Sapaan</Label>
-                  <Select
+                  <GreetingSelect
                     value={(formData as any).greeting || ''}
-                    onChange={(e) => setFormData({ ...formData, greeting: e.target.value })}
-                  >
-                    <option value="">—</option>
-                    <option value="mas">mas</option>
-                    <option value="mbak">mbak</option>
-                    <option value="bapak">bapak</option>
-                    <option value="ibu">ibu</option>
-                    <option value="toko">toko</option>
-                  </Select>
+                    onChange={(v) => setFormData({ ...formData, greeting: v })}
+                  />
                 </div>
                 <div className="lg:col-span-2">
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Nama <span className="text-red-500 dark:text-red-400">*</span></Label>
@@ -333,16 +327,8 @@ export default function CustomerForm() {
                   <WilayahCascade
                     value={{ province: formData.province, city: formData.city, subdistrict: formData.subdistrict }}
                     onChange={(next) => setFormData({ ...formData, ...next })}
-                  />
-                </div>
-
-                <div>
-                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kode Pos</Label>
-                  <Input
-                    type="text"
-                    value={formData.postalCode}
-                    onChange={(e) => setFormData({ ...formData, postalCode: e.target.value })}
-                    placeholder="Masukkan kode pos"
+                    postalCode={formData.postalCode}
+                    onPostalCodeChange={(v) => setFormData({ ...formData, postalCode: v })}
                   />
                 </div>
 

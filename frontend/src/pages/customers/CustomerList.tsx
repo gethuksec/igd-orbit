@@ -13,6 +13,7 @@ import {
   Mail,
 } from 'lucide-react';
 import { customersService } from '../../services/customers.service';
+import { formatSapaan } from '@/components/GreetingSelect';
 import { toast } from 'sonner';
 import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, ExportButton, datedFilename } from '@/components/shared';
 import type { Column } from '@/components/shared';
@@ -146,7 +147,7 @@ export default function CustomerList() {
           </div>
           <div>
             <div className="text-[15px] font-medium text-foreground hover:text-primary-600 dark:hover:text-primary-400 transition-colors">
-              {(customer as any).greeting ? `${(customer as any).greeting}, ${customer.name}` : customer.name}
+              {formatSapaan((customer as any).greeting) ? `${formatSapaan((customer as any).greeting)}, ${customer.name}` : customer.name}
             </div>
             <div className="text-xs text-muted-foreground mt-1 font-mono">{customer.customerCode}</div>
             <div className="text-xs text-muted-foreground mt-0.5 capitalize">
@@ -238,7 +239,7 @@ export default function CustomerList() {
           onExport={() => customersService.exportCustomersXlsx()}
         />
         <Button
-          onClick={() => setShowFormModal(true)}
+          onClick={() => navigate('/customers/new')}
           className="flex items-center gap-2 bg-white dark:bg-gray-900 text-primary-600 dark:text-primary-400 border border-gray-200 dark:border-gray-700 hover:bg-primary-50 dark:hover:bg-primary-950"
         >
           <Plus className="w-5 h-5" />
