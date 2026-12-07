@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { customersService } from '../../services/customers.service';
 import { salesService } from '../../services/sales.service';
-import KecamatanSearch from '@/components/KecamatanSearch';
+import { wilayahService } from '../../services/wilayah.service';
 import {
   DataTable,
   FilterToolbar,
@@ -22,13 +22,15 @@ import {
   type Column,
 } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
 
 type DetailTab = 'profil' | 'riwayat' | 'deposit';
 
-const inputCls =
-  'block w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base bg-white dark:bg-gray-900 transition-all';
-const labelCls = 'block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2';
+// Shared-form label pattern (SupplierForm & friends).
+const labelCls = 'block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5';
 const sectionTitleCls = 'text-lg font-bold text-gray-900 dark:text-gray-100';
 const sectionSubCls = 'text-sm text-gray-500 dark:text-gray-400 mt-0.5';
 
@@ -155,6 +157,48 @@ export default function CustomerDetail() {
 
   const resetForm = () => {
     queryClient.invalidateQueries({ queryKey: ['customer', id] });
+  };
+
+  // ── Wilayah cascade (IGDERP-376): province → regency → district, DB-backed.
+  // Codes resolve from stored names; unmatched legacy names render as an
+  // extra option so nothing is lost, and save untouched.
+  const { data: provinces = [] } = useQuery({
+    queryKey: ['wilayah-provinces'],
+    queryFn: () => wilayahService.getProvinces(),
+    enabled: tab === 'profil',
+    staleTime: Infinity,
+  });
+  const provCode = provinces.find((p) => p.name === formData.province)?.code || '';
+  const { data: regencies = [] } = useQuery({
+    queryKey: ['wilayah-regencies', provCode],
+    queryFn: () => wilayahService.getRegencies(provCode),
+    enabled: tab === 'profil' && !!provCode,
+    staleTime: Infinity,
+  });
+  const regCode = regencies.find((r) => r.name === formData.city)?.code || '';
+  const { data: districts = [] } = useQuery({
+    queryKey: ['wilayah-districts', regCode],
+    queryFn: () => wilayahService.getDistricts(regCode),
+    enabled: tab === 'profil' && !!regCode,
+    staleTime: Infinity,
+  });
+
+  const onProvinceChange = (code: string) => {
+    const name = provinces.find((p) => p.code === code)?.name || '';
+    setFormData({ ...formData, province: name, city: '', subdistrict: '' });
+  };
+  const onRegencyChange = (code: string) => {
+    const name = regencies.find((r) => r.code === code)?.name || '';
+    setFormData((f) => ({
+      ...f,
+      city: name,
+      subdistrict: districts.some((d) => d.name === f.subdistrict && code === regCode) ? f.subdistrict : '',
+    }));
+  };
+  const onDistrictChange = (code: string) => {
+    const d = districts.find((x) => x.code === code);
+    if (!d) return;
+    setFormData((f) => ({ ...f, subdistrict: d.name }));
   };
 
   // ── Riwayat Transaksi state ──
@@ -446,93 +490,91 @@ export default function CustomerDetail() {
               <h2 className={sectionTitleCls}>Informasi Dasar</h2>
               <p className={sectionSubCls}>Identitas utama, kontak aktif, dan kategori pelanggan</p>
             </header>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <label className="flex flex-col gap-1.5">
-                <span className={labelCls}>Sapaan</span>
-                <select value={formData.greeting} onChange={(e) => setFormData({ ...formData, greeting: e.target.value })} className={inputCls}>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+              <div>
+                <label className={labelCls}>Sapaan</label>
+                <Select value={formData.greeting} onChange={(e) => setFormData({ ...formData, greeting: e.target.value })}>
                   <option value="">—</option>
                   <option value="mas">mas</option>
                   <option value="mbak">mbak</option>
                   <option value="bapak">bapak</option>
                   <option value="ibu">ibu</option>
                   <option value="toko">toko</option>
-                </select>
-              </label>
-              <label className="flex flex-col gap-1.5 sm:col-span-2">
-                <span className={labelCls}>Nama <span className="text-red-500">*</span></span>
-                <input
+                </Select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className={labelCls}>Nama <span className="text-red-500">*</span></label>
+                <Input
                   type="text"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className={inputCls}
                   placeholder="Masukkan nama pelanggan"
                 />
-              </label>
-              <label className="flex flex-col gap-1.5">
-                <span className={labelCls}>Jenis Kelamin</span>
-                <select value={formData.gender} onChange={(e) => setFormData({ ...formData, gender: e.target.value })} className={inputCls}>
+              </div>
+              <div>
+                <label className={labelCls}>Jenis Kelamin</label>
+                <Select value={formData.gender} onChange={(e) => setFormData({ ...formData, gender: e.target.value })}>
                   <option value="">—</option>
                   <option value="L">Laki-laki</option>
                   <option value="P">Perempuan</option>
-                </select>
-              </label>
-              <label className="flex flex-col gap-1.5">
-                <span className={labelCls}>Jenis Pelanggan <span className="text-red-500">*</span></span>
-                <select value={formData.customerType} onChange={(e) => setFormData({ ...formData, customerType: e.target.value })} className={inputCls}>
+                </Select>
+              </div>
+              <div>
+                <label className={labelCls}>Jenis Pelanggan <span className="text-red-500">*</span></label>
+                <Select value={formData.customerType} onChange={(e) => setFormData({ ...formData, customerType: e.target.value })}>
                   <option value="retail">Retail</option>
                   <option value="wholesale">Wholesale</option>
                   <option value="corporate">Corporate</option>
-                </select>
-              </label>
-              <label className="flex flex-col gap-1.5">
-                <span className={labelCls}>Tier</span>
-                <select value={formData.tier} onChange={(e) => setFormData({ ...formData, tier: e.target.value })} className={inputCls}>
+                </Select>
+              </div>
+              <div>
+                <label className={labelCls}>Tier</label>
+                <Select value={formData.tier} onChange={(e) => setFormData({ ...formData, tier: e.target.value })}>
                   <option value="REGULAR">Regular</option>
                   <option value="SILVER">Silver</option>
                   <option value="GOLD">Gold</option>
                   <option value="PLATINUM">Platinum</option>
-                </select>
-              </label>
-              <label className="flex flex-col gap-1.5">
-                <span className={labelCls}>Telepon <span className="text-red-500">*</span></span>
-                <input
+                </Select>
+              </div>
+              <div>
+                <label className={labelCls}>Telepon <span className="text-red-500">*</span></label>
+                <Input
                   type="tel"
                   value={formData.phone}
                   onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                  className={`${inputCls} font-mono tabular-nums`}
+                  className="font-mono tabular-nums"
                   placeholder="08xx-xxxx-xxxx"
                 />
-              </label>
-              <label className="flex flex-col gap-1.5 sm:col-span-2">
-                <span className={labelCls}>Email</span>
-                <input
+              </div>
+              <div className="sm:col-span-2">
+                <label className={labelCls}>Email</label>
+                <Input
                   type="email"
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className={inputCls}
                   placeholder="email@example.com"
                 />
-              </label>
-              <label className="flex flex-col gap-1.5">
-                <span className={labelCls}>Jenis Identitas</span>
-                <select value={formData.idType} onChange={(e) => setFormData({ ...formData, idType: e.target.value })} className={inputCls}>
+              </div>
+              <div>
+                <label className={labelCls}>Jenis Identitas</label>
+                <Select value={formData.idType} onChange={(e) => setFormData({ ...formData, idType: e.target.value })}>
                   <option value="">Pilih Jenis Identitas</option>
                   <option value="KTP">KTP</option>
                   <option value="SIM">SIM</option>
                   <option value="PASSPORT">Passport</option>
                   <option value="KITAS">KITAS</option>
-                </select>
-              </label>
-              <label className="flex flex-col gap-1.5 sm:col-span-2">
-                <span className={labelCls}>Nomor Identitas</span>
-                <input
+                </Select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className={labelCls}>Nomor Identitas</label>
+                <Input
                   type="text"
                   value={formData.idNumber}
                   onChange={(e) => setFormData({ ...formData, idNumber: e.target.value })}
-                  className={`${inputCls} font-mono tabular-nums`}
+                  className="font-mono tabular-nums"
                   placeholder="Masukkan nomor identitas"
                 />
-              </label>
+              </div>
             </div>
           </section>
 
@@ -541,57 +583,76 @@ export default function CustomerDetail() {
               <h2 className={sectionTitleCls}>Alamat & Lokasi</h2>
               <p className={sectionSubCls}>Wilayah administratif dan alamat lengkap pelanggan</p>
             </header>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <label className="flex flex-col gap-1.5">
-                <span className={labelCls}>Provinsi</span>
-                <input
-                  type="text"
-                  value={formData.province}
-                  onChange={(e) => setFormData({ ...formData, province: e.target.value })}
-                  className={inputCls}
-                  placeholder="Provinsi"
-                />
-              </label>
-              <label className="flex flex-col gap-1.5">
-                <span className={labelCls}>Kabupaten/Kota</span>
-                <input
-                  type="text"
-                  value={formData.city}
-                  onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                  className={inputCls}
-                  placeholder="Kabupaten / Kota"
-                />
-              </label>
-              <label className="flex flex-col gap-1.5">
-                <span className={labelCls}>Kecamatan <span className="text-red-500">*</span></span>
-                <KecamatanSearch
-                  value={formData.subdistrict}
-                  onChange={(v) => setFormData({ ...formData, subdistrict: v })}
-                  scope="jatim"
-                  placeholder="Ketik kecamatan..."
-                  required
-                />
-              </label>
-              <label className="flex flex-col gap-1.5">
-                <span className={labelCls}>Kode Pos</span>
-                <input
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+              <div>
+                <label className={labelCls}>Provinsi</label>
+                <Select value={provCode} onChange={(e) => onProvinceChange(e.target.value)}>
+                  <option value="">Pilih Provinsi</option>
+                  {provinces.map((p) => (
+                    <option key={p.code} value={p.code}>
+                      {p.name}
+                    </option>
+                  ))}
+                  {formData.province && !provCode && (
+                    <option value="__legacy">{formData.province} (tersimpan)</option>
+                  )}
+                </Select>
+              </div>
+              <div>
+                <label className={labelCls}>Kabupaten/Kota</label>
+                <Select
+                  value={regCode || (formData.city && !provCode ? '__legacy' : '')}
+                  onChange={(e) => (e.target.value === '__legacy' ? undefined : onRegencyChange(e.target.value))}
+                  disabled={!provCode}
+                >
+                  <option value="">{provCode ? 'Pilih Kabupaten / Kota' : 'Pilih provinsi dulu'}</option>
+                  {regencies.map((r) => (
+                    <option key={r.code} value={r.code}>
+                      {r.name}
+                    </option>
+                  ))}
+                  {formData.city && !regCode && (
+                    <option value="__legacy">{formData.city} (tersimpan)</option>
+                  )}
+                </Select>
+              </div>
+              <div>
+                <label className={labelCls}>Kecamatan <span className="text-red-500">*</span></label>
+                <Select
+                  value={districts.some((d) => d.name === formData.subdistrict) ? districts.find((d) => d.name === formData.subdistrict)!.code : formData.subdistrict ? '__legacy' : ''}
+                  onChange={(e) => (e.target.value === '__legacy' ? undefined : onDistrictChange(e.target.value))}
+                  disabled={!regCode}
+                >
+                  <option value="">{regCode ? 'Pilih Kecamatan' : 'Pilih kabupaten dulu'}</option>
+                  {districts.map((d) => (
+                    <option key={d.code} value={d.code}>
+                      {d.name}
+                    </option>
+                  ))}
+                  {formData.subdistrict && !districts.some((d) => d.name === formData.subdistrict) && (
+                    <option value="__legacy">{formData.subdistrict} (tersimpan)</option>
+                  )}
+                </Select>
+              </div>
+              <div>
+                <label className={labelCls}>Kode Pos</label>
+                <Input
                   type="text"
                   value={formData.postalCode}
                   onChange={(e) => setFormData({ ...formData, postalCode: e.target.value })}
-                  className={`${inputCls} font-mono tabular-nums`}
+                  className="font-mono tabular-nums"
                   placeholder="Masukkan kode pos"
                 />
-              </label>
-              <label className="flex flex-col gap-1.5 sm:col-span-2">
-                <span className={labelCls}>Alamat</span>
-                <textarea
+              </div>
+              <div className="sm:col-span-2">
+                <label className={labelCls}>Alamat</label>
+                <Textarea
                   rows={2}
                   value={formData.address}
                   onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                  className={inputCls}
                   placeholder="Masukkan alamat lengkap"
                 />
-              </label>
+              </div>
             </div>
           </section>
 
@@ -600,57 +661,48 @@ export default function CustomerDetail() {
               <h2 className={sectionTitleCls}>Kredit & Plafon</h2>
               <p className={sectionSubCls}>Batas nilai kredit, batas jumlah nota, dan termin pembayaran</p>
             </header>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <label className="flex flex-col gap-1.5">
-                <span className={labelCls}>Plafon Nilai (Credit Limit)</span>
-                <input
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+              <div>
+                <label className={labelCls}>Plafon Nilai (Credit Limit)</label>
+                <Input
                   type="number"
                   min={0}
                   value={formData.creditLimit}
                   onChange={(e) => setFormData({ ...formData, creditLimit: parseFloat(e.target.value) || 0 })}
-                  className={`${inputCls} font-mono tabular-nums`}
+                  className="font-mono tabular-nums"
                 />
-              </label>
-              <label className="flex flex-col gap-1.5">
-                <span className={labelCls}>Plafon Jumlah Nota</span>
-                <input
+              </div>
+              <div>
+                <label className={labelCls}>Plafon Jumlah Nota</label>
+                <Input
                   type="number"
                   min={0}
                   value={formData.creditLimitNoteCount}
                   onChange={(e) => setFormData({ ...formData, creditLimitNoteCount: parseInt(e.target.value) || 0 })}
-                  className={`${inputCls} font-mono tabular-nums`}
+                  className="font-mono tabular-nums"
                 />
-              </label>
-              <label className="flex flex-col gap-1.5">
-                <span className={labelCls}>Payment Term (Hari)</span>
-                <input
+              </div>
+              <div>
+                <label className={labelCls}>Payment Term (Hari)</label>
+                <Input
                   type="number"
                   min={0}
                   value={formData.paymentTermDays}
                   onChange={(e) => setFormData({ ...formData, paymentTermDays: parseInt(e.target.value) || 0 })}
-                  className={`${inputCls} font-mono tabular-nums`}
+                  className="font-mono tabular-nums"
                 />
-              </label>
+              </div>
             </div>
           </section>
 
-          <footer className="flex items-center justify-end gap-3 pt-4 border-t border-gray-200 dark:border-gray-700">
-            <button
-              type="button"
-              onClick={resetForm}
-              className="h-10 px-4 rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-800 text-sm font-medium transition-colors"
-            >
+          <footer className="flex items-center justify-end gap-4 pt-6 border-t border-gray-200 dark:border-gray-700">
+            <Button type="button" variant="outline" onClick={resetForm}>
               Batal
-            </button>
-            <button
-              type="button"
-              onClick={() => saveMutation.mutate()}
-              disabled={saveMutation.isPending}
-              className="h-10 px-4 rounded-lg bg-primary text-white hover:bg-primary/90 text-sm font-medium inline-flex items-center gap-2 transition-colors disabled:opacity-50"
-            >
+            </Button>
+            <Button type="button" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}>
               {saveMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
               Simpan Perubahan
-            </button>
+            </Button>
           </footer>
         </div>
       )}

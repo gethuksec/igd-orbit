@@ -3181,3 +3181,43 @@ model StockRequestItem {
   @@index([productId])
   @@map("stock_request_items")
 }
+
+// ============================================
+// Nasional wilayah (ibnux/data-indonesia, IGDERP-376)
+// Kemendagri codes: province 2ch, regency 4ch, district 7ch.
+// Kelurahan (83k rows) intentionally excluded — customer form needs 3 levels.
+// ============================================
+
+model Province {
+  code      String   @id @map("code")
+  name      String   @map("name")
+  regencies Regency[]
+
+  @@index([name])
+  @@map("provinces")
+}
+
+model Regency {
+  code       String @id @map("code")
+  provinceId String @map("province_id")
+  name       String @map("name")
+
+  province Province   @relation(fields: [provinceId], references: [code], onDelete: Restrict)
+  districts District[]
+
+  @@index([provinceId])
+  @@index([name])
+  @@map("regencies")
+}
+
+model District {
+  code      String @id @map("code")
+  regencyId String @map("regency_id")
+  name      String @map("name")
+
+  regency Regency @relation(fields: [regencyId], references: [code], onDelete: Restrict)
+
+  @@index([regencyId])
+  @@index([name])
+  @@map("districts")
+}
