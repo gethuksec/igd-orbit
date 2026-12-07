@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { customersService } from '../../services/customers.service';
 import { toast } from 'sonner';
-import WilayahCascade from '@/components/WilayahCascade';
+import KecamatanSearch from '@/components/KecamatanSearch';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
@@ -326,9 +326,13 @@ export default function CustomerFormModal({ open, onClose, customerId }: Custome
                   </div>
 
                   <div>
-                    <WilayahCascade
-                      value={{ province: formData.province, city: formData.city, subdistrict: formData.subdistrict }}
-                      onChange={(next) => setFormData((prev) => ({ ...prev, ...next }))}
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kecamatan <span className="text-red-500 dark:text-red-400">*</span></Label>
+                    <KecamatanSearch
+                      value={formData.subdistrict}
+                      onChange={(v) => update('subdistrict', v)}
+                      onPick={(hit) => setFormData((prev) => ({ ...prev, city: hit.kabupaten, province: hit.provinsi }))}
+                      scope="nasional"
+                      placeholder="Ketik kecamatan…"
                       required
                     />
                   </div>
@@ -371,13 +375,6 @@ export default function CustomerFormModal({ open, onClose, customerId }: Custome
                         rows={3}
                         placeholder="Masukkan alamat lengkap"
                       />
-                  </div>
-
-                  <div className="lg:col-span-2">
-                    <WilayahCascade
-                      value={{ province: formData.province, city: formData.city, subdistrict: formData.subdistrict }}
-                      onChange={(next) => setFormData((prev) => ({ ...prev, ...next }))}
-                    />
                   </div>
 
                   <div>
