@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
 import SearchableSelect from '@/components/hr/SearchableSelect';
 import { wilayahService } from '../services/wilayah.service';
 
@@ -13,6 +14,9 @@ interface WilayahCascadeProps {
   value: WilayahValue;
   onChange: (next: WilayahValue) => void;
   required?: boolean;
+  /** Optional kode-pos slot — renders beside Kecamatan when provided. */
+  postalCode?: string;
+  onPostalCodeChange?: (v: string) => void;
 }
 
 const labelCls = 'block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5';
@@ -27,7 +31,7 @@ const labelCls = 'block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.
  * Legacy stored names render as `(tersimpan)` extras — selecting a
  * real parent always clears incompatible children.
  */
-export default function WilayahCascade({ value, onChange, required }: WilayahCascadeProps) {
+export default function WilayahCascade({ value, onChange, required, postalCode, onPostalCodeChange }: WilayahCascadeProps) {
   const { data: provinces = [] } = useQuery({
     queryKey: ['wilayah-provinces'],
     queryFn: () => wilayahService.getProvinces(),
@@ -114,6 +118,18 @@ export default function WilayahCascade({ value, onChange, required }: WilayahCas
           disabled={!regCode}
         />
       </div>
+      {onPostalCodeChange && (
+        <div>
+          <Label className={labelCls}>Kode Pos</Label>
+          <Input
+            type="text"
+            value={postalCode || ''}
+            onChange={(e) => onPostalCodeChange(e.target.value)}
+            className="font-mono tabular-nums"
+            placeholder="Masukkan kode pos"
+          />
+        </div>
+      )}
     </div>
   );
 }
