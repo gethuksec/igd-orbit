@@ -92,6 +92,8 @@ export interface SalesImportPreviewRow {
     nominal1?: number | null;
     nominal2?: number | null;
     kas1?: string | null;
+    coaCode?: string | null;
+    coaId?: string | null;
     outletName?: string;
     gudangName?: string;
     sales?: string;

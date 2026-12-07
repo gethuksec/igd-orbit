@@ -182,9 +182,10 @@ export default function SalesImportModal({
           <ImportDropzone file={file} onFile={setFile} hint="Seret file .xlsx ke sini atau klik untuk pilih" />
 
           <ImportNotice tone="info">
-            Setiap baris valid menjadi satu transaksi <strong>completed</strong> — stok
-            berkurang dan jurnal tercatat. Nomor faktur yang sudah ada dideteksi sebagai duplikat.
-            <span className="block mt-1">Retur tidak diimport — hanya transaksi sukses yang dibuat. Tipe Service (pemakaian internal) juga dilewati.</span>
+            <span className="block font-semibold mb-1">Aturan import:</span>
+            <span className="block">1. Satu No Faktur = satu transaksi. Untuk faktur multi-barang, ulang No Faktur di tiap baris (sistem mengelompokkan otomatis).</span>
+            <span className="block mt-1">3. Retur tidak diimport — hanya transaksi sukses yang dibuat. Tipe Service (pemakaian internal) juga dilewati; keduanya dilaporkan sebagai dilewati, bukan error.</span>
+            <span className="block mt-1">Stok berkurang dan jurnal tercatat (CoA dari kolom Kode CoA bila diisi, bila kosong pakai default). Nomor faktur yang sudah ada dideteksi sebagai duplikat.</span>
           </ImportNotice>
 
           <div>
@@ -217,7 +218,7 @@ export default function SalesImportModal({
               className={`rounded-lg border p-3 text-left text-sm w-full ${bypassDeposit ? 'border-primary-600 bg-primary-50 dark:bg-primary-950 ring-1 ring-primary-600' : 'border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900'}`}
             >
               <span className="font-semibold text-gray-900 dark:text-gray-100">{bypassDeposit ? 'Bypass aktif (default)' : 'Bypass nonaktif'}</span>
-              <span className="block text-xs text-gray-500 dark:text-gray-400 mt-1">Saldo deposit tidak dicek saat import — pemakaian dicatat import-bypass (bisa minus). CoA menyusul.</span>
+              <span className="block text-xs text-gray-500 dark:text-gray-400 mt-1">Saldo deposit tidak dicek saat import — pemakaian dicatat import-bypass (bisa minus). Akun jurnal dari Kode CoA (sheet Master Data).</span>
             </button>
           </div>
         </>

@@ -212,6 +212,8 @@ export class SalesTransactionsService {
     bypassStockCheck?: boolean;
     transactionNumberOverride?: string;
     skipJournal?: boolean;
+    /** Import Master-Data CoA override for the journal DR line. */
+    paymentAccountId?: string;
   }) {
     // Validate items not empty
     if (!createDto.items || createDto.items.length === 0) {
@@ -621,7 +623,7 @@ export class SalesTransactionsService {
       });
 
       // Auto-generate journal entry (outside transaction to avoid circular dependency)
-      if (this.journalEntriesService) {
+      if (this.journalEntriesService && !opts?.skipJournal) {
         try {
           const journalItems = items.map((item) => ({
             productId: item.productId,
@@ -636,6 +638,7 @@ export class SalesTransactionsService {
             createDto.payment.method,
             journalItems,
             userId,
+            opts?.paymentAccountId,
           );
         } catch (error) {
           // Don't fail transaction if journal creation fails
@@ -1478,13 +1481,15 @@ export class SalesTransactionsService {
 
   async buildTransactionImportTemplate(): Promise<Buffer> {
     const { buildTransactionImportTemplate } = require('../../shared/utils/transaction-import-template');
-    const [branches, warehouses] = await Promise.all([
+    const [branches, warehouses, coas] = await Promise.all([
       this.prisma.branch.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
       this.prisma.warehouse.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
+      this.prisma.chartOfAccount.findMany({ where: { isActive: true, isHeader: false }, orderBy: { code: 'asc' } }).catch(() => []),
     ]);
     return buildTransactionImportTemplate({
       outlets: (branches as any[]).map((b) => b.name),
       warehouses: (warehouses as any[]).map((w) => w.name),
+      coas: (coas as any[]).map((c) => `${c.code} - ${c.name}`),
     });
   }
 
@@ -1511,17 +1516,19 @@ export class SalesTransactionsService {
       groups.get(key)!.push(r);
     }
 
-    const [customers, products, branches, warehouses, existing] = await Promise.all([
+    const [customers, products, branches, warehouses, coas, existing] = await Promise.all([
       this.prisma.customer.findMany({ where: { deletedAt: null } }),
       this.prisma.product.findMany({ where: { deletedAt: null, isActive: true } }),
       this.prisma.branch.findMany({ where: { isActive: true } }),
       this.prisma.warehouse.findMany({ where: { isActive: true } }),
+      this.prisma.chartOfAccount.findMany({ where: { isActive: true, isHeader: false } }),
       this.prisma.salesTransaction.findMany({ select: { transactionNumber: true } }),
     ]);
     const customerByCode = new Map((customers as any[]).map((c) => [String(c.customerCode).toLowerCase(), c]));
     const productByBarcode = new Map((products as any[]).map((p) => [String(p.barcode ?? '').toLowerCase(), p]));
     const branchByName = new Map((branches as any[]).map((b) => [String(b.name).toLowerCase(), b]));
     const warehouseByName = new Map((warehouses as any[]).map((w) => [String(w.name).toLowerCase(), w]));
+    const coaByCode = new Map((coas as any[]).map((c) => [String(c.code).toLowerCase(), c]));
     const existingNumbers = new Set((existing as any[]).map((t) => String(t.transactionNumber)));
 
     const num = (v: any): number | null => {
@@ -1578,6 +1585,12 @@ export class SalesTransactionsService {
       const n2 = num(first.nom2);
       if (pay1 === 'deposit' && !customer) errors.push('Deposit membutuhkan Kode Pelanggan valid');
 
+      // Optional CoA override (Master Data sheet "CODE - Name"; blank = default jurnal)
+      const coaRaw = String(first.coa ?? '').trim();
+      const coaCode = coaRaw ? coaRaw.split(' - ')[0].trim() : '';
+      const coa = coaCode ? coaByCode.get(coaCode.toLowerCase()) : null;
+      if (coaRaw && !coa) errors.push(`Kode CoA '${coaRaw}' tidak dikenal (lihat sheet Master Data)`);
+
       // Item lines
       let itemTotal = 0;
       const itemPreviews: any[] = [];
@@ -1620,6 +1633,8 @@ export class SalesTransactionsService {
           nominal1: n1,
           nominal2: n2,
           kas1: first.kas1 ?? null,
+          coaCode: coaCode || null,
+          coaId: (coa as any)?.id ?? null,
           sales: first.sales,
           itemTotal,
         },
@@ -1668,6 +1683,7 @@ export class SalesTransactionsService {
 
         const payMethod = detail.paymentMethod || 'cash';
         const total = detail.items.reduce((s: number, it: any) => s + it.quantity * it.unitPrice, 0);
+        const coaTag = detail.coaId ? { coaId: detail.coaId, coaCode: detail.coaCode } : {};
         const createDto: any = {
           transactionType: 'pos',
           branchId: detail.branchId,
@@ -1676,8 +1692,8 @@ export class SalesTransactionsService {
           items: detail.items.map((it: any) => ({ productId: it.productId, quantity: it.quantity, unitPrice: it.unitPrice })),
           taxPercentage: 0,
           payment: payMethod === 'deposit'
-            ? { method: 'deposit', amount: total, details: { depositAmount: detail.nominal1 ?? total, cashAmount: detail.payment2Method ? (detail.nominal2 ?? 0) : 0, importBypass: true } }
-            : { method: payMethod, amount: total, details: { importFaktur: noFaktur, kasBank: detail.kas1 } },
+            ? { method: 'deposit', amount: total, details: { depositAmount: detail.nominal1 ?? total, cashAmount: detail.payment2Method ? (detail.nominal2 ?? 0) : 0, importBypass: true, ...coaTag } }
+            : { method: payMethod, amount: total, details: { importFaktur: noFaktur, kasBank: detail.kas1, ...coaTag } },
           invoiceDate: detail.invoiceDate,
           receiptNotes: `Import Faktur: ${noFaktur}`,
           internalNotes: `Import ${dto.fileName} baris ${label}${bypassDeposit && payMethod === 'deposit' ? ' (deposit-bypass)' : ''}`,
@@ -1686,7 +1702,8 @@ export class SalesTransactionsService {
           bypassDepositBalance: bypassDeposit,
           bypassStockCheck: true,
           transactionNumberOverride: noFaktur,
-          skipJournal: true,
+          skipJournal: false,
+          paymentAccountId: detail.coaId || undefined,
         });
         result.created++;
       } catch (e: any) {
