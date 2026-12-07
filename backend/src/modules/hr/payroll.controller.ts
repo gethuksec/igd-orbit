@@ -130,18 +130,18 @@ export class PayrollController {
   }
 
   /**
-   * List own payslips (PIN-gated)
-   * POST /api/v1/payroll/my-slips { pin }
+   * List own payslips (PIN- or password-gated)
+   * POST /api/v1/payroll/my-slips { pin?, password? }
    */
   @Post('my-slips')
   @HttpCode(HttpStatus.OK)
   async mySlips(@Request() req: ExpressRequest, @Body() dto: UnlockPayslipDto) {
-    return this.payrollService.mySlips(req.user.id, dto.pin);
+    return this.payrollService.mySlips(req.user.id, dto.pin, dto.password);
   }
 
   /**
-   * Open own payslip detail (PIN-gated)
-   * POST /api/v1/payroll/:id/unlock { pin }
+   * Open own payslip detail (PIN- or password-gated)
+   * POST /api/v1/payroll/:id/unlock { pin?, password? }
    */
   @Post(':id/unlock')
   @HttpCode(HttpStatus.OK)
@@ -150,7 +150,7 @@ export class PayrollController {
     @Param('id') id: string,
     @Body() dto: UnlockPayslipDto,
   ) {
-    return this.payrollService.unlockSlip(req.user.id, id, dto.pin);
+    return this.payrollService.unlockSlip(req.user.id, id, dto.pin, dto.password);
   }
 }
 

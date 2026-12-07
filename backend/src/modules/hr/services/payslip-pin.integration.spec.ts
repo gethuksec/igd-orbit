@@ -39,6 +39,9 @@ describe('PayrollService payslip PIN (IGDERP-275 integration)', () => {
         findMany: jest.fn().mockResolvedValue([slip]),
         findUnique: jest.fn(),
       },
+      user: {
+        findUnique: jest.fn(),
+      },
     };
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -109,5 +112,49 @@ describe('PayrollService payslip PIN (IGDERP-275 integration)', () => {
     await expect(service.unlockSlip('u-1', 'pay-2', '123456')).rejects.toBeInstanceOf(
       ForbiddenException,
     );
+  });
+
+  describe('IGDERP-373 password gate', () => {
+    const pwHash = bcrypt.hashSync('s3cret!', 4);
+
+    beforeEach(() => {
+      prisma.employee.findUnique.mockResolvedValue({ id: 'emp-1', userId: 'u-1', payslipPinHash: pinHash });
+      prisma.user.findUnique.mockResolvedValue({ passwordHash: pwHash });
+    });
+
+    it('mySlips accepts the account password even when a PIN is set', async () => {
+      const res = await service.mySlips('u-1', undefined, 's3cret!');
+      expect(res.total).toBe(1);
+    });
+
+    it('mySlips rejects a wrong password', async () => {
+      await expect(service.mySlips('u-1', undefined, 'nope')).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: 'u-1' },
+        select: { passwordHash: true },
+      });
+    });
+
+    it('mySlips requires a PIN or a password', async () => {
+      await expect(service.mySlips('u-1')).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('password wins when both PIN (wrong) and password (right) are supplied', async () => {
+      const res = await service.mySlips('u-1', '000000', 's3cret!');
+      expect(res.total).toBe(1);
+    });
+
+    it('unlockSlip accepts the account password for the owner slip', async () => {
+      prisma.payroll.findUnique.mockResolvedValue({
+        ...slip,
+        employee: { user: {}, branch: {}, department: {} },
+        components: [],
+        journalEntry: null,
+      });
+      const res: any = await service.unlockSlip('u-1', 'pay-1', undefined, 's3cret!');
+      expect(res.payrollNumber).toBe('PAY-202611-000001');
+    });
   });
 });

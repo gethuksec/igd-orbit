@@ -12,7 +12,14 @@ export class SetPayslipPinDto {
 }
 
 export class UnlockPayslipDto {
+  // IGDERP-373: PIN (legacy/desktop) or account password (Stitch PWA gate).
+  // At least one must be present — enforced in the service.
+  @IsOptional()
   @IsString()
-  @IsNotEmpty({ message: 'PIN is required' })
-  pin!: string;
+  pin?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty({ message: 'Password is required' })
+  password?: string;
 }
