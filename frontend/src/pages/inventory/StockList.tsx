@@ -419,6 +419,7 @@ export default function StockList() {
         isLoading={isLoading}
         emptyMessage="Tidak ada stok ditemukan"
         emptyIcon={<Package className="w-16 h-16" />}
+        scrollHeightClass="max-h-[68vh]"
         onRowClick={(stock: any) => setMovementProduct(stock.product || { id: stock.productId })}
       />
 

@@ -264,7 +264,9 @@ export default function ProductList() {
                 <Link to={`/products/${product.id}`} className="block truncate text-[15px] font-medium text-foreground hover:text-primary-600 dark:hover:text-primary-400 transition-colors cursor-default">
                   {product.name}
                 </Link>
-                <div className="absolute bottom-full left-0 mb-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-lg rounded-lg p-3 text-gray-900 dark:text-gray-100 text-xs whitespace-normal break-words max-w-[280px] z-50 hidden group-hover/tooltip:block pointer-events-none">
+                {/* IGDERP-367: opens downward — upward popups get clipped by the
+                    bounded scroll container / hide behind the frozen header. */}
+                <div className="absolute left-0 top-full mt-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-lg rounded-lg p-3 text-gray-900 dark:text-gray-100 text-xs whitespace-normal break-words max-w-[280px] z-50 hidden group-hover/tooltip:block pointer-events-none">
                   <p className="font-semibold text-sm mb-1.5">{product.name}</p>
                   <p className="text-gray-500 dark:text-gray-400 mb-0.5">Harga Min. {formatCurrency(product.costPrice)}</p>
                   <p className="text-gray-500 dark:text-gray-400">Stok: {(product as any).stockSummary?.totalAvailable ?? (product as any).totalStock ?? 0}</p>
@@ -751,6 +753,7 @@ export default function ProductList() {
         emptyMessage="Tidak ada produk ditemukan"
         emptyIcon={<Package className="w-16 h-16" />}
         actionsPosition="left"
+        scrollHeightClass="max-h-[68vh]"
         actions={(product: any) => (
           <div className="flex items-center justify-end gap-2">
             <Link

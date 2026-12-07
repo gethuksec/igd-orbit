@@ -1,14 +1,22 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
-  ({ className, ...props }, ref) => (
-    <div className="relative w-full overflow-auto">
-      <table ref={ref} className={cn("w-full caption-bottom text-sm", className)} {...props} />
+interface TableRootProps extends React.HTMLAttributes<HTMLTableElement> {
+  /**
+   * IGDERP-367: extra classes for the scroll wrapper div (the thead's
+   * nearest scroll container). Pass a max-h here to engage sticky headers.
+   */
+  wrapperClassName?: string;
+}
+
+const Table = React.forwardRef<HTMLTableElement, TableRootProps>(
+  ({ className, wrapperClassName, ...props }, ref) => (
+    <div className={cn('relative w-full overflow-auto', wrapperClassName)}>
+      <table ref={ref} className={cn('w-full caption-bottom text-sm', className)} {...props} />
     </div>
   ),
 );
-Table.displayName = "Table";
+Table.displayName = 'Table';
 
 const TableHeader = React.forwardRef<HTMLTableSectionElement, React.HTMLAttributes<HTMLTableSectionElement>>(
   ({ className, ...props }, ref) => (

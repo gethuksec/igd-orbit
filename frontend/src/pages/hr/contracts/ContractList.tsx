@@ -248,6 +248,7 @@ export default function ContractList() {
         isLoading={isLoading}
         emptyMessage="Tidak ada kontrak ditemukan"
         emptyIcon={<FileText className="w-16 h-16" />}
+        scrollHeightClass="max-h-[68vh]"
         onRowClick={(row: Contract) => {
           if (row.employee?.userId) navigate(`/hr/employees/${row.employee.userId}`);
         }}
