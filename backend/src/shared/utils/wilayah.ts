@@ -5,6 +5,34 @@
  * Jember-only legacy list stays in shared/data/kecamatan-jember.json.
  */
 
+import * as fs from 'fs';
+import * as path from 'path';
+
+/**
+ * Load a bundled JSON data file (IGDERP-361).
+ * `nest start --watch` (tsc builder) does NOT copy `assets` — only
+ * `nest build` does — so dist-relative require fails on watch-run
+ * containers. Resolve with fallbacks: dist-adjacent, then the bind-mounted
+ * source tree (cwd-aware for local runs from backend/ or repo root).
+ */
+export function loadSharedDataJson<T>(fileName: string): T | null {
+  const candidates = [
+    path.join(__dirname, '../data', fileName),
+    path.join(process.cwd(), 'src/shared/data', fileName),
+    path.join(process.cwd(), 'backend/src/shared/data', fileName),
+  ];
+  for (const p of candidates) {
+    try {
+      if (!fs.existsSync(p)) continue;
+      const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
+      return parsed as T;
+    } catch {
+      /* try next */
+    }
+  }
+  return null;
+}
+
 /** Luar-Jember sentinel shown in PoS / Smart Repair (IGDERP-361). */
 export const LAIN_LAIN = 'Lain-lain';
 
@@ -16,13 +44,8 @@ export interface WilayahRow {
 }
 
 const rows: WilayahRow[] = (() => {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const list = require('../data/wilayah-jatim.json');
-    if (Array.isArray(list) && list.length > 0) return list as WilayahRow[];
-  } catch {
-    /* fall through */
-  }
+  const list = loadSharedDataJson<WilayahRow[]>('wilayah-jatim.json');
+  if (Array.isArray(list) && list.length > 0) return list;
   return [];
 })();
 

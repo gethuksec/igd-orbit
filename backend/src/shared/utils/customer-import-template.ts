@@ -385,9 +385,10 @@ const SAMPLE_ROWS: string[][] = [
  */
 export const KECAMATAN_JEMBER: string[] = (() => {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const list = require('../data/kecamatan-jember.json');
-    if (Array.isArray(list) && list.length > 0) return list as string[];
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { loadSharedDataJson } = require('./wilayah') as typeof import('./wilayah');
+    const list = loadSharedDataJson<string[]>('kecamatan-jember.json');
+    if (Array.isArray(list) && list.length > 0) return list;
   } catch {
     /* fall through to embedded copy */
   }
