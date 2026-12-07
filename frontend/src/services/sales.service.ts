@@ -77,13 +77,34 @@ export interface SalesImportPreviewRow {
   customerCode?: string;
   barcode?: string;
   errors: string[];
+  notes?: string[];
   isUpdate: boolean;
+  skipped?: 'retur' | 'service';
+  preview?: {
+    itemCount?: number;
+    items?: Array<{ productId: string; quantity: number; unitPrice: number; barcode?: string }>;
+    branchId?: string;
+    warehouseId?: string;
+    customerId?: string;
+    invoiceDate?: string | null;
+    paymentMethod?: string;
+    payment2Method?: string | null;
+    nominal1?: number | null;
+    nominal2?: number | null;
+    kas1?: string | null;
+    outletName?: string;
+    gudangName?: string;
+    sales?: string;
+    itemTotal?: number;
+  };
 }
 
 export interface SalesImportPreview {
   rows: SalesImportPreviewRow[];
   validCount: number;
   errorCount: number;
+  skippedRetur?: number;
+  skippedService?: number;
 }
 
 export interface SalesImportResult {
@@ -342,8 +363,10 @@ export const salesService = {
       transactionNumber?: string;
       customerCode?: string;
       barcode?: string;
+      detail?: SalesImportPreviewRow['preview'];
     }>;
     duplicateMode: SalesDuplicateMode;
+    bypassDepositBalance?: boolean;
   }): Promise<SalesImportResult> {
     const response = await api.post('/sales/transactions/import/confirm', payload);
     return response.data;

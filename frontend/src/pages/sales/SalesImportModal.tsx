@@ -37,6 +37,8 @@ export default function SalesImportModal({
   const [file, setFile] = useState<File | null>(null);
   // Skip is default: re-importing the same faktur must never double-sell stock.
   const [duplicateMode, setDuplicateMode] = useState<SalesDuplicateMode>('skip');
+  // Historical import: deposit balance is not checked (may go negative, flagged in audit).
+  const [bypassDeposit, setBypassDeposit] = useState(true);
   const [preview, setPreview] = useState<SalesImportPreview | null>(null);
   const [result, setResult] = useState<SalesImportResult | null>(null);
   const [busyTemplate, setBusyTemplate] = useState(false);
@@ -45,6 +47,7 @@ export default function SalesImportModal({
     setStep(1);
     setFile(null);
     setDuplicateMode('skip');
+    setBypassDeposit(true);
     setPreview(null);
     setResult(null);
   };
@@ -80,18 +83,20 @@ export default function SalesImportModal({
   const confirmMutation = useMutation({
     mutationFn: () => {
       const rows = (preview?.rows || [])
-        .filter((r) => r.errors.length === 0)
+        .filter((r) => !r.skipped && r.errors.length === 0)
         .filter((r) => (duplicateMode === 'skip' ? !r.isUpdate : true))
         .map((r) => ({
           rowNumbers: r.rowNumbers ?? [r.rowNumber],
           transactionNumber: r.transactionNumber || undefined,
           customerCode: r.customerCode || undefined,
           barcode: r.barcode || undefined,
+          detail: r.preview,
         }));
       return salesService.confirmSalesImport({
         fileName: file?.name || 'import.xlsx',
         rows,
         duplicateMode,
+        bypassDepositBalance: bypassDeposit,
       });
     },
     onSuccess: (data) => {
@@ -179,6 +184,7 @@ export default function SalesImportModal({
           <ImportNotice tone="info">
             Setiap baris valid menjadi satu transaksi <strong>completed</strong> — stok
             berkurang dan jurnal tercatat. Nomor faktur yang sudah ada dideteksi sebagai duplikat.
+            <span className="block mt-1">Retur tidak diimport — hanya transaksi sukses yang dibuat. Tipe Service (pemakaian internal) juga dilewati.</span>
           </ImportNotice>
 
           <div>
@@ -202,6 +208,18 @@ export default function SalesImportModal({
               </button>
             </div>
           </div>
+
+          <div>
+            <p className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Deposit historis</p>
+            <button
+              type="button"
+              onClick={() => setBypassDeposit(!bypassDeposit)}
+              className={`rounded-lg border p-3 text-left text-sm w-full ${bypassDeposit ? 'border-primary-600 bg-primary-50 dark:bg-primary-950 ring-1 ring-primary-600' : 'border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900'}`}
+            >
+              <span className="font-semibold text-gray-900 dark:text-gray-100">{bypassDeposit ? 'Bypass aktif (default)' : 'Bypass nonaktif'}</span>
+              <span className="block text-xs text-gray-500 dark:text-gray-400 mt-1">Saldo deposit tidak dicek saat import — pemakaian dicatat import-bypass (bisa minus). CoA menyusul.</span>
+            </button>
+          </div>
         </>
       )}
 
@@ -219,6 +237,16 @@ export default function SalesImportModal({
             {skippedDupes > 0 && (
               <span className="rounded-full bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 px-3 py-1 font-medium">
                 Duplikat dilewati: {skippedDupes}
+              </span>
+            )}
+            {(preview.skippedRetur || 0) > 0 && (
+              <span className="rounded-full bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 px-3 py-1 font-medium">
+                Retur dilewati: {preview.skippedRetur} (tidak diimport)
+              </span>
+            )}
+            {(preview.skippedService || 0) > 0 && (
+              <span className="rounded-full bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 px-3 py-1 font-medium">
+                Service dilewati: {preview.skippedService} (tidak diimport)
               </span>
             )}
           </div>

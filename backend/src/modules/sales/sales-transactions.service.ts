@@ -207,7 +207,12 @@ export class SalesTransactionsService {
    * @param branchId - Branch ID (from user context or request)
    * @returns Created transaction
    */
-  async create(createDto: CreateSalesTransactionDto, userId: string, branchId: string, roleCodes: string[] = []) {
+  async create(createDto: CreateSalesTransactionDto, userId: string, branchId: string, roleCodes: string[] = [], opts?: {
+    bypassDepositBalance?: boolean;
+    bypassStockCheck?: boolean;
+    transactionNumberOverride?: string;
+    skipJournal?: boolean;
+  }) {
     // Validate items not empty
     if (!createDto.items || createDto.items.length === 0) {
       throw new BadRequestException('Transaction must have at least one item');
@@ -307,11 +312,15 @@ export class SalesTransactionsService {
 
       const stock = product.productStocks[0];
       if (!stock) {
-        throw new BadRequestException(`Product ${product.name} has no stock in warehouse ${warehouse.id}`);
+        if (!opts?.bypassStockCheck) {
+          throw new BadRequestException(`Product ${product.name} has no stock in warehouse ${warehouse.id}`);
+        }
+        // bypass: stock row will be created as negative at write time
+        continue;
       }
 
       const availableStock = stock.quantityAvailable.toNumber() - stock.quantityReserved.toNumber();
-      if (item.quantity > availableStock) {
+      if (item.quantity > availableStock && !opts?.bypassStockCheck) {
         throw new BadRequestException(
           `Insufficient stock for ${product.name}. Available: ${availableStock}, Requested: ${item.quantity}`,
         );
@@ -354,21 +363,23 @@ export class SalesTransactionsService {
       if (depositAmount <= 0) {
         throw new BadRequestException('Deposit amount must be greater than 0');
       }
-      const depositBalance = await this.customerDepositsService.getDepositBalance(
-        createDto.customerId,
-      );
-      if (depositAmount > depositBalance) {
-        throw new BadRequestException(
-          `Insufficient deposit balance. Available: ${depositBalance}, Required: ${depositAmount}`,
+      if (!opts?.bypassDepositBalance) {
+        const depositBalance = await this.customerDepositsService.getDepositBalance(
+          createDto.customerId,
         );
+        if (depositAmount > depositBalance) {
+          throw new BadRequestException(
+            `Insufficient deposit balance. Available: ${depositBalance}, Required: ${depositAmount}`,
+          );
+        }
       }
       if (depositAmount > calculation.total) {
         throw new BadRequestException('Deposit amount cannot exceed the total');
       }
     }
 
-    // Generate transaction number with user initials
-    const transactionNumber = await this.generateTransactionNumber(userId);
+    // Generate transaction number with user initials (import may override with No Faktur)
+    const transactionNumber = opts?.transactionNumberOverride || await this.generateTransactionNumber(userId);
 
     // Start database transaction
     return await this.prisma.$transaction(async (tx) => {
@@ -459,13 +470,27 @@ export class SalesTransactionsService {
         });
         items.push(item);
 
-        // Deduct stock
-        const stock = product.productStocks[0];
-        const quantityBefore = stock.quantityAvailable.toNumber();
+        // Deduct stock (import bypass allows missing/negative stock for historical data)
+        let stock = product.productStocks[0];
+        if (!stock) {
+          if (!opts?.bypassStockCheck) {
+            throw new BadRequestException(`Product ${product.name} has no stock in warehouse ${warehouse.id}`);
+          }
+          stock = await tx.productStock.create({
+            data: {
+              productId: itemDto.productId,
+              warehouseId: warehouse.id,
+              branchId: (warehouse as any).outletId ?? branchId,
+              quantityAvailable: 0,
+              quantityReserved: 0,
+            },
+          }) as any;
+        }
+        const quantityBefore = new Decimal((stock as any).quantityAvailable as any).toNumber();
         const quantityAfter = quantityBefore - itemDto.quantity;
 
         await tx.productStock.update({
-          where: { id: stock.id },
+          where: { id: (stock as any).id },
           data: {
             quantityAvailable: quantityAfter,
           },
@@ -475,8 +500,8 @@ export class SalesTransactionsService {
         await tx.stockMovement.create({
           data: {
             productId: itemDto.productId,
-            warehouseId: stock.warehouseId,
-            branchId: stock.branchId,
+            warehouseId: (stock as any).warehouseId,
+            branchId: (stock as any).branchId,
             movementType: 'OUT',
             referenceType: 'SALE',
             referenceId: transaction.id,
@@ -491,7 +516,7 @@ export class SalesTransactionsService {
         });
 
         openMovements.push({
-          warehouseId: stock.warehouseId,
+          warehouseId: (stock as any).warehouseId,
           productId: itemDto.productId,
           quantityChange: -itemDto.quantity,
           movementType: 'SOLD',
@@ -531,11 +556,28 @@ export class SalesTransactionsService {
       // Deduct deposit balance if payment method is deposit
       if (createDto.payment.method === 'deposit' && createDto.customerId) {
         const depositAmount = createDto.payment.details?.depositAmount || createDto.payment.amount;
-        await this.customerDepositsService.useDeposit(
-          createDto.customerId,
-          depositAmount,
-          transaction.id,
-        );
+        if (opts?.bypassDepositBalance) {
+          // Historical import: record usage without balance check (may go negative), flagged for audit.
+          await tx.customerDeposit.create({
+            data: {
+              customerId: createDto.customerId,
+              amount: -depositAmount,
+              type: 'payment_used',
+              referenceId: transaction.id,
+              notes: `Import bypass — deposit used for ${transaction.transactionNumber}`,
+            },
+          });
+          await tx.customer.update({
+            where: { id: createDto.customerId },
+            data: { depositBalance: { decrement: depositAmount } },
+          });
+        } else {
+          await this.customerDepositsService.useDeposit(
+            createDto.customerId,
+            depositAmount,
+            transaction.id,
+          );
+        }
       }
 
       // Update customer statistics if customer provided
@@ -1428,6 +1470,231 @@ export class SalesTransactionsService {
     // TODO: Implement update logic
     // For now, return error
     throw new BadRequestException('Update functionality will be implemented in next phase');
+  }
+
+  // ════════════════════════════════════════════
+  // TRANSACTION XLSX IMPORT (template → preview → confirm)
+  // ════════════════════════════════════════════
+
+  async buildTransactionImportTemplate(): Promise<Buffer> {
+    const { buildTransactionImportTemplate } = require('../../shared/utils/transaction-import-template');
+    const [branches, warehouses] = await Promise.all([
+      this.prisma.branch.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
+      this.prisma.warehouse.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
+    ]);
+    return buildTransactionImportTemplate({
+      outlets: (branches as any[]).map((b) => b.name),
+      warehouses: (warehouses as any[]).map((w) => w.name),
+    });
+  }
+
+  async previewTransactionImport(buffer: Buffer): Promise<{
+    rows: any[];
+    validCount: number;
+    errorCount: number;
+    skippedRetur: number;
+    skippedService: number;
+  }> {
+    const {
+      parseTransactionImportBuffer,
+      parseImportDate,
+      mapPaymentMethod,
+    } = require('../../shared/utils/transaction-import-template');
+    const rawRows = await parseTransactionImportBuffer(buffer);
+
+    // Group by No Faktur (first-row-wins for header fields, mrg already stripped)
+    const groups = new Map<string, typeof rawRows>();
+    for (const r of rawRows) {
+      const key = String(r.values.noFaktur ?? '').trim();
+      if (!key) continue;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(r);
+    }
+
+    const [customers, products, branches, warehouses, existing] = await Promise.all([
+      this.prisma.customer.findMany({ where: { deletedAt: null } }),
+      this.prisma.product.findMany({ where: { deletedAt: null, isActive: true } }),
+      this.prisma.branch.findMany({ where: { isActive: true } }),
+      this.prisma.warehouse.findMany({ where: { isActive: true } }),
+      this.prisma.salesTransaction.findMany({ select: { transactionNumber: true } }),
+    ]);
+    const customerByCode = new Map((customers as any[]).map((c) => [String(c.customerCode).toLowerCase(), c]));
+    const productByBarcode = new Map((products as any[]).map((p) => [String(p.barcode ?? '').toLowerCase(), p]));
+    const branchByName = new Map((branches as any[]).map((b) => [String(b.name).toLowerCase(), b]));
+    const warehouseByName = new Map((warehouses as any[]).map((w) => [String(w.name).toLowerCase(), w]));
+    const existingNumbers = new Set((existing as any[]).map((t) => String(t.transactionNumber)));
+
+    const num = (v: any): number | null => {
+      if (v === null || v === undefined || v === '') return null;
+      const n = Number(typeof v === 'object' && typeof (v as any).toNumber === 'function' ? (v as any).toNumber() : v);
+      return Number.isFinite(n) ? n : null;
+    };
+
+    const rows: any[] = [];
+    let skippedRetur = 0;
+    let skippedService = 0;
+
+    for (const [noFaktur, lines] of groups) {
+      const first = lines[0].values;
+      const rowNumbers = lines.map((l: any) => l.rowNumber);
+      const errors: string[] = [];
+      const notes: string[] = [];
+
+      const statusRaw = String(first.status ?? '').toLowerCase();
+      const tipeRaw = String(first.tipe ?? '').toLowerCase();
+      if (statusRaw.includes('retur')) {
+        skippedRetur += 1;
+        rows.push({ rowNumbers, rowNumber: rowNumbers[0], transactionNumber: noFaktur, customerCode: first.kodePelanggan, barcode: lines.length === 1 ? first.barcode : `${lines.length} item`, errors: [], isUpdate: false, skipped: 'retur', preview: { itemCount: lines.length } });
+        continue;
+      }
+      if (tipeRaw === 'service') {
+        skippedService += 1;
+        rows.push({ rowNumbers, rowNumber: rowNumbers[0], transactionNumber: noFaktur, customerCode: first.kodePelanggan, barcode: lines.length === 1 ? first.barcode : `${lines.length} item`, errors: [], isUpdate: false, skipped: 'service', preview: { itemCount: lines.length } });
+        continue;
+      }
+
+      // Header resolves
+      const outletName = String(first.outlet ?? '').trim();
+      const gudangName = String(first.gudang ?? '').trim();
+      const branch = branchByName.get(outletName.toLowerCase());
+      const warehouse = warehouseByName.get(gudangName.toLowerCase());
+      if (!branch) errors.push(`Outlet '${outletName}' tidak dikenal (pilih dari master)`);
+      if (!warehouse) errors.push(`Gudang '${gudangName}' tidak dikenal (pilih dari master)`);
+      if (branch && warehouse && (warehouse as any).outletId && (warehouse as any).outletId !== (branch as any).id) {
+        notes.push('Gudang bukan milik outlet tersebut — akan dipakai gudang GOOD outlet saat import');
+      }
+
+      const custCode = String(first.kodePelanggan ?? '').trim();
+      const customer = customerByCode.get(custCode.toLowerCase());
+      if (!custCode) errors.push('Kode Pelanggan wajib diisi');
+      else if (!customer) errors.push(`Kode Pelanggan '${custCode}' tidak ditemukan (tidak auto-create)`);
+
+      const dateStr = parseImportDate(first.tanggal);
+      if (!dateStr) errors.push(`Tanggal Faktur '${first.tanggal}' tidak valid (05-Dec-2026 / YYYY-MM-DD)`);
+
+      const pay1 = mapPaymentMethod(first.pay1);
+      const pay2raw = first.pay2 ? mapPaymentMethod(first.pay2) : null;
+      const n1 = num(first.nom1);
+      const n2 = num(first.nom2);
+      if (pay1 === 'deposit' && !customer) errors.push('Deposit membutuhkan Kode Pelanggan valid');
+
+      // Item lines
+      let itemTotal = 0;
+      const itemPreviews: any[] = [];
+      for (const l of lines) {
+        const bc = String(l.values.barcode ?? '').trim();
+        const qty = num(l.values.jumlah);
+        const price = num(l.values.harga);
+        const prod = productByBarcode.get(bc.toLowerCase());
+        if (!bc) errors.push(`Baris ${l.rowNumber}: Barcode wajib diisi`);
+        else if (!prod) errors.push(`Baris ${l.rowNumber}: Barcode '${bc}' tidak ditemukan (match ketat)`);
+        if (qty === null || qty <= 0) errors.push(`Baris ${l.rowNumber}: Jumlah wajib > 0`);
+        if (price === null || price < 0) errors.push(`Baris ${l.rowNumber}: Harga wajib >= 0`);
+        if (prod && qty && qty > 0 && price !== null) {
+          itemTotal += qty * price;
+          itemPreviews.push({ barcode: bc, productId: (prod as any).id, quantity: qty, unitPrice: price });
+        }
+      }
+
+      const isUpdate = existingNumbers.has(noFaktur);
+      rows.push({
+        rowNumbers,
+        rowNumber: rowNumbers[0],
+        transactionNumber: noFaktur,
+        customerCode: custCode,
+        barcode: lines.length === 1 ? String(first.barcode ?? '') : `${lines.length} item`,
+        errors,
+        notes,
+        isUpdate,
+        preview: {
+          itemCount: lines.length,
+          items: itemPreviews,
+          outletName,
+          gudangName,
+          branchId: (branch as any)?.id,
+          warehouseId: (warehouse as any)?.id,
+          customerId: (customer as any)?.id,
+          invoiceDate: dateStr,
+          paymentMethod: pay1,
+          payment2Method: pay2raw,
+          nominal1: n1,
+          nominal2: n2,
+          kas1: first.kas1 ?? null,
+          sales: first.sales,
+          itemTotal,
+        },
+      });
+    }
+
+    const actionable = rows.filter((r) => !r.skipped);
+    return {
+      rows,
+      validCount: actionable.filter((r) => r.errors.length === 0).length,
+      errorCount: actionable.filter((r) => r.errors.length > 0).length,
+      skippedRetur,
+      skippedService,
+    };
+  }
+
+  async confirmTransactionImport(
+    dto: { fileName: string; rows: Array<{ rowNumbers: number[]; transactionNumber?: string; customerCode?: string; barcode?: string; detail?: any }>; duplicateMode?: 'skip' | 'overwrite'; bypassDepositBalance?: boolean },
+    userId: string,
+    roleCodes: string[] = [],
+  ): Promise<{ created: number; updated: number; skipped: number; failed: number; errors: Array<{ row: number; error: string }> }> {
+    const result = { created: 0, updated: 0, skipped: 0, failed: 0, errors: [] as Array<{ row: number; error: string }> };
+    const duplicateMode = dto.duplicateMode ?? 'skip';
+    const bypassDeposit = dto.bypassDepositBalance !== false; // default true for historical import
+
+    // Stateless confirm: FE sends back the preview `detail` payload per invoice
+    // (resolved IDs + items). Identity-only rows (legacy) are skipped, never guessed.
+    for (const row of dto.rows || []) {
+      const label = row.rowNumbers?.join(',') || row.transactionNumber || '?';
+      try {
+        const detail = (row as any).detail;
+        if (!detail || !detail.items || !detail.branchId || !detail.customerId) {
+          result.skipped++;
+          continue;
+        }
+        const noFaktur = row.transactionNumber || detail.transactionNumber;
+        const existing = await this.prisma.salesTransaction.findUnique({ where: { transactionNumber: noFaktur } });
+        if (existing && duplicateMode === 'skip') {
+          result.skipped++;
+          continue;
+        }
+        if (existing && duplicateMode === 'overwrite') {
+          result.skipped++;
+          continue; // overwrite of completed sales is intentionally unsupported in v1
+        }
+
+        const payMethod = detail.paymentMethod || 'cash';
+        const total = detail.items.reduce((s: number, it: any) => s + it.quantity * it.unitPrice, 0);
+        const createDto: any = {
+          transactionType: 'pos',
+          branchId: detail.branchId,
+          warehouseId: detail.warehouseId || undefined,
+          customerId: detail.customerId,
+          items: detail.items.map((it: any) => ({ productId: it.productId, quantity: it.quantity, unitPrice: it.unitPrice })),
+          taxPercentage: 0,
+          payment: payMethod === 'deposit'
+            ? { method: 'deposit', amount: total, details: { depositAmount: detail.nominal1 ?? total, cashAmount: detail.payment2Method ? (detail.nominal2 ?? 0) : 0, importBypass: true } }
+            : { method: payMethod, amount: total, details: { importFaktur: noFaktur, kasBank: detail.kas1 } },
+          invoiceDate: detail.invoiceDate,
+          receiptNotes: `Import Faktur: ${noFaktur}`,
+          internalNotes: `Import ${dto.fileName} baris ${label}${bypassDeposit && payMethod === 'deposit' ? ' (deposit-bypass)' : ''}`,
+        };
+        await this.create(createDto, userId, detail.branchId, roleCodes, {
+          bypassDepositBalance: bypassDeposit,
+          bypassStockCheck: true,
+          transactionNumberOverride: noFaktur,
+          skipJournal: true,
+        });
+        result.created++;
+      } catch (e: any) {
+        result.failed++;
+        result.errors.push({ row: Number(label.split(',')[0]) || 0, error: e?.message || 'Gagal import' });
+      }
+    }
+    return result;
   }
 }
 
