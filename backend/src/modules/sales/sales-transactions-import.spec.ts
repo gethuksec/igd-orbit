@@ -4,8 +4,6 @@
  * - preview: multi-line grouping, retur/service skip, strict barcode/customer, deposit mapping
  * - confirm: detail-required, duplicate skip, deposit bypass delegates to create()
  */
-import { Test, TestingModule } from '@nestjs/testing';
-import { PrismaService } from '../../shared/services/prisma.service';
 import { SalesTransactionsService } from './sales-transactions.service';
 import {
   stripMrg,
@@ -73,8 +71,6 @@ describe('transaction-import-template util', () => {
 });
 
 describe('SalesTransactionsService.previewTransactionImport', () => {
-  let service: SalesTransactionsService;
-
   const branch = { id: 'b1', name: 'IGD Kalisat - Spare Part' };
   const warehouse = { id: 'w1', name: 'IGD Kalisat - Spare Part', outletId: 'b1' };
   const customer = { id: 'c1', customerCode: 'B6ZFLW483', name: 'WALI CELL' };
