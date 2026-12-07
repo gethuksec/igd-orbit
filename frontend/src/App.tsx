@@ -262,6 +262,12 @@ function HostLanding() {
   }
 }
 
+function ProductEditRedirect() {
+  // IGDERP-374: /products/:id/edit merged into the Stitch editable detail page
+  const { id } = useParams();
+  return <Navigate to={`/products/${id}`} replace />;
+}
+
 function App() {
   const resolvedTheme = useThemeStore((s) => s.resolved);
   useEffect(() => {
@@ -434,7 +440,7 @@ function App() {
               element={
                 <ProtectedRoute>
                   <DashboardLayout>
-                    <ProductForm />
+                    <ProductEditRedirect />
                   </DashboardLayout>
                 </ProtectedRoute>
               }
