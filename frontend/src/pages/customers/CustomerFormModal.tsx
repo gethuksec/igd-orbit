@@ -12,6 +12,7 @@ import {
 import { customersService } from '../../services/customers.service';
 import { toast } from 'sonner';
 import KecamatanSearch from '@/components/KecamatanSearch';
+import WilayahCascade from '@/components/WilayahCascade';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
@@ -377,34 +378,10 @@ export default function CustomerFormModal({ open, onClose, customerId }: Custome
                       />
                   </div>
 
-                  <div>
-                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kecamatan</Label>
-                    <KecamatanSearch
-                      value={formData.subdistrict}
-                      onChange={(v) => update('subdistrict', v)}
-                      onPick={(hit) => setFormData((prev) => ({ ...prev, city: hit.kabupaten, province: hit.provinsi }))}
-                      scope="nasional"
-                      placeholder="Ketik kecamatan…"
-                    />
-                  </div>
-
-                  <div>
-                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kota</Label>
-                    <Input
-                      type="text"
-                      value={formData.city}
-                      onChange={(e) => update('city', e.target.value)}
-                      placeholder="Kota / Kabupaten"
-                    />
-                  </div>
-
-                  <div>
-                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Provinsi</Label>
-                    <Input
-                      type="text"
-                      value={formData.province}
-                      onChange={(e) => update('province', e.target.value)}
-                      placeholder="Provinsi"
+                  <div className="lg:col-span-2">
+                    <WilayahCascade
+                      value={{ province: formData.province, city: formData.city, subdistrict: formData.subdistrict }}
+                      onChange={(next) => setFormData((prev) => ({ ...prev, ...next }))}
                     />
                   </div>
 
