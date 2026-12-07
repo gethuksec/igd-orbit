@@ -19,7 +19,6 @@ import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPe
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import CustomerFormModal from './CustomerFormModal';
 import CustomerImportModal from './CustomerImportModal';
 export default function CustomerList() {
   const navigate = useNavigate();
@@ -34,8 +33,6 @@ export default function CustomerList() {
   const [showImportModal, setShowImportModal] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [customerToDelete, setCustomerToDelete] = useState<{ id: string; name: string } | null>(null);
-  const [editingCustomerId, setEditingCustomerId] = useState<string | undefined>(undefined);
-  const [showFormModal, setShowFormModal] = useState(false);
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['customers', page, limit, searchTerm, filterType, filterStatus, sortBy, sortOrder],
@@ -336,10 +333,7 @@ export default function CustomerList() {
             </Link>
             <button
               type="button"
-              onClick={() => {
-                setEditingCustomerId(customer.id);
-                setShowFormModal(true);
-              }}
+              onClick={() => navigate(`/customers/${customer.id}/edit`)}
               title="Edit"
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
@@ -476,15 +470,6 @@ export default function CustomerList() {
         </DialogContent>
       </Dialog>
 
-      {/* Customer Form Modal (Create / Edit with tabs) */}
-      <CustomerFormModal
-        open={showFormModal}
-        onClose={() => {
-          setShowFormModal(false);
-          setEditingCustomerId(undefined);
-        }}
-        customerId={editingCustomerId}
-      />
     </div>
   );
 }
