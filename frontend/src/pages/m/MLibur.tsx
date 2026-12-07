@@ -7,7 +7,7 @@ import { useMe } from './MobileShell';
 
 function pill(status: string) {
   const s = status.toLowerCase();
-  if (s.includes('approv') || s === 'disetujui') return 'bg-green-100 text-green-700';
+  if (s === 'approved' || s === 'disetujui') return 'bg-green-100 text-green-700';
   if (s.includes('reject') || s === 'ditolak') return 'bg-red-100 text-red-700';
   if (s.includes('cancel')) return 'bg-gray-100 text-gray-500';
   return 'bg-amber-100 text-amber-700';

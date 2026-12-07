@@ -6,11 +6,11 @@ import { liburService } from '../../services/libur.service';
 import { useMe } from './MobileShell';
 
 function pill(status: string) {
-  const s = status.toLowerCase();
-  if (s.includes('approve') || s === 'disetujui' || s === 'hadir') return 'bg-ess-successBg text-ess-success';
-  if (s.includes('reject') || s === 'ditolak') return 'bg-ess-errorBg text-ess-error';
-  if (s.includes('pending') || s === 'menunggu') return 'bg-ess-warningBg text-ess-warning';
-  return 'bg-gray-100 text-gray-600';
+  const s = String(status || '').toLowerCase();
+  if (s === 'approved' || s === 'disetujui' || s === 'present') return 'bg-ess-successBg text-ess-success';
+  if (s.includes('reject') || s.includes('ditolak') || s === 'ditolak') return 'bg-ess-errorBg text-ess-error';
+  if (s.includes('cancel') || s.includes('batal')) return 'bg-gray-100 text-gray-500';
+  return 'bg-amber-100 text-amber-700';
 }
 
 /** IGDERP-276d: mockup-faithful Request hub — Kuota card, "Ajukan baru",
