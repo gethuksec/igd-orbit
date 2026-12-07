@@ -162,11 +162,16 @@ export function DataTable<T>({
   // disables sticky th in Chrome — separate + zero spacing keeps visuals
   // identical while letting the frozen header engage.
   const tableCls = scrollHeightClass ? 'border-separate [border-spacing:0]' : undefined;
+  const theadSticky = scrollHeightClass ? 'sticky top-0 z-20' : undefined;
+  // IGDERP-367: vertical freeze lives on the row GROUP (thead), not the
+  // cells — sticky th fails in some engines while sticky thead holds
+  // everywhere (verified by triangulation). th keeps its own sticky
+  // classes as progressive enhancement + horizontal (left) freezing.
   if (isLoading) {
     return (
       <div className={cn('rounded-md border', leftActions && 'bg-white dark:bg-gray-900', className)}>
         <Table wrapperClassName={scrollWrap} className={tableCls}>
-          <TableHeader>
+          <TableHeader className={theadSticky}>
             <TableRow>
               {leftActions && renderActionsHead()}
               {columns.map((col) => {
@@ -228,7 +233,7 @@ export function DataTable<T>({
   return (
     <div className={cn('rounded-md border', leftActions && 'bg-white dark:bg-gray-900', className)}>
       <Table wrapperClassName={scrollWrap} className={tableCls}>
-        <TableHeader>
+        <TableHeader className={theadSticky}>
           <TableRow>
             {leftActions && renderActionsHead()}
             {columns.map((col) => {
