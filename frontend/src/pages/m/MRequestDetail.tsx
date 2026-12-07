@@ -15,8 +15,10 @@ function pill(status: string) {
 }
 const statusLabel = (d: any) => {
   const s = String(d?.status || '').toLowerCase();
-  if (s.includes('pending') || s === 'received' || s === 'inspected' || s === 'submitted') return 'Menunggu';
-  return d?.status || 'Menunggu';
+  if (s === 'approved' || s === 'disetujui' || s === 'present') return 'Disetujui';
+  if (s.includes('reject') || s.includes('ditolak') || s.includes('tolak')) return 'Ditolak';
+  if (s.includes('cancel') || s.includes('batal')) return 'Dibatalkan';
+  return 'Menunggu';
 };
 
 /** IGDERP-373: Stitch Detail Pengajuan — rincian, lampiran, alur, batalkan. */

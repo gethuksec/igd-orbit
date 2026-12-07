@@ -14,6 +14,14 @@ function pill(status: string) {
   return 'bg-amber-100 text-amber-700';
 }
 
+function statusLabel(status: string) {
+  const s = String(status || '').toLowerCase();
+  if (s === 'approved' || s === 'disetujui' || s === 'present') return 'Disetujui';
+  if (s.includes('reject') || s.includes('ditolak') || s.includes('tolak')) return 'Ditolak';
+  if (s.includes('cancel') || s.includes('batal')) return 'Dibatalkan';
+  return 'Menunggu';
+}
+
 /** IGDERP-373: Stitch Detail Approval — employee card, rincian, catatan, Tolak/Setujui. */
 export default function MApprovalDetail() {
   const navigate = useNavigate();
@@ -112,7 +120,7 @@ export default function MApprovalDetail() {
                   <p className="font-bold text-ess-ink truncate">{d.requestedBy?.name}</p>
                   {d.requestedBy?.role && <p className="text-xs text-gray-500 truncate">{d.requestedBy.role}</p>}
                 </div>
-                <span className={`text-[11px] font-bold rounded-full px-2.5 py-1 shrink-0 ${pill(d.status)}`}>Menunggu</span>
+                <span className={`text-[11px] font-bold rounded-full px-2.5 py-1 shrink-0 ${pill(d.status)}`}>{statusLabel(d.status)}</span>
               </div>
               <p className="text-xs text-gray-500 mt-2">{d.ref}{d.requestedAt ? ` • Diajukan ${new Date(d.requestedAt).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}</p>
             </div>
