@@ -524,6 +524,7 @@ export class JournalEntriesService {
     paymentMethod: string,
     items: Array<{ productId: string; quantity: number; costPrice: number }>,
     userId: string,
+    paymentAccountId?: string,
   ) {
     try {
       // Get GL accounts by code
@@ -594,9 +595,19 @@ export class JournalEntriesService {
         0,
       );
 
-      // Determine payment account
-      const paymentAccount =
+      // Determine payment account (import may override with a Master-Data CoA)
+      let paymentAccount =
         paymentMethod === 'credit' && arAccount ? arAccount : cashAccount;
+      if (paymentAccountId) {
+        const override = await this.prisma.chartOfAccount.findUnique({
+          where: { id: paymentAccountId },
+        });
+        if (override && (override as any).isActive && !(override as any).isHeader) {
+          paymentAccount = override;
+        } else {
+          console.error('[Journal] Import CoA override invalid, using default', paymentAccountId);
+        }
+      }
 
       // Create journal entry
       const entryNumber = this.generateEntryNumber();
