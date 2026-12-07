@@ -1960,8 +1960,10 @@ export class CustomersService {
         address: r.address,
         kelurahan: r.kelurahan?.trim() || undefined,
         subdistrict,
-        city: r.cityRaw?.trim() || undefined,
-        province: r.provinceRaw?.trim() || undefined,
+        // Blank city/province preview as the effective defaults (confirm
+        // stores Jember / Jawa Timur for new rows — WYSIWYG).
+        city: r.cityRaw?.trim() || IMPORT_DEFAULT_CITY,
+        province: r.provinceRaw?.trim() || IMPORT_DEFAULT_PROVINCE,
         occupation: r.occupation?.trim() || undefined,
         religion: r.religion?.trim() || undefined,
         tierCode,
