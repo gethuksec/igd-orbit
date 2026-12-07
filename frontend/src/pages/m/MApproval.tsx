@@ -170,10 +170,19 @@ export default function MApproval() {
     onError: () => {},
   });
 
-  const items: QItem[] = useMemo(() => {
-    if (tab === 'history') {
-      const out: QItem[] = [];
-      for (const l of (((myLeaves.data as any)?.data ?? []) as any[])) {
+  const pendingItems: QItem[] = useMemo(() => {
+    const out: QItem[] = [];
+    for (const r of ((hrPending.data as any)?.data ?? [])) out.push({ qkind: r.kind, ref: r });
+    if (canApprovePO) for (const p of ((poPending.data as any)?.data ?? [])) out.push({ qkind: 'po', ref: p });
+    for (const g of ((grPending.data as any)?.data ?? [])) out.push({ qkind: 'gr', ref: g });
+    for (const g of ((grInspected.data as any)?.data ?? [])) out.push({ qkind: 'gr', ref: g });
+    for (const a of (((attPending.data as any)?.data ?? []) as any[])) out.push({ qkind: 'attendance', ref: a });
+    return out;
+  }, [hrPending.data, poPending.data, grPending.data, grInspected.data, attPending.data, canApprovePO]);
+
+  const historyItems: QItem[] = useMemo(() => {
+    const out: QItem[] = [];
+    for (const l of (((myLeaves.data as any)?.data ?? []) as any[])) {
         const st = String(l.status || '').toLowerCase();
         if (!st.includes('approv') && !st.includes('reject') && st !== 'disetujui' && st !== 'ditolak') continue;
         out.push({
@@ -204,15 +213,9 @@ export default function MApproval() {
         });
       }
       return out;
-    }
-    const out: QItem[] = [];
-    for (const r of ((hrPending.data as any)?.data ?? [])) out.push({ qkind: r.kind, ref: r });
-    if (canApprovePO) for (const p of ((poPending.data as any)?.data ?? [])) out.push({ qkind: 'po', ref: p });
-    for (const g of ((grPending.data as any)?.data ?? [])) out.push({ qkind: 'gr', ref: g });
-    for (const g of ((grInspected.data as any)?.data ?? [])) out.push({ qkind: 'gr', ref: g });
-    for (const a of (((attPending.data as any)?.data ?? []) as any[])) out.push({ qkind: 'attendance', ref: a });
-    return out;
-  }, [tab, hrPending.data, poPending.data, grPending.data, grInspected.data, attPending.data, myLeaves.data, mySwaps.data, canApprovePO]);
+  }, [myLeaves.data, mySwaps.data]);
+
+  const items = tab === 'pending' ? pendingItems : historyItems;
 
   const filtered = items.filter((it) => {
     if (chip !== 'all' && it.qkind !== chip) return false;
@@ -242,7 +245,7 @@ export default function MApproval() {
             onClick={() => setTab('pending')}
             className={`flex-1 py-2 rounded-xl text-sm font-bold ${tab === 'pending' ? 'bg-ess-primary text-white' : 'bg-ess-canvas text-gray-500'}`}
           >
-            Menunggu ({items.length && tab === 'pending' ? items.length : (hrPending.data as any)?.awaitingDecision ?? 0})
+            Menunggu ({pendingItems.length})
           </button>
           <button
             onClick={() => setTab('history')}
