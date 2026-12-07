@@ -80,7 +80,7 @@ export default function MApproval() {
   const hrPending = useQuery({
     queryKey: ['m-appr-hr'],
     queryFn: () => hrService.getPendingApprovals(),
-    enabled: mgr && tab === 'pending',
+    enabled: tab === 'pending',
     staleTime: 60_000,
     retry: false,
   });
@@ -264,17 +264,20 @@ export default function MApproval() {
         ))}
       </div>
       <div className="px-4 mt-1 space-y-2 pb-4">
-        {!mgr && tab === 'pending' ? (
-          <div className="bg-white rounded-2xl p-8 text-center border border-ess-line">
-            <p className="text-sm text-gray-500">Tidak ada antrean untuk Anda. Status pengajuan Anda ada di tab Pengajuan.</p>
-          </div>
-        ) : loading && tab === 'pending' ? (
+        {loading && tab === 'pending' ? (
           <div className="flex justify-center py-10">
             <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
           </div>
         ) : filtered.length === 0 ? (
           <div className="bg-white rounded-2xl p-8 text-center border border-ess-line">
-            <p className="text-sm text-gray-500">Tidak ada pengajuan menunggu</p>
+            <p className="text-sm text-gray-500">
+              {tab === 'history'
+                ? 'Belum ada riwayat keputusan'
+                : 'Tidak ada pengajuan menunggu'}
+            </p>
+            {tab === 'pending' && !mgr && (
+              <p className="text-xs text-gray-400 mt-1">Status pengajuan Anda ada di tab Pengajuan.</p>
+            )}
           </div>
         ) : (
           filtered.map((it) => {
@@ -338,6 +341,8 @@ export default function MApproval() {
                       </button>
                     </div>
                   )
+                ) : tab === 'pending' ? (
+                  <p className="mt-3 text-xs text-gray-400">Menunggu persetujuan pihak lain</p>
                 ) : null}
               </div>
             );
