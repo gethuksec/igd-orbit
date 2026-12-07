@@ -153,20 +153,15 @@ export function DataTable<T>({
           style: undefined,
         };
   // IGDERP-367: bounded-height scroll container (sticky header engages).
-  const scrollWrap = scrollHeightClass
-    ? cn('overflow-y-auto', scrollHeightClass)
-    : undefined;
+  // Passed to the Table wrapper div — the thead's nearest scroll container.
+  // Nested scrollers break stickiness, so the height lives here, not on the
+  // outer card div. Inert without scrollHeightClass (no height constraint →
+  // wrapper never scrolls → sticky header never engages → zero change).
+  const scrollWrap = scrollHeightClass ? scrollHeightClass : undefined;
   if (isLoading) {
     return (
-      <div
-        className={cn(
-          'rounded-md border',
-          leftActions && 'bg-white dark:bg-gray-900',
-          className,
-          scrollWrap
-        )}
-      >
-        <Table>
+      <div className={cn('rounded-md border', leftActions && 'bg-white dark:bg-gray-900', className)}>
+        <Table wrapperClassName={scrollWrap}>
           <TableHeader>
             <TableRow>
               {leftActions && renderActionsHead()}
@@ -227,15 +222,8 @@ export function DataTable<T>({
   }
 
   return (
-    <div
-      className={cn(
-        'rounded-md border',
-        leftActions && 'bg-white dark:bg-gray-900',
-        className,
-        scrollWrap
-      )}
-    >
-      <Table>
+    <div className={cn('rounded-md border', leftActions && 'bg-white dark:bg-gray-900', className)}>
+      <Table wrapperClassName={scrollWrap}>
         <TableHeader>
           <TableRow>
             {leftActions && renderActionsHead()}
