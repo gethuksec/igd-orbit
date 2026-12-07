@@ -160,7 +160,7 @@ export default function CustomerDetail() {
                 {customer.name.charAt(0).toUpperCase()}
               </div>
               <div>
-                <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">{customer.name}</h1>
+                <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">{(customer as any).greeting ? `${(customer as any).greeting}, ${customer.name}` : customer.name}</h1>
                 <div className="flex items-center gap-3 mt-1">
                   <span className="text-sm text-gray-500 dark:text-gray-400 font-mono">{customer.customerCode}</span>
                   <span className="text-xs px-2 py-0.5 bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 rounded">

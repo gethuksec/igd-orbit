@@ -43,6 +43,10 @@ export const INTAKE_WA_PATTERN = /^(\+62|0)[0-9]{9,12}$/;
 /** Public quick-add: creates a retail Customer master row from the intake link. */
 export class QuickAddIntakeCustomerDto {
   @IsString()
+  @IsOptional()
+  greeting?: string; // Sapaan IGDERP-360: mas, mbak, bapak, ibu, toko
+
+  @IsString()
   @IsNotEmpty({ message: 'Nama wajib diisi.' })
   name!: string;
 

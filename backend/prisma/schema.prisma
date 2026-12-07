@@ -948,6 +948,7 @@ model Customer {
   customerCode         String    @unique @map("customer_code")
   customerType         String    @map("customer_type") // 'retail', 'wholesale', 'corporate'
   tierId               String?   @map("tier_id")
+  greeting             String?   // Sapaan: mas, mbak, bapak, ibu, toko (IGDERP-360)
   name                 String
   email                String?
   phone                String?

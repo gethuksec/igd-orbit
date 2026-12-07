@@ -728,7 +728,9 @@ export class SalesTransactionsService {
       transactionNumber: (tx as any).transactionNumber,
       createdAt: (tx as any).createdAt,
       cashierName: (tx as any).cashier?.fullName,
-      customerName: (tx as any).customer?.name,
+      customerName: (tx as any).customer?.greeting
+        ? `${(tx as any).customer.greeting}, ${(tx as any).customer?.name}`
+        : (tx as any).customer?.name,
       customerPhone: (tx as any).customer?.phone,
       items: ((tx as any).items ?? []).map((i: any) => ({
         name: i.product?.name ?? i.productName ?? 'Item',
@@ -1201,6 +1203,7 @@ export class SalesTransactionsService {
         ? {
             id: transaction.customer.id,
             customerCode: transaction.customer.customerCode,
+            greeting: (transaction.customer as any).greeting ?? null,
             name: transaction.customer.name,
             tier: transaction.customer.tier
               ? {

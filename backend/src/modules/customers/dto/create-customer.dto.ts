@@ -44,6 +44,10 @@ export class CreateCustomerDto {
   @IsNotEmpty({ message: 'Customer name is required' })
   name!: string;
 
+  @IsString({ message: 'Greeting must be a string' })
+  @IsOptional()
+  greeting?: string; // Sapaan IGDERP-360: mas, mbak, bapak, ibu, toko
+
   @IsEmail({}, { message: 'Email must be a valid email address' })
   @IsOptional()
   email?: string;

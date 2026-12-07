@@ -175,11 +175,21 @@ export class StockRequestsService {
   /** Public quick-add: creates a retail Customer master row, returns the picker row. */
   async quickAddIntakeCustomer(token: string, dto: QuickAddIntakeCustomerDto) {
     await this.requireBranchByToken(token);
+    const { normalizeGreeting } = require('../../shared/utils/customer-import-template');
     const name = dto.name?.trim() || '';
     const phone = dto.phone?.trim() || '';
     const subdistrict = dto.subdistrict?.trim() || '';
     if (!name) {
       throw new BadRequestException('Nama wajib diisi.');
+    }
+    // Sapaan IGDERP-360: optional, normalize variants, reject unknown.
+    let greeting: string | null = null;
+    if ((dto.greeting ?? '').trim()) {
+      const normed = normalizeGreeting(dto.greeting);
+      if (normed === null) {
+        throw new BadRequestException('Sapaan harus salah satu: mas, mbak, bapak, ibu, toko');
+      }
+      greeting = normed || null;
     }
     if (phone && !INTAKE_WA_PATTERN.test(phone)) {
       throw new BadRequestException('No. WA tidak valid. Format: 08… atau +62…');
@@ -189,8 +199,8 @@ export class StockRequestsService {
     }
     const customerCode = await this.generateIntakeCustomerCode();
     return this.prisma.customer.create({
-      data: { customerCode, customerType: 'retail', name, phone: phone || null, subdistrict },
-      select: { id: true, name: true, phone: true, subdistrict: true },
+      data: { customerCode, customerType: 'retail', greeting, name, phone: phone || null, subdistrict },
+      select: { id: true, greeting: true, name: true, phone: true, subdistrict: true },
     });
   }
 

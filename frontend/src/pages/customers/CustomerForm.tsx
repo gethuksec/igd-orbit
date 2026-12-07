@@ -27,6 +27,7 @@ export default function CustomerForm() {
 
   const [formData, setFormData] = useState({
     customerType: 'retail',
+    greeting: '',
     name: '',
     phone: '',
     alternatePhone: '',
@@ -67,6 +68,7 @@ export default function CustomerForm() {
     if (customer) {
       setFormData({
         customerType: customer.customerType || 'retail',
+        greeting: (customer as any).greeting || '',
         name: customer.name || '',
         phone: customer.phone || '',
         alternatePhone: (customer as any).alternatePhone || '',
@@ -106,6 +108,7 @@ export default function CustomerForm() {
     mutationFn: async (data: any) => {
       const submitData: any = {
         customerType: data.customerType,
+        greeting: data.greeting || undefined,
         name: data.name,
         phone: data.phone,
         email: data.email || undefined,
@@ -228,8 +231,25 @@ export default function CustomerForm() {
           {/* Tab: Basic Information */}
           {activeTab === 'basic' && (
             <div className="space-y-6">
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div>
+                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">
+                    Sapaan
+                  </label>
+                  <select
+                    value={(formData as any).greeting || ''}
+                    onChange={(e) => setFormData({ ...formData, greeting: e.target.value })}
+                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base appearance-none bg-white dark:bg-gray-900 transition-all"
+                  >
+                    <option value="">—</option>
+                    <option value="mas">mas</option>
+                    <option value="mbak">mbak</option>
+                    <option value="bapak">bapak</option>
+                    <option value="ibu">ibu</option>
+                    <option value="toko">toko</option>
+                  </select>
+                </div>
+                <div className="lg:col-span-2">
                   <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">
                     Nama <span className="text-red-500 dark:text-red-400">*</span>
                   </label>

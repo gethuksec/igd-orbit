@@ -1,11 +1,13 @@
 /**
  * Customer XLSX import — template + parser.
  *
- * Template (EXACT, 21 cols, byte-identical headers):
- * ["KODE","NAMA","KONTAK (WHATSAPP)","ALAMAT","KELURAHAN","KECAMATAN",
+ * Template (EXACT, 22 cols, byte-identical headers):
+ * ["KODE","SAPAAN","NAMA","KONTAK (WHATSAPP)","ALAMAT","KELURAHAN","KECAMATAN",
  *  "KABUPATEN/KOTA","PROVINSI","PROFESI","AGAMA","LEVEL","JENIS PELANGGAN",
  *  "JENIS IDENTITAS","NOMOR IDENTITAS","NAMA IDENTITAS","NOMOR NPWP","NAMA NPWP",
  *  "TANGGAL LAHIR(DD/MM/YYYY)","JENIS KELAMIN(L/P)","PLAFON NILAI","KETERANGAN"]
+ * Sapaan fixed 5 (IGDERP-360): mas, mbak, bapak, ibu, toko — faktur renders
+ * "Sapaan, Nama" with koma separator.
  * plus a 'Contoh' sheet with sample rows and Master reference sheets
  * (Kecamatan / Level / Tipe / Identitas) backing in-sheet dropdowns.
  *
@@ -18,6 +20,7 @@ const ExcelJS = require('exceljs');
 export interface CustomerImportColumnDef {
   key:
     | 'customerCode'
+    | 'greeting'
     | 'name'
     | 'phone'
     | 'address'
@@ -48,6 +51,12 @@ export const IMPORT_COLUMNS: CustomerImportColumnDef[] = [
     key: 'customerCode',
     label: 'KODE',
     aliases: ['kode', 'code', 'customercode', 'kodecustomer', 'kodepelanggan'],
+    required: false,
+  },
+  {
+    key: 'greeting',
+    label: 'SAPAAN',
+    aliases: ['sapaan', 'greeting', 'panggilan', 'salam'],
     required: false,
   },
   {
@@ -199,6 +208,7 @@ const norm = (v: any) =>
 export interface RawCustomerImportRow {
   rowNumber: number;
   customerCode?: string;
+  greetingRaw?: string;
   name?: string;
   phone?: string;
   address?: string;
@@ -270,6 +280,7 @@ export async function parseCustomerImportBuffer(buffer: Buffer): Promise<RawCust
       return '';
     };
     const customerCode = get('customerCode');
+    const greetingRaw = get('greeting');
     const name = get('name');
     const phone = get('phone');
     const address = get('address');
@@ -292,6 +303,7 @@ export async function parseCustomerImportBuffer(buffer: Buffer): Promise<RawCust
     const notes = get('notes');
     if (
       !customerCode &&
+      !greetingRaw &&
       !name &&
       !phone &&
       !address &&
@@ -317,6 +329,7 @@ export async function parseCustomerImportBuffer(buffer: Buffer): Promise<RawCust
     rows.push({
       rowNumber,
       customerCode: customerCode || undefined,
+      greetingRaw: greetingRaw || undefined,
       name: name || undefined,
       phone: phone || undefined,
       address: address || undefined,
@@ -352,16 +365,16 @@ function styleHeader(row: any) {
 
 const SAMPLE_ROWS: string[][] = [
   [
-    'CUST-001', 'Budi Santoso', '081234567890', 'Jl. Merdeka No. 1', 'Kepatihan',
+    'CUST-001', 'mas', 'Budi Santoso', '081234567890', 'Jl. Merdeka No. 1', 'Kepatihan',
     'Kaliwates', '', '', 'Wiraswasta', 'Islam', 'SILVER', 'retail',
     'KTP', '3509010101900001', 'BUDI SANTOSO', '', '', '15/01/1990', 'L', '1500000', 'Pelanggan setia',
   ],
   [
-    '', 'Siti Aminah', '081234567891', 'Jl. Sudirman No. 2', '', 'Sumbersari',
+    '', 'mbak', 'Siti Aminah', '081234567891', 'Jl. Sudirman No. 2', '', 'Sumbersari',
     '', '', '', '', 'USER', 'wholesale', '', '', '', '', '', '20/05/1985', 'P', '', '',
   ],
   [
-    '', 'PT Maju Jaya', '021987654321', 'Jl. Gatot Subroto No. 10', '', 'Patrang',
+    '', 'toko', 'PT Maju Jaya', '021987654321', 'Jl. Gatot Subroto No. 10', '', 'Patrang',
     '', '', '', '', '', 'corporate', '', '', '', '123456789012345', 'PT MAJU JAYA', '', '', '', 'Hapus baris contoh sebelum upload',
   ],
 ];
@@ -399,6 +412,31 @@ export const MASTER_LEVELS: Array<{ level: string; tier: string }> = [
 export const MASTER_TYPES: string[] = ['retail', 'wholesale', 'corporate'];
 
 export const MASTER_ID_TYPES: string[] = ['KTP', 'SIM', 'PASSPORT', 'KITAS', 'KK'];
+
+/** Sapaan fixed 5 (IGDERP-360, locked — kak dropped, koma render). */
+export const MASTER_GREETINGS: string[] = ['mas', 'mbak', 'bapak', 'ibu', 'toko'];
+
+/**
+ * Normalize sapaan variants to the canonical 5.
+ * MBAK/MBK/MBAG -> mbak, MAS -> mas, PAK/BPK -> bapak, BU -> ibu, TOKO -> toko.
+ * Returns canonical lowercase, '' when blank, or null when unknown.
+ */
+export function normalizeGreeting(raw: string): string | null {
+  const t = raw.trim().toLowerCase();
+  if (!t) return '';
+  if (['mas'].includes(t)) return 'mas';
+  if (['mbak', 'mbk', 'mbag', 'mba'].includes(t)) return 'mbak';
+  if (['bapak', 'pak', 'bpk', 'bp'].includes(t)) return 'bapak';
+  if (['ibu', 'bu'].includes(t)) return 'ibu';
+  if (['toko'].includes(t)) return 'toko';
+  return null;
+}
+
+/** Faktur display: "Sapaan, Nama" with koma, else raw name. */
+export function formatCustomerDisplay(greeting: string | null | undefined, name: string): string {
+  const g = (greeting ?? '').trim();
+  return g ? `${g}, ${name}` : name;
+}
 
 function colLetter(n: number): string {
   let s = '';
@@ -467,6 +505,7 @@ export async function buildCustomerImportTemplate(): Promise<Buffer> {
   idSheet.columns = [{ width: 20 }];
 
   // Dropdown validations (kecamatan via sheet ref — inline lists cap at 255 chars)
+  addList('greeting', ['"mas,mbak,bapak,ibu,toko"']);
   addList('subdistrict', [`'Master Kecamatan'!$A$2:$A$${KECAMATAN_JEMBER.length + 1}`]);
   addList('level', ['"USER,REGULAR,SILVER,GOLD,PLATINUM"']);
   addList('customerType', ['"retail,wholesale,corporate"']);
