@@ -1,0 +1,4 @@
+# Prisma migration provider lock. Missing until Dec 2026 (migrations were
+# applied by hand / out-of-band); required for `migrate diff` + `deploy`
+# to infer the connector.
+provider = "postgresql"
