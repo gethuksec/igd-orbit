@@ -213,5 +213,51 @@ describe('CustomerDepositsService', () => {
       expect(result.data[2].runningBalance).toBe(110);
       expect(result.meta).toEqual({ page: 1, limit: 10, total: 3, totalPages: 1 });
     });
+
+    it('filters by direction but keeps ledger-derived running balances', async () => {
+      prisma.customer.findUnique.mockResolvedValue(customer);
+      prisma.customerDeposit.findMany.mockResolvedValue([
+        { id: 'd1', amount: new Decimal(500000), type: 'return_credit', referenceId: null, notes: 'top up tunai', createdAt: new Date('2026-11-25T00:00:00Z') },
+        { id: 'd2', amount: new Decimal(500000), type: 'return_credit', referenceId: null, notes: 'top up transfer', createdAt: new Date('2026-12-02T00:00:00Z') },
+        { id: 'd3', amount: new Decimal(-250000), type: 'payment_used', referenceId: 'trx-9', notes: 'pemakaian deposit', createdAt: new Date('2026-12-05T00:00:00Z') },
+      ]);
+
+      const out = await service.getDepositHistory('cust-1', { page: 1, limit: 10, direction: 'out' });
+      expect(out.data.map((d: any) => d.id)).toEqual(['d3']);
+      // 500k + 500k - 250k = 750k true balance at that row, not -250k
+      expect(out.data[0].runningBalance).toBe(750000);
+      expect(out.meta.total).toBe(1);
+
+      const masuk = await service.getDepositHistory('cust-1', { page: 1, limit: 10, direction: 'masuk' });
+      expect(masuk.data.map((d: any) => d.id)).toEqual(['d2', 'd1']);
+    });
+
+    it('filters by search and inclusive date range', async () => {
+      prisma.customer.findUnique.mockResolvedValue(customer);
+      prisma.customerDeposit.findMany.mockResolvedValue([
+        { id: 'd1', amount: new Decimal(500000), type: 'return_credit', referenceId: null, notes: 'top up tunai', createdAt: new Date('2026-11-25T10:00:00Z') },
+        { id: 'd2', amount: new Decimal(500000), type: 'return_credit', referenceId: null, notes: 'top up transfer BCA', createdAt: new Date('2026-12-02T10:00:00Z') },
+        { id: 'd3', amount: new Decimal(-250000), type: 'payment_used', referenceId: 'trx-9', notes: 'pemakaian deposit', createdAt: new Date('2026-12-05T10:00:00Z') },
+      ]);
+
+      const bySearch = await service.getDepositHistory('cust-1', { page: 1, limit: 10, search: 'BCA' });
+      expect(bySearch.data.map((d: any) => d.id)).toEqual(['d2']);
+
+      const byRange = await service.getDepositHistory('cust-1', {
+        page: 1,
+        limit: 10,
+        dateFrom: '2026-12-01',
+        dateTo: '2026-12-05',
+      });
+      expect(byRange.data.map((d: any) => d.id)).toEqual(['d3', 'd2']);
+
+      // invalid dates are ignored, not fatal
+      const invalid = await service.getDepositHistory('cust-1', {
+        page: 1,
+        limit: 10,
+        dateFrom: 'bukan-tanggal',
+      });
+      expect(invalid.meta.total).toBe(3);
+    });
   });
 });

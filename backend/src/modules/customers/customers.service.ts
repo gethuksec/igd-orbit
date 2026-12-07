@@ -1161,27 +1161,86 @@ export class CustomersService {
   }
 
   /**
-   * Get transaction history
-   * @param _customerId - Customer ID
-   * @param query - Query parameters
-   * @returns Paginated transaction history
+   * Transaction bucket for the single Status pill on the customer detail
+   * Riwayat tab (Stitch rework, IGDERP-375):
+   * - lunas: paymentStatus === 'paid' (either type)
+   * - selesai: unpaid but order-state done (service completed/delivered,
+   *   sales completed)
+   * - proses: everything else (pending/partial/void/cancelled/refunded...)
+   * Static so unit tests can pin the mapping without a DB.
    */
-  async getTransactionHistory(customerId: string, query: any) {
+  static transactionBucket(
+    type: 'sales' | 'service',
+    status: string,
+    paymentStatus: string,
+  ): 'lunas' | 'selesai' | 'proses' {
+    if (paymentStatus === 'paid') return 'lunas';
+    if (
+      type === 'service'
+        ? status === 'completed' || status === 'delivered'
+        : status === 'completed'
+    )
+      return 'selesai';
+    return 'proses';
+  }
+
+  /**
+   * Get transaction history
+   * @param customerId - Customer ID
+   * @param query - Query parameters: page, limit, type (sales|service),
+   *   status (lunas|selesai|proses, see transactionBucket), search (matches
+   *   reference number, case-insensitive), dateFrom/dateTo (ISO date strings,
+   *   inclusive, matched on createdAt). Invalid dates are ignored.
+   * @returns Paginated transaction history (newest first)
+   */
+  async getTransactionHistory(customerId: string, query: any = {}) {
     const page = query.page || 1;
     const limit = query.limit || 20;
-    const pageNum = typeof page === 'string' ? parseInt(page, 10) : page || 1;
-    const limitNum = typeof limit === 'string' ? parseInt(limit, 10) : limit || 20;
-    const skip = (pageNum - 1) * limitNum;
+    const pageNum =
+      typeof page === 'string' ? parseInt(page, 10) || 1 : page || 1;
+    const limitNum = Math.min(
+      100,
+      Math.max(
+        1,
+        typeof limit === 'string' ? parseInt(limit, 10) || 20 : limit || 20,
+      ),
+    );
 
-    // Get sales transactions (include void/cancelled to show return history)
-    const [salesTransactions, salesCount] = await Promise.all([
-      this.prisma.salesTransaction.findMany({
+    const typeFilter = String(query.type || '').toLowerCase();
+    const statusFilter = String(query.status || '').toLowerCase();
+    const search = String(query.search || '').trim();
+
+    // Inclusive createdAt range; invalid dates are ignored (no filter).
+    const from = query.dateFrom ? new Date(String(query.dateFrom)) : null;
+    const to = query.dateTo ? new Date(String(query.dateTo)) : null;
+    const fromOk = from && !isNaN(from.getTime()) ? from : null;
+    const toOk = to && !isNaN(to.getTime()) ? to : null;
+    if (toOk) toOk.setHours(23, 59, 59, 999);
+    const createdRange =
+      fromOk || toOk
+        ? { ...(fromOk ? { gte: fromOk } : {}), ...(toOk ? { lte: toOk } : {}) }
+        : undefined;
+
+    const wantSales =
+      !typeFilter || typeFilter === 'sales' || typeFilter === 'penjualan';
+    const wantService =
+      !typeFilter || typeFilter === 'service' || typeFilter === 'servis';
+
+    // Get sales transactions (include void/cancelled to show return history).
+    // Bounded fetch-all per source (no skip/take here): the merged set is
+    // paginated below, so per-source offsets can't skew pages.
+    let salesTransactions: any[] = [];
+    if (wantSales) {
+      salesTransactions = await this.prisma.salesTransaction.findMany({
         where: {
           customerId,
           // Include all transactions including void/cancelled to show return history
+          ...(createdRange ? { createdAt: createdRange } : {}),
+          ...(search
+            ? { transactionNumber: { contains: search, mode: 'insensitive' } }
+            : {}),
         },
-        skip,
-        take: limitNum,
+        take: 2000,
         orderBy: { createdAt: 'desc' },
         select: {
           id: true,
@@ -1198,49 +1257,48 @@ export class CustomersService {
             },
           },
         },
-      }),
-      this.prisma.salesTransaction.count({
-        where: {
-          customerId,
-          // Include all transactions including void/cancelled
-        },
-      }),
-    ]);
-
-    // Get customer phone number for matching
-    const customer = await this.prisma.customer.findUnique({
-      where: { id: customerId },
-      select: { phone: true, alternatePhone: true },
-    });
-
-    // Build service order where clause: match by customerId OR by phone number (for walk-in customers)
-    const serviceOrderWhere: any = {
-      status: { not: 'cancelled' }, // Exclude cancelled orders
-      OR: [
-        { customerId }, // Direct customer link
-      ],
-    };
-
-    // If customer has phone, also match service orders by phone number (for walk-in customers that were later registered)
-    if (customer?.phone) {
-      serviceOrderWhere.OR.push({
-        customerId: null, // Only match walk-in orders
-        customerPhone: customer.phone,
-      });
-    }
-    if (customer?.alternatePhone) {
-      serviceOrderWhere.OR.push({
-        customerId: null, // Only match walk-in orders
-        customerPhone: customer.alternatePhone,
       });
     }
 
-    // Get service orders
-    const [serviceOrders, serviceCount] = await Promise.all([
-      this.prisma.serviceOrder.findMany({
+    // Get service orders. Searches phone-linked walk-in orders too, plus the
+    // same createdAt/search filters as sales (top-level keys AND together).
+    let serviceOrders: any[] = [];
+    if (wantService) {
+      // Get customer phone number for matching
+      const customer = await this.prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { phone: true, alternatePhone: true },
+      });
+
+      // Build service order where clause: match by customerId OR by phone number (for walk-in customers)
+      const serviceOrderWhere: any = {
+        status: { not: 'cancelled' }, // Exclude cancelled orders
+        OR: [
+          { customerId }, // Direct customer link
+        ],
+        ...(createdRange ? { createdAt: createdRange } : {}),
+        ...(search
+          ? { serviceNumber: { contains: search, mode: 'insensitive' } }
+          : {}),
+      };
+
+      // If customer has phone, also match service orders by phone number (for walk-in customers that were later registered)
+      if (customer?.phone) {
+        serviceOrderWhere.OR.push({
+          customerId: null, // Only match walk-in orders
+          customerPhone: customer.phone,
+        });
+      }
+      if (customer?.alternatePhone) {
+        serviceOrderWhere.OR.push({
+          customerId: null, // Only match walk-in orders
+          customerPhone: customer.alternatePhone,
+        });
+      }
+
+      serviceOrders = await this.prisma.serviceOrder.findMany({
         where: serviceOrderWhere,
-        skip,
-        take: limitNum,
+        take: 2000,
         orderBy: { createdAt: 'desc' },
         select: {
           id: true,
@@ -1256,13 +1314,10 @@ export class CustomersService {
             },
           },
         },
-      }),
-      this.prisma.serviceOrder.count({
-        where: serviceOrderWhere,
-      }),
-    ]);
+      });
+    }
 
-    // Combine and sort by date
+    // Combine, bucket, filter, sort by date, then paginate the merged set.
     const allTransactions = [
       ...salesTransactions.map((tx) => ({
         id: tx.id,
@@ -1271,6 +1326,11 @@ export class CustomersService {
         status: tx.status,
         totalAmount: tx.total.toNumber(),
         paymentStatus: tx.paymentStatus,
+        state: CustomersService.transactionBucket(
+          'sales',
+          tx.status,
+          tx.paymentStatus,
+        ),
         branch: tx.branch,
         createdAt: tx.createdAt,
       })),
@@ -1281,20 +1341,34 @@ export class CustomersService {
         status: so.status,
         totalAmount: so.totalPrice ? so.totalPrice.toNumber() : 0,
         paymentStatus: so.paymentStatus,
+        state: CustomersService.transactionBucket(
+          'service',
+          so.status,
+          so.paymentStatus,
+        ),
         branch: so.branch,
         createdAt: so.createdAt,
       })),
     ]
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-      .slice(0, limitNum);
+      .filter((t) => !statusFilter || t.state === statusFilter)
+      .sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      );
+
+    const total = allTransactions.length;
+    const data = allTransactions.slice(
+      (pageNum - 1) * limitNum,
+      pageNum * limitNum,
+    );
 
     return {
-      data: allTransactions,
+      data,
       meta: {
-        total: salesCount + serviceCount,
+        total,
         page: pageNum,
         limit: limitNum,
-        totalPages: Math.ceil((salesCount + serviceCount) / limitNum),
+        totalPages: Math.ceil(total / limitNum),
       },
     };
   }

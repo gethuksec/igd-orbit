@@ -72,17 +72,25 @@ export class CustomerDepositsController {
 
   /**
    * Get customer deposit history
-   * GET /api/v1/customer-deposits/history/:customerId?page=1&limit=20
+   * GET /api/v1/customer-deposits/history/:customerId?page=1&limit=20&direction=in&search=&dateFrom=&dateTo=
    */
   @Get('history/:customerId')
   async getHistory(
     @Param('customerId') customerId: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('direction') direction?: string,
+    @Query('search') search?: string,
+    @Query('dateFrom') dateFrom?: string,
+    @Query('dateTo') dateTo?: string,
   ) {
     return this.customerDepositsService.getDepositHistory(customerId, {
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
+      direction,
+      search,
+      dateFrom,
+      dateTo,
     });
   }
 

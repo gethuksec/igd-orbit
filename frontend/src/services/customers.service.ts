@@ -191,6 +191,14 @@ export const customersService = {
     await api.delete(`/customers/${id}`);
   },
 
+  async getTransactions(
+    id: string,
+    params?: { page?: number; limit?: number; type?: string; status?: string; search?: string; dateFrom?: string; dateTo?: string },
+  ): Promise<{ data: any[]; meta: any }> {
+    const response = await api.get(`/customers/${id}/transactions`, { params });
+    return response.data;
+  },
+
   async import(file: File): Promise<{ success: number; updated: number; created: number; failed: number; errors: Array<{ row: number; error: string }> }> {
     const formData = new FormData();
     formData.append('file', file);

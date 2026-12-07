@@ -241,6 +241,12 @@ function PurchasingSupplierRedirect({ suffix = '' }: { suffix?: string }) {
   return <Navigate to={`/suppliers/${id}${suffix}`} replace />;
 }
 
+// IGDERP-375: customer view+edit merged into the 3-tab detail page.
+function CustomerEditRedirect() {
+  const { id } = useParams();
+  return <Navigate to={`/customers/${id}`} replace />;
+}
+
 function HostLanding() {
   switch (getHostApp()) {
     case 'pos':
@@ -465,16 +471,8 @@ function App() {
                 </ProtectedRoute>
               }
             />
-            <Route
-              path="/customers/:id/edit"
-              element={
-                <ProtectedRoute>
-                  <DashboardLayout>
-                    <CustomerForm />
-                  </DashboardLayout>
-                </ProtectedRoute>
-              }
-            />
+            {/* IGDERP-375: /edit merged into the 3-tab detail page — keep the old URL working */}
+            <Route path="/customers/:id/edit" element={<CustomerEditRedirect />} />
             
             {/* Master Data - Suppliers */}
             <Route

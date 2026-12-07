@@ -317,3 +317,126 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
     });
   });
 });
+
+/**
+ * IGDERP-375 — customer detail 3-tab rework: transaction history query
+ * filters (type/status/search/date range) + single Status bucket.
+ */
+describe('CustomersService.getTransactionHistory (IGDERP-375)', () => {
+  const d = (n: number) => ({ toNumber: () => n });
+  const sales = (over: any) => ({
+    id: over.id,
+    transactionNumber: over.ref,
+    transactionType: 'pos',
+    status: over.status,
+    total: d(over.total),
+    paymentStatus: over.pay,
+    createdAt: new Date(over.at),
+    branch: { name: 'Jember', code: 'JBR' },
+  });
+  const svc = (over: any) => ({
+    id: over.id,
+    serviceNumber: over.ref,
+    status: over.status,
+    totalPrice: d(over.total),
+    paymentStatus: over.pay,
+    createdAt: new Date(over.at),
+    branch: { name: 'Jember', code: 'JBR' },
+  });
+
+  const setup = async (salesRows: any[], svcRows: any[]) => {
+    // Emulate the prisma where clause so filter tests are meaningful:
+    // number contains (case-insensitive) + createdAt range.
+    const applyWhere = (rows: any[], where: any, numKey: string) =>
+      rows.filter((r: any) => {
+        const contains = where?.[numKey]?.contains;
+        if (
+          contains &&
+          !String(r[numKey]).toLowerCase().includes(String(contains).toLowerCase())
+        )
+          return false;
+        const range = where?.createdAt;
+        if (range?.gte && r.createdAt < range.gte) return false;
+        if (range?.lte && r.createdAt > range.lte) return false;
+        return true;
+      });
+    const mockPrisma: any = {
+      salesTransaction: {
+        findMany: jest.fn((args: any) => Promise.resolve(applyWhere(salesRows, args?.where, 'transactionNumber'))),
+      },
+      serviceOrder: {
+        findMany: jest.fn((args: any) => Promise.resolve(applyWhere(svcRows, args?.where, 'serviceNumber'))),
+      },
+      customer: {
+        findUnique: jest.fn().mockResolvedValue({ phone: '0811', alternatePhone: null }),
+      },
+    };
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [CustomersService, { provide: PrismaService, useValue: mockPrisma }],
+    }).compile();
+    return { service: module.get<CustomersService>(CustomersService), mockPrisma };
+  };
+
+  const rows = () => ({
+    sales: [
+      sales({ id: 's1', ref: 'INV-POS-20261205-001', status: 'completed', total: 3250000, pay: 'paid', at: '2026-12-05T10:00:00Z' }),
+      sales({ id: 's2', ref: 'INV-POS-20261128-042', status: 'void', total: 1850000, pay: 'refunded', at: '2026-11-28T10:00:00Z' }),
+    ],
+    svc: [
+      svc({ id: 'v1', ref: 'SRV-20261203-014', status: 'completed', total: 450000, pay: 'pending', at: '2026-12-03T10:00:00Z' }),
+      svc({ id: 'v2', ref: 'SRV-20261120-008', status: 'in-progress', total: 320000, pay: 'partial', at: '2026-11-20T10:00:00Z' }),
+    ],
+  });
+
+  it('pins the single-Status bucket mapping', () => {
+    expect(CustomersService.transactionBucket('sales', 'completed', 'paid')).toBe('lunas');
+    expect(CustomersService.transactionBucket('service', 'in-progress', 'paid')).toBe('lunas');
+    expect(CustomersService.transactionBucket('service', 'completed', 'pending')).toBe('selesai');
+    expect(CustomersService.transactionBucket('service', 'delivered', 'partial')).toBe('selesai');
+    expect(CustomersService.transactionBucket('sales', 'completed', 'pending')).toBe('selesai');
+    expect(CustomersService.transactionBucket('sales', 'void', 'refunded')).toBe('proses');
+    expect(CustomersService.transactionBucket('service', 'in-progress', 'partial')).toBe('proses');
+  });
+
+  it('merges newest-first with state + correct pagination totals', async () => {
+    const { service } = await setup(rows().sales, rows().svc);
+    const res: any = await service.getTransactionHistory('c-1', { page: 1, limit: 2 });
+    expect(res.data.map((t: any) => t.referenceNumber)).toEqual([
+      'INV-POS-20261205-001',
+      'SRV-20261203-014',
+    ]);
+    expect(res.data[0].state).toBe('lunas');
+    expect(res.data[1].state).toBe('selesai');
+    expect(res.meta).toEqual({ total: 4, page: 1, limit: 2, totalPages: 2 });
+
+    const p2: any = await service.getTransactionHistory('c-1', { page: 2, limit: 2 });
+    expect(p2.data.map((t: any) => t.referenceNumber)).toEqual([
+      'INV-POS-20261128-042',
+      'SRV-20261120-008',
+    ]);
+  });
+
+  it('filters by type, status, search, and date range', async () => {
+    const { service, mockPrisma } = await setup(rows().sales, rows().svc);
+
+    const onlySales: any = await service.getTransactionHistory('c-1', { type: 'sales', limit: 10 });
+    expect(onlySales.data.every((t: any) => t.type === 'sales')).toBe(true);
+    expect(mockPrisma.serviceOrder.findMany).not.toHaveBeenCalled();
+
+    const lunas: any = await service.getTransactionHistory('c-1', { status: 'lunas', limit: 10 });
+    expect(lunas.data.map((t: any) => t.referenceNumber)).toEqual(['INV-POS-20261205-001']);
+
+    const search: any = await service.getTransactionHistory('c-1', { search: 'srv', limit: 10 });
+    expect(search.data.map((t: any) => t.referenceNumber)).toEqual([
+      'SRV-20261203-014',
+      'SRV-20261120-008',
+    ]);
+
+    const ranged: any = await service.getTransactionHistory('c-1', {
+      dateFrom: '2026-12-01',
+      dateTo: '2026-12-04',
+      limit: 10,
+    });
+    expect(ranged.data.map((t: any) => t.referenceNumber)).toEqual(['SRV-20261203-014']);
+  });
+});
