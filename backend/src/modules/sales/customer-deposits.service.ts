@@ -146,13 +146,34 @@ export class CustomerDepositsService {
   /**
    * Get deposit transaction history for a customer (newest first) with
    * running balance per row, paginated.
+   * Optional filters: direction (in|masuk = amount > 0, out|keluar =
+   * amount < 0), search (matches referenceId/notes/type, case-insensitive),
+   * dateFrom/dateTo (ISO date strings, inclusive, on createdAt — invalid
+   * dates are ignored). Running balances stay ledger-derived: they are
+   * computed over the FULL ledger before filtering, so a filtered row still
+   * shows its true balance at that point in time.
    */
   async getDepositHistory(
     customerId: string,
-    query?: { page?: number; limit?: number },
+    query?: {
+      page?: number;
+      limit?: number;
+      direction?: string;
+      search?: string;
+      dateFrom?: string;
+      dateTo?: string;
+    },
   ): Promise<{ data: any[]; meta: { page: number; limit: number; total: number; totalPages: number } }> {
     const page = Math.max(1, query?.page || 1);
     const limit = Math.min(100, Math.max(1, query?.limit || 20));
+
+    const direction = String(query?.direction || '').toLowerCase();
+    const search = String(query?.search || '').trim().toLowerCase();
+    const from = query?.dateFrom ? new Date(String(query.dateFrom)) : null;
+    const to = query?.dateTo ? new Date(String(query.dateTo)) : null;
+    const fromOk = from && !isNaN(from.getTime()) ? from : null;
+    const toOk = to && !isNaN(to.getTime()) ? to : null;
+    if (toOk) toOk.setHours(23, 59, 59, 999);
 
     const customer = await this.prisma.customer.findUnique({
       where: { id: customerId },
@@ -181,7 +202,24 @@ export class CustomerDepositsService {
       };
     });
 
-    const newestFirst = withRunning.reverse();
+    const newestFirst = withRunning.reverse().filter((d) => {
+      if (direction === 'in' || direction === 'masuk') {
+        if (!(d.amount > 0)) return false;
+      } else if (direction === 'out' || direction === 'keluar') {
+        if (!(d.amount < 0)) return false;
+      }
+      if (
+        search &&
+        !`${d.referenceId || ''} ${d.notes || ''} ${d.type || ''}`
+          .toLowerCase()
+          .includes(search)
+      )
+        return false;
+      const t = new Date(d.createdAt).getTime();
+      if (fromOk && t < fromOk.getTime()) return false;
+      if (toOk && t > toOk.getTime()) return false;
+      return true;
+    });
     const total = newestFirst.length;
     const data = newestFirst.slice((page - 1) * limit, page * limit);
 

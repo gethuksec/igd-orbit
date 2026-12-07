@@ -247,8 +247,8 @@ export class CustomersController {
   }
 
   /**
-   * Get transaction history
-   * GET /api/v1/customers/:id/transactions
+   * Get transaction history (merged sales + service, newest first)
+   * GET /api/v1/customers/:id/transactions?page=1&limit=20&type=sales&status=lunas&search=&dateFrom=&dateTo=
    * Permissions: OWNER, CFO, MGR, CMO, SPV, HS, CS, ASA, CR
    */
   @Get(':id/transactions')

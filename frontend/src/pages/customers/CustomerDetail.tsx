@@ -1,105 +1,227 @@
-import { useState } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Edit,
   ArrowLeft,
-  Users,
-  Phone,
-  Mail,
-  MapPin,
   Loader2,
-  Award,
-  Crown,
-  Building2,
-  FileText,
+  Receipt,
+  Save,
+  SlidersHorizontal,
+  Wallet,
   ShoppingCart,
   Wrench,
-  Plus,
-  MessageCircle,
-  TrendingUp,
-  Package,
-  Wallet,
-  ArrowDownLeft,
-  ArrowUpRight,
 } from 'lucide-react';
 import { customersService } from '../../services/customers.service';
 import { salesService } from '../../services/sales.service';
-import { api } from '../../services/api';
+import KecamatanSearch from '@/components/KecamatanSearch';
+import {
+  DataTable,
+  FilterToolbar,
+  RowsPerPageSelect,
+  StatusDot,
+  type Column,
+} from '@/components/shared';
+import { Button } from '@/components/ui/button';
+import { toast } from 'sonner';
+
+type DetailTab = 'profil' | 'riwayat' | 'deposit';
+
+const inputCls =
+  'block w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base bg-white dark:bg-gray-900 transition-all';
+const labelCls = 'block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2';
+const sectionTitleCls = 'text-lg font-bold text-gray-900 dark:text-gray-100';
+const sectionSubCls = 'text-sm text-gray-500 dark:text-gray-400 mt-0.5';
+
+const STATUS_META: Record<string, { label: string; tone: 'ok' | 'warn' }> = {
+  lunas: { label: 'Lunas', tone: 'ok' },
+  selesai: { label: 'Selesai', tone: 'ok' },
+  proses: { label: 'Proses', tone: 'warn' },
+};
+
+function formatIDR(n: number) {
+  return `Rp ${Number(n || 0).toLocaleString('id-ID')}`;
+}
+
+function formatDate(d: string) {
+  if (!d) return '-';
+  return new Date(d).toLocaleDateString('id-ID', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
 
 export default function CustomerDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [tab, setTab] = useState<DetailTab>('profil');
 
-  const { data: customer, isLoading, error } = useQuery({
+  const {
+    data: customer,
+    isLoading,
+    error,
+  } = useQuery({
     queryKey: ['customer', id],
     queryFn: () => customersService.getById(id!),
     enabled: !!id,
     retry: 1,
   });
 
-  const { data: transactions } = useQuery({
-    queryKey: ['customer-transactions', id],
-    queryFn: async () => {
-      try {
-        const response = await api.get(`/customers/${id}/transactions?page=1&limit=10`);
-        return response.data;
-      } catch {
-        return { data: [], meta: { total: 0, page: 1, limit: 10, totalPages: 0 } };
-      }
-    },
-    enabled: !!id,
+  // ── Profil form state (visible subset only; hidden columns are never sent,
+  // so tax/personal/notes data already in DB is preserved on save) ──
+  const [formData, setFormData] = useState({
+    greeting: '',
+    name: '',
+    gender: '',
+    customerType: 'retail',
+    tier: 'REGULAR',
+    phone: '',
+    email: '',
+    idType: '',
+    idNumber: '',
+    province: '',
+    city: '',
+    subdistrict: '',
+    postalCode: '',
+    address: '',
+    creditLimit: 0,
+    creditLimitNoteCount: 0,
+    paymentTermDays: 0,
   });
 
-  // Deposit ledger + balance
-  const { data: depositHistory } = useQuery({
-    queryKey: ['customer-deposits', id],
-    queryFn: async () => {
-      try {
-        const res = await salesService.getDepositHistory(id!);
-        return res;
-      } catch {
-        return { data: [], meta: { total: 0, page: 1, limit: 20, totalPages: 0 } };
-      }
+  useEffect(() => {
+    if (!customer) return;
+    const c: any = customer;
+    setFormData({
+      greeting: c.greeting || '',
+      name: c.name || '',
+      gender: c.gender || '',
+      customerType: c.customerType || 'retail',
+      tier:
+        typeof c.tier === 'object' && c.tier !== null
+          ? c.tier.code
+          : c.tier || 'REGULAR',
+      phone: c.phone || '',
+      email: c.email || '',
+      idType: c.idType || '',
+      idNumber: c.idNumber || '',
+      province: c.province || '',
+      city: c.city || '',
+      subdistrict: c.subdistrict || '',
+      postalCode: c.postalCode || '',
+      address: c.address || '',
+      creditLimit: c.creditLimit || 0,
+      creditLimitNoteCount: c.creditLimitNoteCount || 0,
+      paymentTermDays: c.paymentTermDays || 0,
+    });
+  }, [customer]);
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      if (!formData.name.trim()) throw new Error('Nama wajib diisi');
+      if (!formData.phone.trim()) throw new Error('Telepon wajib diisi');
+      if (!formData.subdistrict.trim()) throw new Error('Kecamatan wajib diisi');
+      const payload: any = {
+        customerType: formData.customerType,
+        greeting: formData.greeting || undefined,
+        name: formData.name.trim(),
+        phone: formData.phone.trim(),
+        email: formData.email || undefined,
+        gender: formData.gender || undefined,
+        address: formData.address || undefined,
+        subdistrict: formData.subdistrict,
+        city: formData.city || 'Jember',
+        province: formData.province || 'Jawa Timur',
+        postalCode: formData.postalCode || undefined,
+        idType: formData.idType || undefined,
+        idNumber: formData.idNumber || undefined,
+        creditLimit: formData.creditLimit || 0,
+        creditLimitNoteCount: formData.creditLimitNoteCount || 0,
+        paymentTermDays: formData.paymentTermDays || 0,
+      };
+      if (formData.tier) payload.tierCode = formData.tier;
+      return customersService.update(id!, payload);
     },
-    enabled: !!id,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['customers'] });
+      queryClient.invalidateQueries({ queryKey: ['customer', id] });
+      toast.success('Perubahan pelanggan berhasil disimpan');
+    },
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.message || err?.message || 'Gagal menyimpan perubahan');
+    },
   });
-  const depositEntries = depositHistory?.data || [];
-  const [depositFilter, setDepositFilter] = useState<'all' | 'in' | 'out'>('all');
-  const filteredDeposits = depositEntries.filter((d: any) =>
-    depositFilter === 'all' ? true : d.amount > 0 ? depositFilter === 'in' : depositFilter === 'out',
-  );
+
+  const resetForm = () => {
+    queryClient.invalidateQueries({ queryKey: ['customer', id] });
+  };
+
+  // ── Riwayat Transaksi state ──
+  const [rwPage, setRwPage] = useState(1);
+  const [rwLimit, setRwLimit] = useState<10 | 20 | 50>(10);
+  const [rwType, setRwType] = useState('');
+  const [rwStatus, setRwStatus] = useState('');
+  const [rwSearch, setRwSearch] = useState('');
+  const [rwDateFrom, setRwDateFrom] = useState('');
+  const [rwDateTo, setRwDateTo] = useState('');
+
+  useEffect(() => {
+    const t = setTimeout(() => setRwPage(1), 400);
+    return () => clearTimeout(t);
+  }, [rwSearch]);
+
+  const { data: txHistory, isLoading: txLoading } = useQuery({
+    queryKey: ['customer-transactions', id, rwPage, rwLimit, rwType, rwStatus, rwSearch, rwDateFrom, rwDateTo],
+    queryFn: () =>
+      customersService.getTransactions(id!, {
+        page: rwPage,
+        limit: rwLimit,
+        type: rwType || undefined,
+        status: rwStatus || undefined,
+        search: rwSearch || undefined,
+        dateFrom: rwDateFrom || undefined,
+        dateTo: rwDateTo || undefined,
+      }),
+    enabled: !!id && tab === 'riwayat',
+  });
+  const txRows = txHistory?.data || [];
+  const txMeta = txHistory?.meta || { page: 1, limit: rwLimit, total: 0, totalPages: 1 };
+
+  // ── Saldo Deposit state ──
+  const [depPage, setDepPage] = useState(1);
+  const [depLimit, setDepLimit] = useState<10 | 20 | 50>(10);
+  const [depDir, setDepDir] = useState('');
+  const [depSearch, setDepSearch] = useState('');
+  const [depDateFrom, setDepDateFrom] = useState('');
+  const [depDateTo, setDepDateTo] = useState('');
+
+  useEffect(() => {
+    const t = setTimeout(() => setDepPage(1), 400);
+    return () => clearTimeout(t);
+  }, [depSearch]);
+
+  const { data: depositHistory, isLoading: depLoading } = useQuery({
+    queryKey: ['customer-deposits', id, depPage, depLimit, depDir, depSearch, depDateFrom, depDateTo],
+    queryFn: () =>
+      salesService.getDepositHistory(id!, {
+        page: depPage,
+        limit: depLimit,
+        direction: depDir || undefined,
+        search: depSearch || undefined,
+        dateFrom: depDateFrom || undefined,
+        dateTo: depDateTo || undefined,
+      }),
+    enabled: !!id && tab === 'deposit',
+  });
+  const depRows = depositHistory?.data || [];
+  const depMeta = depositHistory?.meta || { page: 1, limit: depLimit, total: 0, totalPages: 1 };
   const depositBalance = Number((customer as any)?.depositBalance || 0);
 
-  const getTierColor = (tier: { code: string; name: string } | null | string) => {
-    if (!tier) return 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-gray-300 dark:border-gray-600';
-    const tierCode = typeof tier === 'string' ? tier : tier.code?.toUpperCase();
-    switch (tierCode) {
-      case 'PLATINUM':
-        return 'bg-gradient-to-r from-purple-500 to-purple-600 text-white border-purple-600';
-      case 'GOLD':
-        return 'bg-gradient-to-r from-yellow-400 to-yellow-500 text-white border-yellow-500';
-      case 'SILVER':
-        return 'bg-gradient-to-r from-gray-300 to-gray-400 text-white border-gray-400';
-      default:
-        return 'bg-gradient-to-r from-blue-400 to-blue-500 text-white border-blue-500';
-    }
-  };
-
-  const getTierIcon = (tier: { code: string; name: string } | null | string) => {
-    if (!tier) return null;
-    const tierCode = typeof tier === 'string' ? tier : tier.code?.toUpperCase();
-    switch (tierCode) {
-      case 'PLATINUM':
-        return <Crown className="w-4 h-4" />;
-      case 'GOLD':
-        return <Award className="w-4 h-4" />;
-      case 'SILVER':
-        return <Award className="w-4 h-4" />;
-      default:
-        return null;
-    }
-  };
+  const tierName =
+    typeof (customer as any)?.tier === 'object' && (customer as any)?.tier !== null
+      ? (customer as any).tier.name
+      : (customer as any)?.tier || 'No Tier';
 
   if (isLoading) {
     return (
@@ -109,17 +231,15 @@ export default function CustomerDetail() {
     );
   }
 
-  if (error) {
+  if (error || !customer) {
     return (
       <div className="w-full text-center py-12">
-        <div className="bg-red-50 dark:bg-red-950 border-l-4 border-red-500 rounded-lg p-4 shadow-sm max-w-md mx-auto">
-          <p className="text-red-800 dark:text-red-200 font-medium">
-            {(error as Error).message || 'Terjadi kesalahan saat memuat data pelanggan'}
-          </p>
-        </div>
+        <p className="text-gray-600 dark:text-gray-400 text-lg">
+          {(error as Error)?.message || 'Pelanggan tidak ditemukan'}
+        </p>
         <button
           onClick={() => navigate('/customers')}
-          className="mt-4 text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 font-medium"
+          className="mt-4 text-primary-600 dark:text-primary-400 hover:underline font-medium"
         >
           Kembali ke daftar pelanggan
         </button>
@@ -127,583 +247,544 @@ export default function CustomerDetail() {
     );
   }
 
-  if (!customer) {
-    return (
-      <div className="w-full text-center py-12">
-        <p className="text-gray-600 dark:text-gray-400 text-lg">Pelanggan tidak ditemukan</p>
-        <button
-          onClick={() => navigate('/customers')}
-          className="mt-4 text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 font-medium"
-        >
-          Kembali ke daftar pelanggan
-        </button>
-      </div>
-    );
-  }
+  const c: any = customer;
+  const typeLabel =
+    c.customerType === 'retail' ? 'Retail' : c.customerType === 'wholesale' ? 'Wholesale' : 'Corporate';
 
-  const customerData = customer as any;
+  const pillCls = (active: boolean) =>
+    `px-3 py-1 rounded-md text-xs font-medium border transition-colors ${
+      active
+        ? 'bg-primary/10 border-primary/40 text-primary-700 dark:text-primary-300'
+        : 'border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'
+    }`;
+
+  const txColumns: Column<any>[] = [
+    {
+      key: 'ref',
+      header: 'No. Transaksi',
+      cell: (t: any) =>
+        t.type === 'sales' ? (
+          <Link
+            to={`/sales/transactions/${t.id}`}
+            className="font-mono text-sm font-medium text-primary-600 dark:text-primary-400 hover:underline whitespace-nowrap"
+          >
+            {t.referenceNumber}
+          </Link>
+        ) : (
+          <Link
+            to={`/service-orders/${t.id}`}
+            className="font-mono text-sm font-medium text-primary-600 dark:text-primary-400 hover:underline whitespace-nowrap"
+          >
+            {t.referenceNumber}
+          </Link>
+        ),
+    },
+    {
+      key: 'date',
+      header: 'Tanggal',
+      cell: (t: any) => <span className="text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">{formatDate(t.createdAt)}</span>,
+    },
+    {
+      key: 'amount',
+      header: 'Nominal',
+      cell: (t: any) => <span className="font-mono text-sm font-medium tabular-nums whitespace-nowrap">{formatIDR(t.totalAmount)}</span>,
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (t: any) => {
+        const meta = STATUS_META[t.state] || STATUS_META.proses;
+        return <StatusDot tone={meta.tone}>{meta.label}</StatusDot>;
+      },
+    },
+  ];
+
+  const depTypeLabel = (type: string) =>
+    type === 'return_credit' ? 'Kredit retur' : type === 'payment_used' ? 'Dipakai' : type === 'refund' ? 'Refund' : type;
+
+  const depColumns: Column<any>[] = [
+    {
+      key: 'ref',
+      header: 'No. Transaksi',
+      cell: (d: any) => (
+        <span className="font-mono text-sm font-medium tabular-nums whitespace-nowrap" title={d.referenceId || d.id}>
+          {d.referenceId ? String(d.referenceId).slice(0, 12) : '—'}
+        </span>
+      ),
+    },
+    {
+      key: 'notes',
+      header: 'Keterangan',
+      cell: (d: any) => <span className="text-sm">{d.notes || depTypeLabel(d.type)}</span>,
+    },
+    {
+      key: 'date',
+      header: 'Tanggal',
+      cell: (d: any) => <span className="text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">{formatDate(d.createdAt)}</span>,
+    },
+    {
+      key: 'amount',
+      header: 'Nominal',
+      cell: (d: any) => (
+        <span className={`font-mono text-sm tabular-nums whitespace-nowrap ${d.amount > 0 ? 'text-green-700 dark:text-green-300' : 'text-red-600 dark:text-red-400'}`}>
+          {d.amount > 0 ? '+' : '−'}{formatIDR(Math.abs(d.amount))}
+        </span>
+      ),
+    },
+    {
+      key: 'balance',
+      header: 'Saldo',
+      cell: (d: any) => <span className="font-mono text-sm font-medium tabular-nums whitespace-nowrap">{formatIDR(d.runningBalance)}</span>,
+    },
+  ];
+
+  const pager = (
+    page: number,
+    totalPages: number,
+    total: number,
+    shown: number,
+    noun: string,
+    setPage: (p: number) => void,
+    limit: number,
+    setLimit: (l: 10 | 20 | 50) => void,
+  ) => (
+    <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-700 flex flex-wrap items-center justify-between gap-3">
+      <RowsPerPageSelect
+        value={limit as 10 | 20 | 50 | 100}
+        options={[10, 20, 50]}
+        onChange={(v) => {
+          setLimit(v as 10 | 20 | 50);
+          setPage(1);
+        }}
+      />
+      <div className="text-sm text-gray-600 dark:text-gray-400">
+        Menampilkan {shown} dari <span className="font-medium tabular-nums">{total}</span> {noun}
+        <span className="ml-2 text-gray-500 dark:text-gray-500">(Halaman {page} dari {totalPages})</span>
+      </div>
+      <div className="flex items-center gap-1">
+        <Button variant="outline" size="sm" onClick={() => setPage(page - 1)} disabled={page <= 1}>
+          Sebelumnya
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => setPage(page + 1)} disabled={page >= totalPages}>
+          Selanjutnya
+        </Button>
+      </div>
+    </div>
+  );
 
   return (
     <div className="w-full space-y-4">
-      {/* Compact Header */}
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-4">
+      {/* Header card */}
+      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 px-5 py-4 flex items-center gap-4">
+        <button
+          onClick={() => navigate('/customers')}
+          aria-label="Kembali ke daftar pelanggan"
+          className="w-9 h-9 rounded-lg inline-flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" />
+        </button>
+        <div className="w-10 h-10 rounded-lg bg-primary text-white flex items-center justify-center font-bold text-lg shrink-0">
+          {c.name.charAt(0).toUpperCase()}
+        </div>
+        <div>
+          <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
+            {c.greeting ? `${c.greeting}, ${c.name}` : c.name}
+          </h1>
+          <div className="flex items-center gap-2 mt-1">
+            <span className="font-mono text-xs text-gray-500 dark:text-gray-400 tabular-nums">{c.customerCode}</span>
+            <span className="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-xs text-gray-600 dark:text-gray-400">
+              {typeLabel}
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-xs text-gray-600 dark:text-gray-400">
+              {tierName}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Tab bar */}
+      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-x-auto">
+        <div role="tablist" aria-label="Detail Pelanggan" className="flex items-center border-b border-gray-200 dark:border-gray-700">
+          {(
+            [
+              { id: 'profil', label: 'Profil & Pengaturan', Icon: SlidersHorizontal },
+              { id: 'riwayat', label: 'Riwayat Transaksi', Icon: Receipt },
+              { id: 'deposit', label: 'Saldo Deposit', Icon: Wallet },
+            ] as const
+          ).map(({ id: tabId, label, Icon }) => (
             <button
-              onClick={() => navigate('/customers')}
-              className="p-2 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors"
+              key={tabId}
+              type="button"
+              role="tab"
+              aria-selected={tab === tabId}
+              onClick={() => setTab(tabId)}
+              className={`flex items-center gap-2 px-4 py-3 text-sm font-medium whitespace-nowrap transition-colors border-b-2 -mb-px ${
+                tab === tabId
+                  ? 'border-primary text-primary-700 dark:text-primary-300'
+                  : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100'
+              }`}
             >
-              <ArrowLeft className="w-5 h-5" />
+              <Icon className="w-4 h-4" />
+              {label}
             </button>
-            <div className="flex items-center gap-4">
-              <div className="h-12 w-12 bg-gradient-to-br from-primary-500 to-primary-600 rounded-xl flex items-center justify-center text-white font-bold text-xl shadow-md">
-                {customer.name.charAt(0).toUpperCase()}
-              </div>
-              <div>
-                <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">{(customer as any).greeting ? `${(customer as any).greeting}, ${customer.name}` : customer.name}</h1>
-                <div className="flex items-center gap-3 mt-1">
-                  <span className="text-sm text-gray-500 dark:text-gray-400 font-mono">{customer.customerCode}</span>
-                  <span className="text-xs px-2 py-0.5 bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 rounded">
-                    {customer.customerType === 'retail' ? 'Retail' : customer.customerType === 'wholesale' ? 'Wholesale' : 'Corporate'}
-                  </span>
-                  <span
-                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold border ${getTierColor(
-                      customer.tier,
-                    )}`}
-                  >
-                    {getTierIcon(customer.tier)}
-                    {typeof customer.tier === 'object' && customer.tier !== null
-                      ? customer.tier.name
-                      : customer.tier || 'No Tier'}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-          <Link to={`/customers/${id}/edit`}>
-            <button className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg font-medium hover:bg-primary-700 transition-all shadow-sm">
-              <Edit className="w-4 h-4" />
-              <span>Edit</span>
-            </button>
-          </Link>
+          ))}
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Main Content - Compact Cards */}
-        <div className="lg:col-span-2 space-y-4">
-          {/* Statistics Cards - Estetik */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* Pembelian */}
-            <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl shadow-lg p-5 text-white">
-              <div className="flex items-center justify-between mb-3">
-                <div className="p-2 bg-white/20 rounded-lg">
-                  <ShoppingCart className="w-5 h-5" />
-                </div>
-              </div>
-              <p className="text-xs text-blue-100 mb-1">Pembelian</p>
-              <p className="text-2xl font-bold">
-                {transactions?.data?.filter((t: any) => t.type === 'sales').length || 0}
-              </p>
-              <p className="text-xs text-blue-100 mt-1">
-                {(() => {
-                  const salesTotal = transactions?.data
-                    ?.filter((t: any) => t.type === 'sales')
-                    .reduce((sum: number, t: any) => sum + (t.totalAmount || 0), 0) || 0;
-                  return `Rp ${salesTotal.toLocaleString('id-ID')}`;
-                })()}
-              </p>
+      {/* Panel: Profil & Pengaturan */}
+      {tab === 'profil' && (
+        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6 flex flex-col gap-8">
+          <section className="flex flex-col gap-4">
+            <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
+              <h2 className={sectionTitleCls}>Informasi Dasar</h2>
+              <p className={sectionSubCls}>Identitas utama, kontak aktif, dan kategori pelanggan</p>
+            </header>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <label className="flex flex-col gap-1.5">
+                <span className={labelCls}>Sapaan</span>
+                <select value={formData.greeting} onChange={(e) => setFormData({ ...formData, greeting: e.target.value })} className={inputCls}>
+                  <option value="">—</option>
+                  <option value="mas">mas</option>
+                  <option value="mbak">mbak</option>
+                  <option value="bapak">bapak</option>
+                  <option value="ibu">ibu</option>
+                  <option value="toko">toko</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1.5 sm:col-span-2">
+                <span className={labelCls}>Nama <span className="text-red-500">*</span></span>
+                <input
+                  type="text"
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  className={inputCls}
+                  placeholder="Masukkan nama pelanggan"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className={labelCls}>Jenis Kelamin</span>
+                <select value={formData.gender} onChange={(e) => setFormData({ ...formData, gender: e.target.value })} className={inputCls}>
+                  <option value="">—</option>
+                  <option value="L">Laki-laki</option>
+                  <option value="P">Perempuan</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className={labelCls}>Jenis Pelanggan <span className="text-red-500">*</span></span>
+                <select value={formData.customerType} onChange={(e) => setFormData({ ...formData, customerType: e.target.value })} className={inputCls}>
+                  <option value="retail">Retail</option>
+                  <option value="wholesale">Wholesale</option>
+                  <option value="corporate">Corporate</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className={labelCls}>Tier</span>
+                <select value={formData.tier} onChange={(e) => setFormData({ ...formData, tier: e.target.value })} className={inputCls}>
+                  <option value="REGULAR">Regular</option>
+                  <option value="SILVER">Silver</option>
+                  <option value="GOLD">Gold</option>
+                  <option value="PLATINUM">Platinum</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className={labelCls}>Telepon <span className="text-red-500">*</span></span>
+                <input
+                  type="tel"
+                  value={formData.phone}
+                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                  className={`${inputCls} font-mono tabular-nums`}
+                  placeholder="08xx-xxxx-xxxx"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5 sm:col-span-2">
+                <span className={labelCls}>Email</span>
+                <input
+                  type="email"
+                  value={formData.email}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  className={inputCls}
+                  placeholder="email@example.com"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className={labelCls}>Jenis Identitas</span>
+                <select value={formData.idType} onChange={(e) => setFormData({ ...formData, idType: e.target.value })} className={inputCls}>
+                  <option value="">Pilih Jenis Identitas</option>
+                  <option value="KTP">KTP</option>
+                  <option value="SIM">SIM</option>
+                  <option value="PASSPORT">Passport</option>
+                  <option value="KITAS">KITAS</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1.5 sm:col-span-2">
+                <span className={labelCls}>Nomor Identitas</span>
+                <input
+                  type="text"
+                  value={formData.idNumber}
+                  onChange={(e) => setFormData({ ...formData, idNumber: e.target.value })}
+                  className={`${inputCls} font-mono tabular-nums`}
+                  placeholder="Masukkan nomor identitas"
+                />
+              </label>
             </div>
+          </section>
 
-            {/* Service */}
-            <div className="bg-gradient-to-br from-green-500 to-green-600 rounded-xl shadow-lg p-5 text-white">
-              <div className="flex items-center justify-between mb-3">
-                <div className="p-2 bg-white/20 rounded-lg">
-                  <Wrench className="w-5 h-5" />
-                </div>
-              </div>
-              <p className="text-xs text-green-100 mb-1">Service</p>
-              <p className="text-2xl font-bold">
-                {transactions?.data?.filter((t: any) => t.type === 'service').length || 0}
-              </p>
-              <p className="text-xs text-green-100 mt-1">
-                {(() => {
-                  const serviceTotal = transactions?.data
-                    ?.filter((t: any) => t.type === 'service')
-                    .reduce((sum: number, t: any) => sum + (t.totalAmount || 0), 0) || 0;
-                  return `Rp ${serviceTotal.toLocaleString('id-ID')}`;
-                })()}
-              </p>
+          <section className="flex flex-col gap-4">
+            <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
+              <h2 className={sectionTitleCls}>Alamat & Lokasi</h2>
+              <p className={sectionSubCls}>Wilayah administratif dan alamat lengkap pelanggan</p>
+            </header>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className="flex flex-col gap-1.5">
+                <span className={labelCls}>Provinsi</span>
+                <input
+                  type="text"
+                  value={formData.province}
+                  onChange={(e) => setFormData({ ...formData, province: e.target.value })}
+                  className={inputCls}
+                  placeholder="Provinsi"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className={labelCls}>Kabupaten/Kota</span>
+                <input
+                  type="text"
+                  value={formData.city}
+                  onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                  className={inputCls}
+                  placeholder="Kabupaten / Kota"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className={labelCls}>Kecamatan <span className="text-red-500">*</span></span>
+                <KecamatanSearch
+                  value={formData.subdistrict}
+                  onChange={(v) => setFormData({ ...formData, subdistrict: v })}
+                  scope="jatim"
+                  placeholder="Ketik kecamatan..."
+                  required
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className={labelCls}>Kode Pos</span>
+                <input
+                  type="text"
+                  value={formData.postalCode}
+                  onChange={(e) => setFormData({ ...formData, postalCode: e.target.value })}
+                  className={`${inputCls} font-mono tabular-nums`}
+                  placeholder="Masukkan kode pos"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5 sm:col-span-2">
+                <span className={labelCls}>Alamat</span>
+                <textarea
+                  rows={2}
+                  value={formData.address}
+                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                  className={inputCls}
+                  placeholder="Masukkan alamat lengkap"
+                />
+              </label>
             </div>
+          </section>
 
-            {/* Riwayat Transaksi */}
-            <div className="bg-gradient-to-br from-purple-500 to-purple-600 rounded-xl shadow-lg p-5 text-white">
-              <div className="flex items-center justify-between mb-3">
-                <div className="p-2 bg-white/20 rounded-lg">
-                  <Package className="w-5 h-5" />
-                </div>
-              </div>
-              <p className="text-xs text-purple-100 mb-1">Riwayat Transaksi</p>
-              <p className="text-2xl font-bold">
-                {transactions?.meta?.total || 0}
-              </p>
-              <p className="text-xs text-purple-100 mt-1">
-                {transactions?.data?.filter((t: any) => t.type === 'sales').length || 0} penjualan,{' '}
-                {transactions?.data?.filter((t: any) => t.type === 'service').length || 0} service
-              </p>
+          <section className="flex flex-col gap-4">
+            <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
+              <h2 className={sectionTitleCls}>Kredit & Plafon</h2>
+              <p className={sectionSubCls}>Batas nilai kredit, batas jumlah nota, dan termin pembayaran</p>
+            </header>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <label className="flex flex-col gap-1.5">
+                <span className={labelCls}>Plafon Nilai (Credit Limit)</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={formData.creditLimit}
+                  onChange={(e) => setFormData({ ...formData, creditLimit: parseFloat(e.target.value) || 0 })}
+                  className={`${inputCls} font-mono tabular-nums`}
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className={labelCls}>Plafon Jumlah Nota</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={formData.creditLimitNoteCount}
+                  onChange={(e) => setFormData({ ...formData, creditLimitNoteCount: parseInt(e.target.value) || 0 })}
+                  className={`${inputCls} font-mono tabular-nums`}
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className={labelCls}>Payment Term (Hari)</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={formData.paymentTermDays}
+                  onChange={(e) => setFormData({ ...formData, paymentTermDays: parseInt(e.target.value) || 0 })}
+                  className={`${inputCls} font-mono tabular-nums`}
+                />
+              </label>
             </div>
+          </section>
 
-            {/* Total Transaksi */}
-            <div className="bg-gradient-to-br from-orange-500 to-orange-600 rounded-xl shadow-lg p-5 text-white">
-              <div className="flex items-center justify-between mb-3">
-                <div className="p-2 bg-white/20 rounded-lg">
-                  <TrendingUp className="w-5 h-5" />
-                </div>
-              </div>
-              <p className="text-xs text-orange-100 mb-1">Total Transaksi</p>
-              <p className="text-2xl font-bold">
-                {transactions?.meta?.total || customerData.statistics?.totalOrders || 0}
-              </p>
-              <p className="text-xs text-orange-100 mt-1">
-                {(() => {
-                  const totalAmount = transactions?.data?.reduce((sum: number, t: any) => sum + (t.totalAmount || 0), 0) || 0;
-                  return `Rp ${totalAmount.toLocaleString('id-ID')}`;
-                })()}
-              </p>
-            </div>
-          </div>
-
-          {/* Deposit — Saldo & Riwayat */}
-          <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100 mb-4 flex items-center gap-2">
-              <Wallet className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-              Saldo Deposit
-              <span className="ml-auto text-xs font-medium text-gray-400 dark:text-gray-500">Pencatatan kredit customer — bukan wallet</span>
-            </h2>
-
-            <div className="border border-red-100 bg-gradient-to-br from-white dark:from-gray-900 to-red-50 dark:to-red-950 rounded-xl p-4 flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold text-red-700 dark:text-red-300">Saldo tersedia</p>
-                <p className="text-3xl font-extrabold text-red-800 dark:text-red-200 tracking-tight mt-1">
-                  {depositBalance.toLocaleString('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 })}
-                </p>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Terakhir diperbarui: {depositEntries.length > 0 ? new Date(depositEntries[0].createdAt).toLocaleString('id-ID') : '-'}</p>
-              </div>
-              <div className="text-right">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-green-800 dark:text-green-200 bg-green-50 dark:bg-green-950 border border-green-200 dark:border-green-800 rounded-full px-3 py-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-green-500" /> Tersedia untuk POS
-                </span>
-                <p className="text-[11px] text-red-700 dark:text-red-300 mt-1.5">Dicatat di sistem · uang riil tidak ditampung</p>
-              </div>
-            </div>
-
-            {/* Deposit ledger */}
-            <div className="mt-5">
-              <div className="flex items-center justify-between mb-3">
-                <p className="text-sm font-bold text-gray-900 dark:text-gray-100">Riwayat Deposit</p>
-                <div className="flex items-center gap-1.5">
-                  {(['all', 'in', 'out'] as const).map((f) => (
-                    <button
-                      key={f}
-                      onClick={() => setDepositFilter(f)}
-                      className={`px-2.5 py-1 rounded-md text-xs font-semibold border transition-colors ${
-                        depositFilter === f
-                          ? 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-950 border-red-200 dark:border-red-800'
-                          : 'text-gray-500 dark:text-gray-400 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-800'
-                      }`}
-                    >
-                      {f === 'all' ? 'Semua' : f === 'in' ? 'Masuk' : 'Keluar'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {filteredDeposits.length === 0 ? (
-                <div className="text-center py-8 text-gray-400 dark:text-gray-500">
-                  <Wallet className="w-8 h-8 mx-auto mb-2 opacity-30" />
-                  <p className="text-sm font-medium">Belum ada riwayat deposit</p>
-                </div>
-              ) : (
-                <div className="overflow-x-auto -mx-5 px-5">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-gray-200 dark:border-gray-700 text-left text-[11px] uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                        <th className="py-2 pr-3 font-bold">Tanggal</th>
-                        <th className="py-2 pr-3 font-bold">Jenis</th>
-                        <th className="py-2 pr-3 font-bold">Referensi</th>
-                        <th className="py-2 pr-3 font-bold">Keterangan</th>
-                        <th className="py-2 pr-3 font-bold text-right">Jumlah</th>
-                        <th className="py-2 font-bold text-right">Saldo</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredDeposits.slice(0, 5).map((d: any) => (
-                        <tr key={d.id} className="border-b border-gray-100 dark:border-gray-800 last:border-0">
-                          <td className="py-2.5 pr-3 text-gray-500 dark:text-gray-400 whitespace-nowrap">
-                            <span className="inline-flex items-center gap-1.5">
-                              {d.amount > 0 ? (
-                                <ArrowDownLeft className="w-3.5 h-3.5 text-green-600 dark:text-green-400" />
-                              ) : (
-                                <ArrowUpRight className="w-3.5 h-3.5 text-orange-500 dark:text-orange-400" />
-                              )}
-                              {new Date(d.createdAt).toLocaleDateString('id-ID')}
-                            </span>
-                          </td>
-                          <td className="py-2.5 pr-3">
-                            <span className={`text-xs font-semibold ${d.amount > 0 ? 'text-green-700 dark:text-green-300' : 'text-orange-700 dark:text-orange-300'}`}>
-                              {d.type === 'return_credit' ? 'Kredit retur' : d.type === 'payment_used' ? 'Dipakai' : d.type === 'refund' ? 'Refund' : d.type}
-                            </span>
-                          </td>
-                          <td className="py-2.5 pr-3 text-blue-600 dark:text-blue-400 font-mono text-xs whitespace-nowrap">{d.referenceId ? d.referenceId.slice(0, 8) : '-'}</td>
-                          <td className="py-2.5 pr-3 text-gray-600 dark:text-gray-400">{d.notes || '-'}</td>
-                          <td className={`py-2.5 pr-3 text-right font-bold whitespace-nowrap ${d.amount > 0 ? 'text-green-700 dark:text-green-300' : 'text-orange-700 dark:text-orange-300'}`}>
-                            {d.amount > 0 ? '+' : '−'} {Math.abs(d.amount).toLocaleString('id-ID')}
-                          </td>
-                          <td className="py-2.5 text-right font-semibold whitespace-nowrap">
-                            {d.runningBalance?.toLocaleString('id-ID')}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <div className="flex items-center justify-between pt-3 text-xs text-gray-500 dark:text-gray-400">
-                    <span>Saldo dihitung dari seluruh ledger, bukan hanya baris yang ditampilkan.</span>
-                    {(depositHistory?.meta?.total ?? 0) > 5 && (
-                      <span className="font-semibold text-primary-600 dark:text-primary-400">{(depositHistory?.meta?.total ?? 0)} entri · riwayat lengkap menyusul</span>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Contact Info - Compact with Quick Actions */}
-          <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100 mb-4 flex items-center gap-2">
-              <Users className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-              Kontak
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-              <div className="flex items-start gap-3 p-3 bg-gray-50 dark:bg-gray-950 rounded-lg">
-                <Phone className="w-4 h-4 text-gray-500 dark:text-gray-400 mt-0.5 flex-shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Telepon</p>
-                  <div className="flex items-center gap-2">
-                    <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{customer.phone}</p>
-                    <button
-                      onClick={() => {
-                        const phoneNumber = customer.phone.replace(/[^0-9]/g, '');
-                        const message = encodeURIComponent(`Halo ${customer.name}, ada yang bisa kami bantu?`);
-                        window.open(`https://wa.me/${phoneNumber}?text=${message}`, '_blank');
-                      }}
-                      className="p-1.5 bg-green-500 text-white rounded-lg hover:bg-green-600 transition-colors"
-                      title="Kirim WhatsApp"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  {customerData.alternatePhone && (
-                    <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">Alt: {customerData.alternatePhone}</p>
-                  )}
-                </div>
-              </div>
-              {customer.email && (
-                <div className="flex items-start gap-3 p-3 bg-gray-50 dark:bg-gray-950 rounded-lg">
-                  <Mail className="w-4 h-4 text-gray-500 dark:text-gray-400 mt-0.5 flex-shrink-0" />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Email</p>
-                    <div className="flex items-center gap-2">
-                      <p className="text-sm font-semibold text-gray-900 dark:text-gray-100 break-all">{customer.email}</p>
-                      <a
-                        href={`mailto:${customer.email}?subject=Halo ${customer.name}`}
-                        className="p-1.5 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors"
-                        title="Kirim Email"
-                      >
-                        <Mail className="w-3.5 h-3.5" />
-                      </a>
-                    </div>
-                  </div>
-                </div>
-              )}
-              {customer.address && (
-                <div className="md:col-span-2 flex items-start gap-3 p-3 bg-gray-50 dark:bg-gray-950 rounded-lg">
-                  <MapPin className="w-4 h-4 text-gray-500 dark:text-gray-400 mt-0.5 flex-shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Alamat</p>
-                    <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{customer.address}</p>
-                    {(customerData.city || customerData.province) && (
-                      <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
-                        {[customerData.city, customerData.province, customerData.postalCode].filter(Boolean).join(', ')}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Quick Actions */}
-            <div className="border-t pt-4 mt-4">
-              <p className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-3 uppercase tracking-wide">Quick Actions</p>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => navigate(`/services/smart-repair?customerId=${id}`)}
-                  className="flex items-center gap-2 px-3 py-2 bg-green-50 dark:bg-green-950 text-green-700 dark:text-green-300 rounded-lg font-medium hover:bg-green-100 dark:hover:bg-green-950 transition-all border border-green-200 dark:border-green-800 text-sm"
-                  title="Buat Service Order dengan data customer ini"
-                >
-                  <Wrench className="w-4 h-4" />
-                  <span>Service Order</span>
-                </button>
-                <button
-                  onClick={() => navigate(`/pos?customerId=${id}`)}
-                  className="flex items-center gap-2 px-3 py-2 bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 rounded-lg font-medium hover:bg-blue-100 dark:hover:bg-blue-950 transition-all border border-blue-200 dark:border-blue-800 text-sm"
-                  title="Buat Penjualan dengan data customer ini"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Penjualan</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Personal & Identity - Compact */}
-          {(customerData.dateOfBirth || customerData.gender || customerData.religion || customerData.idType || customerData.idNumber) && (
-            <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-5">
-              <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100 mb-4 flex items-center gap-2">
-                <FileText className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-                Data Pribadi & Identitas
-              </h2>
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                {customerData.dateOfBirth && (
-                  <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg">
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Tanggal Lahir</p>
-                    <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                      {new Date(customerData.dateOfBirth).toLocaleDateString('id-ID', {
-                        year: 'numeric',
-                        month: 'short',
-                        day: 'numeric',
-                      })}
-                    </p>
-                  </div>
-                )}
-                {customerData.gender && (
-                  <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg">
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Jenis Kelamin</p>
-                    <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{customerData.gender === 'L' ? 'Laki-laki' : 'Perempuan'}</p>
-                  </div>
-                )}
-                {customerData.religion && (
-                  <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg">
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Agama</p>
-                    <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{customerData.religion}</p>
-                  </div>
-                )}
-                {customerData.idType && (
-                  <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg">
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Jenis Identitas</p>
-                    <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{customerData.idType}</p>
-                    {customerData.idNumber && (
-                      <p className="text-xs text-gray-600 dark:text-gray-400 mt-1 font-mono">{customerData.idNumber}</p>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Tax Info - Compact */}
-          {(customerData.taxId || customerData.taxName || customerData.taxIdType) && (
-            <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-5">
-              <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100 mb-4 flex items-center gap-2">
-                <Building2 className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-                Data Pajak
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {customerData.taxName && (
-                  <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg">
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Nama (Pajak)</p>
-                    <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{customerData.taxName}</p>
-                  </div>
-                )}
-                {customerData.taxIdType && (
-                  <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg">
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Jenis Identitas Pajak</p>
-                    <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{customerData.taxIdType}</p>
-                  </div>
-                )}
-                {customerData.taxId && (
-                  <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg">
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">No NPWP/KTP</p>
-                    <p className="text-sm font-semibold text-gray-900 dark:text-gray-100 font-mono">{customerData.taxId}</p>
-                  </div>
-                )}
-                {customerData.idTKU && (
-                  <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg">
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">IDTKU</p>
-                    <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{customerData.idTKU}</p>
-                  </div>
-                )}
-                {customerData.taxAddress && (
-                  <div className="md:col-span-2 p-3 bg-gray-50 dark:bg-gray-950 rounded-lg">
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Alamat (Pajak)</p>
-                    <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{customerData.taxAddress}</p>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Transaction History - Compact */}
-          <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100 mb-4 flex items-center gap-2">
-              <ShoppingCart className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-              Riwayat Transaksi
-            </h2>
-            {transactions?.data && transactions.data.length > 0 ? (
-              <div className="space-y-2">
-                {transactions.data.map((transaction: any) => (
-                  <div key={transaction.id} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2">
-                        {transaction.type === 'sales' ? (
-                          <Link
-                            to={`/sales/transactions/${transaction.id}`}
-                            className="text-sm font-semibold text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 hover:underline transition-colors"
-                            title="Lihat detail transaksi penjualan"
-                          >
-                            {transaction.referenceNumber || '-'}
-                          </Link>
-                        ) : (
-                          <Link
-                            to={`/service-orders/${transaction.id}`}
-                            className="text-sm font-semibold text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 hover:underline transition-colors"
-                            title="Lihat detail service order"
-                          >
-                            {transaction.referenceNumber || '-'}
-                          </Link>
-                        )}
-                        <span className={`px-2 py-0.5 text-xs rounded-full ${
-                          transaction.type === 'sales' 
-                            ? 'bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300' 
-                            : 'bg-green-100 dark:bg-green-950 text-green-700 dark:text-green-300'
-                        }`}>
-                          {transaction.type === 'sales' ? 'Penjualan' : 'Service'}
-                        </span>
-                        {(transaction.status === 'void' || transaction.status === 'cancelled') && (
-                          <span className="px-2 py-0.5 text-xs rounded-full bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-300">
-                            Retur
-                          </span>
-                        )}
-                        {transaction.branch && (
-                          <span className="text-xs text-gray-500 dark:text-gray-400">({transaction.branch.name})</span>
-                        )}
-                      </div>
-                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                        {transaction.createdAt ? new Date(transaction.createdAt).toLocaleDateString('id-ID', {
-                          year: 'numeric',
-                          month: 'short',
-                          day: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        }) : '-'}
-                      </p>
-                      <div className="flex items-center gap-2 mt-1">
-                        <span className={`text-xs px-2 py-0.5 rounded ${
-                          transaction.paymentStatus === 'paid' 
-                            ? 'bg-green-100 dark:bg-green-950 text-green-700 dark:text-green-300' 
-                            : transaction.paymentStatus === 'partial'
-                            ? 'bg-yellow-100 dark:bg-yellow-950 text-yellow-700 dark:text-yellow-300'
-                            : transaction.paymentStatus === 'refunded'
-                            ? 'bg-orange-100 dark:bg-orange-950 text-orange-700 dark:text-orange-300'
-                            : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300'
-                        }`}>
-                          {transaction.paymentStatus === 'paid' ? 'Lunas' : transaction.paymentStatus === 'partial' ? 'Cicilan' : transaction.paymentStatus === 'refunded' ? 'Refund' : 'Belum Bayar'}
-                        </span>
-                        <span className={`text-xs px-2 py-0.5 rounded ${
-                          transaction.status === 'void' || transaction.status === 'cancelled'
-                            ? 'bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-300'
-                            : transaction.status === 'completed'
-                            ? 'bg-green-100 dark:bg-green-950 text-green-700 dark:text-green-300'
-                            : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300'
-                        }`}>
-                          {transaction.status === 'void' ? 'Void' : transaction.status === 'cancelled' ? 'Dibatalkan' : transaction.status === 'completed' ? 'Selesai' : transaction.status}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="text-right ml-4">
-                      <p className="text-sm font-bold text-primary-600 dark:text-primary-400">
-                        Rp {transaction.totalAmount ? transaction.totalAmount.toLocaleString('id-ID') : '0'}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="text-center py-8 text-gray-400 dark:text-gray-500">
-                <ShoppingCart className="w-10 h-10 mx-auto mb-2 opacity-30" />
-                <p className="text-sm font-medium">Belum ada transaksi</p>
-              </div>
-            )}
-          </div>
+          <footer className="flex items-center justify-end gap-3 pt-4 border-t border-gray-200 dark:border-gray-700">
+            <button
+              type="button"
+              onClick={resetForm}
+              className="h-10 px-4 rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-800 text-sm font-medium transition-colors"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={() => saveMutation.mutate()}
+              disabled={saveMutation.isPending}
+              className="h-10 px-4 rounded-lg bg-primary text-white hover:bg-primary/90 text-sm font-medium inline-flex items-center gap-2 transition-colors disabled:opacity-50"
+            >
+              {saveMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              Simpan Perubahan
+            </button>
+          </footer>
         </div>
+      )}
 
-        {/* Sidebar - Compact */}
-        <div className="space-y-4">
-          {/* Customer Stats - More Interesting */}
-          <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100 mb-4 flex items-center gap-2">
-              <Users className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-              Informasi
-            </h2>
-            <div className="space-y-3">
-              <div className="p-3 bg-gradient-to-br from-primary-50 dark:from-primary-950 to-primary-100 dark:to-primary-950 rounded-lg border border-primary-200 dark:border-primary-800">
-                <p className="text-xs text-primary-600 dark:text-primary-400 mb-1">Kode Pelanggan</p>
-                <p className="text-base font-bold text-primary-900 dark:text-primary-100 font-mono">
-                  {customer.customerCode || '-'}
-                </p>
-              </div>
-              <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Jenis Pelanggan</p>
-                <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                  {customer.customerType === 'retail' ? 'Retail' : customer.customerType === 'wholesale' ? 'Wholesale' : 'Corporate'}
-                </p>
-              </div>
-              {customerData.preferredBranch && (
-                <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Cabang Preferensi</p>
-                  <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                    {customerData.preferredBranch.name || '-'}
-                  </p>
-                </div>
-              )}
-              {customerData.createdAt && (
-                <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Terdaftar Sejak</p>
-                  <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                    {new Date(customerData.createdAt).toLocaleDateString('id-ID', {
-                      year: 'numeric',
-                      month: 'long',
-                      day: 'numeric',
-                    })}
-                  </p>
-                </div>
-              )}
+      {/* Panel: Riwayat Transaksi */}
+      {tab === 'riwayat' && (
+        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
+          <div className="px-4 py-4 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className={sectionTitleCls}>Riwayat Transaksi</h2>
+              <p className={sectionSubCls}>Daftar nota penjualan POS dan order servis pelanggan</p>
+            </div>
+            <div className="inline-flex items-center gap-1" role="tablist" aria-label="Filter jenis transaksi">
+              {(
+                [
+                  { v: '', label: 'Semua' },
+                  { v: 'sales', label: 'Penjualan' },
+                  { v: 'service', label: 'Service' },
+                ] as const
+              ).map((o) => (
+                <button
+                  key={o.label}
+                  type="button"
+                  onClick={() => {
+                    setRwType(o.v);
+                    setRwPage(1);
+                  }}
+                  className={pillCls(rwType === o.v)}
+                >
+                  {o.label}
+                </button>
+              ))}
             </div>
           </div>
+          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+            <FilterToolbar
+              searchValue={rwSearch}
+              onSearchChange={setRwSearch}
+              searchPlaceholder="Cari no. transaksi..."
+              fields={[
+                {
+                  key: 'status',
+                  label: 'Status',
+                  type: 'select',
+                  options: [
+                    { value: 'lunas', label: 'Lunas' },
+                    { value: 'selesai', label: 'Selesai' },
+                    { value: 'proses', label: 'Proses' },
+                  ],
+                },
+                { key: 'date', label: 'Tanggal', type: 'date-range' },
+              ]}
+              values={{ status: rwStatus, dateFrom: rwDateFrom, dateTo: rwDateTo }}
+              onFieldChange={(key, v) => {
+                if (key === 'status') setRwStatus(v);
+                if (key === 'dateFrom') setRwDateFrom(v);
+                if (key === 'dateTo') setRwDateTo(v);
+                setRwPage(1);
+              }}
+              onReset={() => {
+                setRwStatus('');
+                setRwDateFrom('');
+                setRwDateTo('');
+                setRwPage(1);
+              }}
+            />
+          </div>
+          <DataTable
+            columns={txColumns}
+            data={txRows}
+            keyExtractor={(t: any) => `${t.type}-${t.id}`}
+            isLoading={txLoading}
+            emptyMessage="Belum ada transaksi"
+            emptyIcon={<ShoppingCart className="w-10 h-10 opacity-30" />}
+          />
+          {pager(txMeta.page, Math.max(1, txMeta.totalPages), txMeta.total, txRows.length, 'transaksi', setRwPage, rwLimit, setRwLimit)}
+        </div>
+      )}
 
-          {/* Notes - Compact */}
-          {customerData.notes && (
-            <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-5">
-              <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
-                <FileText className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-                Keterangan
-              </h2>
-              <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap bg-gray-50 dark:bg-gray-950 p-3 rounded-lg border border-gray-200 dark:border-gray-700">
-                {customerData.notes}
+      {/* Panel: Saldo Deposit */}
+      {tab === 'deposit' && (
+        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
+          <div className="px-4 py-4 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className={sectionTitleCls}>Saldo Deposit</h2>
+              <p className={sectionSubCls}>
+                Saldo tersedia: <span className="font-mono font-semibold text-gray-900 dark:text-gray-100 tabular-nums">{formatIDR(depositBalance)}</span>
               </p>
             </div>
-          )}
+            <div className="inline-flex items-center gap-1" role="tablist" aria-label="Filter riwayat deposit">
+              {(
+                [
+                  { v: '', label: 'Semua' },
+                  { v: 'in', label: 'Masuk' },
+                  { v: 'out', label: 'Keluar' },
+                ] as const
+              ).map((o) => (
+                <button
+                  key={o.label}
+                  type="button"
+                  onClick={() => {
+                    setDepDir(o.v);
+                    setDepPage(1);
+                  }}
+                  className={pillCls(depDir === o.v)}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+            <FilterToolbar
+              searchValue={depSearch}
+              onSearchChange={setDepSearch}
+              searchPlaceholder="Cari no. transaksi, keterangan..."
+              fields={[{ key: 'date', label: 'Tanggal', type: 'date-range' }]}
+              values={{ dateFrom: depDateFrom, dateTo: depDateTo }}
+              onFieldChange={(key, v) => {
+                if (key === 'dateFrom') setDepDateFrom(v);
+                if (key === 'dateTo') setDepDateTo(v);
+                setDepPage(1);
+              }}
+              onReset={() => {
+                setDepDateFrom('');
+                setDepDateTo('');
+                setDepPage(1);
+              }}
+            />
+          </div>
+          <DataTable
+            columns={depColumns}
+            data={depRows}
+            keyExtractor={(d: any) => d.id}
+            isLoading={depLoading}
+            emptyMessage="Belum ada riwayat deposit"
+            emptyIcon={<Wrench className="w-10 h-10 opacity-30" />}
+          />
+          {pager(depMeta.page, Math.max(1, depMeta.totalPages), depMeta.total, depRows.length, 'entri', setDepPage, depLimit, setDepLimit)}
         </div>
-      </div>
+      )}
     </div>
   );
 }

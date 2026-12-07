@@ -306,7 +306,10 @@ export const salesService = {
     return response.data.balance;
   },
 
-  async getDepositHistory(customerId: string, params?: { page?: number; limit?: number }): Promise<{ data: any[]; meta: any }> {
+  async getDepositHistory(
+    customerId: string,
+    params?: { page?: number; limit?: number; direction?: string; search?: string; dateFrom?: string; dateTo?: string },
+  ): Promise<{ data: any[]; meta: any }> {
     const response = await api.get(`/customer-deposits/history/${customerId}`, { params });
     return response.data;
   },
