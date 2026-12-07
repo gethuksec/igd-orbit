@@ -53,6 +53,9 @@ const EXPORT_COLUMNS: { key: string; label: string }[] = [
 // unverifiable — "static text". Values now visible per row, no hover needed).
 // IGDERP-195: prefer per-product master values (memberPricing[tierId]) over
 // the computed discount fallback, so the list matches /products master.
+// IGDERP-331: inventory shows 2 rows (reguler + silver); gold/platinum live
+// in a tooltip that opens DOWNWARD (top-full) so the first row is never
+// clipped by the sticky header.
 function TierPriceCell({
   regular,
   tiers,
@@ -74,34 +77,48 @@ function TierPriceCell({
       return memberPrice(regular, Number(stored.discount));
     return memberPrice(regular, Number(t.discountPercentage));
   };
+  const warrantyOf = (t: Tier) => {
+    const d = (warrantyByTier as any)?.[String(t.code || t.name || '').toLowerCase()];
+    return d != null && d !== '' ? d : 30;
+  };
+  const silver = tiers.find((t) => String(t.code).toUpperCase() === 'SILVER') ?? tiers[0];
+  const rest = tiers.filter((t) => t !== silver);
   return (
-    <div className="w-fit ml-auto text-right">
+    <div className="group/tip relative w-fit ml-auto text-right">
       <div className="text-sm font-semibold text-foreground">{formatCurrency(regular)}</div>
-      {tiers.map((t) => (
-        <div key={t.id} className="text-[11px] leading-5 text-muted-foreground flex items-center justify-end gap-1.5">
-          <span>{t.name}</span>
-          <span className="font-semibold text-red-600 dark:text-red-400 font-mono" data-testid={`tier-price-${t.id}`}>
-            {formatCurrency(tierValue(t))}
+      {silver && (
+        <div className="text-[11px] leading-5 text-muted-foreground flex items-center justify-end gap-1.5">
+          <span>{silver.name}</span>
+          <span className="font-semibold text-red-600 dark:text-red-400 font-mono" data-testid={`tier-price-${silver.id}`}>
+            {formatCurrency(tierValue(silver))}
           </span>
         </div>
-      ))}
+      )}
       {Number(masterMin) > 0 && (
         <div className="text-[11px] leading-5 text-muted-foreground flex items-center justify-end gap-1.5">
           <span>Minimum (master)</span>
           <span className="font-semibold text-foreground font-mono">{formatCurrency(Number(masterMin))}</span>
         </div>
       )}
-      {/* IGDERP-359: warranty per tier (blank = 30d fallback) */}
-      <div className="text-[11px] leading-5 text-muted-foreground flex items-center justify-end gap-1.5" data-testid="tier-warranty-line">
-        <span>Garansi</span>
-        <span className="font-semibold text-foreground font-mono">
-          {tiers.map((t) => {
-            const key = String((t as any).code || t.name || '').toLowerCase();
-            const d = (warrantyByTier as any)?.[key];
-            return `${t.name} ${d != null && d !== '' ? d : 30}h`;
-          }).join(' · ')}
-        </span>
-      </div>
+      {rest.length > 0 && (
+        <div className="absolute top-full right-0 mt-1 whitespace-nowrap rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg px-3 py-2 z-50 hidden group-hover/tip:block pointer-events-none">
+          {rest.map((t) => (
+            <div key={t.id} className="text-[11px] leading-5 text-muted-foreground flex items-center justify-end gap-1.5">
+              <span>{t.name}</span>
+              <span className="font-semibold text-red-600 dark:text-red-400 font-mono" data-testid={`tier-price-${t.id}`}>
+                {formatCurrency(tierValue(t))}
+              </span>
+            </div>
+          ))}
+          {/* IGDERP-359: warranty per tier (blank = 30d fallback) */}
+          <div className="text-[11px] leading-5 text-muted-foreground flex items-center justify-end gap-1.5 border-t border-gray-100 dark:border-gray-800 mt-1 pt-1" data-testid="tier-warranty-line">
+            <span>Garansi</span>
+            <span className="font-semibold text-foreground font-mono">
+              {[silver, ...rest].filter(Boolean).map((t) => `${t!.name} ${warrantyOf(t!)}h`).join(' · ')}
+            </span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -8,8 +8,8 @@ export default function PurchasingLanding() {
     {
       icon: Building2,
       title: 'Supplier',
-      description: 'Kelola supplier untuk purchasing',
-      path: '/purchasing/suppliers',
+      description: 'Kelola supplier (master Logistik)',
+      path: '/suppliers',
       color: 'from-primary-500 to-primary-600',
     },
     {

@@ -498,7 +498,7 @@ export default function PurchaseOrderForm() {
                   ))}
                 </select>
                 {!loadingSuppliers && suppliers.length === 0 && (
-                  <p className="text-sm text-muted-foreground mt-1">Tidak ada supplier. <Link to="/purchasing/suppliers/new" className="text-primary hover:underline">Buat supplier baru</Link></p>
+                  <p className="text-sm text-muted-foreground mt-1">Tidak ada supplier. <Link to="/suppliers/new" className="text-primary hover:underline">Buat supplier baru</Link></p>
                 )}
               </div>
 
