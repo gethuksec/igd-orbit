@@ -1,7 +1,12 @@
-# Backend Dockerfile for Development (with hot reload)
-FROM node:20-alpine
+# Backend Dockerfile for Development (hot reload) — Node 26 Alpine
+# Matches prod slim experiment (exp/be-slim-alpine): Node 26 + musl toolchain verified
+# (bcrypt 5 compiles, Prisma engines run).
+FROM node:26-alpine
 
 WORKDIR /app
+
+# bcrypt needs compiling on musl; Prisma needs openssl at generate AND runtime
+RUN apk add --no-cache python3 make g++ openssl libc6-compat
 
 # Install dependencies
 COPY package.json package-lock.json* ./
@@ -14,6 +19,5 @@ RUN npx prisma generate
 
 EXPOSE 3000
 
-# Use nodemon or nest start --watch for hot reload
+# Nest --watch for hot reload
 CMD ["npm", "run", "start:dev"]
-
