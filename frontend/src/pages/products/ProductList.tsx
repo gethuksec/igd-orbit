@@ -199,16 +199,7 @@ export default function ProductList() {
     queryFn: () => customerTiersService.getAll({ limit: 50 }),
     staleTime: 300000,
   });
-  const silverTier = (tiersData?.data || []).find((t: any) => t.code === 'SILVER');
-  const silverPriceOf = (product: any): number | null => {
-    const stored = silverTier ? product?.memberPricing?.[silverTier.id] : undefined;
-    if (typeof stored === 'number' && stored > 0) return stored;
-    if (stored && typeof stored.price === 'number' && stored.price > 0) return stored.price;
-    if (stored && typeof stored.discount === 'number') {
-      return Math.round((product?.sellingPrice || 0) * (1 - stored.discount / 100));
-    }
-    return product?.minSellingPrice ?? null;
-  };
+  // (tiersData powers the full inline tier list in the Harga column.)
   const relationName = (v: any): string => (typeof v === 'string' ? v : v?.name || '');
   const classStyle: Record<string, string> = {
     fast: 'text-green-600 dark:text-green-400',
@@ -290,18 +281,25 @@ export default function ProductList() {
       key: 'price',
       header: 'Harga',
       cell: (product) => {
-        const silver = silverPriceOf(product);
+        // IGDERP-331: master shows the FULL tier list inline, no tooltip
+        // (inverse of inventory — reguler + per-tier member overrides).
+        const tiers = (tiersData?.data || []).filter((t: any) => t.isActive !== false);
+        const tierValue = (t: any): number => {
+          const stored = product?.memberPricing?.[t.id];
+          if (typeof stored === 'number' && stored > 0) return stored;
+          if (stored && typeof stored.price === 'number' && stored.price > 0) return stored.price;
+          if (stored && typeof stored.discount === 'number')
+            return Math.round((product?.sellingPrice || 0) * (1 - stored.discount / 100));
+          return Math.round((product?.sellingPrice || 0) * (1 - Number(t.discountPercentage || 0) / 100));
+        };
         return (
-          <div
-            className="flex flex-col"
-            title={`User: ${formatCurrency(product.sellingPrice)}${silver ? ` • Silver: ${formatCurrency(silver)}` : ''}`}
-          >
+          <div className="flex flex-col">
             <span className="font-medium tabular-nums text-foreground">{formatCurrency(product.sellingPrice)}</span>
-            {silver ? (
-              <span className="text-xs text-red-600 dark:text-red-400 tabular-nums">{formatCurrency(silver)}</span>
-            ) : (
-              <span className="text-xs text-muted-foreground">-</span>
-            )}
+            {tiers.map((t: any) => (
+              <span key={t.id} className="text-xs text-red-600 dark:text-red-400 tabular-nums" data-testid={`tier-price-${t.id}`}>
+                {t.name}: {formatCurrency(tierValue(t))}
+              </span>
+            ))}
           </div>
         );
       },

@@ -14,9 +14,9 @@ import {
   Calendar,
 } from 'lucide-react';
 import { BreadcrumbHeader } from '@/components/shared';
+import KecamatanSearch from '@/components/KecamatanSearch';
 import { customersService } from '../../services/customers.service';
 import { toast } from 'sonner';
-import kecamatanJember from '@/data/kecamatan-jember.json';
 
 export default function CustomerForm() {
   const { id } = useParams();
@@ -27,6 +27,7 @@ export default function CustomerForm() {
 
   const [formData, setFormData] = useState({
     customerType: 'retail',
+    greeting: '',
     name: '',
     phone: '',
     alternatePhone: '',
@@ -67,6 +68,7 @@ export default function CustomerForm() {
     if (customer) {
       setFormData({
         customerType: customer.customerType || 'retail',
+        greeting: (customer as any).greeting || '',
         name: customer.name || '',
         phone: customer.phone || '',
         alternatePhone: (customer as any).alternatePhone || '',
@@ -106,6 +108,7 @@ export default function CustomerForm() {
     mutationFn: async (data: any) => {
       const submitData: any = {
         customerType: data.customerType,
+        greeting: data.greeting || undefined,
         name: data.name,
         phone: data.phone,
         email: data.email || undefined,
@@ -113,8 +116,8 @@ export default function CustomerForm() {
         gender: data.gender || undefined,
         address: data.address || undefined,
         subdistrict: data.subdistrict || undefined,
-        city: 'Jember',
-        province: 'Jawa Timur',
+        city: data.city || 'Jember',
+        province: data.province || 'Jawa Timur',
         postalCode: data.postalCode || undefined,
         country: data.country || undefined,
         religion: data.religion || undefined,
@@ -228,8 +231,25 @@ export default function CustomerForm() {
           {/* Tab: Basic Information */}
           {activeTab === 'basic' && (
             <div className="space-y-6">
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div>
+                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">
+                    Sapaan
+                  </label>
+                  <select
+                    value={(formData as any).greeting || ''}
+                    onChange={(e) => setFormData({ ...formData, greeting: e.target.value })}
+                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base appearance-none bg-white dark:bg-gray-900 transition-all"
+                  >
+                    <option value="">—</option>
+                    <option value="mas">mas</option>
+                    <option value="mbak">mbak</option>
+                    <option value="bapak">bapak</option>
+                    <option value="ibu">ibu</option>
+                    <option value="toko">toko</option>
+                  </select>
+                </div>
+                <div className="lg:col-span-2">
                   <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">
                     Nama <span className="text-red-500 dark:text-red-400">*</span>
                   </label>
@@ -282,24 +302,13 @@ export default function CustomerForm() {
                   <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">
                     Kecamatan <span className="text-red-500 dark:text-red-400">*</span>
                   </label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                      <MapPin className="h-5 w-5 text-gray-400 dark:text-gray-500" />
-                    </div>
-                    <select
-                      value={formData.subdistrict}
-                      onChange={(e) => setFormData({ ...formData, subdistrict: e.target.value })}
-                      className="block w-full pl-12 pr-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base appearance-none bg-white dark:bg-gray-900 transition-all"
-                      required
-                    >
-                      <option value="">Pilih Kecamatan</option>
-                      {kecamatanJember.map((kec: string) => (
-                        <option key={kec} value={kec}>
-                          {kec}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <KecamatanSearch
+                    value={formData.subdistrict}
+                    onChange={(v) => setFormData({ ...formData, subdistrict: v })}
+                    scope="jatim"
+                    placeholder="Ketik kecamatan…"
+                    required
+                  />
                 </div>
 
                 <div>
@@ -362,27 +371,22 @@ export default function CustomerForm() {
 
                 <div>
                   <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kecamatan</label>
-                  <select
+                  <KecamatanSearch
                     value={formData.subdistrict}
-                    onChange={(e) => setFormData({ ...formData, subdistrict: e.target.value })}
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base appearance-none bg-white dark:bg-gray-900 transition-all"
-                  >
-                    <option value="">Pilih Kecamatan</option>
-                    {kecamatanJember.map((kec) => (
-                      <option key={kec} value={kec}>
-                        {kec}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(v) => setFormData({ ...formData, subdistrict: v })}
+                    scope="jatim"
+                    placeholder="Ketik kecamatan…"
+                  />
                 </div>
 
                 <div>
                   <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kota</label>
                   <input
                     type="text"
-                    value="Jember"
-                    readOnly
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-950 text-gray-500 dark:text-gray-400 text-base cursor-not-allowed"
+                    value={formData.city}
+                    onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
+                    placeholder="Kota / Kabupaten"
                   />
                 </div>
 
@@ -390,9 +394,10 @@ export default function CustomerForm() {
                   <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Provinsi</label>
                   <input
                     type="text"
-                    value="Jawa Timur"
-                    readOnly
-                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-950 text-gray-500 dark:text-gray-400 text-base cursor-not-allowed"
+                    value={formData.province}
+                    onChange={(e) => setFormData({ ...formData, province: e.target.value })}
+                    className="block w-full px-4 py-3.5 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
+                    placeholder="Provinsi"
                   />
                 </div>
 

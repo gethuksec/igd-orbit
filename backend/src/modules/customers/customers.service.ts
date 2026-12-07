@@ -20,6 +20,7 @@ import { randomBytes } from 'crypto';
 import {
   buildCustomerImportTemplate as buildCustomerImportTemplateWorkbook,
   parseCustomerImportBuffer,
+  normalizeGreeting,
   KECAMATAN_JEMBER,
   MASTER_LEVELS,
   RawCustomerImportRow,
@@ -34,11 +35,10 @@ const CUSTOMER_TYPES = ['retail', 'wholesale', 'corporate'] as const;
 const IMPORT_DEFAULT_CITY = 'Jember';
 const IMPORT_DEFAULT_PROVINCE = 'Jawa Timur';
 
-/** Canonical kecamatan lookup (case-insensitive). Returns canonical spelling or null. */
+/** Canonical kecamatan lookup (IGDERP-361): Jember + Jatim nasional + Lain-lain. */
 function canonicalKecamatan(raw: string): string | null {
-  const t = raw.trim().toLowerCase();
-  if (!t) return null;
-  return KECAMATAN_JEMBER.find((k) => k.toLowerCase() === t) ?? null;
+  const { canonicalKecamatanWilayah } = require('../../shared/utils/wilayah');
+  return canonicalKecamatanWilayah(raw);
 }
 
 /**
@@ -92,6 +92,7 @@ export interface CustomerImportPreviewRow {
   rowNumber: number;
   rowNumbers: number[];
   customerCode?: string;
+  greeting?: string;
   name?: string;
   phone?: string;
   address?: string;
@@ -666,6 +667,18 @@ export class CustomersService {
       }
     }
 
+    // Validate greeting (sapaan IGDERP-360): normalize variants, reject unknown.
+    let greeting: string | undefined;
+    if (createCustomerDto.greeting !== undefined && createCustomerDto.greeting !== '') {
+      const normed = normalizeGreeting(createCustomerDto.greeting);
+      if (normed === null) {
+        throw new BadRequestException(
+          'Sapaan harus salah satu: mas, mbak, bapak, ibu, toko',
+        );
+      }
+      greeting = normed || undefined;
+    }
+
     // Prepare customer data
     const customerData: any = {
       customerCode,
@@ -676,6 +689,10 @@ export class CustomersService {
       creditUsed: 0,
       isActive: true,
     };
+
+    if (greeting) {
+      customerData.greeting = greeting;
+    }
 
     if (tierId) {
       customerData.tierId = tierId;
@@ -888,6 +905,20 @@ export class CustomersService {
     if (updateCustomerDto.name !== undefined) {
       updateData.name = updateCustomerDto.name;
     }
+    if (updateCustomerDto.greeting !== undefined) {
+      const rawG = (updateCustomerDto.greeting ?? '').trim();
+      if (!rawG) {
+        updateData.greeting = null;
+      } else {
+        const normed = normalizeGreeting(rawG);
+        if (normed === null) {
+          throw new BadRequestException(
+            'Sapaan harus salah satu: mas, mbak, bapak, ibu, toko',
+          );
+        }
+        updateData.greeting = normed || null;
+      }
+    }
     if (updateCustomerDto.email !== undefined) {
       updateData.email = updateCustomerDto.email || null;
     }
@@ -1034,8 +1065,33 @@ export class CustomersService {
       );
     }
 
-    // TODO: Check transaction history
-    // For now, we'll just check credit used
+    // IGDERP-72: master delete guards — supplier with assigned stock or
+    // purchase history must not be deleted (soft-delete blocked, not silent).
+    if (customer.customerType === 'wholesale') {
+      const [productCount, poCount] = await Promise.all([
+        this.prisma.product.count({ where: { supplierId: id, deletedAt: null } }),
+        this.prisma.purchaseOrder.count({ where: { supplierId: id } }).catch(() => 0),
+      ]);
+      const blocking: string[] = [];
+      if (productCount > 0) blocking.push(`${productCount} produk masih menunjuk supplier ini`);
+      if (poCount > 0) blocking.push(`${poCount} purchase order terkait`);
+      if (blocking.length > 0) {
+        throw new BadRequestException(
+          `Supplier tidak bisa dihapus: ${blocking.join('; ')}. Pindahkan relasi dulu.`,
+        );
+      }
+    }
+
+    // Any customer with sales/service history keeps history safe: block.
+    const [txCount, soCount] = await Promise.all([
+      this.prisma.salesTransaction.count({ where: { customerId: id } }).catch(() => 0),
+      this.prisma.serviceOrder.count({ where: { customerId: id } }).catch(() => 0),
+    ]);
+    if (txCount + soCount > 0) {
+      throw new BadRequestException(
+        `Pelanggan tidak bisa dihapus: memiliki ${txCount} transaksi penjualan dan ${soCount} service order. Nonaktifkan saja bila perlu.`,
+      );
+    }
 
     // Soft delete
     await this.prisma.customer.update({
@@ -1694,7 +1750,7 @@ export class CustomersService {
 
   /**
    * Export all active non-deleted customers to XLSX with headers byte-identical
-   * to the import template (21 cols, exact order). dateOfBirth renders as
+   * to the import template (22 cols, exact order). dateOfBirth renders as
    * dd/mm/yyyy ('' when absent); gender as L/P. Re-uploading the exported
    * file parses cleanly against the same validation.
    */
@@ -1715,6 +1771,7 @@ export class CustomersService {
       }
       return [
         c.customerCode || '',
+        c.greeting || '',
         c.name || '',
         c.phone || '',
         c.address || '',
@@ -1783,6 +1840,18 @@ export class CustomersService {
       const name = r.name?.trim() || undefined;
       const phone = r.phone?.trim() || undefined;
       if (!name) errors.push(`Baris ${r.rowNumber}: Nama wajib diisi`);
+      // Sapaan (IGDERP-360): optional, normalize variants, reject unknown.
+      let greeting: string | undefined;
+      if (r.greetingRaw?.trim()) {
+        const normed = normalizeGreeting(r.greetingRaw);
+        if (normed === null) {
+          errors.push(
+            `Baris ${r.rowNumber}: Sapaan harus salah satu: mas, mbak, bapak, ibu, toko`,
+          );
+        } else if (normed) {
+          greeting = normed;
+        }
+      }
       if (!phone) {
         errors.push(`Baris ${r.rowNumber}: Kontak wajib diisi`);
       } else if (!CUSTOMER_PHONE_REGEX.test(phone)) {
@@ -1831,7 +1900,7 @@ export class CustomersService {
         const canon = canonicalKecamatan(r.subdistrictRaw);
         if (!canon) {
           errors.push(
-            `Baris ${r.rowNumber}: Kecamatan "${r.subdistrictRaw.trim()}" tidak dikenal (di luar Jember)`,
+            `Baris ${r.rowNumber}: Kecamatan "${r.subdistrictRaw.trim()}" tidak dikenal (gunakan Lain-lain untuk luar Jember)`,
           );
         } else {
           subdistrict = canon;
@@ -1886,6 +1955,7 @@ export class CustomersService {
         rowNumber: r.rowNumber,
         rowNumbers: [r.rowNumber],
         customerCode: r.customerCode,
+        greeting,
         name,
         phone,
         address: r.address,
@@ -1998,12 +2068,23 @@ export class CustomersService {
             'Jenis Pelanggan harus salah satu: retail, wholesale, corporate',
           );
         }
+        // Sapaan (IGDERP-360): normalize variants, reject unknown.
+        let greeting: string | undefined;
+        if (row.greeting !== undefined && row.greeting !== '') {
+          const normed = normalizeGreeting(row.greeting);
+          if (normed === null) {
+            throw new BadRequestException(
+              'Sapaan harus salah satu: mas, mbak, bapak, ibu, toko',
+            );
+          }
+          greeting = normed || undefined;
+        }
         let subdistrict: string | undefined;
         if (row.subdistrict) {
           const canon = canonicalKecamatan(row.subdistrict);
           if (!canon) {
             throw new BadRequestException(
-              `Kecamatan "${row.subdistrict.trim()}" tidak dikenal (di luar Jember)`,
+              `Kecamatan "${row.subdistrict.trim()}" tidak dikenal (gunakan Lain-lain untuk luar Jember)`,
             );
           }
           subdistrict = canon;
@@ -2056,6 +2137,7 @@ export class CustomersService {
         const data: any = { customerType, name, phone };
         const customerCode = row.customerCode?.trim();
         if (customerCode) data.customerCode = customerCode;
+        if (greeting) data.greeting = greeting;
         if (row.address !== undefined && row.address !== '') data.address = row.address;
         if (row.kelurahan !== undefined && row.kelurahan !== '') data.kelurahan = row.kelurahan;
         if (subdistrict) data.subdistrict = subdistrict;

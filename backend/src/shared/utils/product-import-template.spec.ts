@@ -59,7 +59,7 @@ describe('fixated template contract', () => {
     }
     expect(dupes).toEqual([]);
   });
-  it('builds dynamic headers: base 14 + tiers + branches + warehouses', () => {
+  it('builds dynamic headers: base 14 + tiers + branches + warranty v3 + warehouses', () => {
     const headers = buildProductImportHeaders(MASTERS);
     expect(headers.slice(0, 14)).toEqual([
       'Barcode',
@@ -80,6 +80,8 @@ describe('fixated template contract', () => {
     expect(headers).toContain('Harga REGULAR');
     expect(headers).toContain('Harga PLATINUM');
     expect(headers).toContain('Harga IGD Jember Pusat');
+    expect(headers).toContain('Masa Garansi REGULAR'); // IGDERP-359 v3
+    expect(headers).toContain('Masa Garansi SILVER');
     expect(headers).toContain('Stok Gudang Pusat');
     expect(headers).not.toContain('Harga Member T1');
   });
@@ -109,7 +111,7 @@ describe('fixated template contract', () => {
     const buf = await buildProductImportTemplate(MASTERS);
     const info = await readProductImportHeaderInfo(buf);
     expect(info.headers).toEqual(buildProductImportHeaders(MASTERS));
-    expect(info.meta.version).toBe('2');
+    expect(info.meta.version).toBe('3'); // IGDERP-359 v3
     expect(JSON.parse(info.meta.tiers)).toEqual(MASTERS.tiers);
     expect(JSON.parse(info.meta.warehouses)).toEqual(MASTERS.warehouses);
   });
@@ -161,6 +163,31 @@ describe('fixated template contract', () => {
     expect(rows[0]).toMatchObject({ barcode: 'B-001', name: 'Produk A' });
     expect(rows[0].regularRaw).toBe('5');
     expect(rows[0].stocksRaw['Stok Gudang Pusat']).toBe(10);
+  });
+
+  it('parses v3 Masa Garansi {TIER} columns (IGDERP-359)', async () => {
+    const headers = buildProductImportHeaders(MASTERS);
+    const row = Array(headers.length).fill('');
+    row[0] = 'B-001';
+    row[1] = 'Produk A';
+    row[9] = 150000;
+    row[13] = 100000;
+    row[headers.indexOf('Masa Garansi REGULAR')] = 30;
+    row[headers.indexOf('Masa Garansi SILVER')] = '60';
+    const buf = await toBuffer(headers, [row]);
+    const rows = await parseProductImportBuffer(buf);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].warrantyDaysRaw).toMatchObject({ regular: 30, silver: '60' });
+  });
+
+  it('rejects unknown Masa Garansi tier suffix', async () => {
+    const headers = [...buildProductImportHeaders(MASTERS), 'Masa Garansi VIP'];
+    const row = Array(headers.length).fill('');
+    row[0] = 'B-001';
+    row[1] = 'Produk A';
+    await expect(toBuffer(headers, [row]).then((b) => parseProductImportBuffer(b))).rejects.toThrow(
+      /Masa Garansi VIP/,
+    );
   });
 
   it('still parses the legacy 29-col layout via aliases + static stock labels', async () => {

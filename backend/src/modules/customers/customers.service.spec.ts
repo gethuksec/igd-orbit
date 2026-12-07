@@ -269,4 +269,51 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
       expect((out as any).isActive).toBe(false);
     });
   });
+
+  describe('softDelete guards (IGDERP-72)', () => {
+    const setup = async (customer: any, counts: any = {}) => {
+      const mockPrisma: any = {
+        customer: {
+          findUnique: jest.fn().mockResolvedValue(customer),
+          update: jest.fn().mockResolvedValue({}),
+        },
+        product: { count: jest.fn().mockResolvedValue(counts.products ?? 0) },
+        purchaseOrder: { count: jest.fn().mockResolvedValue(counts.pos ?? 0) },
+        salesTransaction: { count: jest.fn().mockResolvedValue(counts.txs ?? 0) },
+        serviceOrder: { count: jest.fn().mockResolvedValue(counts.sos ?? 0) },
+      };
+      const module: TestingModule = await Test.createTestingModule({
+        providers: [CustomersService, { provide: PrismaService, useValue: mockPrisma }],
+      }).compile();
+      return { service: module.get<CustomersService>(CustomersService), mockPrisma };
+    };
+
+    it('blocks supplier delete when products still reference it', async () => {
+      const { service } = await setup(
+        { id: 'sup-1', customerType: 'wholesale', creditUsed: { toNumber: () => 0 } },
+        { products: 3 },
+      );
+      await expect(service.softDelete('sup-1', 'u-1')).rejects.toThrow(/tidak bisa dihapus/);
+    });
+
+    it('blocks customer delete with sales history', async () => {
+      const { service } = await setup(
+        { id: 'c-1', customerType: 'retail', creditUsed: { toNumber: () => 0 } },
+        { txs: 2 },
+      );
+      await expect(service.softDelete('c-1', 'u-1')).rejects.toThrow(/tidak bisa dihapus/);
+    });
+
+    it('soft-deletes a clean supplier', async () => {
+      const { service, mockPrisma } = await setup(
+        { id: 'sup-1', customerType: 'wholesale', creditUsed: { toNumber: () => 0 } },
+        {},
+      );
+      await service.softDelete('sup-1', 'u-1');
+      expect(mockPrisma.customer.update).toHaveBeenCalledWith({
+        where: { id: 'sup-1' },
+        data: { deletedAt: expect.any(Date), isActive: false },
+      });
+    });
+  });
 });

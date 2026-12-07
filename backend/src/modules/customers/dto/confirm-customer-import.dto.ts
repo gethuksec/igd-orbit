@@ -41,6 +41,10 @@ export class ConfirmCustomerImportRowDto {
   @IsNotEmpty({ message: 'Customer name is required' })
   name!: string;
 
+  @IsString({ message: 'Greeting must be a string' })
+  @IsOptional()
+  greeting?: string; // Sapaan IGDERP-360
+
   @IsString({ message: 'Phone must be a string' })
   @IsNotEmpty({ message: 'Phone is required' })
   @Matches(/^(\+62|0)[0-9]{9,12}$/, {

@@ -53,6 +53,7 @@ export default function ProductForm() {
     trackExpiry: false,
     expiryReturnLimitDays: 0,
     memberPricing: {} as Record<string, number>,
+    warrantyByTier: {} as Record<string, number>, // IGDERP-359: garansi hari per tier code (lowercase)
   });
   const [printedNameEdited, setPrintedNameEdited] = useState(false);
   const [userTypedName, setUserTypedName] = useState('');
@@ -212,6 +213,7 @@ export default function ProductForm() {
         trackExpiry: (product as any).trackExpiry || false,
         expiryReturnLimitDays: (product as any).expiryReturnLimitDays || 0,
         memberPricing: (product as any).memberPricing || {},
+        warrantyByTier: (product as any).warrantyByTier || {}, // IGDERP-359
       });
       // IGDERP-311: stored tier prices count as manual overrides — the
       // auto-cascade below only fills tiers without a stored value.
@@ -312,10 +314,17 @@ export default function ProductForm() {
     for (const [k, v] of Object.entries(memberPricing)) {
       if (typeof v === 'number' ? v > 0 : v != null) cleanedPricing[k] = v;
     }
+    // IGDERP-359: warranty days per tier code (lowercase); empty = fallback 30d at transaction.
+    const cleanedWarranty: Record<string, number> = {};
+    for (const [k, v] of Object.entries((formData as any).warrantyByTier || {})) {
+      const n = typeof v === 'number' ? v : parseInt(String(v ?? ''), 10);
+      if (Number.isInteger(n) && (n as number) >= 0 && (n as number) > 0) cleanedWarranty[String(k).toLowerCase()] = n as number;
+    }
     const submitData = {
       ...formData,
       barcode,
       memberPricing: Object.keys(cleanedPricing).length > 0 ? cleanedPricing : null,
+      warrantyByTier: Object.keys(cleanedWarranty).length > 0 ? cleanedWarranty : null,
       subCategoryId: formData.subCategoryId || undefined,
       brandId: formData.brandId || undefined,
       supplierId: formData.supplierId || undefined,
@@ -736,6 +745,45 @@ export default function ProductForm() {
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* ---- Section 3b: Garansi per Tier (IGDERP-359) ---- */}
+            <div>
+              <div className="flex items-center gap-3 mb-6 pb-3 border-b border-gray-200 dark:border-gray-700">
+                <div>
+                  <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100">Garansi per Tier</h2>
+                  <p className="text-sm text-gray-500 dark:text-gray-400">Masa garansi (hari) per tier — transaksi auto-detect dari tier pelanggan, kosong = 30 hari</p>
+                </div>
+              </div>
+              {Array.isArray(sortedTiers) && sortedTiers.length > 0 && (
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
+                  {sortedTiers.map((tier: any) => {
+                    const key = String(tier.code || tier.name || '').toLowerCase();
+                    return (
+                      <div key={tier.id || key}>
+                        <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">
+                          {tier.name || tier.code}
+                        </Label>
+                        <Input
+                          type="number"
+                          value={(formData as any).warrantyByTier?.[key] ?? ''}
+                          onChange={(e) => {
+                            const v = parseInt(e.target.value, 10);
+                            setFormData((prev: any) => ({
+                              ...prev,
+                              warrantyByTier: { ...(prev.warrantyByTier || {}), [key]: Number.isNaN(v) ? '' : v },
+                            }));
+                          }}
+                          min="0"
+                          step="1"
+                          placeholder="30"
+                        />
+                        <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">hari</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* ---- Section 4: Deskripsi & Status ---- */}

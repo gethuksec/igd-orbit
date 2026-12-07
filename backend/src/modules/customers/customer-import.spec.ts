@@ -3,13 +3,14 @@ import { PrismaService } from '../../shared/services/prisma.service';
 import { CustomersService } from './customers.service';
 
 /**
- * Customer XLSX import specs (mocked Prisma), 21-col template:
+ * Customer XLSX import specs (mocked Prisma), 22-col template (IGDERP-360 sapaan):
  * preview is read-only, confirm routes through create()/update().
  */
 const ExcelJS = require('exceljs');
 
 const HEADERS = [
   'KODE',
+  'SAPAAN',
   'NAMA',
   'KONTAK (WHATSAPP)',
   'ALAMAT',
@@ -34,14 +35,14 @@ const HEADERS = [
 
 // Column indexes for readable row building.
 const C = {
-  code: 0, name: 1, phone: 2, address: 3, kelurahan: 4, kecamatan: 5,
-  city: 6, province: 7, occupation: 8, religion: 9, level: 10, type: 11,
-  idType: 12, idNumber: 13, idName: 14, taxId: 15, taxName: 16,
-  dob: 17, gender: 18, plafon: 19, notes: 20,
+  code: 0, greeting: 1, name: 2, phone: 3, address: 4, kelurahan: 5, kecamatan: 6,
+  city: 7, province: 8, occupation: 9, religion: 10, level: 11, type: 12,
+  idType: 13, idNumber: 14, idName: 15, taxId: 16, taxName: 17,
+  dob: 18, gender: 19, plafon: 20, notes: 21,
 } as const;
 
 function R(o: Partial<Record<keyof typeof C, string>>): string[] {
-  const a = new Array(21).fill('');
+  const a = new Array(22).fill('');
   for (const [k, v] of Object.entries(o)) a[(C as any)[k]] = v;
   return a;
 }
@@ -123,7 +124,7 @@ describe('CustomersService customer XLSX import', () => {
   }
 
   describe('previewCustomerImport (read-only)', () => {
-    it('flags valid 21-col rows and performs no writes', async () => {
+    it('flags valid 22-col rows and performs no writes', async () => {
       prisma.customer.findMany.mockResolvedValue([]);
       const buf = await toBuffer([
         R({ code: 'C-1', name: 'Budi', phone: '081234567890', address: 'Jl. A', kelurahan: 'Kepatihan', kecamatan: 'Kaliwates', occupation: 'Wiraswasta', religion: 'Islam', level: 'SILVER', type: 'retail', idType: 'KTP', idNumber: '3509010101900001', idName: 'BUDI SANTOSO', dob: '15/01/1990', gender: 'L', plafon: '1500000', notes: 'x' }),
@@ -205,19 +206,42 @@ describe('CustomersService customer XLSX import', () => {
       expect(res.errorCount).toBe(0);
     });
 
-    it('validates kecamatan strictly (case-insensitive, blank allowed)', async () => {
+    it('validates kecamatan: Jember canonical, Jatim nasional accepted, unknown rejected (IGDERP-361)', async () => {
       prisma.customer.findMany.mockResolvedValue([]);
       const buf = await toBuffer([
         R({ name: 'Ok', phone: '081234567890', kecamatan: 'sumbersari' }),
-        R({ name: 'Bad', phone: '081234567891', kecamatan: 'TAPEN' }),
-        R({ name: 'Blank', phone: '081234567892' }),
+        R({ name: 'Nasional', phone: '081234567891', kecamatan: 'TAPEN' }),
+        R({ name: 'Luar', phone: '081234567892', kecamatan: 'Lain-lain' }),
+        R({ name: 'Bad', phone: '081234567893', kecamatan: 'Antah Berantah' }),
+        R({ name: 'Blank', phone: '081234567894' }),
       ]);
       const res = await service.previewCustomerImport(buf);
       expect(res.rows[0].subdistrict).toBe('Sumbersari'); // canonical spelling
       expect(res.rows[0].errors).toEqual([]);
-      expect(res.rows[1].errors.join(' ')).toMatch(/Kecamatan/);
-      expect(res.rows[2].subdistrict).toBeUndefined();
+      expect(res.rows[1].subdistrict).toBe('Tapen'); // Jatim nasional accepted
+      expect(res.rows[1].errors).toEqual([]);
+      expect(res.rows[2].subdistrict).toBe('Lain-lain'); // sentinel
       expect(res.rows[2].errors).toEqual([]);
+      expect(res.rows[3].errors.join(' ')).toMatch(/Kecamatan/);
+      expect(res.rows[4].subdistrict).toBeUndefined();
+      expect(res.rows[4].errors).toEqual([]);
+    });
+
+    it('normalizes sapaan variants, rejects unknown (IGDERP-360)', async () => {
+      prisma.customer.findMany.mockResolvedValue([]);
+      const buf = await toBuffer([
+        R({ name: 'A', phone: '081234567890', greeting: 'MBK' }),
+        R({ name: 'B', phone: '081234567891', greeting: 'toko' }),
+        R({ name: 'C', phone: '081234567892', greeting: 'kak' }),
+        R({ name: 'D', phone: '081234567893' }),
+      ]);
+      const res = await service.previewCustomerImport(buf);
+      expect(res.rows[0].greeting).toBe('mbak');
+      expect(res.rows[0].errors).toEqual([]);
+      expect(res.rows[1].greeting).toBe('toko');
+      expect(res.rows[2].errors.join(' ')).toMatch(/Sapaan/);
+      expect(res.rows[3].greeting).toBeUndefined();
+      expect(res.rows[3].errors).toEqual([]);
     });
 
     it('maps USER level to REGULAR and rejects unknown levels', async () => {
@@ -297,7 +321,7 @@ describe('CustomersService customer XLSX import', () => {
   });
 
   describe('confirmCustomerImport', () => {
-    it('creates new customers via create() with 21-col fields and city defaults', async () => {
+    it('creates new customers via create() with 22-col fields and city defaults', async () => {
       mockCreateOk();
       const res = await service.confirmCustomerImport(
         {

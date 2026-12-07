@@ -13,6 +13,7 @@ const {
 
 const EXPECTED_HEADERS = [
   'KODE',
+  'SAPAAN',
   'NAMA',
   'KONTAK (WHATSAPP)',
   'ALAMAT',
@@ -44,8 +45,22 @@ async function toBuffer(headers: string[], rows: any[][]): Promise<Buffer> {
 }
 
 describe('customer IMPORT_COLUMNS', () => {
-  it('matches the 21-col template exactly (header order)', () => {
+  it('matches the 22-col template exactly (header order)', () => {
     expect(IMPORT_COLUMNS.map((c: any) => c.label)).toEqual(EXPECTED_HEADERS);
+  });
+
+  it('normalizes sapaan variants to the fixed 5 (IGDERP-360)', () => {
+    const { normalizeGreeting, formatCustomerDisplay } = require('./customer-import-template');
+    expect(normalizeGreeting('MBK')).toBe('mbak');
+    expect(normalizeGreeting('MBAG')).toBe('mbak');
+    expect(normalizeGreeting('MBAK')).toBe('mbak');
+    expect(normalizeGreeting('Pak')).toBe('bapak');
+    expect(normalizeGreeting('Bu')).toBe('ibu');
+    expect(normalizeGreeting('Toko')).toBe('toko');
+    expect(normalizeGreeting('kak')).toBeNull();
+    expect(normalizeGreeting('')).toBe('');
+    expect(formatCustomerDisplay('mbak', 'Rina')).toBe('mbak, Rina');
+    expect(formatCustomerDisplay('', 'Rina')).toBe('Rina');
   });
 });
 
@@ -73,7 +88,7 @@ describe('customer template round-trip', () => {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf as any);
     const kec = wb.getWorksheet('Master Kecamatan')!;
-    expect(kec.rowCount).toBe(KECAMATAN_JEMBER.length + 1);
+    expect(kec.rowCount).toBe(KECAMATAN_JEMBER.length + 2); // header + 31 Jember + Lain-lain (IGDERP-361)
     expect((kec.getRow(2).values as any[])[1]).toBe(KECAMATAN_JEMBER[0]);
     const level = wb.getWorksheet('Master Level')!;
     const levels = level.getColumn(1).values.slice(2);
@@ -85,7 +100,7 @@ describe('customer template round-trip', () => {
     // Contoh sheet is samples; main sheet is headers-only -> build a data copy
     const buf = await toBuffer(EXPECTED_HEADERS, [
       [
-        'C-1', 'Budi', '081234567890', 'Jl. A', 'Kepatihan', 'Kaliwates',
+        'C-1', 'mas', 'Budi', '081234567890', 'Jl. A', 'Kepatihan', 'Kaliwates',
         '', '', 'Wiraswasta', 'Islam', 'SILVER', 'retail',
         'KTP', '3509010101900001', 'BUDI SANTOSO', '', '', '15/01/1990', 'L', '1500000', 'ok',
       ],
@@ -95,6 +110,7 @@ describe('customer template round-trip', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       customerCode: 'C-1',
+      greetingRaw: 'mas',
       name: 'Budi',
       phone: '081234567890',
       kelurahan: 'Kepatihan',
@@ -152,7 +168,7 @@ describe('customer template round-trip', () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Import Pelanggan');
     ws.addRow(EXPECTED_HEADERS);
-    ws.addRow(['', 'Budi', '081234567890', '', '', '', '', '', '', '', '', 'retail', '', '', '', '', '', new Date(1990, 0, 15), 'L', '', '']);
+    ws.addRow(['', '', 'Budi', '081234567890', '', '', '', '', '', '', '', '', 'retail', '', '', '', '', '', new Date(1990, 0, 15), 'L', '', '']);
     const buf = (await wb.xlsx.writeBuffer()) as Buffer;
     const rows = await parseCustomerImportBuffer(buf);
     expect(rows[0].dateOfBirthRaw).toBe('15/01/1990');

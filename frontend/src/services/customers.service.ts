@@ -3,6 +3,7 @@ import { api, handleApiError } from './api';
 export interface Customer {
   id: string;
   customerCode: string;
+  greeting?: string | null; // Sapaan IGDERP-360: mas, mbak, bapak, ibu, toko
   name: string;
   phone: string;
   email?: string;
@@ -46,6 +47,7 @@ export interface CustomerImportPreviewRow {
   rowNumber: number;
   rowNumbers?: number[];
   customerCode?: string;
+  greeting?: string; // Sapaan IGDERP-360
   name?: string;
   phone?: string;
   address?: string;

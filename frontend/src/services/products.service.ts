@@ -48,6 +48,7 @@ export interface Product {
   expiryReturnLimitDays?: number;
   description?: string;
   memberPricing?: Record<string, any>;
+  warrantyByTier?: Record<string, number>; // IGDERP-359
   category?: { id: string; name: string; tierMargins?: Record<string, number> };
   subCategory?: { id: string; name: string };
   brand?: { id: string; name: string };

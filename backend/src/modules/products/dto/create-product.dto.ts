@@ -155,6 +155,10 @@ export class CreateProductDto {
   @IsOptional()
   memberPricing?: Record<string, any>; // JSON object
 
+  @IsObject({ message: 'Warranty by tier must be an object' })
+  @IsOptional()
+  warrantyByTier?: Record<string, number>; // IGDERP-359: garansi hari per tier {regular: 30}
+
   @IsArray({ message: 'Images must be an array' })
   @IsString({ each: true, message: 'Each image must be a string URL' })
   @IsOptional()

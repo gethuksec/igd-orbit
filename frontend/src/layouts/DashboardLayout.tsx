@@ -318,7 +318,6 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         { icon: Truck, label: 'Goods Receipt', path: '/purchasing/goods-receipt', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
         { icon: RotateCcw, label: 'Retur', path: '/purchasing/returns', permission: 'purchasing.return.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
         { icon: ShieldCheck, label: 'Approval', path: '/purchasing/approval', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
-        { icon: Building2, label: 'Supplier', path: '/purchasing/suppliers', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
       ],
     },
     {

@@ -4,13 +4,14 @@ import { CustomersService } from './customers.service';
 
 /**
  * Customer XLSX export specs (mocked Prisma):
- * header order byte-identical (21 cols), field mapping (incl. dd/mm/yyyy),
+ * header order byte-identical (22 cols, IGDERP-360 sapaan), field mapping (incl. dd/mm/yyyy),
  * and export → parse → preview round-trip with 0 errors.
  */
 const ExcelJS = require('exceljs');
 
 const HEADERS = [
   'KODE',
+  'SAPAAN',
   'NAMA',
   'KONTAK (WHATSAPP)',
   'ALAMAT',
@@ -49,6 +50,7 @@ describe('CustomersService customer XLSX export (round-trip)', () => {
   const customerRow = {
     id: 'cust-1',
     customerCode: 'CUST-001',
+    greeting: 'mas',
     name: 'Budi Santoso',
     phone: '081234567890',
     address: 'Jl. Merdeka No. 1',
@@ -107,6 +109,7 @@ describe('CustomersService customer XLSX export (round-trip)', () => {
     const values = (wb.getWorksheet('Import Pelanggan')!.getRow(2).values as any[]).slice(1);
     expect(values).toEqual([
       'CUST-001',
+      'mas',
       'Budi Santoso',
       '081234567890',
       'Jl. Merdeka No. 1',
@@ -136,7 +139,7 @@ describe('CustomersService customer XLSX export (round-trip)', () => {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf as any);
     const values = (wb.getWorksheet('Import Pelanggan')!.getRow(2).values as any[]).slice(1);
-    expect(values[17]).toBe('');
+    expect(values[18]).toBe('');
   });
 
   it('round-trips: export → parse → preview yields 0 errors', async () => {
@@ -146,6 +149,7 @@ describe('CustomersService customer XLSX export (round-trip)', () => {
     expect(out.errorCount).toBe(0);
     expect(out.validCount).toBe(1);
     expect(out.rows[0]).toMatchObject({
+      greeting: 'mas',
       name: 'Budi Santoso',
       phone: '081234567890',
       kelurahan: 'Kepatihan',

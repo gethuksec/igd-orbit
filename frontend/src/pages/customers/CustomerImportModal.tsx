@@ -84,6 +84,7 @@ export default function CustomerImportModal({
         .map((r) => ({
           rowNumbers: r.rowNumbers ?? [r.rowNumber],
           customerCode: r.customerCode || undefined,
+          greeting: (r as any).greeting || undefined, // Sapaan IGDERP-360
           name: r.name || '',
           phone: r.phone || '',
           address: r.address || undefined,
@@ -257,7 +258,7 @@ export default function CustomerImportModal({
                     <tr key={i} className="bg-red-50 dark:bg-red-950">
                       <td className="px-3 py-2 text-gray-500 dark:text-gray-400">{(r.rowNumbers ?? [r.rowNumber]).join(', ')}</td>
                       <td className="px-3 py-2">
-                        <span className="block text-gray-900 dark:text-gray-100">{r.name || '—'}</span>
+                        <span className="block text-gray-900 dark:text-gray-100">{(r as any).greeting ? `${(r as any).greeting}, ${r.name}` : (r.name || '—')}</span>
                         <span className="block font-mono text-xs text-gray-500 dark:text-gray-400">{r.phone || r.customerCode || ''}</span>
                       </td>
                       <td className="px-3 py-2">

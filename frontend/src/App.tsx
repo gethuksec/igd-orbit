@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useParams } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HelmetProvider } from 'react-helmet-async';
 import { Toaster } from 'sonner';
@@ -229,6 +229,12 @@ const queryClient = new QueryClient({
 // Opt-1 multi-host landing: subdomains boot into their module, landing hosts
 // keep the public LandingPage, dashboard hosts boot into /admin.
 // All routes stay reachable on every host — entry point differs, the app is the same.
+// IGDERP-332: purchasing supplier copy redirects to the single /suppliers master.
+function PurchasingSupplierRedirect({ suffix = '' }: { suffix?: string }) {
+  const { id } = useParams();
+  return <Navigate to={`/suppliers/${id}${suffix}`} replace />;
+}
+
 function HostLanding() {
   switch (getHostApp()) {
     case 'pos':
@@ -1578,45 +1584,13 @@ function App() {
               }
             />
             {/* Purchasing */}
-            <Route
-              path="/purchasing/suppliers"
-              element={
-                <ProtectedRoute>
-                  <DashboardLayout>
-                    <SupplierList />
-                  </DashboardLayout>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/purchasing/suppliers/new"
-              element={
-                <ProtectedRoute>
-                  <DashboardLayout>
-                    <SupplierForm />
-                  </DashboardLayout>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/purchasing/suppliers/:id"
-              element={
-                <ProtectedRoute>
-                  <DashboardLayout>
-                    <SupplierDetail />
-                  </DashboardLayout>
-                </ProtectedRoute>
-              }
-            />
+            {/* IGDERP-332: single supplier master at /suppliers — purchasing copy redirects */}
+            <Route path="/purchasing/suppliers" element={<Navigate to="/suppliers" replace />} />
+            <Route path="/purchasing/suppliers/new" element={<Navigate to="/suppliers/new" replace />} />
+            <Route path="/purchasing/suppliers/:id" element={<PurchasingSupplierRedirect />} />
             <Route
               path="/purchasing/suppliers/:id/edit"
-              element={
-                <ProtectedRoute>
-                  <DashboardLayout>
-                    <SupplierForm />
-                  </DashboardLayout>
-                </ProtectedRoute>
-              }
+              element={<PurchasingSupplierRedirect suffix="/edit" />}
             />
             {/* Purchase Orders */}
             <Route

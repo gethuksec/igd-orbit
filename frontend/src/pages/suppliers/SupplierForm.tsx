@@ -16,6 +16,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { BreadcrumbHeader } from '@/components/shared';
+import KecamatanSearch from '@/components/KecamatanSearch';
 import { suppliersService } from '../../services/suppliers.service';
 import { toast } from 'sonner';
 
@@ -303,11 +304,11 @@ export default function SupplierForm() {
 
                 <div>
                   <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kecamatan</label>
-                  <Input
-                    type="text"
+                  <KecamatanSearch
                     value={formData.subdistrict}
-                    onChange={(e) => setFormData({ ...formData, subdistrict: e.target.value })}
-                    placeholder="Masukkan kecamatan"
+                    onChange={(v) => setFormData({ ...formData, subdistrict: v })}
+                    scope="jatim"
+                    placeholder="Ketik kecamatan…"
                   />
                 </div>
 

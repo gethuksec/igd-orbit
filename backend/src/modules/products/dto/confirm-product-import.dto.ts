@@ -112,6 +112,10 @@ export class ConfirmProductImportRowDto {
   @IsOptional()
   memberPricing?: Record<string, any>;
 
+  @IsObject({ message: 'Warranty by tier must be an object' })
+  @IsOptional()
+  warrantyByTier?: Record<string, number>; // IGDERP-359
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => ConfirmProductStockDto)

@@ -146,7 +146,7 @@ export default function CustomerList() {
           </div>
           <div>
             <div className="text-[15px] font-medium text-foreground hover:text-primary-600 dark:hover:text-primary-400 transition-colors">
-              {customer.name}
+              {(customer as any).greeting ? `${(customer as any).greeting}, ${customer.name}` : customer.name}
             </div>
             <div className="text-xs text-muted-foreground mt-1 font-mono">{customer.customerCode}</div>
             <div className="text-xs text-muted-foreground mt-0.5 capitalize">

@@ -355,6 +355,22 @@ export class ServiceOrdersService {
     const lockType = validateDeviceLock(deviceLockType, devicePassword);
     const encryptedPassword = devicePassword ? encryptPassword(devicePassword) : null;
 
+    // IGDERP-359: auto-detect warranty per part from product + customer tier (30d fallback).
+    const FALLBACK_WARRANTY_DAYS = 30;
+    const resolvePartWarranty = (wb: any, tier: string | null): number => {
+      const t = (tier ?? '').trim().toLowerCase();
+      const n = t ? Number((wb ?? {})[t]) : NaN;
+      return Number.isInteger(n) && (n as number) >= 0 ? (n as number) : FALLBACK_WARRANTY_DAYS;
+    };
+    let orderTierCode: string | null = null;
+    if (finalCustomerId) {
+      const oc = await this.prisma.customer.findUnique({
+        where: { id: finalCustomerId },
+        select: { tier: { select: { code: true } } },
+      });
+      orderTierCode = (oc?.tier?.code ?? null) as string | null;
+    }
+
     // Resolve parts: validate products exist, compute parts cost + auto finalPrice (E-FE)
     let partsCost: Decimal | null = null;
     const resolvedParts: Array<{ productId: string; quantity: number; unitPrice: number; purchaseType?: string; notes?: string; warrantyDays?: number; warehouseId?: string; costPrice: Decimal }> = [];
@@ -362,12 +378,13 @@ export class ServiceOrdersService {
       const productIds = [...new Set(dto.parts.map((p) => p.productId))];
       const products = await this.prisma.product.findMany({
         where: { id: { in: productIds } },
-        select: { id: true, costPrice: true },
+        select: { id: true, costPrice: true, warrantyByTier: true },
       });
       if (products.length !== productIds.length) {
         throw new BadRequestException('One or more parts reference a non-existent product');
       }
       const costMap = new Map(products.map((p) => [p.id, p.costPrice]));
+      const warrantyMap = new Map(products.map((p) => [p.id, (p as any).warrantyByTier ?? null]));
       partsCost = new Decimal(0);
       for (const p of dto.parts) {
         const qty = new Decimal(p.quantity);
@@ -379,7 +396,7 @@ export class ServiceOrdersService {
           unitPrice: p.unitPrice,
           purchaseType: p.purchaseType,
           notes: p.notes,
-          warrantyDays: p.warrantyDays,
+          warrantyDays: p.warrantyDays ?? resolvePartWarranty(warrantyMap.get(p.productId), orderTierCode),
           warehouseId: p.warehouseId,
           costPrice: costMap.get(p.productId) ?? unitPrice,
         });

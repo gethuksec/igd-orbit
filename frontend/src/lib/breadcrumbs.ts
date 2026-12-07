@@ -124,11 +124,7 @@ const TRAILS: Record<string, Crumb[]> = {
 
   // ── Purchase ────────────────────────────────────────────────
   '/purchasing': [{ label: 'Purchase' }],
-  '/purchasing/suppliers': [{ label: 'Purchase' }, { label: 'Supplier' }],
   '/purchasing/approval': [{ label: 'Purchase' }, { label: 'Persetujuan' }],
-  '/purchasing/suppliers/new': [{ label: 'Purchase' }, { label: 'Supplier', href: '/purchasing/suppliers' }],
-  '/purchasing/suppliers/:id': [{ label: 'Purchase' }, { label: 'Supplier', href: '/purchasing/suppliers' }],
-  '/purchasing/suppliers/:id/edit': [{ label: 'Purchase' }, { label: 'Supplier', href: '/purchasing/suppliers' }],
   '/purchasing/po': [{ label: 'Purchase' }, { label: 'Purchase Order' }],
   '/purchasing/po/new': [{ label: 'Purchase' }, { label: 'Purchase Order', href: '/purchasing/po' }],
   '/purchasing/po/:id': [{ label: 'Purchase' }, { label: 'Purchase Order', href: '/purchasing/po' }],

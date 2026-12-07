@@ -40,8 +40,15 @@ export const KECAMATAN_JEMBER = [
 
 export const INTAKE_WA_PATTERN = /^(\+62|0)[0-9]{9,12}$/;
 
+/** Intake territory: 31 Jember + Lain-lain sentinel (IGDERP-361). */
+export const KECAMATAN_INTAKE = [...KECAMATAN_JEMBER, 'Lain-lain'] as const;
+
 /** Public quick-add: creates a retail Customer master row from the intake link. */
 export class QuickAddIntakeCustomerDto {
+  @IsString()
+  @IsOptional()
+  greeting?: string; // Sapaan IGDERP-360: mas, mbak, bapak, ibu, toko
+
   @IsString()
   @IsNotEmpty({ message: 'Nama wajib diisi.' })
   name!: string;
@@ -56,7 +63,7 @@ export class QuickAddIntakeCustomerDto {
 
   @IsString()
   @IsNotEmpty({ message: 'Kecamatan wajib diisi.' })
-  @IsIn(KECAMATAN_JEMBER as unknown as string[], {
+  @IsIn(KECAMATAN_INTAKE as unknown as string[], {
     message: 'Kecamatan tidak valid.',
   })
   subdistrict!: string;

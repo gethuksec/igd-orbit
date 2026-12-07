@@ -1050,6 +1050,7 @@ export class ProductsService {
       grade: gradeName ?? (createProductDto as any).grade ?? null,
       gradeId: gradeId,
       memberPricing: createProductDto.memberPricing || null,
+      warrantyByTier: (createProductDto as any).warrantyByTier || null, // IGDERP-359
       images: createProductDto.images || null,
     };
 
@@ -1202,6 +1203,9 @@ export class ProductsService {
     }
     if (updateProductDto.memberPricing !== undefined) {
       updateData.memberPricing = updateProductDto.memberPricing || null;
+    }
+    if ((updateProductDto as any).warrantyByTier !== undefined) {
+      updateData.warrantyByTier = (updateProductDto as any).warrantyByTier || null; // IGDERP-359
     }
     if (updateProductDto.images !== undefined) {
       updateData.images = updateProductDto.images || null;
@@ -2231,6 +2235,7 @@ export class ProductsService {
     };
     const rows = (products as any[]).map((p) => {
       const mp = (p.memberPricing as any) || {};
+      const wb = (p.warrantyByTier as any) || {}; // IGDERP-359
       const stockByWarehouseId = new Map(
         (p.productStocks || []).map((s: any) => [s.warehouseId, num(s.quantityAvailable)]),
       );
@@ -2257,6 +2262,7 @@ export class ProductsService {
       };
       for (const t of masters.tiers) rec[`Harga ${t}`] = mp?.[String(t).toLowerCase()]?.discount ?? 0;
       for (const b of masters.branches) rec[`Harga ${b}`] = branchPriceByBranch.get(String(b).toLowerCase()) ?? 0;
+      for (const t of masters.tiers) rec[`Masa Garansi ${t}`] = wb?.[String(t).toLowerCase()] ?? 30;
       for (const w of masters.warehouses) {
         const wh = warehouseByName.get(String(w).toLowerCase());
         rec[`Stok ${w}`] = wh ? (stockByWarehouseId.get((wh as any).id) ?? 0) : '';
@@ -2466,6 +2472,25 @@ export class ProductsService {
         }
       }
 
+      // Per-tier warranty days (IGDERP-359 v3, optional, integer days >= 0).
+      // Blank = no value (30d fallback at transaction). Deleted-tier fill = error.
+      const warrantyByTier: Record<string, number> = {};
+      for (const [tier, rawDays] of Object.entries(raw.warrantyDaysRaw ?? {})) {
+        const t = String(tier).toLowerCase();
+        const empty = rawDays === '' || rawDays === null || rawDays === undefined;
+        if (!empty && !liveTierCodes.has(t)) {
+          errors.push(`Tier '${tier}' tidak dikenal — tier mungkin sudah dihapus, unduh template terbaru dari menu Import`);
+          continue;
+        }
+        if (empty) continue;
+        const n = parseProductImportNumber(rawDays);
+        if (n === null || !Number.isInteger(n) || n < 0) {
+          errors.push(`Masa Garansi ${tier} harus berupa hari >= 0`);
+          continue;
+        }
+        warrantyByTier[t] = n;
+      }
+
       // Unknown `Harga {X}` guard: a priced column matching neither a live
       // tier nor a live branch is almost certainly a typo — fail loudly
       // instead of silently ignoring the column.
@@ -2583,6 +2608,7 @@ export class ProductsService {
         supplierId: supplierId ?? undefined,
         supplierName,
         memberPricing,
+        warrantyByTier,
         stocks,
         action,
         errors,
@@ -2764,6 +2790,8 @@ export class ProductsService {
           isService: row.isService || false,
           trackSerial: row.trackSerial || false,
           memberPricing: row.memberPricing && Object.keys(row.memberPricing).length > 0 ? row.memberPricing : undefined,
+          // IGDERP-359: per-tier warranty days (blank map = leave untouched on update).
+          warrantyByTier: row.warrantyByTier && Object.keys(row.warrantyByTier).length > 0 ? row.warrantyByTier : undefined,
         };
 
         let productId: string;
