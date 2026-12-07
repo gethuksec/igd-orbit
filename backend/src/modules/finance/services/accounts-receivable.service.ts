@@ -268,7 +268,7 @@ export class AccountsReceivableService {
       // Find cash account
       const cashAccount = await this.prisma.chartOfAccount.findFirst({
         where: {
-          code: { startsWith: '1010' },
+          code: { startsWith: '1101' },
           isHeader: false,
           isActive: true,
         },
@@ -282,9 +282,9 @@ export class AccountsReceivableService {
       throw new BadRequestException('Payment account is required');
     }
 
-    // Find AR account (10300)
+    // Find AR account (1103-001)
     const arAccount = await this.prisma.chartOfAccount.findUnique({
-      where: { code: '10300' },
+      where: { code: '1103-001' },
     });
 
     if (!arAccount) {
@@ -414,7 +414,7 @@ export class AccountsReceivableService {
 
     // Find AR account and Bad Debt Expense account
     const arAccount = await this.prisma.chartOfAccount.findUnique({
-      where: { code: '10300' },
+      where: { code: '1103-001' },
     });
 
     if (!arAccount) {

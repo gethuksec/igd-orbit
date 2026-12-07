@@ -529,26 +529,26 @@ export class JournalEntriesService {
       // Get GL accounts by code
       const cashAccount = await this.prisma.chartOfAccount.findFirst({
         where: {
-          code: { startsWith: '1010' }, // Cash accounts (10101, 10102, etc)
+          code: { startsWith: '1101' }, // Cash accounts (1101-001, etc.)
           isHeader: false,
           isActive: true,
         },
       });
 
       const arAccount = await this.prisma.chartOfAccount.findUnique({
-        where: { code: '10300' }, // Accounts Receivable
+        where: { code: '1103-001' }, // Piutang Usaha
       });
 
       const productSalesAccount = await this.prisma.chartOfAccount.findUnique({
-        where: { code: '40100' }, // Product Sales
+        where: { code: '4100-001' }, // Penjualan Barang Dagang
       });
 
       const cogsAccount = await this.prisma.chartOfAccount.findUnique({
-        where: { code: '50000' }, // Cost of Goods Sold
+        where: { code: '5100-001' }, // Harga Pokok Penjualan
       });
 
       const inventoryAccount = await this.prisma.chartOfAccount.findUnique({
-        where: { code: '10400' }, // Inventory
+        where: { code: '1104-001' }, // Persediaan
       });
 
       if (!cashAccount) {
@@ -557,17 +557,17 @@ export class JournalEntriesService {
         return null;
       }
       if (!productSalesAccount) {
-        console.error('[Journal] Product Sales account (40100) not found, skipping auto journal entry');
+        console.error('[Journal] Product Sales account (4100-001) not found, skipping auto journal entry');
         console.error('[Journal] Transaction ID:', transactionId, 'Total:', totalAmount);
         return null;
       }
       if (!cogsAccount) {
-        console.error('[Journal] COGS account (50000) not found, skipping auto journal entry');
+        console.error('[Journal] COGS account (5100-001) not found, skipping auto journal entry');
         console.error('[Journal] Transaction ID:', transactionId, 'Total:', totalAmount);
         return null;
       }
       if (!inventoryAccount) {
-        console.error('[Journal] Inventory account (10400) not found, skipping auto journal entry');
+        console.error('[Journal] Inventory account (1104-001) not found, skipping auto journal entry');
         console.error('[Journal] Transaction ID:', transactionId, 'Total:', totalAmount);
         return null;
       }
@@ -694,18 +694,18 @@ export class JournalEntriesService {
       // Get GL accounts by code
       const cashAccount = await this.prisma.chartOfAccount.findFirst({
         where: {
-          code: { startsWith: '1010' }, // Cash accounts (10101, 10102, etc)
+          code: { startsWith: '1101' }, // Cash accounts (1101-001, etc.)
           isHeader: false,
           isActive: true,
         },
       });
 
       const arAccount = await this.prisma.chartOfAccount.findUnique({
-        where: { code: '10300' }, // Accounts Receivable
+        where: { code: '1103-001' }, // Piutang Usaha
       });
 
       const serviceRevenueAccount = await this.prisma.chartOfAccount.findUnique({
-        where: { code: '40200' }, // Service Revenue
+        where: { code: '4100-003' }, // Penjualan Jasa Service
       });
 
       if (!cashAccount) {
@@ -714,7 +714,7 @@ export class JournalEntriesService {
         return null;
       }
       if (!serviceRevenueAccount) {
-        console.error('[Journal] Service Revenue account (40200) not found, skipping auto journal entry');
+        console.error('[Journal] Service Revenue account (4100-003) not found, skipping auto journal entry');
         console.error('[Journal] Service Order ID:', serviceOrderId, 'Total:', totalAmount);
         return null;
       }

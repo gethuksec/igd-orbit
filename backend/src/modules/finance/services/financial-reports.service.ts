@@ -140,27 +140,29 @@ export class FinancialReportsService {
     const expenses = trialBalance.byType.EXPENSE || [];
     // Total expenses calculated below by category
 
-    // COGS (Cost of Goods Sold)
+    // COGS (Harga Pokok Penjualan 5100-xxx)
     const cogs = expenses.filter((acc: any) =>
-      acc.accountCode.startsWith('50000'),
+      acc.accountCode.startsWith('5100'),
     );
     const totalCOGS = cogs.reduce(
       (sum: number, acc: any) => sum + acc.balanceNumber,
       0,
     );
 
-    // Operating Expenses
+    // Operating Expenses (Beban Operasional 6100-xxx)
     const operatingExpenses = expenses.filter((acc: any) =>
-      acc.accountCode.startsWith('51000'),
+      acc.accountCode.startsWith('6100'),
     );
     const totalOperatingExpenses = operatingExpenses.reduce(
       (sum: number, acc: any) => sum + acc.balanceNumber,
       0,
     );
 
-    // Other Expenses
-    const otherExpenses = expenses.filter((acc: any) =>
-      acc.accountCode.startsWith('52000'),
+    // Other Expenses (Biaya Non Operasional 6200-xxx + Beban Lain-lain 9100-xxx)
+    const otherExpenses = expenses.filter(
+      (acc: any) =>
+        acc.accountCode.startsWith('6200') ||
+        acc.accountCode.startsWith('9100'),
     );
     const totalOtherExpenses = otherExpenses.reduce(
       (sum: number, acc: any) => sum + acc.balanceNumber,
@@ -314,7 +316,7 @@ export class FinancialReportsService {
     // Get cash accounts
     const cashAccounts = await this.prisma.chartOfAccount.findMany({
       where: {
-        code: { startsWith: '1010' },
+        code: { startsWith: '1101' },
         isHeader: false,
         isActive: true,
       },
@@ -322,7 +324,7 @@ export class FinancialReportsService {
 
     const bankAccounts = await this.prisma.chartOfAccount.findMany({
       where: {
-        code: { startsWith: '1020' },
+        code: { startsWith: '1102' },
         isHeader: false,
         isActive: true,
       },

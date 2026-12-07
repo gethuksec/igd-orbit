@@ -9,6 +9,126 @@ import {
 
 const prisma = new PrismaClient();
 
+// 15. Chart of Accounts — COA_IGD_Group (2026-12-07). Replaces the legacy
+// chart. Header codes are stored clean ('1100', not '1100.0'); leaves keep
+// the file's hyphenated codes ('1101-001'). Duplicates resolved with owner:
+// 2100-004 = Hutang PPN Keluaran / 2100-005 = Hutang Gaji,
+// 4100-003 = Penjualan Jasa Service / 4100-005 = Potongan penjualan.
+interface CoaSeedRow {
+  code: string;
+  name: string;
+  accountType: string;
+  parentCode?: string;
+  isHeader: boolean;
+  description?: string;
+}
+
+const COA_CHART: CoaSeedRow[] = [
+  { code: '1100', name: 'Kas/Bank', accountType: 'ASSET', isHeader: true },
+  { code: '1101', name: 'Kas', accountType: 'ASSET', parentCode: '1100', isHeader: true },
+  { code: '1101-001', name: 'Kas Sparepart kalisat', accountType: 'ASSET', parentCode: '1101', isHeader: false },
+  { code: '1101-002', name: 'Kas Sparepart Jember', accountType: 'ASSET', parentCode: '1101', isHeader: false },
+  { code: '1101-003', name: 'Kas Sparepart Isaid', accountType: 'ASSET', parentCode: '1101', isHeader: false },
+  { code: '1101-004', name: 'Kas Service kalisat', accountType: 'ASSET', parentCode: '1101', isHeader: false },
+  { code: '1101-005', name: 'Kas Service jember', accountType: 'ASSET', parentCode: '1101', isHeader: false },
+  { code: '1101-006', name: 'Kas Service Isaid', accountType: 'ASSET', parentCode: '1101', isHeader: false },
+  { code: '1102', name: 'Bank', accountType: 'ASSET', parentCode: '1100', isHeader: true },
+  { code: '1102-001', name: 'IGD Bank SPP kalisat', accountType: 'ASSET', parentCode: '1102', isHeader: false },
+  { code: '1102-002', name: 'IGD Bank SPP Jember', accountType: 'ASSET', parentCode: '1102', isHeader: false },
+  { code: '1102-003', name: 'IGD Bank SPP Isaid', accountType: 'ASSET', parentCode: '1102', isHeader: false },
+  { code: '1102-004', name: 'IGD Bank Service kalisat', accountType: 'ASSET', parentCode: '1102', isHeader: false },
+  { code: '1102-005', name: 'IGD Bank Service Jember', accountType: 'ASSET', parentCode: '1102', isHeader: false },
+  { code: '1102-006', name: 'IGD Bank Service Isaid', accountType: 'ASSET', parentCode: '1102', isHeader: false },
+  { code: '1103', name: 'Piutang Usaha', accountType: 'ASSET', isHeader: true },
+  { code: '1103-001', name: 'Piutang Usaha', accountType: 'ASSET', parentCode: '1103', isHeader: false },
+  { code: '1103-002', name: 'Kasbon Staf', accountType: 'ASSET', parentCode: '1103', isHeader: false },
+  { code: '1104', name: 'Persedian Barang Dagang', accountType: 'ASSET', isHeader: true },
+  { code: '1104-001', name: 'Persedian Barang Dagang', accountType: 'ASSET', parentCode: '1104', isHeader: false },
+  { code: '1105', name: 'Biaya Dibayar Dimuka', accountType: 'ASSET', isHeader: true },
+  { code: '1105-001', name: 'Sewa dibayar dimuka', accountType: 'ASSET', parentCode: '1105', isHeader: false },
+  { code: '1105-002', name: 'Perlengkapan Kantor', accountType: 'ASSET', parentCode: '1105', isHeader: false },
+  { code: '1105-003', name: 'PPN masukan', accountType: 'ASSET', parentCode: '1105', isHeader: false },
+  { code: '1200', name: 'Asset Tetap', accountType: 'ASSET', isHeader: true },
+  { code: '1201-001', name: 'Gedung', accountType: 'ASSET', parentCode: '1200', isHeader: false },
+  { code: '1201-002', name: 'Kendaraan', accountType: 'ASSET', parentCode: '1200', isHeader: false },
+  { code: '1201-003', name: 'Invetaris', accountType: 'ASSET', parentCode: '1200', isHeader: false },
+  { code: '1202', name: 'Akumulasi Penyusutan', accountType: 'ASSET', isHeader: true },
+  { code: '1202-001', name: 'Akumulasi Penyusutan Gedung', accountType: 'ASSET', parentCode: '1202', isHeader: false },
+  { code: '1202-002', name: 'Akumulasi Penyusutan Kendaraan', accountType: 'ASSET', parentCode: '1202', isHeader: false },
+  { code: '1202-003', name: 'Akumulasi Penyusutan Inventaris', accountType: 'ASSET', parentCode: '1202', isHeader: false },
+  { code: '2000', name: 'Hutang', accountType: 'LIABILITY', isHeader: true },
+  { code: '2100-001', name: 'Hutang Pembelian', accountType: 'LIABILITY', parentCode: '2000', isHeader: false },
+  { code: '2100-002', name: 'Deposit Pelanggan (SPP)', accountType: 'LIABILITY', parentCode: '2000', isHeader: false },
+  { code: '2100-003', name: 'Deposit Pelanggan (SRV)', accountType: 'LIABILITY', parentCode: '2000', isHeader: false },
+  { code: '2100-004', name: 'Hutang PPN Keluaran', accountType: 'LIABILITY', parentCode: '2000', isHeader: false },
+  { code: '2100-005', name: 'Hutang Gaji', accountType: 'LIABILITY', parentCode: '2000', isHeader: false },
+  { code: '3000', name: 'Modal', accountType: 'EQUITY', isHeader: true },
+  { code: '3100-001', name: 'Modal Disetor', accountType: 'EQUITY', parentCode: '3000', isHeader: false },
+  { code: '3100-002', name: 'Prive', accountType: 'EQUITY', parentCode: '3000', isHeader: false },
+  { code: '3200-001', name: 'Laba ditahan', accountType: 'EQUITY', parentCode: '3000', isHeader: false },
+  { code: '3200-002', name: 'Laba tahun berjalan', accountType: 'EQUITY', parentCode: '3000', isHeader: false },
+  { code: '3200-003', name: 'Historical Balancing', accountType: 'EQUITY', parentCode: '3000', isHeader: false },
+  { code: '4000', name: 'Pendapatan', accountType: 'REVENUE', isHeader: true },
+  { code: '4100-001', name: 'Penjualan Barang Dagang (SPP ACC)', accountType: 'REVENUE', parentCode: '4000', isHeader: false },
+  { code: '4100-002', name: 'Retur Penjualan (SPP ACC)', accountType: 'REVENUE', parentCode: '4000', isHeader: false },
+  { code: '4100-003', name: 'Penjualan Jasa Service', accountType: 'REVENUE', parentCode: '4000', isHeader: false },
+  { code: '4100-004', name: 'Retur penjualan Jasa Service', accountType: 'REVENUE', parentCode: '4000', isHeader: false },
+  { code: '4100-005', name: 'Potongan penjualan', accountType: 'REVENUE', parentCode: '4000', isHeader: false },
+  { code: '5000', name: 'Harga Pokok Penjualan', accountType: 'EXPENSE', isHeader: true },
+  { code: '5100-001', name: 'Harga Pokok Penjualan', accountType: 'EXPENSE', parentCode: '5000', isHeader: false },
+  { code: '5100-002', name: 'Retur pembelian', accountType: 'EXPENSE', parentCode: '5000', isHeader: false },
+  { code: '5100-003', name: 'Potongan Pembelian', accountType: 'EXPENSE', parentCode: '5000', isHeader: false },
+  { code: '6000', name: 'Biaya/Expense/Beban', accountType: 'EXPENSE', isHeader: true },
+  { code: '6100', name: 'Beban Operasional', accountType: 'EXPENSE', parentCode: '6000', isHeader: true },
+  { code: '6100-001', name: 'Gaji Pegawai', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'mencatat biaya gaji' },
+  { code: '6100-002', name: 'Beban Office Supplies', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'ATK, suguhan untuk customer, perlengapan toko, Air minum' },
+  { code: '6100-003', name: 'Beban Administrasi Umum', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'Materai dan biaya administrasi lainnya' },
+  { code: '6100-004', name: 'Biaya Iklan dan Promosi', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'Iklan store, portal job' },
+  { code: '6100-005', name: 'Beban Transportasi/Gasoline', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'pembelian bensin, transpotasi karyawan' },
+  { code: '6100-006', name: 'Beban Expedisi', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'pembayaran ongkir pengiriman barang toko' },
+  { code: '6100-007', name: 'Beban Listrik', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'pembayaran listrik' },
+  { code: '6100-008', name: 'Beban PDAM', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'pembayaran pdam' },
+  { code: '6100-009', name: 'Beban Internet', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'pembayaran indihome' },
+  { code: '6100-010', name: 'Beban Pulsa Handphone', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'pembelian pulsa hp toko' },
+  { code: '6100-011', name: 'Sedekan & Infaq', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'sedekah pusat dan infaq toko' },
+  { code: '6100-012', name: 'Beban Insentif', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'Bonus bulanan store' },
+  { code: '6100-013', name: 'Beban Perbaikan dan perawatan Asset', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'segala pengeluaran yang berhubungan dengan perawatan dan pemeliharaan asset toko' },
+  { code: '6100-014', name: 'Beban Entertaiment', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'konsumsi sales dari supplier, olahraga team' },
+  { code: '6100-015', name: 'Beban Parkir', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'langganan parkir dan parkir karyawan' },
+  { code: '6100-016', name: 'PPH 29', accountType: 'EXPENSE', parentCode: '6100', isHeader: false },
+  { code: '6100-017', name: 'PPH 25', accountType: 'EXPENSE', parentCode: '6100', isHeader: false },
+  { code: '6100-018', name: 'PPH 21', accountType: 'EXPENSE', parentCode: '6100', isHeader: false },
+  { code: '6100-019', name: 'PPH 23', accountType: 'EXPENSE', parentCode: '6100', isHeader: false },
+  { code: '6100-020', name: 'Beban Material', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'Untuk mencatat pembelian kebutuhan penunjang penjualan (barang dagang)' },
+  { code: '6100-021', name: 'Beban Retribusi', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'Biaya iuran sampah, RT/RW dll' },
+  { code: '6100-022', name: 'Beban Marketing', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'kalender, parcel lebaran customer,' },
+  { code: '6100-023', name: 'Beban MDR', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'beban potongan MDR' },
+  { code: '6100-024', name: 'Beban meeting', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'biaya kebutuhan meeting, raker' },
+  { code: '6100-025', name: 'beban Sedekah Ramadhan', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'Takjil dan air minum sedekah ramadhan' },
+  { code: '6100-026', name: 'Beban pelatihan dan pengembangan', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'workshop GMC' },
+  { code: '6100-027', name: 'Beban THR', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'THR Ramadhan' },
+  { code: '6100-028', name: 'Beban Pajak', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'pajak Reklame' },
+  { code: '6100-029', name: 'Beban Sewa', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'Sewa Sepeda motor dan sewa toko' },
+  { code: '6100-030', name: 'Beban langganan dan software', accountType: 'EXPENSE', parentCode: '6100', isHeader: false, description: 'netflix, langganan tools' },
+  { code: '6200', name: 'Biaya Non Operasional', accountType: 'EXPENSE', parentCode: '6000', isHeader: true },
+  { code: '6200-001', name: 'Beban penyusutan Gedung', accountType: 'EXPENSE', parentCode: '6200', isHeader: false, description: 'beban amortisasi asset tetap' },
+  { code: '6200-002', name: 'Beban penyusutan Kendaraan', accountType: 'EXPENSE', parentCode: '6200', isHeader: false, description: 'beban amortisasi asset tetap' },
+  { code: '6200-003', name: 'Beban Penyusutan Inventaris', accountType: 'EXPENSE', parentCode: '6200', isHeader: false, description: 'beban amortisasi asset tetap' },
+  { code: '8000', name: 'Pendapatan Lain-lain', accountType: 'REVENUE', isHeader: true },
+  { code: '8100-001', name: 'Bunga bank', accountType: 'REVENUE', parentCode: '8000', isHeader: false, description: 'bunga bank' },
+  { code: '9000', name: 'Beban Lain-lain', accountType: 'EXPENSE', isHeader: true },
+  { code: '9100-001', name: 'Jasa Bank', accountType: 'EXPENSE', parentCode: '9000', isHeader: false, description: 'Biaya admin dan pajak bank' },
+];
+
+// Legacy chart (pre-2026-12-07 seedChartOfAccounts). Retired — never deleted,
+// so posted journals keep their history; rows are flipped isActive=false.
+const LEGACY_COA_CODES = [
+  '10000', '10100', '10101', '10102', '10200', '10201', '10202', '10300',
+  '10400', '12000', '12100', '12200', '20000', '20100', '20200', '21000',
+  '30000', '31000', '40000', '40100', '40200', '41000', '50000', '51000',
+  '51100', '51200', '51300', '51400', '51500', '52000',
+];
+
 async function hashPassword(password: string): Promise<string> {
   return bcrypt.hash(password, 10);
 }
@@ -611,7 +731,50 @@ async function main() {
 
   // 13-14. Service orders + sales — removed 2026-12-02 (no transactional seed).
 
-  // 15. Chart of Accounts — removed 2026-12-02 (will be added later).
+  // 15. Chart of Accounts — COA_IGD_Group (2026-12-07).
+  console.log('📒 Seeding chart of accounts...');
+  const coaByCode = new Map<string, { id: string }>();
+  for (const a of COA_CHART) {
+    const saved = await prisma.chartOfAccount.upsert({
+      where: { code: a.code },
+      update: {
+        name: a.name,
+        accountType: a.accountType,
+        isHeader: a.isHeader,
+        description: a.description ?? null,
+        isActive: true,
+        parentId: null,
+      },
+      create: {
+        code: a.code,
+        name: a.name,
+        accountType: a.accountType,
+        isHeader: a.isHeader,
+        description: a.description ?? null,
+        isActive: true,
+      },
+    });
+    coaByCode.set(a.code, saved);
+  }
+  // Second pass: wire parents by code (chart is ordered parents-first).
+  for (const a of COA_CHART) {
+    if (!a.parentCode) continue;
+    const parent = coaByCode.get(a.parentCode);
+    if (!parent) {
+      console.warn(`⚠️ CoA parent ${a.parentCode} not found for ${a.code}`);
+      continue;
+    }
+    await prisma.chartOfAccount.update({
+      where: { code: a.code },
+      data: { parentId: parent.id },
+    });
+  }
+  // Retire legacy chart rows (never delete — posted journals reference them).
+  const retired = await prisma.chartOfAccount.updateMany({
+    where: { code: { in: LEGACY_COA_CODES }, isActive: true },
+    data: { isActive: false },
+  });
+  console.log(`✅ Chart of accounts seeded: ${coaByCode.size} rows, ${retired.count} legacy rows retired`);
 
   // 16. Create Departments — ORG-DEPT-DIV-GRADE (IGDERP-277)
   // 3 roots (level 1): Marketing / Operasional / Support.
