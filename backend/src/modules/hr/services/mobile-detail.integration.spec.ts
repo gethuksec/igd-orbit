@@ -58,8 +58,8 @@ describe('MobileDetailService (IGDERP-373)', () => {
   it('manager sees approve actions on pending cuti', async () => {
     prisma.leaveRequest.findUnique.mockResolvedValue({
       id: 'l-1',
-      startDate: '2026-12-14',
-      endDate: '2026-12-15',
+      startDate: new Date('2026-12-14T00:00:00Z'),
+      endDate: new Date('2026-12-15T00:00:00Z'),
       totalDays: 2,
       status: 'pending',
       requestedBy: 'u-1',
@@ -69,6 +69,7 @@ describe('MobileDetailService (IGDERP-373)', () => {
     });
     const d: any = await service.detail('cuti', 'l-1', 'mgr-1', ['SPV']);
     expect(d.actions).toMatchObject({ canApprove: true, canReject: true, canCancel: false });
+    expect(d.rows.find((r: any) => r.label === 'Tanggal').value).toBe('2026-12-14 – 2026-12-15');
   });
 
   it('presensi correction detail shows corrected times', async () => {

@@ -72,12 +72,24 @@ export class MobileDetailService {
   }
   private fdate(v: any) {
     if (!v) return '-';
-    return String(v).slice(0, 10);
+    try {
+      const s = v instanceof Date ? v.toISOString() : String(v);
+      if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+      return new Date(v).toISOString().slice(0, 10);
+    } catch {
+      return String(v).slice(0, 10);
+    }
   }
   private ftime(v: any) {
     if (!v) return '--:--';
-    const s = String(v);
-    return s.length > 16 ? s.slice(11, 16) : s;
+    try {
+      const s = v instanceof Date ? v.toISOString() : String(v);
+      const m = s.match(/(\d{2}):(\d{2})/);
+      if (m) return `${m[1]}:${m[2]}`;
+      return new Date(v).toISOString().slice(11, 16);
+    } catch {
+      return '--:--';
+    }
   }
 
   async detail(kind: string, id: string, callerId: string, callerRoles: string[] = []) {
