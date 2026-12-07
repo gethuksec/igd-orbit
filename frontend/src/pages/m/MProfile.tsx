@@ -5,8 +5,7 @@ import { ChevronRight, Loader2 } from 'lucide-react';
 import { authService, usersService } from '../../services/users.service';
 import { useMe } from './MobileShell';
 
-/** IGDERP-276d: mockup-faithful Profile — red banner, Data diri + Ubah
- *  (phone via real API), Ganti password (real API), Keluar. */
+/** IGDERP-373: Stitch Profil — ESS banner, Data kepegawaian (BE1), Kontak + atasan. */
 export default function MProfile() {
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -18,8 +17,12 @@ export default function MProfile() {
   const [showPw, setShowPw] = useState(false);
 
   const name = me?.employee?.fullName || me?.fullName || me?.email || '-';
-  const outlet = me?.userBranches?.[0]?.branch?.name || '';
-  const nik = me?.employee?.employeeCode || '';
+  const outlet = me?.employee?.branch || me?.userBranches?.[0]?.branch?.name || '';
+  const nik = me?.employee?.nik || me?.employee?.employeeCode || '';
+  const emp = me?.employee;
+  const hireDate = emp?.hireDate
+    ? new Date(emp.hireDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
+    : '-';
 
   const savePhone = useMutation({
     mutationFn: () => usersService.update(me!.id, { phone }),
@@ -63,17 +66,19 @@ export default function MProfile() {
 
   return (
     <div className="-mx-4 -mt-3">
-      {/* Red banner */}
-      <div className="mx-4 mt-3 bg-[#F04438] rounded-2xl p-5 text-white flex items-center justify-between">
-        <div>
-          <p className="text-xs opacity-80">Profil karyawan</p>
-          <h1 className="text-xl font-bold leading-tight">{name}</h1>
-          <p className="text-xs opacity-90 mt-1">
-            {[me?.employee?.position, outlet, nik ? `NIK ${nik}` : ''].filter(Boolean).join(' · ')}
-          </p>
-        </div>
-        <div className="w-12 h-12 rounded-full bg-pink-200 text-red-700 font-bold flex items-center justify-center shrink-0">
-          {name[0].toUpperCase()}
+      {/* IGDERP-373: ESS banner */}
+      <div className="mx-4 mt-3 bg-ess-primary rounded-2xl p-5 text-white">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="font-ess-display text-xl font-bold leading-tight">{name}</h1>
+            <p className="text-xs text-white/85 mt-1">
+              {[emp?.position, outlet].filter(Boolean).join(' · ') || me?.email}
+            </p>
+            {!!nik && <p className="text-xs text-white/70 mt-0.5 font-ess-mono">NIP: {nik}</p>}
+          </div>
+          <div className="w-12 h-12 rounded-full bg-white/25 text-white font-ess-display font-bold flex items-center justify-center shrink-0">
+            {name[0].toUpperCase()}
+          </div>
         </div>
       </div>
 
@@ -90,10 +95,43 @@ export default function MProfile() {
           </div>
         )}
 
-        {/* Data diri */}
-        <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100">
-          <div className="flex items-center justify-between mb-1">
-            <h2 className="font-bold text-gray-900">Data diri</h2>
+        {/* Data kepegawaian */}
+        <div className="bg-white rounded-2xl p-4 shadow-sm border border-ess-line">
+          <h2 className="font-bold text-ess-ink">Data kepegawaian</h2>
+          {[
+            ['Divisi', emp?.division || '-'],
+            ['Departemen', emp?.department || '-'],
+            ['Lokasi Kerja', outlet || '-'],
+            ['Tanggal Bergabung', hireDate],
+            ['Status', emp?.employmentType === 'full-time' ? 'Karyawan Tetap' : emp?.employmentType || '-'],
+          ].map(([k, v]) => (
+            <div
+              key={k}
+              className="flex items-center justify-between py-2.5 border-b border-dashed border-ess-line last:border-0"
+            >
+              <span className="text-sm text-gray-500">{k}</span>
+              <span className="text-sm font-semibold text-ess-ink text-right">{v}</span>
+            </div>
+          ))}
+        </div>
+
+        {/* Kontak */}
+        <div className="bg-white rounded-2xl p-4 shadow-sm border border-ess-line">
+          <h2 className="font-bold text-ess-ink">Kontak</h2>
+          {[
+            ['Email', me?.email || '-'],
+            ['Telepon', me?.employee?.phone || '-'],
+            ['Atasan Langsung', emp?.manager || '-'],
+          ].map(([k, v]) => (
+            <div
+              key={k}
+              className="flex items-center justify-between py-2.5 border-b border-dashed border-ess-line last:border-0"
+            >
+              <span className="text-sm text-gray-500">{k}</span>
+              <span className="text-sm font-semibold text-ess-ink text-right">{v}</span>
+            </div>
+          ))}
+          <div className="pt-2 flex items-center justify-between">
             <button
               onClick={() => {
                 setPhone(me?.employee?.phone || '');
@@ -104,19 +142,6 @@ export default function MProfile() {
               Ubah
             </button>
           </div>
-          {[
-            ['Nama lengkap', name],
-            ['Telepon', me?.employee?.phone || '-'],
-            ['Email', me?.email || '-'],
-          ].map(([k, v]) => (
-            <div
-              key={k}
-              className="flex items-center justify-between py-2.5 border-b border-dashed border-gray-200 last:border-0"
-            >
-              <span className="text-sm text-gray-500">{k}</span>
-              <span className="text-sm font-semibold text-gray-900">{v}</span>
-            </div>
-          ))}
           {editing && (
             <div className="pt-2 flex gap-2">
               <input
@@ -129,7 +154,7 @@ export default function MProfile() {
               <button
                 onClick={() => savePhone.mutate()}
                 disabled={savePhone.isPending}
-                className="px-4 py-2 bg-[#F04438] text-white rounded-xl text-sm font-bold disabled:opacity-50"
+                className="px-4 py-2 bg-ess-primary text-white rounded-xl text-sm font-bold disabled:opacity-50"
               >
                 Simpan
               </button>
@@ -138,12 +163,12 @@ export default function MProfile() {
         </div>
 
         {/* Ganti password */}
-        <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100">
+        <div className="bg-white rounded-2xl p-4 shadow-sm border border-ess-line">
           <button
             onClick={() => setShowPw(!showPw)}
             className="w-full flex items-center justify-between"
           >
-            <h2 className="font-bold text-gray-900">Ganti password</h2>
+            <h2 className="font-bold text-ess-ink">Ganti password</h2>
             <ChevronRight className={`w-5 h-5 text-gray-400 transition ${showPw ? 'rotate-90' : ''}`} />
           </button>
           {(showPw || (me as any)?.mustChangePassword === true) && (
@@ -176,7 +201,7 @@ export default function MProfile() {
         {/* Keluar */}
         <button
           onClick={logout}
-          className="w-full bg-white rounded-2xl p-4 shadow-sm border border-gray-100 text-red-600 font-bold text-center"
+          className="w-full bg-white rounded-2xl p-4 shadow-sm border border-ess-line text-red-600 font-bold text-center"
         >
           Keluar
         </button>

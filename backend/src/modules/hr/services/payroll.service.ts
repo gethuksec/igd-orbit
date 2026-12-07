@@ -847,11 +847,35 @@ export class PayrollService {
   }
 
   /**
-   * IGDERP-275: list own payroll slips (periods + totals) after PIN check.
+   * IGDERP-373: slip credential gate — account password (Stitch PWA) or
+   * legacy PIN (desktop). Password wins when both are supplied.
    */
-  async mySlips(userId: string, pin: string) {
+  private async assertSlipAccess(
+    userId: string,
+    employee: { payslipPinHash: string | null },
+    cred: { pin?: string; password?: string },
+  ) {
+    if (cred.password) {
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { passwordHash: true },
+      });
+      const ok =
+        !!user?.passwordHash &&
+        (await this.passwordService.comparePassword(cred.password, user.passwordHash));
+      if (!ok) throw new ForbiddenException('Incorrect password');
+      return;
+    }
+    if (!cred.pin) throw new BadRequestException('PIN or password is required');
+    await this.assertPayslipPin(employee, cred.pin);
+  }
+
+  /**
+   * IGDERP-275: list own payroll slips (periods + totals) after credential check.
+   */
+  async mySlips(userId: string, pin?: string, password?: string) {
     const employee = await this.ownEmployee(userId);
-    await this.assertPayslipPin(employee, pin);
+    await this.assertSlipAccess(userId, employee, { pin, password });
     const rows = await this.prisma.payroll.findMany({
       where: { employeeId: employee.id },
       orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }],
@@ -873,12 +897,12 @@ export class PayrollService {
   }
 
   /**
-   * IGDERP-275: full slip detail (components included) after PIN check.
+   * IGDERP-275: full slip detail (components included) after credential check.
    * Only the owner's own slip can be unlocked.
    */
-  async unlockSlip(userId: string, payrollId: string, pin: string) {
+  async unlockSlip(userId: string, payrollId: string, pin?: string, password?: string) {
     const employee = await this.ownEmployee(userId);
-    await this.assertPayslipPin(employee, pin);
+    await this.assertSlipAccess(userId, employee, { pin, password });
     const slip: any = await this.findById(payrollId);
     if (slip.employeeId !== employee.id) {
       throw new ForbiddenException('You can only open your own payslip');

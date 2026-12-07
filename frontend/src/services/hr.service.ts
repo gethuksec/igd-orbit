@@ -738,18 +738,22 @@ export const hrService = {
   },
 
   /**
-   * List own payslips (PIN-gated)
+   * List own payslips (PIN- or password-gated).
+   * Accepts the legacy positional PIN (desktop) or a credential object.
    */
-  async getMySlips(pin: string) {
-    const response = await api.post('/payroll/my-slips', { pin });
+  async getMySlips(cred: string | { pin?: string; password?: string }) {
+    const body = typeof cred === 'string' ? { pin: cred } : cred;
+    const response = await api.post('/payroll/my-slips', body);
     return response.data.data || response.data;
   },
 
   /**
-   * Open own payslip detail (PIN-gated)
+   * Open own payslip detail (PIN- or password-gated).
+   * Accepts the legacy positional PIN (desktop) or a credential object.
    */
-  async unlockSlip(id: string, pin: string): Promise<Payroll> {
-    const response = await api.post(`/payroll/${id}/unlock`, { pin });
+  async unlockSlip(id: string, cred: string | { pin?: string; password?: string }): Promise<Payroll> {
+    const body = typeof cred === 'string' ? { pin: cred } : cred;
+    const response = await api.post(`/payroll/${id}/unlock`, body);
     return response.data.data || response.data;
   },
 
@@ -877,6 +881,48 @@ export const hrService = {
    */
   async getEmployeeKpi(userId: string, params?: { month?: number; year?: number }) {
     const response = await api.get(`/kpi/employee/${userId}`, { params });
+    return response.data.data || response.data;
+  },
+
+  // ============================================
+  // IGDERP-373: mobile unified detail + presensi correction
+  // ============================================
+  async getMobileDetail(kind: string, id: string) {
+    const response = await api.get(`/mobile/requests/${kind}/${id}`);
+    return response.data.data || response.data;
+  },
+
+  async createCorrection(data: {
+    date: string;
+    attendanceId?: string;
+    correctClockIn?: string;
+    correctClockOut?: string;
+    reason: string;
+    photoUrl?: string;
+  }) {
+    const response = await api.post('/attendance/corrections', data);
+    return response.data.data || response.data;
+  },
+
+  async getMyCorrections() {
+    const response = await api.get('/attendance/corrections/mine');
+    const body = response.data;
+    return (body?.data ?? body ?? []) as any[];
+  },
+
+  async getPendingCorrections() {
+    const response = await api.get('/attendance/corrections/pending');
+    const body = response.data;
+    return (body?.data ?? body ?? []) as any[];
+  },
+
+  async approveCorrection(id: string) {
+    const response = await api.post(`/attendance/corrections/${id}/approve`);
+    return response.data.data || response.data;
+  },
+
+  async rejectCorrection(id: string, reason: string) {
+    const response = await api.post(`/attendance/corrections/${id}/reject`, { reason });
     return response.data.data || response.data;
   },
 };

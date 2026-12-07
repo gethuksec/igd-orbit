@@ -27,7 +27,7 @@ export default function MSchedule() {
 
   if (!rows.length) {
     return (
-      <div className="bg-white rounded-2xl p-8 text-center border border-gray-100">
+      <div className="bg-white rounded-2xl p-8 text-center border border-ess-line">
         <CalendarClock className="w-8 h-8 text-gray-300 mx-auto mb-2" />
         <p className="text-sm text-gray-500">Belum ada jadwal shift untuk Anda</p>
       </div>
@@ -39,10 +39,10 @@ export default function MSchedule() {
   return (
     <div className="space-y-2">
       {rows.map((a) => (
-        <div key={a.id} className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100">
+        <div key={a.id} className="bg-white rounded-2xl p-4 shadow-sm border border-ess-line">
           <div className="flex items-center justify-between">
-            <p className="font-bold text-sm text-gray-800">{a.shift?.name ?? 'Shift'}</p>
-            <p className="text-xs font-semibold text-red-600">
+            <p className="font-bold text-sm text-ess-ink">{a.shift?.name ?? 'Shift'}</p>
+            <p className="text-xs font-semibold text-ess-primary font-ess-mono">
               {a.shift?.clockIn?.slice(0, 5)}–{a.shift?.clockOut?.slice(0, 5)}
             </p>
           </div>

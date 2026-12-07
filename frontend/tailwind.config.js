@@ -104,6 +104,30 @@ export default {
           500: '#3b82f6',
           600: '#2563eb',
         },
+        // IGDERP-373: Stitch Enterprise Red ESS tokens (employee PWA /m only).
+        // Scoped `ess-*` utilities so desktop surfaces never shift.
+        ess: {
+          primary: '#A40509',
+          onPrimary: '#FFFFFF',
+          container: '#C82820',
+          canvas: '#F9F6F6',
+          card: '#FFFFFF',
+          ink: '#271815',
+          sub: '#5B403C',
+          line: '#E4D5D3',
+          success: '#15803D',
+          successBg: '#DCFCE7',
+          warning: '#B45309',
+          warningBg: '#FEF3C7',
+          error: '#BA1A1A',
+          errorBg: '#FFDAD6',
+        },
+      },
+      fontFamily: {
+        // IGDERP-373: Stitch ESS typefaces (loaded in index.html, used in /m only).
+        'ess-display': ['"Afacad Flux"', 'system-ui', 'sans-serif'],
+        'ess-body': ['"Instrument Sans"', 'system-ui', 'sans-serif'],
+        'ess-mono': ['"Source Code Pro"', 'ui-monospace', 'monospace'],
       },
       borderRadius: {
         lg: 'var(--radius)',

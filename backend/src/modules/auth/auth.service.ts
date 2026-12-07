@@ -568,6 +568,19 @@ export class AuthService {
             role: true,
           },
         },
+        // IGDERP-373: employee profile enrichment for the Stitch PWA Profil screen.
+        employee: {
+          include: {
+            position: true,
+            division: true,
+            department: true,
+            branch: {
+              include: {
+                headOfService: true,
+              },
+            },
+          },
+        },
       },
     });
 
@@ -601,6 +614,24 @@ export class AuthService {
       canChangePassword: user.canChangePassword,
       // IGDERP-298: generated-password accounts must rotate at next login.
       mustChangePassword: (user as any).mustChangePassword ?? false,
+      // IGDERP-373: employee employment block for the Stitch PWA Profil screen.
+      // Atasan resolves from the outlet head (branch.headOfService); null when unknown.
+      employee: ((user as any).employee as any)
+        ? {
+            id: (user as any).employee.id,
+            employeeCode: (user as any).employee.employeeCode,
+            nik: (user as any).employee.nik ?? undefined,
+            phone: user.phone ?? undefined,
+            position: (user as any).employee.position?.name ?? undefined,
+            division: (user as any).employee.division?.name ?? undefined,
+            department: (user as any).employee.department?.name ?? undefined,
+            branch: (user as any).employee.branch?.name ?? undefined,
+            hireDate: (user as any).employee.hireDate ?? undefined,
+            employmentType: (user as any).employee.employmentType ?? undefined,
+            manager:
+              (user as any).employee.branch?.headOfService?.fullName ?? undefined,
+          }
+        : null,
       roles,
       permissions,
       branchIds: branchIds && branchIds.length > 0 ? branchIds : null,

@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { ClipboardList, Loader2, MapPin, Wallet } from 'lucide-react';
+import { ClipboardList, Loader2, MapPin, Users, Wallet } from 'lucide-react';
 import { branchesService } from '../../services/branches.service';
 import { hrService } from '../../services/hr.service';
 import { shiftsService } from '../../services/shifts.service';
-import { useMe } from './MobileShell';
+import { isManagerLike, useMe } from './MobileShell';
 
 function todayStr() {
   const d = new Date();
@@ -36,6 +36,7 @@ function haversineM(a: number, o: number, b: number, e: number) {
 export default function MHome() {
   const navigate = useNavigate();
   const { data: me } = useMe();
+  const mgr = isManagerLike(me);
   const today = todayStr();
 
   const { data: assignments } = useQuery({
@@ -106,17 +107,17 @@ export default function MHome() {
 
   return (
     <div className="-mx-4 -mt-3">
-      {/* Red banner */}
-      <div className="bg-[#F04438] text-white px-5 pt-12 pb-4 rounded-b-3xl">
+      {/* IGDERP-373: Stitch enterprise-red banner */}
+      <div className="bg-ess-primary text-white px-5 pt-12 pb-4 rounded-b-3xl">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-sm">{greeting()};</p>
-            <h1 className="text-xl font-bold leading-tight">{name}</h1>
-            <p className="text-xs opacity-90 mt-0.5">
+            <p className="text-sm text-white/90">{greeting()},</p>
+            <h1 className="font-ess-display text-[22px] font-bold leading-tight">{name}</h1>
+            <p className="text-xs text-white/85 mt-0.5">
               {[position, outlet].filter(Boolean).join(' · ') || me?.email}
             </p>
           </div>
-          <div className="w-11 h-11 rounded-full bg-pink-200 text-red-700 font-bold flex items-center justify-center shrink-0">
+          <div className="w-11 h-11 rounded-full bg-white/25 text-white font-ess-display font-bold flex items-center justify-center shrink-0">
             {initials}
           </div>
         </div>
@@ -141,19 +142,19 @@ export default function MHome() {
       </div>
 
       <div className="px-4 mt-3 space-y-3">
-        {/* Check-in status card */}
-        <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 flex items-center justify-between">
+        {/* IGDERP-373: Stitch clock-in status card */}
+        <div className="bg-white rounded-2xl p-4 shadow-sm border border-ess-line flex items-center justify-between">
           <div>
-            <p className="font-bold text-gray-900">
-              {clockedIn ? `Check-in ${String(rec.clockIn).slice(11, 16)}` : 'Belum check-in hari ini'}
+            <p className="font-bold text-ess-ink">
+              {clockedIn ? `Clock-in ${String(rec.clockIn).slice(11, 16)}` : 'Belum clock in hari ini'}
             </p>
-            <p className="text-xs text-gray-500 mt-0.5">{dateTitle}</p>
+            <p className="text-xs text-gray-500 mt-0.5 font-ess-mono">{dateTitle}</p>
           </div>
           <button
             onClick={() => navigate('/m/absen')}
-            className="px-5 py-2 bg-[#F04438] text-white rounded-full text-sm font-bold"
+            className="px-5 py-2 bg-ess-primary text-white rounded-full text-sm font-bold"
           >
-            Check-in
+            Clock In
           </button>
         </div>
 
@@ -163,30 +164,47 @@ export default function MHome() {
           </div>
         )}
 
-        {/* Quick menu */}
+        {/* IGDERP-373: Stitch Menu Utama 2x2 */}
+        <h2 className="font-ess-display font-bold text-ess-ink pt-1">Menu Utama</h2>
         <div className="grid grid-cols-2 gap-3">
           <button
             onClick={() => navigate('/m/absen')}
-            className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 flex flex-col items-center gap-1.5"
+            className="bg-white rounded-2xl p-4 shadow-sm border border-ess-line flex flex-col items-center gap-1.5"
           >
-            <MapPin className="w-7 h-7 text-red-500" />
-            <span className="font-bold text-gray-900">Absensi</span>
-            <span className="text-xs text-gray-500">clock-in & riwayat</span>
+            <span className="w-11 h-11 rounded-2xl bg-red-50 flex items-center justify-center">
+              <MapPin className="w-6 h-6 text-ess-primary" />
+            </span>
+            <span className="font-bold text-ess-ink">Absensi</span>
+            <span className="text-xs text-gray-500">Masuk &amp; pulang</span>
           </button>
           <button
             onClick={() => navigate('/m/request')}
-            className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 flex flex-col items-center gap-1.5"
+            className="bg-white rounded-2xl p-4 shadow-sm border border-ess-line flex flex-col items-center gap-1.5"
           >
-            <ClipboardList className="w-7 h-7 text-blue-500" />
-            <span className="font-bold text-gray-900">Request</span>
-            <span className="text-xs text-gray-500">cuti · shift · lembur</span>
+            <span className="w-11 h-11 rounded-2xl bg-blue-50 flex items-center justify-center">
+              <ClipboardList className="w-6 h-6 text-blue-600" />
+            </span>
+            <span className="font-bold text-ess-ink">Pengajuan</span>
+            <span className="text-xs text-gray-500">Cuti, shift, lembur</span>
+          </button>
+          <button
+            onClick={() => navigate(mgr ? '/m/approvals' : '/m/inbox')}
+            className="bg-white rounded-2xl p-4 shadow-sm border border-ess-line flex flex-col items-center gap-1.5"
+          >
+            <span className="w-11 h-11 rounded-2xl bg-amber-50 flex items-center justify-center">
+              <Users className="w-6 h-6 text-amber-600" />
+            </span>
+            <span className="font-bold text-ess-ink">Approval</span>
+            <span className="text-xs text-gray-500">Antrean tim Anda</span>
           </button>
           <button
             onClick={() => navigate('/m/slip')}
-            className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 flex flex-col items-center gap-1.5"
+            className="bg-white rounded-2xl p-4 shadow-sm border border-ess-line flex flex-col items-center gap-1.5"
           >
-            <Wallet className="w-7 h-7 text-yellow-500" />
-            <span className="font-bold text-gray-900">Payroll</span>
+            <span className="w-11 h-11 rounded-2xl bg-green-50 flex items-center justify-center">
+              <Wallet className="w-6 h-6 text-ess-success" />
+            </span>
+            <span className="font-bold text-ess-ink">Slip Gaji</span>
             <span className="text-xs text-gray-500">
               {new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}
             </span>

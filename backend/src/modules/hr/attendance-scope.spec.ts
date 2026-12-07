@@ -11,7 +11,7 @@ describe('AttendanceController role scoping (WS-290b)', () => {
 
   beforeEach(() => {
     service = { getRoster: jest.fn().mockResolvedValue({}), findAll: jest.fn().mockResolvedValue({}) };
-    ctrl = new AttendanceController(service);
+    ctrl = new AttendanceController(service, {} as any);
   });
 
   it('SUPERADMIN roster is not self-scoped', async () => {

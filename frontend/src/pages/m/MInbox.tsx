@@ -75,8 +75,8 @@ export default function MInbox() {
 
   return (
     <div className="-mx-4 -mt-3">
-      <div className="bg-white px-5 pt-12 pb-3 border-b border-gray-100">
-        <h1 className="text-2xl font-bold text-gray-900">Inbox</h1>
+      <div className="bg-white px-5 pt-12 pb-3 border-b border-ess-line">
+        <h1 className="font-ess-display text-2xl font-bold text-ess-ink">Notifikasi</h1>
         <p className="text-sm text-gray-500 mt-0.5">
           {notes.length ? `${notes.length} belum dibaca` : 'Tidak ada notifikasi'}
         </p>
@@ -87,7 +87,7 @@ export default function MInbox() {
             <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
           </div>
         ) : !notes.length ? (
-          <div className="bg-white rounded-2xl p-8 text-center border border-gray-100">
+          <div className="bg-white rounded-2xl p-8 text-center border border-ess-line">
             <BellOff className="w-8 h-8 text-gray-300 mx-auto mb-2" />
             <p className="text-sm text-gray-500">Belum ada notifikasi</p>
           </div>
@@ -96,10 +96,10 @@ export default function MInbox() {
             <button
               key={n.id}
               onClick={() => navigate(n.to)}
-              className="w-full bg-white rounded-2xl p-4 shadow-sm border border-gray-100 flex items-center gap-3 text-left"
+              className="w-full bg-white rounded-2xl p-4 shadow-sm border border-ess-line flex items-center gap-3 text-left"
             >
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold text-gray-900">{n.title}</p>
+                <p className="text-sm font-bold text-ess-ink">{n.title}</p>
                 <p className="text-xs text-gray-500 truncate">{n.sub}</p>
               </div>
               <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />
