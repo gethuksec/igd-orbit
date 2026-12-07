@@ -1,5 +1,5 @@
 /**
- * Product XLSX import template contract — FIXATED (IGDERP-327/328).
+ * Product XLSX import template contract — FIXATED (IGDERP-327/328, v3 IGDERP-359).
  *
  * ONE `Data` sheet (single flat header row + example rows inside it) plus
  * live anchor sheets (`_KATEGORI`, `_GRADE`, `_MEREK`, `_WARNA`, `_SATUAN`,
@@ -14,6 +14,9 @@
  * - WARNA + MEREK auto-create yes, reported in preview (`willCreate*`).
  * - Tier/outlet/supplier must pre-exist.
  * - Red mandatory: ITEM, SATUAN, KATEGORI, GRADE, HARGA REGULER, HARGA MODAL.
+ * v3 (IGDERP-359): `Masa Garansi {TIER}` cols in days, optional, header locked
+ * `masa garansi`; parser + preview support; auto-detect warranty on
+ * transaction from product + customer tier (30d fallback).
  */
 const ExcelJS = require('exceljs');
 
@@ -68,7 +71,7 @@ export function resolveProductImportMasters(m?: ProductImportMasters): Required<
 }
 
 /** Fixated template version — bump when the layout contract changes. */
-export const PRODUCT_IMPORT_TEMPLATE_VERSION = 2;
+export const PRODUCT_IMPORT_TEMPLATE_VERSION = 3;
 
 /** Base columns: Barcode, Item*, Nama Tercetak, Satuan*, Kategori*, Grade*,
  * Merek, Ukuran, Warna, Harga Reguler*, Jasa(Y/N), SN(1)/Bahan(2),
@@ -91,9 +94,9 @@ const BASE_LABELS = [
 ];
 
 /**
- * Build the dynamic Data header row from live masters:
+ * Build the dynamic Data header row from live masters (IGDERP-359 v3):
  * base 14 + `Harga {TIER}` per tier + `Harga {Branch}` per branch
- * + `Stok {Warehouse}` per warehouse.
+ * + `Masa Garansi {TIER}` per tier (days, optional) + `Stok {Warehouse}` per warehouse.
  */
 export function buildProductImportHeaders(masters?: ProductImportMasters): string[] {
   const m = withDefaults(masters);
@@ -101,6 +104,7 @@ export function buildProductImportHeaders(masters?: ProductImportMasters): strin
     ...BASE_LABELS,
     ...m.tiers.map((t) => `Harga ${t}`),
     ...m.branches.map((b) => `Harga ${b}`),
+    ...m.tiers.map((t) => `Masa Garansi ${t}`),
     ...m.warehouses.map((w) => `Stok ${w}`),
   ];
 }
@@ -199,6 +203,8 @@ export interface RawProductImportRow {
   regularRaw: any;
   /** Tier price cells keyed by tier code (lowercase), from `Harga {TIER}` cols. */
   tierPricesRaw: Record<string, any>;
+  /** Warranty-day cells keyed by tier code (lowercase), from `Masa Garansi {TIER}` cols (IGDERP-359 v3). */
+  warrantyDaysRaw: Record<string, any>;
   /** Branch price cells keyed by branch name (lowercase). */
   branchPricesRaw: Record<string, any>;
   /** Raw cell per stock column, keyed by the exact template label. */
@@ -217,6 +223,7 @@ export async function parseProductImportBuffer(buffer: Buffer): Promise<RawProdu
   const colToKey = new Map<number, string>();
   const colToStock = new Map<number, string>();
   const colToTier = new Map<number, string>();
+  const colToWarranty = new Map<number, string>();
   const colToBranchPrice = new Map<number, string>();
   const unknownHeaders: string[] = [];
   const seenLabels = new Set<string>();
@@ -252,6 +259,28 @@ export async function parseProductImportBuffer(buffer: Buffer): Promise<RawProdu
       if (![...colToBranchPrice.values()].includes(String(cell.value))) {
         colToBranchPrice.set(col, String(cell.value));
         seenLabels.add(h);
+        return;
+      }
+    }
+    // v3 `Masa Garansi {TIER}` columns (IGDERP-359) — days, optional.
+    // Locked header `masa garansi`; bare `garansi` accepted as alias.
+    {
+      const g = h.startsWith('masa') ? h.slice('masa'.length) : h;
+      if (g.startsWith('garansi')) {
+        const tier = g.slice('garansi'.length);
+        const tierDef = PRODUCT_IMPORT_COLUMNS.find(
+          (c) => ['platinum', 'gold', 'silver', 'user', 'regular'].includes(c.key) && c.aliases.includes(tier),
+        );
+        if (tierDef) {
+          if (![...colToWarranty.values()].includes(tierDef.key)) {
+            colToWarranty.set(col, tierDef.key);
+            seenLabels.add(h);
+          } else {
+            unknownHeaders.push(`Duplikat: ${rawLabel}`);
+          }
+          return;
+        }
+        unknownHeaders.push(rawLabel);
         return;
       }
     }
@@ -313,6 +342,11 @@ export async function parseProductImportBuffer(buffer: Buffer): Promise<RawProdu
       const v = row.getCell(col).value;
       tierPricesRaw[tier] = v === null || v === undefined ? '' : (typeof v === 'string' ? v.trim() : v);
     }
+    const warrantyDaysRaw: Record<string, any> = {};
+    for (const [col, tier] of colToWarranty) {
+      const v = row.getCell(col).value;
+      warrantyDaysRaw[tier] = v === null || v === undefined ? '' : (typeof v === 'string' ? v.trim() : v);
+    }
     const branchPricesRaw: Record<string, any> = {};
     for (const [col, label] of colToBranchPrice) {
       const v = row.getCell(col).value;
@@ -349,6 +383,7 @@ export async function parseProductImportBuffer(buffer: Buffer): Promise<RawProdu
       userRaw: tierRaw('user'),
       regularRaw: tierRaw('regular'),
       tierPricesRaw,
+      warrantyDaysRaw,
       branchPricesRaw,
       stocksRaw,
     });
@@ -441,7 +476,8 @@ const CATATAN_LINES = [
   '4. MEREK + WARNA auto-create (header kuning) — nilai baru dibuat saat import dan dilaporkan.',
   '5. Harga tier/outlet + stok gudang di-generate dari master Orbit saat unduh — nama harus sama dengan master.',
   '6. Kolom harga & stok default 0 — sel yang dikosongkan dibaca sebagai 0; ubah sesuai kondisi berlaku sebelum import.',
-  '7. Maksimal 5000 baris per import. Baris kosong penuh dilewati.',
+  '7. Masa Garansi {TIER} opsional (hari, cth 30) — transaksi auto-detect garansi dari tier pelanggan, fallback 30 hari bila kosong.',
+  '8. Maksimal 5000 baris per import. Baris kosong penuh dilewati.',
 ];
 
 /** Template workbook: `Data` (headers + 2 example rows) + live anchor sheets + CATATAN. No `Contoh` sheet. */
@@ -483,6 +519,7 @@ export async function buildProductImportTemplate(masters?: ProductImportMasters)
     '',
     ...m.tiers.map(() => 0),
     ...m.branches.map(() => 0),
+    ...m.tiers.map(() => 30),
     ...m.warehouses.map(() => 0),
   ];
   data.addRow(ex('899000000001', 'Contoh Produk A', m.units[0] ?? 'pcs', m.categories[0] ?? '', m.grades[0] ?? '', m.brands[0] ?? 'Contoh Merek', m.colors[0] ?? 'Hitam', 150000, 100000));

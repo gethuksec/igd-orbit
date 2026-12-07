@@ -712,6 +712,7 @@ model Product {
   grade                 String?   // Grade (free text, from xlsx import template; kept in sync with ProductGrade.name)
   gradeId               String?   @map("grade_id") // Global grade (ProductGrade, IGDERP-333)
   memberPricing         Json?     @map("member_pricing") // JSONB: {"platinum": {"discount": 10}, "gold": {"discount": 5}, ...}
+  warrantyByTier        Json?     @map("warranty_by_tier") // IGDERP-359: garansi hari per tier {"regular": 30, "silver": 60}; fallback 30d
   images                Json? // JSONB array: ["url1", "url2", ...]
   description           String?   @db.Text
   createdAt             DateTime  @default(now()) @map("created_at")

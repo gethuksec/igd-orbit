@@ -361,6 +361,29 @@ export default function ProductDetail() {
                   ))}
                 </div>
               )}
+              {/* IGDERP-359: warranty per tier (blank = 30d fallback at transaction) */}
+              {activeTiers.length > 0 && (
+                <div className="mt-3 rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden" data-testid="tier-warranty-table">
+                  <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 px-3 py-2 bg-gray-50 dark:bg-gray-950">
+                    MASA GARANSI PER TIER
+                  </p>
+                  {activeTiers.map((t: any) => {
+                    const key = String(t.code || t.name || '').toLowerCase();
+                    const days = (product as any)?.warrantyByTier?.[key];
+                    return (
+                      <div
+                        key={t.id}
+                        className="flex items-center justify-between px-3 py-1.5 border-t border-gray-100 dark:border-gray-800 text-sm"
+                      >
+                        <span className="text-gray-600 dark:text-gray-400">{t.name}</span>
+                        <span className="font-bold text-gray-900 dark:text-gray-100 font-mono" data-testid={`tier-warranty-${t.id}`}>
+                          {days != null && days !== '' ? `${days} hari` : '30 hari'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Sales Statistics */}

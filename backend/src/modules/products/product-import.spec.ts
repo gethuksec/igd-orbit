@@ -320,6 +320,18 @@ describe('ProductsService — XLSX product import', () => {
       await expect(service.previewProductImport(buf)).rejects.toThrow(/Header tidak dikenal/);
     });
 
+    it('resolves v3 Masa Garansi per tier, rejects non-numeric days (IGDERP-359)', async () => {
+      const good = await xlsx(HEADERS, [fullRow({ 'Masa Garansi REGULAR': 30, 'Masa Garansi SILVER': '60' })]);
+      const res = await service.previewProductImport(good);
+      expect(res.errorCount).toBe(0);
+      expect(res.rows[0].warrantyByTier).toMatchObject({ regular: 30, silver: 60 });
+
+      const bad = await xlsx(HEADERS, [fullRow({ 'Masa Garansi GOLD': 'abc', 'Masa Garansi PLATINUM': -5 })]);
+      const res2 = await service.previewProductImport(bad);
+      expect(res2.rows[0].warrantyByTier).toEqual({});
+      expect(res2.rows[0].errors.join(' | ')).toMatch(/Masa Garansi/);
+    });
+
     it('flags a typo tier/branch price column instead of ignoring it', async () => {
       const typoHeaders = [...HEADERS, 'Harga TypoQ'];
       const row = [...fullRow(), 123];
@@ -378,6 +390,7 @@ describe('ProductsService — XLSX product import', () => {
               isService: false,
               trackSerial: false,
               memberPricing: { platinum: { discount: 5 } },
+              warrantyByTier: { regular: 30, silver: 60 }, // IGDERP-359
               stocks: fullStocks({ 'wh-0': 10 }),
             },
           ],
@@ -389,6 +402,7 @@ describe('ProductsService — XLSX product import', () => {
       expect(prisma.product.create).toHaveBeenCalledTimes(1);
       const data = prisma.product.create.mock.calls[0][0].data;
       expect(data).toMatchObject({ name: 'Produk A', grade: 'Original', gradeId: 'grade-1', categoryId: 'cat-1' });
+      expect(data.warrantyByTier).toMatchObject({ regular: 30, silver: 60 }); // IGDERP-359
       expect(data.sku).toMatch(/^PROD-/); // auto-generated SKU
       expect(prisma.productStock.upsert).toHaveBeenCalledTimes(1);
       expect(prisma.productStock.upsert).toHaveBeenCalledWith({

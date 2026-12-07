@@ -58,11 +58,13 @@ function TierPriceCell({
   tiers,
   memberPricing,
   masterMin,
+  warrantyByTier,
 }: {
   regular: number;
   tiers: Tier[];
   memberPricing?: Record<string, any> | null;
   masterMin?: number | null;
+  warrantyByTier?: Record<string, any> | null; // IGDERP-359
 }) {
   const tierValue = (t: Tier) => {
     const stored = memberPricing?.[t.id];
@@ -89,6 +91,17 @@ function TierPriceCell({
           <span className="font-semibold text-foreground font-mono">{formatCurrency(Number(masterMin))}</span>
         </div>
       )}
+      {/* IGDERP-359: warranty per tier (blank = 30d fallback) */}
+      <div className="text-[11px] leading-5 text-muted-foreground flex items-center justify-end gap-1.5" data-testid="tier-warranty-line">
+        <span>Garansi</span>
+        <span className="font-semibold text-foreground font-mono">
+          {tiers.map((t) => {
+            const key = String((t as any).code || t.name || '').toLowerCase();
+            const d = (warrantyByTier as any)?.[key];
+            return `${t.name} ${d != null && d !== '' ? d : 30}h`;
+          }).join(' · ')}
+        </span>
+      </div>
     </div>
   );
 }
@@ -291,6 +304,7 @@ export default function StockList() {
           tiers={tiers}
           memberPricing={stock.product?.memberPricing}
           masterMin={stock.product?.minSellingPrice}
+          warrantyByTier={(stock.product as any)?.warrantyByTier}
         />
       ),
     },
