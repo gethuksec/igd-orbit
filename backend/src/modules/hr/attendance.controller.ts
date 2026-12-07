@@ -21,6 +21,11 @@ import { ClockInDto } from './dto/clock-in.dto';
 import { ClockOutDto } from './dto/clock-out.dto';
 import { ManualAdjustmentDto } from './dto/manual-adjustment.dto';
 import { OvertimeRequestDto } from './dto/overtime-request.dto';
+import { AttendanceCorrectionService } from './services/attendance-correction.service';
+import {
+  CreateAttendanceCorrectionDto,
+  RejectAttendanceCorrectionDto,
+} from './dto/attendance-correction.dto';
 
 interface ExpressRequest extends Request {
   user: {
@@ -39,7 +44,10 @@ const MANAGERIAL_ROLES = ['OWNER', 'CFO', 'CHR', 'HS', 'SPV', 'SUPERADMIN'];
 @Controller('attendance')
 @UseGuards(JwtAuthGuard)
 export class AttendanceController {
-  constructor(private readonly attendanceService: AttendanceService) {}
+  constructor(
+    private readonly attendanceService: AttendanceService,
+    private readonly correctionService: AttendanceCorrectionService,
+  ) {}
 
   /**
    * Clock in
@@ -275,6 +283,45 @@ export class AttendanceController {
       req.user.id,
       req.user.roles,
     );
+  }
+
+  /**
+   * IGDERP-373: presensi correction requests.
+   */
+  @Post('corrections')
+  async createCorrection(
+    @Request() req: ExpressRequest,
+    @Body() dto: CreateAttendanceCorrectionDto,
+  ) {
+    return this.correctionService.create(req.user.id, dto);
+  }
+
+  @Get('corrections/mine')
+  async myCorrections(@Request() req: ExpressRequest) {
+    return this.correctionService.mine(req.user.id);
+  }
+
+  @Get('corrections/pending')
+  async pendingCorrections(@Request() req: ExpressRequest) {
+    this.correctionService.assertManager(req.user.roles);
+    const filter = resolveBranchFilter(req as any);
+    return this.correctionService.pending(filter.all ? undefined : filter.branchIds);
+  }
+
+  @Post('corrections/:id/approve')
+  async approveCorrection(@Request() req: ExpressRequest, @Param('id') id: string) {
+    this.correctionService.assertManager(req.user.roles);
+    return this.correctionService.approve(id, req.user.id);
+  }
+
+  @Post('corrections/:id/reject')
+  async rejectCorrection(
+    @Request() req: ExpressRequest,
+    @Param('id') id: string,
+    @Body() body: RejectAttendanceCorrectionDto,
+  ) {
+    this.correctionService.assertManager(req.user.roles);
+    return this.correctionService.reject(id, req.user.id, body?.reason);
   }
 }
 

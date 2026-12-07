@@ -2302,6 +2302,33 @@ model Attendance {
   @@map("attendances")
 }
 
+// ── Attendance correction (IGDERP-373): employee asks to fix clock times ──
+model AttendanceCorrection {
+  id              String    @id @default(uuid())
+  attendanceId    String?   @map("attendance_id") // linked clock record when it exists
+  employeeId      String    @map("employee_id")
+  date            DateTime  @db.Date
+  correctClockIn  DateTime? @map("correct_clock_in")
+  correctClockOut DateTime? @map("correct_clock_out")
+  reason          String    @db.Text
+  photoUrl        String?   @map("photo_url")
+  status          String    @default("pending") // 'pending' | 'approved' | 'rejected'
+  requestedBy     String    @map("requested_by") // User ID
+  decidedBy       String?   @map("decided_by")
+  decidedAt       DateTime? @map("decided_at")
+  rejectReason    String?   @map("reject_reason") @db.Text
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  employee   Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  attendance Attendance? @relation(fields: [attendanceId], references: [id], onDelete: SetNull)
+
+  @@index([employeeId])
+  @@index([date])
+  @@index([status])
+  @@map("attendance_corrections")
+}
+
 model LeaveRequest {
   id                 String    @id @default(uuid())
   employeeId         String    @map("employee_id")

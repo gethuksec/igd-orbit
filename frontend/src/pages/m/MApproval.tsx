@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle, Loader2, Search, XCircle } from 'lucide-react';
 import { hrService, type PendingApproval } from '../../services/hr.service';
@@ -11,7 +12,8 @@ type QItem =
   | { qkind: 'leave' | 'overtime' | 'shift_swap' | 'libur'; ref: PendingApproval }
   | { qkind: 'po'; ref: any }
   | { qkind: 'gr'; ref: any }
-  | { qkind: 'attendance'; ref: any };
+  | { qkind: 'attendance'; ref: any }
+  | { qkind: 'presensi'; ref: any };
 
 const CHIPS = [
   { id: 'all', label: 'Semua' },
@@ -30,6 +32,7 @@ const KIND_LABEL: Record<string, string> = {
   shift_swap: 'Tukar Shift',
   libur: 'Libur',
   attendance: 'Presensi',
+  presensi: 'Koreksi Presensi',
   po: 'Purchase Order',
   gr: 'Good Receipt',
 };
@@ -40,6 +43,10 @@ function titleOf(it: QItem): string {
   if (it.qkind === 'attendance') {
     const a = it.ref as any;
     return a.employee?.fullName || a.employee?.employeeCode || a.employeeName || 'Presensi';
+  }
+  if (it.qkind === 'presensi') {
+    const c = it.ref as any;
+    return c.employee?.fullName || c.employee?.employeeCode || 'Koreksi Presensi';
   }
   return it.ref.requester.name || it.ref.requester.employeeCode;
 }
@@ -58,12 +65,20 @@ function subOf(it: QItem): string {
     const d = a.workDate || a.createdAt;
     return `${d ? formatDate(d) : ''} · ${(a.clockIn ? String(a.clockIn).slice(11, 16) : '--:--')}–${(a.clockOut ? String(a.clockOut).slice(11, 16) : '--:--')}`.trim();
   }
+  if (it.qkind === 'presensi') {
+    const c = it.ref as any;
+    const ci = c.correctClockIn ? String(c.correctClockIn).slice(11, 16) : '--:--';
+    const co = c.correctClockOut ? String(c.correctClockOut).slice(11, 16) : '--:--';
+    return `${c.date ? formatDate(c.date) : ''} · ${ci}–${co}`.trim();
+  }
   return it.ref.summary;
 }
 
 /** IGDERP-373: Stitch Approval — single Menunggu queue (HR + PO + GR + Presensi), type chips, inline actions. */
 export default function MApproval() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { data: me } = useMe();
   const mgr = isManagerLike(me);
   const roles = [...((me as any)?.roles ?? []), ...((me?.userBranches ?? []).map((b) => b.role?.name ?? ''))].map((r) =>
@@ -72,7 +87,7 @@ export default function MApproval() {
   const canApprovePO = roles.some((r) => ['CSO', 'CFO', 'OWNER', 'SUPERADMIN'].includes(r));
 
   const [tab, setTab] = useState<'pending' | 'history'>('pending');
-  const [chip, setChip] = useState<string>('all');
+  const [chip, setChip] = useState<string>(() => searchParams.get('chip') || 'all');
   const [q, setQ] = useState('');
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -112,6 +127,13 @@ export default function MApproval() {
     staleTime: 60_000,
     retry: false,
   });
+  const corrPending = useQuery({
+    queryKey: ['m-appr-corr'],
+    queryFn: () => hrService.getPendingCorrections(),
+    enabled: mgr && tab === 'pending',
+    staleTime: 60_000,
+    retry: false,
+  });
   // Riwayat: my own decided requests.
   const myLeaves = useQuery({
     queryKey: ['m-appr-hist-leaves'],
@@ -135,6 +157,7 @@ export default function MApproval() {
       queryClient.invalidateQueries({ queryKey: ['m-appr-gr'] });
       queryClient.invalidateQueries({ queryKey: ['m-appr-gr2'] });
       queryClient.invalidateQueries({ queryKey: ['m-appr-att'] });
+      queryClient.invalidateQueries({ queryKey: ['m-appr-corr'] });
     });
 
   const approveMutation = useMutation({
@@ -142,6 +165,7 @@ export default function MApproval() {
       if (it.qkind === 'po') return purchasingService.approvePurchaseOrder(it.ref.id);
       if (it.qkind === 'gr') return purchasingService.approveGoodsReceipt(it.ref.id);
       if (it.qkind === 'attendance') return hrService.approveAttendance(it.ref.id);
+      if (it.qkind === 'presensi') return hrService.approveCorrection(it.ref.id);
       const r = it.ref;
       if (it.qkind === 'leave') return r.status === 'pending' ? hrService.approveLeave(r.id, {}) : hrService.approveLeaveHr(r.id);
       if (it.qkind === 'overtime') return r.status === 'pending' ? hrService.approveOvertime(r.id) : hrService.approveOvertimeHr(r.id);
@@ -156,6 +180,7 @@ export default function MApproval() {
       if (it.qkind === 'po') return purchasingService.rejectPurchaseOrder(it.ref.id, reason);
       if (it.qkind === 'gr') return purchasingService.rejectGoodsReceipt(it.ref.id, reason);
       if (it.qkind === 'attendance') return hrService.rejectAttendance(it.ref.id, reason);
+      if (it.qkind === 'presensi') return hrService.rejectCorrection(it.ref.id, reason);
       const r = it.ref;
       if (it.qkind === 'leave') return hrService.rejectLeave(r.id, { reason });
       if (it.qkind === 'overtime') return hrService.rejectOvertime(r.id, reason);
@@ -177,8 +202,9 @@ export default function MApproval() {
     for (const g of ((grPending.data as any)?.data ?? [])) out.push({ qkind: 'gr', ref: g });
     for (const g of ((grInspected.data as any)?.data ?? [])) out.push({ qkind: 'gr', ref: g });
     for (const a of (((attPending.data as any)?.data ?? []) as any[])) out.push({ qkind: 'attendance', ref: a });
+    for (const c of ((corrPending.data as any) ?? []) as any[]) out.push({ qkind: 'presensi', ref: c });
     return out;
-  }, [hrPending.data, poPending.data, grPending.data, grInspected.data, attPending.data, canApprovePO]);
+  }, [hrPending.data, poPending.data, grPending.data, grInspected.data, attPending.data, corrPending.data, canApprovePO]);
 
   const historyItems: QItem[] = useMemo(() => {
     const out: QItem[] = [];
@@ -218,12 +244,25 @@ export default function MApproval() {
   const items = tab === 'pending' ? pendingItems : historyItems;
 
   const filtered = items.filter((it) => {
-    if (chip !== 'all' && it.qkind !== chip) return false;
+    if (chip === 'attendance' ? !(it.qkind === 'attendance' || it.qkind === 'presensi') : chip !== 'all' && it.qkind !== chip) return false;
     if (!q.trim()) return true;
     const hay = `${titleOf(it)} ${subOf(it)} ${KIND_LABEL[it.qkind] ?? ''}`.toLowerCase();
     return hay.includes(q.trim().toLowerCase());
   });
 
+  const detailKindOf = (it: QItem): string | null => {
+    switch (it.qkind) {
+      case 'leave': return 'cuti';
+      case 'overtime': return 'lembur';
+      case 'shift_swap': return 'shift';
+      case 'libur': return 'libur';
+      case 'attendance': return 'attendance';
+      case 'presensi': return 'presensi';
+      case 'po': return 'po';
+      case 'gr': return 'gr';
+      default: return null;
+    }
+  };
   const keyOf = (it: QItem) => `${it.qkind}-${(it.ref as any).id}`;
   const loading = hrPending.isLoading || poPending.isLoading || grPending.isLoading;
 
@@ -285,21 +324,27 @@ export default function MApproval() {
         ) : (
           filtered.map((it) => {
             const k = keyOf(it);
+            const dk = detailKindOf(it);
             const canDecide =
               tab === 'pending' &&
-              (it.qkind === 'po' ? canApprovePO : it.qkind === 'gr' ? mgr : it.qkind === 'attendance' ? mgr : (it.ref as PendingApproval).canDecide ?? mgr);
+              (it.qkind === 'po' ? canApprovePO : it.qkind === 'gr' ? mgr : it.qkind === 'attendance' ? mgr : it.qkind === 'presensi' ? mgr : (it.ref as PendingApproval).canDecide ?? mgr);
             return (
               <div key={k} className="bg-white rounded-2xl p-4 border border-ess-line">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-[11px] font-bold px-2.5 py-1 bg-ess-canvas text-ess-primary rounded-full">
-                    {KIND_LABEL[it.qkind] ?? it.qkind}
-                  </span>
-                  <span className="text-[11px] font-bold px-2.5 py-1 bg-amber-100 text-amber-700 rounded-full">
-                    {tab === 'pending' ? 'Menunggu' : (it.ref as any).status}
-                  </span>
-                </div>
-                <p className="text-sm font-bold text-ess-ink mt-1.5">{titleOf(it)}</p>
-                <p className="text-xs text-gray-500">{subOf(it)}</p>
+                <button
+                  className="w-full text-left"
+                  onClick={() => dk && navigate(`/m/approvals/${dk}/${(it.ref as any).id}`)}
+                >
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[11px] font-bold px-2.5 py-1 bg-ess-canvas text-ess-primary rounded-full">
+                      {KIND_LABEL[it.qkind] ?? it.qkind}
+                    </span>
+                    <span className="text-[11px] font-bold px-2.5 py-1 bg-amber-100 text-amber-700 rounded-full">
+                      {tab === 'pending' ? 'Menunggu' : (it.ref as any).status}
+                    </span>
+                  </div>
+                  <p className="text-sm font-bold text-ess-ink mt-1.5">{titleOf(it)}</p>
+                  <p className="text-xs text-gray-500">{subOf(it)}</p>
+                </button>
                 {tab === 'pending' && canDecide ? (
                   rejectId === k ? (
                     <div className="mt-3 space-y-2">

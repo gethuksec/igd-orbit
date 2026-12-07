@@ -3,6 +3,8 @@ import { PrismaService } from '../../shared/services/prisma.service';
 import { PasswordService } from '../../shared/services/password.service';
 import { FileTokenService } from '../../shared/services/file-token.service';
 import { AttendanceService } from './services/attendance.service';
+import { AttendanceCorrectionService } from './services/attendance-correction.service';
+import { MobileDetailService } from './services/mobile-detail.service';
 import { LeaveService } from './services/leave.service';
 import { ApprovalsService } from './services/approvals.service';
 import { ShiftSwapService } from './services/shift-swap.service';
@@ -24,6 +26,7 @@ import { DivisionsController } from './divisions.controller';
 import { GradesController } from './grades.controller';
 import { PositionsController } from './positions.controller';
 import { PayrollComponentsController } from './payroll-components.controller';
+import { MobileController } from './mobile.controller';
 import { FinanceModule } from '../finance/finance.module';
 import { ShiftsModule } from '../shifts/shifts.module';
 
@@ -41,12 +44,15 @@ import { ShiftsModule } from '../shifts/shifts.module';
     GradesController,
     PositionsController,
     PayrollComponentsController,
+    MobileController,
   ],
   providers: [
     PrismaService,
     PasswordService,
     FileTokenService,
     AttendanceService,
+    AttendanceCorrectionService,
+    MobileDetailService,
     LeaveService,
     ApprovalsService,
     ShiftSwapService,
@@ -60,6 +66,8 @@ import { ShiftsModule } from '../shifts/shifts.module';
   ],
   exports: [
     AttendanceService,
+    AttendanceCorrectionService,
+    MobileDetailService,
     LeaveService,
     ApprovalsService,
     ShiftSwapService,

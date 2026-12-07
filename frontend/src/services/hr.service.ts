@@ -883,4 +883,46 @@ export const hrService = {
     const response = await api.get(`/kpi/employee/${userId}`, { params });
     return response.data.data || response.data;
   },
+
+  // ============================================
+  // IGDERP-373: mobile unified detail + presensi correction
+  // ============================================
+  async getMobileDetail(kind: string, id: string) {
+    const response = await api.get(`/mobile/requests/${kind}/${id}`);
+    return response.data.data || response.data;
+  },
+
+  async createCorrection(data: {
+    date: string;
+    attendanceId?: string;
+    correctClockIn?: string;
+    correctClockOut?: string;
+    reason: string;
+    photoUrl?: string;
+  }) {
+    const response = await api.post('/attendance/corrections', data);
+    return response.data.data || response.data;
+  },
+
+  async getMyCorrections() {
+    const response = await api.get('/attendance/corrections/mine');
+    const body = response.data;
+    return (body?.data ?? body ?? []) as any[];
+  },
+
+  async getPendingCorrections() {
+    const response = await api.get('/attendance/corrections/pending');
+    const body = response.data;
+    return (body?.data ?? body ?? []) as any[];
+  },
+
+  async approveCorrection(id: string) {
+    const response = await api.post(`/attendance/corrections/${id}/approve`);
+    return response.data.data || response.data;
+  },
+
+  async rejectCorrection(id: string, reason: string) {
+    const response = await api.post(`/attendance/corrections/${id}/reject`, { reason });
+    return response.data.data || response.data;
+  },
 };

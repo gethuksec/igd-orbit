@@ -44,6 +44,18 @@ export default function MRequest() {
     staleTime: 60_000,
     retry: false,
   });
+  const { data: overtime } = useQuery({
+    queryKey: ['m-my-overtime'],
+    queryFn: () => hrService.getOvertimeRequests(),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const { data: corrections } = useQuery({
+    queryKey: ['m-my-corrections'],
+    queryFn: () => hrService.getMyCorrections(),
+    staleTime: 60_000,
+    retry: false,
+  });
 
   const bal: any = (balance as any)?.data ?? balance;
   const quotaTxt = bal?.annual
@@ -57,15 +69,23 @@ export default function MRequest() {
       title: `${leaveTypeName(l.leaveType) || 'Cuti'} · ${String(l.startDate ?? '').slice(0, 10)}`,
       sub: l.reason || '',
       status: l.status || 'pending',
-      to: `/m/cuti/${l.id}`,
+      to: `/m/request/cuti/${l.id}`,
+    })),
+    ...(((overtime as any)?.data ?? (Array.isArray(overtime) ? overtime : [])) as any[]).map((o: any) => ({
+      id: String(o.id),
+      kind: 'Lembur',
+      title: `Lembur · ${String(o.date ?? '').slice(0, 10)}`,
+      sub: o.reason || '',
+      status: o.status || 'pending',
+      to: `/m/request/lembur/${o.id}`,
     })),
     ...(((swaps as any)?.data ?? []) as any[]).map((s: any) => ({
       id: String(s.id),
       kind: 'Shift',
-      title: `Tukar shift · ${String(s.requestDate ?? s.createdAt ?? '').slice(0, 10)}`,
+      title: `Tukar shift · ${String(s.requestDate ?? s.date ?? s.createdAt ?? '').slice(0, 10)}`,
       sub: s.reason || '',
       status: s.status || 'pending',
-      to: '/m/shift',
+      to: `/m/request/shift/${s.id}`,
     })),
     ...(((libur as any)?.data ?? []) as any[]).map((r: any) => ({
       id: String(r.id),
@@ -73,9 +93,17 @@ export default function MRequest() {
       title: `Libur · ${String(r.date ?? '').slice(0, 10)}`,
       sub: r.kind === 'advance' ? 'Libur dimuka' : '',
       status: r.status || 'pending',
-      to: '/m/libur',
+      to: `/m/request/libur/${r.id}`,
     })),
-  ].slice(0, 8);
+    ...(((corrections as any)?.data ?? (Array.isArray(corrections) ? corrections : [])) as any[]).map((c: any) => ({
+      id: String(c.id),
+      kind: 'Presensi',
+      title: `Koreksi · ${String(c.date ?? '').slice(0, 10)}`,
+      sub: c.reason || '',
+      status: c.status || 'pending',
+      to: `/m/request/presensi/${c.id}`,
+    })),
+  ].slice(0, 10);
 
   return (
     <div className="-mx-4 -mt-3">
