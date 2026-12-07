@@ -538,22 +538,22 @@ export class PayrollService {
     }
 
     // Create journal entry
-    // DR: Salary Expense (51100)
-    // CR: Cash/Bank (10101 or 10201 based on branch)
+    // DR: Salary Expense (6100-001)
+    // CR: Cash/Bank (1101-001 or 1102-001 based on branch)
     
     // Get GL accounts by code
     const salaryExpenseAccount = await this.prisma.chartOfAccount.findUnique({
-      where: { code: '51100' }, // Salaries
+      where: { code: '6100-001' }, // Gaji Pegawai
     });
 
     if (!salaryExpenseAccount || !salaryExpenseAccount.isActive) {
-      throw new NotFoundException('Salary Expense account (51100) not found or inactive. Please seed Chart of Accounts.');
+      throw new NotFoundException('Salary Expense account (6100-001) not found or inactive. Please seed Chart of Accounts.');
     }
 
     // Get cash/bank account - prefer bank account, fallback to cash
     let cashBankAccount = await this.prisma.chartOfAccount.findFirst({
       where: {
-        code: { startsWith: '1020' }, // Bank accounts (10201, 10202, etc)
+        code: { startsWith: '1102' }, // Bank accounts (1102-001, etc.)
         isHeader: false,
         isActive: true,
       },
@@ -563,7 +563,7 @@ export class PayrollService {
     if (!cashBankAccount) {
       cashBankAccount = await this.prisma.chartOfAccount.findFirst({
         where: {
-          code: { startsWith: '1010' }, // Cash accounts (10101, 10102, etc)
+          code: { startsWith: '1101' }, // Cash accounts (1101-001, etc.)
           isHeader: false,
           isActive: true,
         },
