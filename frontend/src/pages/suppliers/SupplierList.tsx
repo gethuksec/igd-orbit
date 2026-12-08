@@ -16,7 +16,7 @@ import { generateCode10 } from "@/utils/generateCode";
 type StatusFilter = "all" | "active" | "inactive";
 
 interface SimpleFormData {
-  customerCode: string;
+  supplierCode: string;
   name: string;
   contactPerson: string;
   phone: string;
@@ -25,7 +25,7 @@ interface SimpleFormData {
 }
 
 const defaultForm: SimpleFormData = {
-  customerCode: "",
+  supplierCode: "",
   name: "",
   contactPerson: "",
   phone: "",
@@ -114,14 +114,14 @@ export default function SupplierList() {
 
   const openCreateModal = () => {
     setEditingSupplier(null);
-    setForm({ ...defaultForm, customerCode: generateCode10() });
+    setForm({ ...defaultForm, supplierCode: generateCode10() });
     setShowFormModal(true);
   };
 
   const openEditModal = (supplier: any) => {
     setEditingSupplier(supplier);
     setForm({
-      customerCode: supplier.customerCode || supplier.code || "",
+      supplierCode: supplier.supplierCode || "",
       name: supplier.name || "",
       contactPerson: supplier.contactPerson || "",
       phone: supplier.phone || "",
@@ -134,15 +134,14 @@ export default function SupplierList() {
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const submitData: any = {
-      customerType: "wholesale",
       name: form.name,
       phone: form.phone,
       contactPerson: form.contactPerson || undefined,
       email: form.email || undefined,
     };
     // Kode only on create — auto 10-char, editable/regenerable; immutable after that
-    if (!editingSupplier && form.customerCode.trim()) {
-      submitData.customerCode = form.customerCode.trim().toUpperCase();
+    if (!editingSupplier && form.supplierCode.trim()) {
+      submitData.supplierCode = form.supplierCode.trim().toUpperCase();
     }
     if (editingSupplier) {
       // Status toggle is edit-only; new suppliers are always created active
@@ -198,7 +197,7 @@ export default function SupplierList() {
       header: "Kode",
       cell: (supplier) => (
         <div className="text-sm font-mono text-foreground whitespace-nowrap">
-          {supplier.customerCode || supplier.code || "-"}
+          {supplier.supplierCode || "-"}
         </div>
       ),
     },
@@ -297,7 +296,7 @@ export default function SupplierList() {
 
   return (
     <div className="w-full space-y-3">
-      <BreadcrumbHeader title="Manajemen Pemasok" subtitle="Kelola data pemasok dan vendor">
+      <BreadcrumbHeader title="Manajemen Pemasok" subtitle="Kelola data pemasok">
         <Button
           onClick={openCreateModal}
           className="flex items-center gap-2 bg-white dark:bg-gray-900 text-primary-600 dark:text-primary-400 border border-gray-200 dark:border-gray-700 hover:bg-primary-50 dark:hover:bg-primary-950"
@@ -433,8 +432,8 @@ export default function SupplierList() {
             <div className="flex gap-2">
               <Input
                 type="text"
-                value={form.customerCode}
-                onChange={(e) => setForm({ ...form, customerCode: e.target.value.toUpperCase() })}
+                value={form.supplierCode}
+                onChange={(e) => setForm({ ...form, supplierCode: e.target.value.toUpperCase() })}
                 placeholder="Auto 10 karakter"
                 className="font-mono"
                 maxLength={10}
@@ -446,7 +445,7 @@ export default function SupplierList() {
                   variant="outline"
                   size="icon"
                   title="Generate kode"
-                  onClick={() => setForm({ ...form, customerCode: generateCode10() })}
+                  onClick={() => setForm({ ...form, supplierCode: generateCode10() })}
                 >
                   <RefreshCw className="w-4 h-4" />
                 </Button>

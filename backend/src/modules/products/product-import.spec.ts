@@ -90,7 +90,7 @@ describe('ProductsService — XLSX product import', () => {
       { id: 'wh-0', name: 'Gudang Pusat' },
       { id: 'wh-1', name: 'Gudang Cabang' },
     ]);
-    prisma.customer.findMany.mockResolvedValue([{ id: 'sup-1', name: 'Supplier Y' }]);
+    prisma.supplier.findMany.mockResolvedValue([{ id: 'sup-1', name: 'Supplier Y' }]);
     prisma.customerTier.findMany.mockResolvedValue(
       MASTERS.tiers.map((t, i) => ({ code: t, name: t, level: i })),
     );
@@ -130,7 +130,7 @@ describe('ProductsService — XLSX product import', () => {
       customerTier: { findMany: jest.fn().mockResolvedValue([]) },
       branch: { findMany: jest.fn().mockResolvedValue([]) },
       warehouse: { findMany: jest.fn() },
-      customer: { findMany: jest.fn() },
+      supplier: { findMany: jest.fn() },
       productStock: { upsert: jest.fn() },
       stockOpname: { findFirst: jest.fn().mockResolvedValue(null) },
       $queryRaw: jest.fn().mockResolvedValue([{ next: 7 }]),

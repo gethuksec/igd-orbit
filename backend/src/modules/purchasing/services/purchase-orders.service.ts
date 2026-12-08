@@ -128,17 +128,13 @@ export class PurchaseOrdersService {
    * Create purchase order (submitted = pending; no draft anymore)
    */
   async create(dto: CreatePurchaseOrderDto, userId: string) {
-    // Validate supplier
-    const supplier = await this.prisma.customer.findUnique({
+    // Validate supplier (IGDERP-381: suppliers live in their own table)
+    const supplier = await this.prisma.supplier.findUnique({
       where: { id: dto.supplier_id },
     });
 
-    if (!supplier) {
+    if (!supplier || supplier.deletedAt) {
       throw new NotFoundException('Supplier not found');
-    }
-
-    if (supplier.customerType !== 'wholesale') {
-      throw new BadRequestException('Selected customer is not a supplier (wholesale)');
     }
 
     // IGDERP-79 (8 Sep): supplier invoice no. + date are mandatory at creation
@@ -298,7 +294,7 @@ export class PurchaseOrdersService {
       where.OR = [
         { poNumber: { contains: params.search, mode: 'insensitive' } },
         { supplier: { name: { contains: params.search, mode: 'insensitive' } } },
-        { supplier: { customerCode: { contains: params.search, mode: 'insensitive' } } },
+        { supplier: { supplierCode: { contains: params.search, mode: 'insensitive' } } },
       ];
     }
 
@@ -336,7 +332,7 @@ export class PurchaseOrdersService {
           supplier: {
             select: {
               id: true,
-              customerCode: true,
+              supplierCode: true,
               name: true,
               phone: true,
               email: true,

@@ -120,8 +120,8 @@ export default function SupplierDetail() {
             title={supplier.name}
             subtitle={
               <div className="flex items-center gap-3">
-                <span className="text-sm font-mono opacity-90">{supplier.customerCode || supplier.code}</span>
-                <span className="text-xs px-2 py-0.5 bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-200 rounded">Wholesale</span>
+                <span className="text-sm font-mono opacity-90">{supplier.supplierCode}</span>
+                <span className="text-xs px-2 py-0.5 bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-200 rounded">Pemasok</span>
                 <span
                   className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold border ${
                     supplier.isActive
@@ -350,12 +350,12 @@ export default function SupplierDetail() {
                 <div className="p-3 bg-gradient-to-br from-primary-50 dark:from-primary-950 to-primary-100 dark:to-primary-950 rounded-lg border border-primary-200 dark:border-primary-800">
                   <p className="text-xs text-primary-600 dark:text-primary-400 mb-1">Kode Supplier</p>
                   <p className="text-base font-bold text-primary-900 dark:text-primary-100 font-mono">
-                    {supplier.customerCode || supplier.code || '-'}
+                    {supplier.supplierCode || '-'}
                   </p>
                 </div>
                 <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Jenis Supplier</p>
-                  <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">Wholesale</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Jenis</p>
+                  <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">Pemasok</p>
                 </div>
                 {supplierData.createdAt && (
                   <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">

@@ -1,14 +1,16 @@
 import { Module } from '@nestjs/common';
 import { SuppliersController } from './suppliers.controller';
-import { CustomersModule } from '../customers/customers.module';
+import { SuppliersService } from './suppliers.service';
 
 /**
- * Suppliers Module
- * Handles supplier management
- * Note: Suppliers are stored as customers with customerType='wholesale'
+ * Suppliers Module (IGDERP-381)
+ * Suppliers live in their own table, served by SuppliersService.
+ * No dependency on CustomersModule — the buy side is fully separated.
+ * PrismaService comes from the global PrismaModule (IGDERP-378 singleton).
  */
 @Module({
-  imports: [CustomersModule],
   controllers: [SuppliersController],
+  providers: [SuppliersService],
+  exports: [SuppliersService],
 })
 export class SuppliersModule {}

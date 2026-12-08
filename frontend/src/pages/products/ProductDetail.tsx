@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { productsService } from '../../services/products.service';
+import { suppliersService } from '../../services/suppliers.service';
 import { customerTiersService } from '../../services/customer-tiers.service';
 import { unitsService } from '../../services/units.service';
 import { colorsService } from '../../services/colors.service';
@@ -199,10 +200,8 @@ export default function ProductDetail() {
     queryKey: ['suppliers'],
     queryFn: async () => {
       try {
-        const res = await api.get('/customers', {
-          params: { 'filter[type]': 'wholesale', limit: 100 },
-        });
-        return res.data.data || res.data || [];
+        const res = await suppliersService.getAll({ limit: 100, page: 1 });
+        return res.data || [];
       } catch {
         return [];
       }

@@ -106,7 +106,7 @@ export class PurchaseReturnsService {
       if (!dto.invoice_number || !dto.invoice_number.trim()) {
         throw new BadRequestException('Nomor invoice supplier wajib diisi');
       }
-      const supplier = await this.prisma.customer.findUnique({
+      const supplier = await this.prisma.supplier.findUnique({
         where: { id: dto.supplier_id },
         select: { id: true },
       });
@@ -376,7 +376,7 @@ export class PurchaseReturnsService {
           purchaseOrder: {
             select: { id: true, poNumber: true, invoiceNumber: true, status: true },
           },
-          supplier: { select: { id: true, name: true, customerCode: true } },
+          supplier: { select: { id: true, name: true, supplierCode: true } },
           processedByUser: { select: { id: true, fullName: true } },
           items: {
             include: { product: { select: { id: true, name: true, sku: true } } },
@@ -411,7 +411,7 @@ export class PurchaseReturnsService {
         where,
         include: {
           purchaseOrder: { select: { id: true, poNumber: true, status: true } },
-          supplier: { select: { id: true, name: true, customerCode: true } },
+          supplier: { select: { id: true, name: true, supplierCode: true } },
           processedByUser: { select: { id: true, fullName: true } },
           items: { select: { id: true, quantity: true } },
         },
@@ -434,7 +434,7 @@ export class PurchaseReturnsService {
         purchaseOrder: {
           select: { id: true, poNumber: true, invoiceNumber: true, status: true },
         },
-        supplier: { select: { id: true, name: true, customerCode: true } },
+        supplier: { select: { id: true, name: true, supplierCode: true } },
         processedByUser: { select: { id: true, fullName: true } },
         completedByUser: { select: { id: true, fullName: true } },
         items: {
@@ -532,7 +532,7 @@ export class PurchaseReturnsService {
           purchaseOrder: {
             select: { id: true, poNumber: true, invoiceNumber: true, status: true },
           },
-          supplier: { select: { id: true, name: true, customerCode: true } },
+          supplier: { select: { id: true, name: true, supplierCode: true } },
           processedByUser: { select: { id: true, fullName: true } },
           completedByUser: { select: { id: true, fullName: true } },
           items: {

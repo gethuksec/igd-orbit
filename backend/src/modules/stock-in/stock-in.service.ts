@@ -131,10 +131,10 @@ export class StockInService {
     // ── Supplier: real supplier or the NO_SUPPLIER sentinel ──
     let supplierName: string | null = null;
     if (dto.supplierId && dto.supplierId !== NO_SUPPLIER) {
-      const supplier = await this.prisma.customer.findUnique({
+      const supplier = await this.prisma.supplier.findUnique({
         where: { id: dto.supplierId },
       });
-      if (!supplier || supplier.customerType !== 'wholesale') {
+      if (!supplier || supplier.deletedAt) {
         throw new BadRequestException('Supplier not found');
       }
       supplierName = supplier.name;

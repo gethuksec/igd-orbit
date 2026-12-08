@@ -5,8 +5,8 @@ import { PrismaService } from '../services/prisma.service';
 import { AppModule } from '../../app.module';
 import { SuppliersModule } from '../../modules/suppliers/suppliers.module';
 import { SuppliersController } from '../../modules/suppliers/suppliers.controller';
+import { SuppliersService } from '../../modules/suppliers/suppliers.service';
 import { CustomersModule } from '../../modules/customers/customers.module';
-import { CustomersService } from '../../modules/customers/customers.service';
 import { SalesModule } from '../../modules/sales/sales.module';
 
 /**
@@ -53,10 +53,10 @@ describe('PrismaModule (IGDERP-378 global singleton)', () => {
 
     const root = module.get(PrismaService);
     const controller = module.get(SuppliersController);
-    const customersService = module.get(CustomersService);
+    const suppliersService = module.get(SuppliersService);
     expect(root).toBeDefined();
     expect((controller as unknown as { prisma: PrismaService }).prisma).toBe(root);
-    expect((customersService as unknown as { prisma: PrismaService }).prisma).toBe(root);
+    expect((suppliersService as unknown as { prisma: PrismaService }).prisma).toBe(root);
 
     await module.close();
   });

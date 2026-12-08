@@ -714,7 +714,7 @@ model Product {
   categoryId            String    @map("category_id")
   subCategoryId         String?   @map("sub_category_id") // Sub Kategori
   brandId               String?   @map("brand_id")
-  supplierId            String?   @map("supplier_id") // Supplier (relation ke Customer dengan customerType='wholesale')
+  supplierId            String?   @map("supplier_id") // Supplier (buy-side party, suppliers table)
   costPrice             Decimal   @map("cost_price") @db.Decimal(15, 2)
   sellingPrice          Decimal   @map("selling_price") @db.Decimal(15, 2)
   minSellingPrice       Decimal?  @map("min_selling_price") @db.Decimal(15, 2) // Harga Jual Minimum
@@ -750,7 +750,7 @@ model Product {
   color              Color?                 @relation("ProductColor", fields: [colorId], references: [id], onDelete: SetNull)
   unit               Unit?                  @relation("ProductUnit", fields: [unitId], references: [id], onDelete: SetNull)
   size               Size?                  @relation("ProductSize", fields: [sizeId], references: [id], onDelete: SetNull)
-  supplier           Customer?              @relation("ProductSupplier", fields: [supplierId], references: [id], onDelete: SetNull)
+  supplier           Supplier?            @relation("ProductSupplier", fields: [supplierId], references: [id], onDelete: SetNull)
   productStocks      ProductStock[]
   transactionItems   SalesTransactionItem[]
   stockMovements     StockMovement[]
@@ -1022,9 +1022,6 @@ model Customer {
   serviceOrders    ServiceOrder[]
   arPayments       ARPayment[]
   writeOffs        WriteOff[]
-  supplierProducts Product[]          @relation("ProductSupplier")
-  purchaseOrders   PurchaseOrder[]    @relation("PurchaseOrderSupplier")
-  purchaseReturns  PurchaseReturn[]   @relation("PurchaseReturnSupplier")
   customerDeposits CustomerDeposit[]
 
   @@index([customerCode])
@@ -1036,6 +1033,51 @@ model Customer {
   @@index([isBlacklisted])
   @@index([deletedAt])
   @@map("customers")
+}
+
+// IGDERP-381: suppliers live in their own table. A supplier is the buy-side
+// party (product sourcing, purchase orders, purchase returns, stock-in).
+// Sell-side bulk buyers stay on customers with customerType='wholesale'.
+// legacyCustomerId maps rows backfilled from the old shared table.
+model Supplier {
+  id                   String    @id @default(uuid())
+  supplierCode         String    @unique @map("supplier_code") // 10-char alphanumeric, same scheme as legacy wholesale codes
+  legacyCustomerId     String?   @unique @map("legacy_customer_id") // customers.id this row was migrated from; null for natively created suppliers
+  name                 String
+  contactPerson        String?   @map("contact_person")
+  phone                String?
+  alternatePhone       String?   @map("alternate_phone")
+  email                String?
+  address              String?
+  subdistrict          String?   @map("subdistrict") // Kecamatan
+  city                 String?
+  province             String?
+  postalCode           String?   @map("postal_code")
+  country              String?   @default("Indonesia")
+  idType               String?   @map("id_type") // Jenis Identitas (KTP, SIM, PASSPORT, KITAS, ...)
+  idNumber             String?   @map("id_number") // Nomor Identitas
+  taxId                String?   @map("tax_id") // No NPWP/KTP
+  taxName              String?   @map("tax_name") // Nama (Pajak)
+  taxIdType            String?   @map("tax_id_type") // Jenis Identitas Pajak (NPWP/KTP)
+  taxAddress           String?   @map("tax_address") // Alamat (Pajak)
+  idTKU                String?   @map("id_tku") // IDTKU
+  taxTransactionDetail String?   @map("tax_transaction_detail") // Detail Transaksi Pajak (01/02/03..dst)
+  notes                String?   @db.Text // Keterangan
+  isActive             Boolean   @default(true) @map("is_active")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+  deletedAt            DateTime? @map("deleted_at")
+
+  // Relations (buy side)
+  products        Product[]        @relation("ProductSupplier")
+  purchaseOrders  PurchaseOrder[]  @relation("PurchaseOrderSupplier")
+  purchaseReturns PurchaseReturn[] @relation("PurchaseReturnSupplier")
+
+  @@index([supplierCode])
+  @@index([legacyCustomerId])
+  @@index([isActive])
+  @@index([deletedAt])
+  @@map("suppliers")
 }
 
 // ============================================
@@ -1565,7 +1607,7 @@ model StockIn {
   outletId       String   @map("outlet_id")
   warehouseId    String   @map("warehouse_id")
   poNumber       String?  @map("po_number") // IGDERP-182 thin slice: supplier PO / invoice ref for cost layers
-  supplierId     String?  @map("supplier_id") // real supplier (Customer wholesale) UUID or the 'NO_SUPPLIER' sentinel
+  supplierId     String?  @map("supplier_id") // real supplier (suppliers table) UUID or the 'NO_SUPPLIER' sentinel
   supplierName   String?  @map("supplier_name") // snapshot for display
   documentDate   DateTime @map("document_date") @default(now())
   reason         String   @db.Text // required free-text reason
@@ -2842,7 +2884,7 @@ model ContractWorkingLocation {
 model PurchaseOrder {
   id                   String    @id @default(uuid())
   poNumber             String    @unique @map("po_number") // e.g., "PO-2025-001"
-  supplierId           String    @map("supplier_id") // Customer with customerType='wholesale'
+  supplierId           String    @map("supplier_id") // Supplier (buy-side party, suppliers table)
   branchId             String    @map("branch_id")
   status               String    @default("draft") // 'draft', 'pending', 'approved', 'ordered', 'partially_received', 'received', 'rejected', 'cancelled'
   orderDate            DateTime  @map("order_date")
@@ -2876,7 +2918,7 @@ model PurchaseOrder {
   updatedAt            DateTime  @updatedAt @map("updated_at")
 
   // Relations
-  supplier       Customer            @relation("PurchaseOrderSupplier", fields: [supplierId], references: [id], onDelete: Restrict)
+  supplier       Supplier            @relation("PurchaseOrderSupplier", fields: [supplierId], references: [id], onDelete: Restrict)
   branch         Branch              @relation(fields: [branchId], references: [id], onDelete: Restrict)
   items          PurchaseOrderItem[]
   goodsReceipts  GoodsReceipt[]
@@ -2959,7 +3001,7 @@ model PurchaseReturn {
 
   // Relations
   purchaseOrder   PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
-  supplier        Customer      @relation("PurchaseReturnSupplier", fields: [supplierId], references: [id], onDelete: Restrict)
+  supplier        Supplier      @relation("PurchaseReturnSupplier", fields: [supplierId], references: [id], onDelete: Restrict)
   processedByUser User          @relation("PurchaseReturnProcessedBy", fields: [processedBy], references: [id], onDelete: Restrict)
   completedByUser User?         @relation("PurchaseReturnCompletedBy", fields: [completedBy], references: [id], onDelete: SetNull)
   items           PurchaseReturnItem[]

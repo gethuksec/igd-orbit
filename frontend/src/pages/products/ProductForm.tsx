@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Save, Loader2, Package, DollarSign, FileText, Tag } from 'lucide-react';
 import { productsService } from '../../services/products.service';
+import { suppliersService } from '../../services/suppliers.service';
 import { productGradesService } from '../../services/productGrades.service';
 import { api } from '../../services/api';
 import { Button } from '@/components/ui/button';
@@ -160,10 +161,8 @@ export default function ProductForm() {
     queryKey: ['suppliers'],
     queryFn: async () => {
       try {
-        const res = await api.get('/customers', {
-          params: { 'filter[type]': 'wholesale', limit: 100 },
-        });
-        return res.data.data || res.data || [];
+        const res = await suppliersService.getAll({ limit: 100, page: 1 });
+        return res.data || [];
       } catch (error) {
         console.error('Error fetching suppliers:', error);
         return [];

@@ -28,7 +28,6 @@ export default function SupplierForm() {
   const [activeTab, setActiveTab] = useState('basic');
 
   const [formData, setFormData] = useState({
-    customerType: 'wholesale', // Always wholesale for suppliers
     name: '',
     phone: '',
     alternatePhone: '',
@@ -60,7 +59,6 @@ export default function SupplierForm() {
   useEffect(() => {
     if (supplier) {
       setFormData({
-        customerType: 'wholesale', // Always wholesale
         name: supplier.name || '',
         phone: supplier.phone || '',
         alternatePhone: (supplier as any).alternatePhone || '',
@@ -88,7 +86,6 @@ export default function SupplierForm() {
   const mutation = useMutation({
     mutationFn: async (data: any) => {
       const submitData: any = {
-        customerType: 'wholesale', // Always wholesale for suppliers
         name: data.name,
         phone: data.phone,
         alternatePhone: data.alternatePhone || undefined,

@@ -11,29 +11,28 @@ import {
   Request,
   HttpCode,
   HttpStatus,
-  NotFoundException,
 } from '@nestjs/common';
 import { Request as ExpressRequest } from 'express';
-import { CustomersService } from '../customers/customers.service';
+import { SuppliersService } from './suppliers.service';
 import { PrismaService } from '../../shared/services';
 import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
 import { Roles } from '../../shared/decorators';
 import {
-  CreateCustomerDto,
-  UpdateCustomerDto,
-  ListCustomersDto,
-} from '../customers/dto';
+  CreateSupplierDto,
+  UpdateSupplierDto,
+  ListSuppliersDto,
+} from './dto';
 
 /**
- * Suppliers Controller
- * Handles supplier management endpoints
- * Note: Suppliers are stored as customers with customerType='wholesale'
+ * Suppliers Controller (IGDERP-381)
+ * Suppliers live in their own table and are served by SuppliersService —
+ * this controller never touches customers. Supplier-only terminology.
  */
 @Controller('suppliers')
 @UseGuards(JwtAuthGuard)
 export class SuppliersController {
   constructor(
-    private readonly customersService: CustomersService,
+    private readonly suppliersService: SuppliersService,
     private readonly prisma: PrismaService,
   ) {}
 
@@ -41,116 +40,20 @@ export class SuppliersController {
    * List suppliers with filters and search
    * GET /api/v1/suppliers
    * Permissions: All authenticated users
-   *
-   * Each row is enriched with live aggregates (all computed from real data):
-   * - totalHutang: sum of open purchase-order totals (ordered / partially_received / received)
-   * - totalPiutang: sum of completed purchase-return credit (supplier owes us)
-   * - stokTerhutang: sum of outstanding PO item quantities (ordered - received)
    */
   @Get()
-  async findAll(@Query() query: ListCustomersDto) {
-    // Force filter to only show wholesale customers (suppliers)
-    const supplierQuery = {
-      ...query,
-      'filter[type]': 'wholesale',
-    };
-    const result = await this.customersService.findAll(
-      supplierQuery as ListCustomersDto,
-    );
-    const enriched = await this.enrichWithDebtAggregates(result.data);
-    return { ...result, data: enriched };
+  async findAll(@Query() query: ListSuppliersDto) {
+    return this.suppliersService.findAll(query);
   }
 
   /**
-   * Attach hutang/piutang/stok-terhutang aggregates to supplier rows.
-   * Missing relations yield 0 — never null — so FE can sum safely.
-   */
-  private async enrichWithDebtAggregates(suppliers: any[]) {
-    if (!suppliers || suppliers.length === 0) {
-      return suppliers;
-    }
-    const ids = suppliers.map((s) => s.id);
-    const OPEN_PO_STATUSES = ['ordered', 'partially_received', 'received'];
-
-    const [poTotals, returnTotals, openItems] = await Promise.all([
-      this.prisma.purchaseOrder.groupBy({
-        by: ['supplierId'],
-        where: { supplierId: { in: ids }, status: { in: OPEN_PO_STATUSES } },
-        _sum: { totalAmount: true },
-      }),
-      this.prisma.purchaseReturn.groupBy({
-        by: ['supplierId'],
-        where: { supplierId: { in: ids }, status: 'completed' },
-        _sum: { totalValue: true },
-      }),
-      this.prisma.purchaseOrderItem.findMany({
-        where: {
-          purchaseOrder: {
-            supplierId: { in: ids },
-            status: { in: OPEN_PO_STATUSES },
-          },
-        },
-        select: {
-          quantityOrdered: true,
-          quantityReceived: true,
-          purchaseOrder: { select: { supplierId: true } },
-        },
-      }),
-    ]);
-
-    const hutangBySupplier = new Map<string, number>();
-    for (const row of poTotals) {
-      hutangBySupplier.set(
-        row.supplierId,
-        Number(row._sum.totalAmount?.toString() ?? 0),
-      );
-    }
-    const piutangBySupplier = new Map<string, number>();
-    for (const row of returnTotals) {
-      piutangBySupplier.set(
-        row.supplierId,
-        Number(row._sum.totalValue?.toString() ?? 0),
-      );
-    }
-    const stokBySupplier = new Map<string, number>();
-    for (const item of openItems) {
-      const sid = item.purchaseOrder.supplierId;
-      const outstanding =
-        Number(item.quantityOrdered?.toString() ?? 0) -
-        Number(item.quantityReceived?.toString() ?? 0);
-      if (outstanding > 0) {
-        stokBySupplier.set(sid, (stokBySupplier.get(sid) ?? 0) + outstanding);
-      }
-    }
-
-    return suppliers.map((s) => ({
-      ...s,
-      totalHutang: hutangBySupplier.get(s.id) ?? 0,
-      totalPiutang: piutangBySupplier.get(s.id) ?? 0,
-      stokTerhutang: stokBySupplier.get(s.id) ?? 0,
-    }));
-  }
-
-  /**
-   * Get supplier detail
+   * Get supplier detail (with live debt aggregates)
    * GET /api/v1/suppliers/:id
    * Permissions: All authenticated users
    */
   @Get(':id')
   async findById(@Param('id') id: string) {
-    try {
-      const customer = await this.customersService.findById(id);
-      // Verify it's a supplier
-      if (customer.customerType !== 'wholesale') {
-        throw new NotFoundException('Supplier not found');
-      }
-      return customer;
-    } catch (error) {
-      if (error instanceof NotFoundException) {
-        throw error;
-      }
-      throw new NotFoundException('Supplier not found');
-    }
+    return this.suppliersService.findById(id);
   }
 
   /**
@@ -160,13 +63,9 @@ export class SuppliersController {
    */
   @Get(':id/products')
   async getProducts(@Param('id') id: string) {
-    // Verify it's a supplier
-    const customer = await this.customersService.findById(id);
-    if (customer.customerType !== 'wholesale') {
-      throw new NotFoundException('Supplier not found');
-    }
-    
-    // Get products where supplierId matches
+    // Verify it's a supplier (404 for anything else)
+    await this.suppliersService.findById(id);
+
     const products = await this.prisma.product.findMany({
       where: {
         supplierId: id,
@@ -203,7 +102,7 @@ export class SuppliersController {
         createdAt: 'desc',
       },
     });
-    
+
     return {
       data: products.map((p) => ({
         id: p.id,
@@ -236,16 +135,13 @@ export class SuppliersController {
     @Query('page') page: string = '1',
     @Query('limit') limit: string = '10',
   ) {
-    // Verify it's a supplier
-    const customer = await this.customersService.findById(id);
-    if (customer.customerType !== 'wholesale') {
-      throw new NotFoundException('Supplier not found');
-    }
-    
+    // Verify it's a supplier (404 for anything else)
+    await this.suppliersService.findById(id);
+
     const pageNum = parseInt(page) || 1;
     const limitNum = parseInt(limit) || 10;
     const skip = (pageNum - 1) * limitNum;
-    
+
     // Get product IDs from this supplier
     const supplierProductIds = await this.prisma.product.findMany({
       where: {
@@ -256,9 +152,9 @@ export class SuppliersController {
         id: true,
       },
     });
-    
+
     const productIds = supplierProductIds.map((p) => p.id);
-    
+
     const [movements, total] = await Promise.all([
       this.prisma.stockMovement.findMany({
         where: {
@@ -300,7 +196,7 @@ export class SuppliersController {
         },
       }),
     ]);
-    
+
     return {
       data: movements.map((m) => ({
         id: m.id,
@@ -325,7 +221,7 @@ export class SuppliersController {
   }
 
   /**
-   * Create new supplier
+   * Create new supplier (writes to suppliers only, never to customers)
    * POST /api/v1/suppliers
    * Permissions: CMO, SPV, HS, CS, ASA, CR
    */
@@ -334,15 +230,10 @@ export class SuppliersController {
   @Roles('CMO', 'SPV', 'HS', 'CS', 'ASA', 'CR')
   @HttpCode(HttpStatus.CREATED)
   async create(
-    @Body() createSupplierDto: CreateCustomerDto,
+    @Body() createSupplierDto: CreateSupplierDto,
     @Request() req: ExpressRequest & { user: any },
   ) {
-    // Force customerType to wholesale
-    const supplierData = {
-      ...createSupplierDto,
-      customerType: 'wholesale' as const,
-    };
-    return this.customersService.create(supplierData, req.user.id);
+    return this.suppliersService.create(createSupplierDto, req.user.id);
   }
 
   /**
@@ -355,19 +246,14 @@ export class SuppliersController {
   @Roles('CMO', 'SPV', 'HS', 'CS', 'ASA')
   async update(
     @Param('id') id: string,
-    @Body() updateSupplierDto: UpdateCustomerDto,
+    @Body() updateSupplierDto: UpdateSupplierDto,
     @Request() req: ExpressRequest & { user: any },
   ) {
-    // Ensure customerType remains wholesale
-    const supplierData = {
-      ...updateSupplierDto,
-      customerType: 'wholesale' as const,
-    };
-    return this.customersService.update(id, supplierData, req.user.id);
+    return this.suppliersService.update(id, updateSupplierDto, req.user.id);
   }
 
   /**
-   * Delete supplier (soft delete)
+   * Delete supplier (soft delete; blocked when products/POs/returns reference it)
    * DELETE /api/v1/suppliers/:id
    * Permissions: CMO, SPV
    */
@@ -379,7 +265,6 @@ export class SuppliersController {
     @Param('id') id: string,
     @Request() req: ExpressRequest & { user: any },
   ) {
-    await this.customersService.softDelete(id, req.user.id);
+    await this.suppliersService.softDelete(id, req.user.id);
   }
 }
-

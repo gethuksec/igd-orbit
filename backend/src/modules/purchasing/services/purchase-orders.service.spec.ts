@@ -49,7 +49,7 @@ describe('PurchaseOrdersService IGDERP-82 flows (create->pending, reject, update
         update: jest.fn(),
         findMany: jest.fn(),
       },
-      customer: { findUnique: jest.fn() },
+      supplier: { findUnique: jest.fn() },
       branch: { findUnique: jest.fn(), findFirst: jest.fn() },
       product: { findUnique: jest.fn() },
       userBranch: { findFirst: jest.fn() },
@@ -91,7 +91,7 @@ describe('PurchaseOrdersService IGDERP-82 flows (create->pending, reject, update
   });
 
   it('creates a PO with status pending (draft removed)', async () => {
-    prisma.customer.findUnique.mockResolvedValue({ id: 'sup-1', customerType: 'wholesale' });
+    prisma.supplier.findUnique.mockResolvedValue({ id: 'sup-1', deletedAt: null });
     prisma.branch.findUnique.mockResolvedValue({ id: 'branch-1' });
     prisma.product.findUnique.mockResolvedValue({ id: 'prod-1' });
     prisma.purchaseOrder.create.mockResolvedValue({ id: 'po-1', status: 'pending' });
@@ -116,7 +116,7 @@ describe('PurchaseOrdersService IGDERP-82 flows (create->pending, reject, update
 
   it('allows update while pending (creator corrections before approval)', async () => {
     prisma.purchaseOrder.findUnique.mockResolvedValue({ ...poBase, status: 'pending', items: [] });
-    prisma.customer.findUnique.mockResolvedValue({ id: 'sup-1', customerType: 'wholesale' });
+    prisma.supplier.findUnique.mockResolvedValue({ id: 'sup-1', deletedAt: null });
     prisma.branch.findUnique.mockResolvedValue({ id: 'branch-1' });
     prisma.product.findUnique.mockResolvedValue({ id: 'prod-1' });
     prisma.purchaseOrder.update.mockResolvedValue({ id: 'po-1' });
@@ -260,7 +260,7 @@ describe('PurchaseOrdersService IGDERP-82 flows (create->pending, reject, update
 
   // ---------- IGDERP-79: invoice creation + transit semantics (8 Sep) ----------
   it('IGDERP-79: blocks create without supplier invoice number', async () => {
-    prisma.customer.findUnique.mockResolvedValue({ id: 'sup-1', customerType: 'wholesale' });
+    prisma.supplier.findUnique.mockResolvedValue({ id: 'sup-1', deletedAt: null });
     await expect(
       service.create(
         {
@@ -276,7 +276,7 @@ describe('PurchaseOrdersService IGDERP-82 flows (create->pending, reject, update
   });
 
   it('IGDERP-79: blocks create without supplier invoice date', async () => {
-    prisma.customer.findUnique.mockResolvedValue({ id: 'sup-1', customerType: 'wholesale' });
+    prisma.supplier.findUnique.mockResolvedValue({ id: 'sup-1', deletedAt: null });
     prisma.branch.findUnique.mockResolvedValue({ id: 'branch-1' });
     await expect(
       service.create(
@@ -293,7 +293,7 @@ describe('PurchaseOrdersService IGDERP-82 flows (create->pending, reject, update
   });
 
   it('blocks create without Perkiraan Barang Diterima', async () => {
-    prisma.customer.findUnique.mockResolvedValue({ id: 'sup-1', customerType: 'wholesale' });
+    prisma.supplier.findUnique.mockResolvedValue({ id: 'sup-1', deletedAt: null });
     prisma.branch.findUnique.mockResolvedValue({ id: 'branch-1' });
     await expect(
       service.create(
@@ -312,7 +312,7 @@ describe('PurchaseOrdersService IGDERP-82 flows (create->pending, reject, update
   });
 
   it('IGDERP-79: computes dueDate = invoice date + payment term days', async () => {
-    prisma.customer.findUnique.mockResolvedValue({ id: 'sup-1', customerType: 'wholesale' });
+    prisma.supplier.findUnique.mockResolvedValue({ id: 'sup-1', deletedAt: null });
     prisma.branch.findUnique.mockResolvedValue({ id: 'branch-1' });
     prisma.product.findUnique.mockResolvedValue({ id: 'prod-1' });
     prisma.purchaseOrder.create.mockResolvedValue({ id: 'po-1', status: 'pending' });
@@ -336,7 +336,7 @@ describe('PurchaseOrdersService IGDERP-82 flows (create->pending, reject, update
   });
 
   it('IGDERP-79: auto-fills branch from the creator when branch_id is omitted', async () => {
-    prisma.customer.findUnique.mockResolvedValue({ id: 'sup-1', customerType: 'wholesale' });
+    prisma.supplier.findUnique.mockResolvedValue({ id: 'sup-1', deletedAt: null });
     prisma.userBranch.findFirst.mockResolvedValue({ branchId: 'branch-2' });
     prisma.product.findUnique.mockResolvedValue({ id: 'prod-1' });
     prisma.purchaseOrder.create.mockResolvedValue({ id: 'po-1' });

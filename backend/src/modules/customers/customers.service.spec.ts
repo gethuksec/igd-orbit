@@ -22,6 +22,7 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
     };
     customerTier: { findUnique: jest.Mock };
     customerType: { findMany: jest.Mock };
+    supplier: { findMany: jest.Mock; findFirst: jest.Mock };
   };
 
   const GOLD_TIER = { id: 'tier-gold-id', code: 'GOLD', name: 'Gold' };
@@ -37,6 +38,11 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
       customerTier: { findUnique: jest.fn() },
       // IGDERP-382: empty master → resolver falls back to the legacy triple
       customerType: { findMany: jest.fn().mockResolvedValue([]) },
+      // IGDERP-381: Pelanggan exclusion probes the suppliers table
+      supplier: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -273,15 +279,13 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
     });
   });
 
-  describe('softDelete guards (IGDERP-72)', () => {
+  describe('softDelete guards (IGDERP-72 + IGDERP-381)', () => {
     const setup = async (customer: any, counts: any = {}) => {
       const mockPrisma: any = {
         customer: {
           findUnique: jest.fn().mockResolvedValue(customer),
           update: jest.fn().mockResolvedValue({}),
         },
-        product: { count: jest.fn().mockResolvedValue(counts.products ?? 0) },
-        purchaseOrder: { count: jest.fn().mockResolvedValue(counts.pos ?? 0) },
         salesTransaction: { count: jest.fn().mockResolvedValue(counts.txs ?? 0) },
         serviceOrder: { count: jest.fn().mockResolvedValue(counts.sos ?? 0) },
       };
@@ -291,12 +295,16 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
       return { service: module.get<CustomersService>(CustomersService), mockPrisma };
     };
 
-    it('blocks supplier delete when products still reference it', async () => {
-      const { service } = await setup(
+    it('no longer blocks wholesale delete on buy-side references (IGDERP-381: guard moved to SuppliersService)', async () => {
+      const { service, mockPrisma } = await setup(
         { id: 'sup-1', customerType: 'wholesale', creditUsed: { toNumber: () => 0 } },
-        { products: 3 },
+        {},
       );
-      await expect(service.softDelete('sup-1', 'u-1')).rejects.toThrow(/tidak bisa dihapus/);
+      await service.softDelete('sup-1', 'u-1');
+      expect(mockPrisma.customer.update).toHaveBeenCalledWith({
+        where: { id: 'sup-1' },
+        data: { deletedAt: expect.any(Date), isActive: false },
+      });
     });
 
     it('blocks customer delete with sales history', async () => {
