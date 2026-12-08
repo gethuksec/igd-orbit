@@ -646,21 +646,9 @@ async function main() {
 
   // 7. Products — removed 2026-12-02 (master catalog managed elsewhere, not seeded).
 
-  // 9. Create Customer Tiers
+  // 9. Create Customer Tiers (no REGULAR tier — regular customers pay
+  // sellingPrice with no tier row; existing DBs keep their REGULAR row).
   console.log('👥 Creating customer tiers...');
-  await prisma.customerTier.upsert({
-    where: { code: 'REGULAR' },
-    update: {},
-    create: {
-      code: 'REGULAR',
-      name: 'Regular',
-      description: 'Pelanggan regular',
-      discountPercentage: 0,
-      creditLimit: 0,
-      isActive: true,
-    },
-  });
-
   await prisma.customerTier.upsert({
     where: { code: 'SILVER' },
     update: {},

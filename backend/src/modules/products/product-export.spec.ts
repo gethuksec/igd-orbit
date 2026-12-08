@@ -56,10 +56,10 @@ describe('ProductsService — XLSX product export (round-trip)', () => {
     trackSerial: false,
     supplier: { id: 'sup-1', name: 'Supplier Y' },
     memberPricing: {
-      platinum: { discount: 5 },
-      gold: { discount: 3 },
-      silver: { discount: 2 },
-      regular: { discount: 1 },
+      platinum: { price: 5 },
+      gold: { price: 3 },
+      silver: { price: 2 },
+      regular: { price: 1 },
     },
     productStocks: [{ warehouseId: 'wh-0', quantityAvailable: 10 }],
   };
@@ -160,5 +160,19 @@ describe('ProductsService — XLSX product export (round-trip)', () => {
     expect(out.errorCount).toBe(0);
     expect(out.validCount).toBe(1);
     expect(out.rows[0]).toMatchObject({ name: 'Produk A', sellingPrice: 150000, costPrice: 100000 });
+  });
+
+  it('still exports legacy {discount}-shaped rows (existing DB compat)', async () => {
+    prisma.product.findMany.mockResolvedValue([
+      { ...productRow, memberPricing: { platinum: { discount: 5 }, gold: { discount: 3 } } },
+    ]);
+    const buf = await service.exportProductsToXlsx();
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf as any);
+    const values = (wb.getWorksheet('Data')!.getRow(2).values as any[]).slice(1);
+    const headers = (wb.getWorksheet('Data')!.getRow(1).values as any[]).slice(1);
+    const byHeader = new Map(headers.map((h: string, i: number) => [h, values[i]]));
+    expect(byHeader.get('Harga PLATINUM')).toBe(5);
+    expect(byHeader.get('Harga GOLD')).toBe(3);
   });
 });

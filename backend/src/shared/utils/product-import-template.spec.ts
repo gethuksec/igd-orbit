@@ -8,6 +8,7 @@ const {
   readProductImportHeaderInfo,
   parseProductImportBuffer,
   parseProductImportNumber,
+  resolveProductImportMasters,
   PRODUCT_IMPORT_COLUMNS,
   PRODUCT_IMPORT_HEADERS,
 } = require('./product-import-template');
@@ -48,6 +49,13 @@ describe('parseProductImportNumber', () => {
 });
 
 describe('fixated template contract', () => {
+  it('ships no REGULAR tier on fresh defaults (regulars pay sellingPrice)', async () => {
+    const masters = resolveProductImportMasters({});
+    expect(masters.tiers).toEqual(['SILVER', 'GOLD', 'PLATINUM']);
+    const headers = buildProductImportHeaders({});
+    expect(headers).not.toContain('Harga REGULAR');
+    expect(headers).toContain('Harga SILVER');
+  });
   it('keeps aliases unique across column defs (first match wins)', () => {
     const seen = new Map<string, string>();
     const dupes: string[] = [];

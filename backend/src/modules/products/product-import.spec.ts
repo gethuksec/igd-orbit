@@ -196,10 +196,10 @@ describe('ProductsService — XLSX product import', () => {
         action: 'create',
       });
       expect(r.memberPricing).toEqual({
-        regular: { discount: 1 },
-        silver: { discount: 2 },
-        gold: { discount: 3 },
-        platinum: { discount: 5 },
+        regular: { price: 1 },
+        silver: { price: 2 },
+        gold: { price: 3 },
+        platinum: { price: 5 },
       });
       expect(r.stocks).toHaveLength(2);
       expect(r.stocks).toEqual(
@@ -352,6 +352,14 @@ describe('ProductsService — XLSX product import', () => {
       expect(out.rows[0].errors.join(' | ')).toMatch(/Tier 'gold' tidak dikenal/);
     });
 
+    it('names the failing Harga column (not Diskon) on non-numeric tier cells', async () => {
+      const buf = await xlsx(HEADERS, [fullRow({ 'Harga REGULAR': 'abc' })]);
+      const out = await service.previewProductImport(buf);
+      expect(out.validCount).toBe(0);
+      expect(out.rows[0].errors).toContain('Harga REGULAR harus berupa angka');
+      expect(out.rows[0].errors.join(' | ')).not.toMatch(/Diskon/);
+    });
+
     it('ignores an emptied column for a deleted tier', async () => {
       prisma.customerTier.findMany.mockResolvedValue(
         MASTERS.tiers.filter((t) => t !== 'GOLD').map((t, i) => ({ code: t, name: t, level: i })),
@@ -389,7 +397,7 @@ describe('ProductsService — XLSX product import', () => {
               costPrice: 100000,
               isService: false,
               trackSerial: false,
-              memberPricing: { platinum: { discount: 5 } },
+              memberPricing: { platinum: { price: 5 } },
               warrantyByTier: { regular: 30, silver: 60 }, // IGDERP-359
               stocks: fullStocks({ 'wh-0': 10 }),
             },
