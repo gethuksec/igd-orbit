@@ -1,5 +1,5 @@
 /**
- * Sales Types module exports
+ * Customer Types module exports
  */
 export { CustomerTypesModule } from './customer-types.module';
 export { CustomerTypesService } from './customer-types.service';

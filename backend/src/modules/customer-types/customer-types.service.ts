@@ -10,16 +10,16 @@ import { Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
 
 /**
- * Sales Types Service
- * Handles sales type management operations
+ * Customer Types Service
+ * Handles customer type management operations
  */
 @Injectable()
 export class CustomerTypesService {
   constructor(private prisma: PrismaService) {}
 
   /**
-   * Generate unique sales type code
-   * Format: SLT-{random}
+   * Generate unique customer type code
+   * Format: CTP-{random}
    * @returns Generated code string
    */
   async generateCode(): Promise<string> {
@@ -30,7 +30,7 @@ export class CustomerTypesService {
 
     while (!isUnique && attempts < maxAttempts) {
       const random = randomBytes(4).toString('hex').toUpperCase();
-      code = `SLT-${random}`;
+      code = `CTP-${random}`;
 
       const existing = await this.prisma.customerType.findUnique({
         where: { code },
@@ -51,12 +51,12 @@ export class CustomerTypesService {
   }
 
   /**
-   * Find all sales types with search and pagination
+   * Find all customer types with search and pagination
    * @param query - Query parameters
-   * @returns Paginated list of sales types
+   * @returns Paginated list of customer types
    */
   async findAll(query: ListCustomerTypesDto) {
-    const { page = 1, limit = 20, search, includeInactive, status } = query;
+    const { page = 1, limit = 20, search, includeInactive, status, kind } = query;
     
     // Ensure page and limit are numbers (fallback if transform didn't work)
     const pageNum = typeof page === 'string' ? parseInt(page, 10) : page || 1;
@@ -77,6 +77,12 @@ export class CustomerTypesService {
     } else if (!includeInactive) {
       // Default: active only (backward compatible)
       where.isActive = true;
+    }
+
+    // Domain filter (IGDERP-382): 'customer' = Pelanggan/Supplier types,
+    // 'sales' = POS sales types. Omit to list both (POS legacy behavior).
+    if (kind === 'customer' || kind === 'sales') {
+      where.kind = kind;
     }
 
     // Search filter
@@ -109,9 +115,9 @@ export class CustomerTypesService {
   }
 
   /**
-   * Find sales type by ID
-   * @param id - Sales Type ID
-   * @returns Sales type detail
+   * Find customer type by ID
+   * @param id - Customer Type ID
+   * @returns Customer type detail
    */
   async findById(id: string) {
     const customerType = await this.prisma.customerType.findFirst({
@@ -119,16 +125,16 @@ export class CustomerTypesService {
     });
 
     if (!customerType) {
-      throw new NotFoundException('Sales type not found');
+      throw new NotFoundException('Customer type not found');
     }
 
     return customerType;
   }
 
   /**
-   * Create new sales type
-   * @param createCustomerTypeDto - Sales type creation data
-   * @returns Created sales type
+   * Create new customer type
+   * @param createCustomerTypeDto - Customer type creation data
+   * @returns Created customer type
    */
   async create(createCustomerTypeDto: CreateCustomerTypeDto) {
     // Generate code if not provided
@@ -141,7 +147,7 @@ export class CustomerTypesService {
         where: { code },
       });
       if (existing) {
-        throw new ConflictException('Sales type code already exists');
+        throw new ConflictException('Customer type code already exists');
       }
     }
 
@@ -154,14 +160,16 @@ export class CustomerTypesService {
     });
 
     if (existingName) {
-      throw new ConflictException('Sales type name must be unique');
+      throw new ConflictException('Customer type name must be unique');
     }
 
-    // Create sales type
+    // Create customer type (IGDERP-382: kind defaults to 'customer' — this is
+    // the customer-type master; POS sales types are managed with kind='sales')
     const customerType = await this.prisma.customerType.create({
       data: {
         code,
         name: createCustomerTypeDto.name,
+        kind: createCustomerTypeDto.kind ?? 'customer',
         isActive: true,
       },
     });
@@ -170,10 +178,10 @@ export class CustomerTypesService {
   }
 
   /**
-   * Update sales type
-   * @param id - Sales Type ID
-   * @param updateCustomerTypeDto - Sales type update data
-   * @returns Updated sales type
+   * Update customer type
+   * @param id - Customer Type ID
+   * @param updateCustomerTypeDto - Customer type update data
+   * @returns Updated customer type
    */
   async update(id: string, updateCustomerTypeDto: UpdateCustomerTypeDto) {
     const customerType = await this.prisma.customerType.findFirst({
@@ -181,7 +189,7 @@ export class CustomerTypesService {
     });
 
     if (!customerType) {
-      throw new NotFoundException('Sales type not found');
+      throw new NotFoundException('Customer type not found');
     }
 
     // Check name uniqueness if updating
@@ -195,7 +203,7 @@ export class CustomerTypesService {
       });
 
       if (existingName) {
-        throw new ConflictException('Sales type name must be unique');
+        throw new ConflictException('Customer type name must be unique');
       }
     }
 
@@ -205,7 +213,7 @@ export class CustomerTypesService {
         where: { code: updateCustomerTypeDto.code },
       });
       if (existing) {
-        throw new ConflictException('Sales type code already exists');
+        throw new ConflictException('Customer type code already exists');
       }
     }
 
@@ -218,11 +226,14 @@ export class CustomerTypesService {
     if (updateCustomerTypeDto.code !== undefined) {
       updateData.code = updateCustomerTypeDto.code;
     }
+    if (updateCustomerTypeDto.kind !== undefined) {
+      updateData.kind = updateCustomerTypeDto.kind;
+    }
     if (updateCustomerTypeDto.isActive !== undefined) {
       updateData.isActive = updateCustomerTypeDto.isActive;
     }
 
-    // Update sales type
+    // Update customer type
     const updatedCustomerType = await this.prisma.customerType.update({
       where: { id },
       data: updateData,
@@ -232,8 +243,8 @@ export class CustomerTypesService {
   }
 
   /**
-   * Soft delete sales type
-   * @param id - Sales Type ID
+   * Soft delete customer type
+   * @param id - Customer Type ID
    */
   async delete(id: string): Promise<void> {
     const customerType = await this.prisma.customerType.findFirst({
@@ -241,7 +252,7 @@ export class CustomerTypesService {
     });
 
     if (!customerType) {
-      throw new NotFoundException('Sales type not found');
+      throw new NotFoundException('Customer type not found');
     }
 
     // Soft delete (set isActive to false)

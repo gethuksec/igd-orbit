@@ -2,8 +2,8 @@ import { IsOptional, IsString, IsInt, Min, Max } from 'class-validator';
 import { Type } from 'class-transformer';
 
 /**
- * List Sales Types DTO
- * Validates query parameters for sales type listing
+ * List Customer Types DTO
+ * Validates query parameters for customer type listing
  */
 export class ListCustomerTypesDto {
   @Type(() => Number)
@@ -30,4 +30,8 @@ export class ListCustomerTypesDto {
   @IsString()
   @IsOptional()
   status?: 'all' | 'active' | 'inactive'; // Filter by status
+
+  @IsString()
+  @IsOptional()
+  kind?: 'customer' | 'sales'; // IGDERP-382: domain filter
 }
