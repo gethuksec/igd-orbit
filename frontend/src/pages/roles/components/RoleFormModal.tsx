@@ -25,6 +25,8 @@ export function RoleFormModal({ open, role, onClose }: RoleFormModalProps) {
     description: '',
     level: 5,
     isActive: true,
+    // IGDERP-383: PoS sales-dropdown visibility trigger
+    showOnPos: false,
   });
 
   useEffect(() => {
@@ -35,6 +37,7 @@ export function RoleFormModal({ open, role, onClose }: RoleFormModalProps) {
         description: role?.description || '',
         level: role?.level ?? 5,
         isActive: role?.isActive ?? true,
+        showOnPos: role?.showOnPos ?? false,
       });
     }
   }, [open, role]);
@@ -45,6 +48,7 @@ export function RoleFormModal({ open, role, onClose }: RoleFormModalProps) {
         name: form.name,
         description: form.description || undefined,
         level: form.level,
+        showOnPos: form.showOnPos,
       };
       if (isEdit) {
         submitData.isActive = form.isActive;
@@ -171,6 +175,21 @@ export function RoleFormModal({ open, role, onClose }: RoleFormModalProps) {
             </div>
           )}
         </div>
+
+        {/* IGDERP-383: PoS sales-dropdown visibility trigger per jabatan */}
+        <label className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 cursor-pointer transition-all ${formData.showOnPos ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950' : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900'} ${isSuperAdminRole ? 'opacity-50 cursor-not-allowed' : ''}`}>
+          <input
+            type="checkbox"
+            checked={formData.showOnPos}
+            onChange={(e) => setFormData({ ...formData, showOnPos: e.target.checked })}
+            disabled={isSuperAdminRole}
+            className="mt-0.5 h-4 w-4 accent-emerald-600"
+          />
+          <span>
+            <span className="block text-sm font-semibold text-gray-700 dark:text-gray-300">Tampilkan di PoS (dropdown Sales)</span>
+            <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">User dengan role ini muncul sebagai pilihan Sales di transaksi PoS. Matikan untuk jabatan service/back-office.</span>
+          </span>
+        </label>
 
         <div>
           <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Deskripsi</label>

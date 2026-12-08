@@ -344,8 +344,11 @@ export class PosService {
   }
 
   async listSalesPersons(outletId?: string) {
-    // Users with sales-related roles, optionally scoped to a branch (D5: UserBranch filter)
-    const salesRoles = ['CSO', 'SPV', 'HS', 'SMO', 'CS'];
+    // IGDERP-383: per-role PoS visibility trigger (roles.showOnPos, toggled in
+    // Roles admin). Replaces the hardcoded ['CSO','SPV','HS','SMO','CS'] list —
+    // CSO/bare SPV are retired codes, SMO holds no users, and the sales team
+    // (SE/AS-SE) was excluded while service-chain CS filled the dropdown.
+    // Outlet scoping (D5: UserBranch filter) is unchanged.
     return this.prisma.user.findMany({
       where: {
         isActive: true,
@@ -353,7 +356,7 @@ export class PosService {
         userBranches: {
           some: {
             role: {
-              code: { in: salesRoles },
+              showOnPos: true,
             },
             ...(outletId ? { branchId: outletId } : {}),
           },

@@ -8,6 +8,8 @@ export interface Role {
   level: number;
   isSystemRole: boolean;
   isActive: boolean;
+  // IGDERP-383: PoS sales-dropdown visibility trigger
+  showOnPos?: boolean;
   defaultPermissions?: string[];
   userCount?: number; // Number of users with this role
   createdAt: string;
@@ -30,6 +32,8 @@ export interface CreateRoleDto {
   description?: string;
   level: number;
   isSystemRole?: boolean;
+  // IGDERP-383: PoS sales-dropdown visibility trigger
+  showOnPos?: boolean;
   defaultPermissions?: string[];
 }
 
@@ -39,6 +43,8 @@ export interface UpdateRoleDto {
   level?: number;
   isActive?: boolean;
   parentRoleId?: string | null;
+  // IGDERP-383: PoS sales-dropdown visibility trigger
+  showOnPos?: boolean;
   defaultPermissions?: string[];
 }
 
