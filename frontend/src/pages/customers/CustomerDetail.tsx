@@ -513,14 +513,6 @@ export default function CustomerDetail() {
                     </Select>
                   </div>
                   <div>
-                    <Label className={labelCls}>Jenis Pelanggan <span className="text-red-500">*</span></Label>
-                    <Select value={formData.customerType} onChange={(e) => setFormData({ ...formData, customerType: e.target.value })}>
-                      <option value="retail">Retail</option>
-                      <option value="wholesale">Wholesale</option>
-                      <option value="corporate">Corporate</option>
-                    </Select>
-                  </div>
-                  <div>
                     <Label className={labelCls}>Tier</Label>
                     <Select value={formData.tier} onChange={(e) => setFormData({ ...formData, tier: e.target.value })}>
                       <option value="REGULAR">Regular</option>

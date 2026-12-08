@@ -226,19 +226,6 @@ export default function CustomerForm() {
                 </div>
 
                 <div>
-                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Jenis Pelanggan <span className="text-red-500 dark:text-red-400">*</span></Label>
-                  <Select
-                    value={formData.customerType}
-                    onChange={(e) => setFormData({ ...formData, customerType: e.target.value })}
-                    required
-                  >
-                    <option value="retail">Retail</option>
-                    <option value="wholesale">Wholesale</option>
-                    <option value="corporate">Corporate</option>
-                  </Select>
-                </div>
-
-                <div>
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Telepon <span className="text-red-500 dark:text-red-400">*</span></Label>
                     <Input
                       type="tel"
