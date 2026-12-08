@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Save, Loader2, Warehouse as WarehouseIcon } from "lucide-react";
 import { warehousesService } from "../../services/warehouses.service";
@@ -49,14 +49,32 @@ interface WarehouseFormModalProps {
 
 export default function WarehouseFormModal({ open, onClose, warehouseId }: WarehouseFormModalProps) {
   const queryClient = useQueryClient();
-  const isEdit = Boolean(warehouseId);
+  // IGDERP-377: snapshot the edit target when the dialog opens (render-phase,
+  // so the very first open render already uses it — no stale-mode flash).
+  // The parent clears warehouseId synchronously on close, which used to flip
+  // this dialog into "Tambah Gudang" create mode while the close animation
+  // was still visible — a second Simpan click in that window fired a stray
+  // POST that 409d and left the dialog stuck in create mode.
+  const [snap, setSnap] = useState<{ wasOpen: boolean; id: string | undefined }>({
+    wasOpen: false,
+    id: undefined,
+  });
+  if (open !== snap.wasOpen) {
+    setSnap({ wasOpen: open, id: open ? warehouseId : snap.id });
+  }
+  const submitId = snap.id;
+  const isEdit = Boolean(submitId);
+  // IGDERP-377: single-flight lock — the isPending flag only exists on the
+  // next render, so a same-tick double-click would still slip a second
+  // mutate through. The ref blocks it synchronously.
+  const submitLock = useRef(false);
 
   const [form, setForm] = useState<WarehouseFormData>({ ...defaultForm });
   const [loaded, setLoaded] = useState(false);
 
   const { data: warehouse, isLoading: loadingWarehouse } = useQuery({
-    queryKey: ["warehouse", warehouseId],
-    queryFn: () => warehousesService.getById(warehouseId!),
+    queryKey: ["warehouse", submitId],
+    queryFn: () => warehousesService.getById(submitId!),
     enabled: isEdit && open,
   });
 
@@ -65,6 +83,7 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
     if (open) {
       setLoaded(false);
       setForm({ ...defaultForm });
+      submitLock.current = false;
     }
   }, [open]);
 
@@ -105,7 +124,7 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
         outletId: data.scope === "SYSTEM" ? null : data.outletId || undefined,
       };
       if (isEdit) {
-        return warehousesService.update(warehouseId!, submitData);
+        return warehousesService.update(submitId!, submitData);
       }
       return warehousesService.create(submitData);
     },
@@ -122,7 +141,18 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    saveMutation.mutate(form);
+    // Block re-submit while a save is in flight (double-click / Enter
+    // repeat) — the in-flight request already owns this snapshot. The lock
+    // stays held after a SUCCESS so clicks landing in the close animation
+    // can't fire a duplicate save; it is released on the next open (above)
+    // or on error (below).
+    if (submitLock.current || saveMutation.isPending) return;
+    submitLock.current = true;
+    saveMutation.mutate(form, {
+      onError: () => {
+        submitLock.current = false;
+      },
+    });
   };
 
   const inputCls =
