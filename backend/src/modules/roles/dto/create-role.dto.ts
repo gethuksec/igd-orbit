@@ -20,6 +20,11 @@ export class CreateRoleDto {
   @IsBoolean()
   isSystemRole?: boolean;
 
+  // IGDERP-383: PoS sales-dropdown visibility trigger
+  @IsOptional()
+  @IsBoolean()
+  showOnPos?: boolean;
+
   @IsOptional()
   @IsUUID()
   parentRoleId?: string | null;

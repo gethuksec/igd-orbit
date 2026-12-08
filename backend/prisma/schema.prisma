@@ -90,6 +90,9 @@ model Role {
   defaultPermissions String[] @default([]) @map("default_permissions") // Permission keys for this role (D-PERM static catalog)
   isSystemRole       Boolean  @default(false) @map("is_system_role")
   isActive           Boolean  @default(true) @map("is_active")
+  // IGDERP-383: per-role PoS sales visibility trigger (toggled in Roles admin).
+  // listSalesPersons() filters on this instead of a hardcoded code list.
+  showOnPos          Boolean  @default(false) @map("show_on_pos")
   parentRoleId       String?  @map("parent_role_id") // For role hierarchy
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")

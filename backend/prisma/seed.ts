@@ -261,7 +261,10 @@ async function main() {
     const saved = await prisma.role.upsert({
       where: { code: r.code },
       update: { name: r.name, description: r.description, level: r.level, defaultPermissions: r.permissions, isActive: true },
-      create: { code: r.code, name: r.name, description: r.description, level: r.level, defaultPermissions: r.permissions, isSystemRole: r.code === 'SUPERADMIN', isActive: true },
+      // IGDERP-383: showOnPos is create-only by design (like isSystemRole) —
+      // reseed must never clobber an admin's toggle. Existing rows converge
+      // via migration 20261208150000_role_show_on_pos_r383 backfill.
+      create: { code: r.code, name: r.name, description: r.description, level: r.level, defaultPermissions: r.permissions, isSystemRole: r.code === 'SUPERADMIN', isActive: true, showOnPos: r.showOnPos ?? false },
     });
     roleByCode.set(r.code, saved);
   }

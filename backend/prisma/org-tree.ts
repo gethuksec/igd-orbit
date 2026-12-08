@@ -8,6 +8,8 @@
     level: number;
     permissions: string[];
     parent?: string;
+    // IGDERP-383: PoS sales-dropdown visibility default (fresh seeds only).
+    showOnPos?: boolean;
   }
 
 export const ROLE_TREE: OrgRoleDef[] = [
@@ -24,7 +26,7 @@ export const ROLE_TREE: OrgRoleDef[] = [
     { code: 'SPV-MKT', name: 'SPV Marketing', description: 'Supervisor marketing, reports to MM', level: 4, parent: 'MM',
       permissions: ['menu.dashboard'] },
     { code: 'HS', name: 'Headstore', description: 'Kepala toko per cabang, reports to MO', level: 4, parent: 'MO',
-      permissions: ['menu.dashboard'] },
+      permissions: ['menu.dashboard'], showOnPos: true },
     { code: 'SPV-SC', name: 'SPV Supply Chain', description: 'Supervisor supply chain, reports to MS', level: 4, parent: 'MS',
       permissions: ['menu.dashboard'] },
     { code: 'SPV-FO', name: 'SPV Finance & Accounting', description: 'Supervisor finance & accounting, reports to MS', level: 4, parent: 'MS',
@@ -32,7 +34,7 @@ export const ROLE_TREE: OrgRoleDef[] = [
     { code: 'SPV-HRD', name: 'SPV Human Resource Development', description: 'Supervisor HRD, reports to MS', level: 4, parent: 'MS',
       permissions: ['menu.dashboard'] },
     { code: 'AS-SE', name: 'Assistant Store Sales', description: 'Asisten toko sales, reports to HS', level: 5, parent: 'HS',
-      permissions: ['menu.dashboard'] },
+      permissions: ['menu.dashboard'], showOnPos: true },
     { code: 'AS-SRV', name: 'Assistant Store Service', description: 'Asisten toko service, reports to HS', level: 5, parent: 'HS',
       permissions: ['menu.dashboard'] },
     { code: 'SMO', name: 'Sales & Marketing Officer', description: 'Staff SMO, reports to SPV-MKT', level: 6, parent: 'SPV-MKT',
@@ -44,13 +46,13 @@ export const ROLE_TREE: OrgRoleDef[] = [
     { code: 'CRM', name: 'Staff CRM', description: 'Staff CRM, reports to SPV-MKT', level: 6, parent: 'SPV-MKT',
       permissions: ['menu.dashboard'] },
     { code: 'SE', name: 'Sales Executive', description: 'Staff sales executive, reports to AS-SE', level: 6, parent: 'AS-SE',
-      permissions: ['menu.dashboard'] },
+      permissions: ['menu.dashboard'], showOnPos: true },
     { code: 'CR', name: 'Cashier', description: 'Kasir POS, reports to AS-SE', level: 6, parent: 'AS-SE',
       permissions: ['menu.dashboard'] },
     { code: 'FL', name: 'Frontliner', description: 'Staff frontliner, reports to AS-SRV', level: 6, parent: 'AS-SRV',
       permissions: ['menu.dashboard'] },
     { code: 'CS', name: 'Customer Service', description: 'Customer service, reports to AS-SRV', level: 6, parent: 'AS-SRV',
-      permissions: ['menu.dashboard'] },
+      permissions: ['menu.dashboard'], showOnPos: true },
     { code: 'TC', name: 'Technician', description: 'Teknisi servis, reports to AS-SRV', level: 6, parent: 'AS-SRV',
       permissions: ['menu.dashboard'] },
     { code: 'SODO', name: 'SO/DO', description: 'Sales Order & Delivery Order, reports to SPV-SC', level: 6, parent: 'SPV-SC',

@@ -236,6 +236,7 @@ export class RolesService {
         description: dto.description,
         level: dto.level,
         isSystemRole: dto.isSystemRole || false,
+        showOnPos: dto.showOnPos ?? false, // IGDERP-383
         parentRoleId: dto.parentRoleId || null,
         defaultPermissions: dto.defaultPermissions || [],
       },
@@ -274,6 +275,7 @@ export class RolesService {
         dto.isActive,
         dto.parentRoleId,
         dto.defaultPermissions,
+        (dto as any).showOnPos, // IGDERP-383
       ].some((v) => v !== undefined);
       if (hasChanges) {
         throw new BadRequestException(
@@ -316,6 +318,7 @@ export class RolesService {
         description: dto.description,
         level: dto.level,
         isActive: dto.isActive,
+        showOnPos: dto.showOnPos, // IGDERP-383
         parentRoleId: dto.parentRoleId !== undefined ? (dto.parentRoleId || null) : undefined,
         defaultPermissions: dto.defaultPermissions,
       },
@@ -399,6 +402,7 @@ export class RolesService {
       throw new ConflictException(`Role with code '${dto.newCode}' already exists`);
     }
     // Create new role — D1: clone carries defaultPermissions (junction is gone)
+    // IGDERP-383: clone carries the PoS visibility trigger too
     const newRole = await this.prisma.role.create({
       data: {
         code: dto.newCode,
@@ -406,6 +410,7 @@ export class RolesService {
         description: sourceRole.description,
         level: sourceRole.level,
         isSystemRole: false, // Cloned roles are never system roles
+        showOnPos: (sourceRole as any).showOnPos ?? false,
         defaultPermissions: sourceRole.defaultPermissions,
       },
     });
