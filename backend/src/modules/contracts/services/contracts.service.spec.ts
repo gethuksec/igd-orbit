@@ -28,6 +28,7 @@ async function boot(overrides: any = {}) {
     employee: mockDelegate(),
     workingLocation: mockDelegate(),
     position: mockDelegate(),
+    positionGrade: mockDelegate(),
     grade: mockDelegate(),
     division: mockDelegate(),
     department: mockDelegate(),
@@ -263,6 +264,88 @@ describe('ContractsService lifecycle guards (IGDERP-270)', () => {
     const { service, prisma }: any = await boot();
     prisma.contract.findUnique.mockResolvedValue(null);
     await expect(service.findById('nope')).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('ContractsService grade pivot (IGDERP-380)', () => {
+  const draftCombo = { positionId: 'pos-wh', gradeId: 'g3' };
+
+  function refsOk(prisma: any) {
+    prisma.employee.findUnique.mockResolvedValue({ id: EMP });
+    prisma.position.findUnique.mockResolvedValue({ id: 'pos-wh', code: 'WH' });
+    prisma.grade.findUnique.mockResolvedValue({ id: 'g3', code: 'G3' });
+  }
+
+  it('accepts a grade on an active rung at create', async () => {
+    const { service, prisma }: any = await boot();
+    refsOk(prisma);
+    prisma.positionGrade.findFirst.mockResolvedValue({ positionId: 'pos-wh', gradeId: 'g3' });
+    prisma.contract.findUnique.mockResolvedValue(null);
+    prisma.contract.create.mockImplementation(async ({ data }: any) => ({ id: 'c-1', ...data }));
+    const res: any = await service.create({
+      employeeId: EMP,
+      type: 'pkwt',
+      startDate: '2026-01-01',
+      endDate: '2026-12-01',
+      ...draftCombo,
+    } as any);
+    expect(res.positionId).toBe('pos-wh');
+    expect(res.gradeId).toBe('g3');
+  });
+
+  it('rejects a grade outside the active rungs at create', async () => {
+    const { service, prisma }: any = await boot();
+    refsOk(prisma);
+    prisma.positionGrade.findFirst.mockResolvedValue(null);
+    await expect(
+      service.create({
+        employeeId: EMP,
+        type: 'pkwt',
+        startDate: '2026-01-01',
+        endDate: '2026-12-01',
+        ...draftCombo,
+      } as any),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects a draft edit that leaves the pivot on update', async () => {
+    const { service, prisma }: any = await boot();
+    prisma.employee.findUnique.mockResolvedValue({ id: EMP });
+    prisma.contract.findUnique.mockResolvedValue({
+      id: 'c-1',
+      status: 'draft',
+      type: 'pkwt',
+      employeeId: EMP,
+      positionId: 'pos-wh',
+      gradeId: 'g1',
+    });
+    prisma.position.findUnique.mockResolvedValue({ id: 'pos-mu', code: 'MU' });
+    prisma.grade.findUnique.mockResolvedValue({ id: 'g3', code: 'G3' });
+    prisma.positionGrade.findFirst.mockResolvedValue(null);
+    await expect(
+      service.update('c-1', { positionId: 'pos-mu', gradeId: 'g3' } as any),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects activation when the grade left the active rungs', async () => {
+    const { service, prisma }: any = await boot();
+    prisma.contract.findUnique.mockResolvedValue({
+      id: 'c-1',
+      status: 'draft',
+      type: 'pkwt',
+      employeeId: EMP,
+      startDate: new Date('2026-01-01'),
+      endDate: new Date('2026-12-31'),
+      positionId: 'pos-wh',
+      gradeId: 'g3',
+      basicSalary: 3000000,
+      contractWorkingLocations: [{ workingLocationId: 'wl-1' }],
+      contractBranches: [{ branchId: 'b-1' }],
+    });
+    prisma.positionGrade.findFirst.mockResolvedValue(null);
+    await expect(service.update('c-1', { status: 'active' } as any)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
   });
 });
 

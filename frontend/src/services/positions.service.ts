@@ -1,5 +1,10 @@
 import { api, handleApiError } from "./api";
 
+export interface PositionGradePivot {
+  isActive: boolean;
+  grade: { id: string; code: string; name: string; rank: number };
+}
+
 export interface Position {
   id: string;
   code: string;
@@ -7,7 +12,7 @@ export interface Position {
   rank: number;
   divisionId: string | null;
   departmentId: string | null;
-  gradeId: string | null;
+  positionGrades?: PositionGradePivot[];
   minSalary: number | null;
   defaultRoleId: string | null;
   defaultShiftId?: string | null;
@@ -16,7 +21,6 @@ export interface Position {
   parentPosition?: { id: string; code: string; name: string; rank: number } | null;
   division?: { id: string; code: string; name: string } | null;
   department?: { id: string; code: string; name: string } | null;
-  grade?: { id: string; code: string; name: string; rank: number } | null;
   defaultRole?: { id: string; code: string; name: string } | null;
   isActive: boolean;
   _count?: { employees: number };
@@ -36,6 +40,7 @@ export const positionsService = {
     limit?: number;
     search?: string;
     rank?: number;
+    includeInactive?: boolean;
   }): Promise<PositionListResponse> {
     try {
       const response = await api.get("/positions", { params });
@@ -70,6 +75,24 @@ export const positionsService = {
 
   async update(id: string, data: any): Promise<Position> {
     const response = await api.put(`/positions/${id}`, data);
+    return response.data.data || response.data;
+  },
+
+  /** Replace the allowed grade rungs of a title (IGDERP-380 pivot). */
+  async updateGrades(id: string, gradeIds: string[]): Promise<Position> {
+    const response = await api.put(`/positions/${id}/grades`, { gradeIds });
+    return response.data.data || response.data;
+  },
+
+  async getGrades(id: string): Promise<{
+    positionId: string;
+    titleCode: string;
+    rank: number;
+    grades: { id: string; code: string; name: string; rank: number }[];
+    rungs: { id: string; code: string; name: string; rank: number; allowed: boolean; active: boolean }[];
+    positions: never[];
+  }> {
+    const response = await api.get(`/positions/${id}/grades`);
     return response.data.data || response.data;
   },
 

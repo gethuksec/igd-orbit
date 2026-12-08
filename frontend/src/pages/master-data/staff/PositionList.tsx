@@ -17,7 +17,6 @@ interface FormData {
   rank: string;
   divisionId: string;
   departmentId: string;
-  gradeId: string;
   minSalary: string;
   defaultRoleId: string;
   defaultShiftId: string;
@@ -30,7 +29,6 @@ const defaultForm: FormData = {
   rank: "6",
   divisionId: "",
   departmentId: "",
-  gradeId: "",
   minSalary: "",
   defaultRoleId: "",
   defaultShiftId: "",
@@ -69,13 +67,6 @@ export default function PositionList() {
     queryFn: async () => {
       const res = await api.get("/departments");
       return ((res.data?.data ?? []) as { id: string; name: string }[]);
-    },
-  });
-  const { data: grades } = useQuery({
-    queryKey: ["grades-options"],
-    queryFn: async () => {
-      const res = await api.get("/grades");
-      return ((res.data?.data ?? []) as { id: string; code: string; name: string; rank: number }[]);
     },
   });
   const { data: roles } = useQuery({
@@ -166,7 +157,6 @@ export default function PositionList() {
       rank: String(row.rank ?? 6),
       divisionId: row.divisionId || "",
       departmentId: row.departmentId || "",
-      gradeId: row.gradeId || "",
       minSalary: row.minSalary?.toString() ?? "",
       defaultRoleId: row.defaultRoleId || "",
       defaultShiftId: row.defaultShiftId || "",
@@ -228,14 +218,32 @@ export default function PositionList() {
     {
       key: "grade",
       header: "Grade",
-      cell: (row) =>
-        row.grade ? (
-          <span className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold border bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-200 border-blue-200 dark:border-blue-800">
-            G{row.grade.rank}
+      cell: (row) => {
+        // IGDERP-380: one row per title — show its active pivot rungs.
+        const rungs = (row.positionGrades || [])
+          .filter((p) => p.isActive)
+          .map((p) => p.grade)
+          .sort((a, b) => a.rank - b.rank);
+        if (rungs.length === 0) return <span className="text-muted-foreground">—</span>;
+        if (rungs.length === 6)
+          return (
+            <span className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold border bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-200 border-blue-200 dark:border-blue-800">
+              G1–G6
+            </span>
+          );
+        return (
+          <span className="inline-flex flex-wrap gap-1">
+            {rungs.map((g) => (
+              <span
+                key={g.id}
+                className="inline-flex items-center px-2 py-1 rounded-md text-xs font-semibold border bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-200 border-blue-200 dark:border-blue-800"
+              >
+                G{g.rank}
+              </span>
+            ))}
           </span>
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        ),
+        );
+      },
     },
     {
       key: "parent",
@@ -443,16 +451,13 @@ export default function PositionList() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (Number(formData.rank) === 6 && !formData.gradeId) {
-                toast.error("Jabatan staff (L6) wajib punya grade");
-                return;
-              }
+              // IGDERP-380: one row per title — staff auto-links G1–G6,
+              // non-staff auto-links G1. Rungs are toggled on the Grade page.
               saveMutation.mutate({
                 name: formData.name,
                 rank: Number(formData.rank),
                 divisionId: formData.divisionId || undefined,
                 departmentId: formData.departmentId || undefined,
-                gradeId: formData.gradeId || undefined,
                 minSalary: formData.minSalary ? Number(formData.minSalary) : undefined,
                 defaultRoleId: formData.defaultRoleId || undefined,
                 defaultShiftId: formData.defaultShiftId || null,
@@ -467,7 +472,7 @@ export default function PositionList() {
                 value={formData.name}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm"
-                placeholder="mis. STAFF CASHIER 1"
+                placeholder="mis. STAFF WAREHOUSE"
                 required
               />
             </div>
@@ -487,21 +492,12 @@ export default function PositionList() {
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-medium mb-1">Grade {isStaffRank ? "(wajib)" : ""}</label>
-                <select
-                  value={formData.gradeId}
-                  onChange={(e) => setFormData({ ...formData, gradeId: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm disabled:bg-gray-100 dark:disabled:bg-gray-800"
-                  disabled={!isStaffRank}
-                  required={isStaffRank}
-                >
-                  <option value="">— Pilih grade —</option>
-                  {(grades || []).map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name} (G{g.rank})
-                    </option>
-                  ))}
-                </select>
+                <label className="block text-sm font-medium mb-1">Grade</label>
+                <p className="text-xs text-muted-foreground border border-dashed border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2">
+                  {isStaffRank
+                    ? "Staff otomatis mendapat G1–G6. Atur rung aktif di halaman Grade."
+                    : "Non-staff otomatis G1 (disembunyikan di halaman Grade)."}
+                </p>
               </div>
             </div>
             <div>

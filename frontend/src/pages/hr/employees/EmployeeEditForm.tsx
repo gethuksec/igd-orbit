@@ -327,11 +327,18 @@ export default function EmployeeEditForm() {
                 className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               >
                 <option value="">Pilih Jabatan (Opsional)</option>
-                {(positions || []).map((p: any) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}{p.grade ? ` — G${p.grade.rank}` : ''} (L{p.rank})
-                  </option>
-                ))}
+                {(positions || []).map((p: any) => {
+                  // IGDERP-380: one row per title — show its active rungs.
+                  const rungs = (p.positionGrades || [])
+                    .filter((x: any) => x.isActive)
+                    .map((x: any) => `G${x.grade.rank}`)
+                    .join("/");
+                  return (
+                    <option key={p.id} value={p.id}>
+                      {p.name}{rungs ? ` — ${rungs}` : ""} (L{p.rank})
+                    </option>
+                  );
+                })}
               </select>
               {belowMin && (
                 <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">

@@ -16,7 +16,7 @@ export class GradesService {
   async findAll() {
     const grades = await this.prisma.grade.findMany({
       where: { isActive: true },
-      include: { _count: { select: { positions: true } } },
+      include: { _count: { select: { positionGrades: true } } },
       orderBy: { rank: 'asc' },
     });
     return { data: grades, total: grades.length };
@@ -36,7 +36,7 @@ export class GradesService {
         where,
         skip,
         take: limit,
-        include: { _count: { select: { positions: true } } },
+        include: { _count: { select: { positionGrades: true } } },
         orderBy: { rank: 'asc' },
       }),
       this.prisma.grade.count({ where }),
@@ -51,8 +51,14 @@ export class GradesService {
     const grade = await this.prisma.grade.findUnique({
       where: { id },
       include: {
-        _count: { select: { positions: true } },
-        positions: { select: { id: true, code: true, name: true }, take: 100 },
+        _count: { select: { positionGrades: true } },
+        positionGrades: {
+          select: {
+            isActive: true,
+            position: { select: { id: true, code: true, name: true } },
+          },
+          take: 100,
+        },
       },
     });
     if (!grade) {
@@ -101,14 +107,14 @@ export class GradesService {
   async remove(id: string) {
     const existing = await this.prisma.grade.findUnique({
       where: { id },
-      include: { _count: { select: { positions: true } } },
+      include: { _count: { select: { positionGrades: true } } },
     });
     if (!existing) {
       throw new NotFoundException('Grade not found');
     }
-    if (existing._count.positions > 0) {
+    if (existing._count.positionGrades > 0) {
       throw new BadRequestException(
-        'Cannot deactivate grade with positions attached — move them first',
+        'Cannot deactivate grade with titles attached — detach it on the Grade page first',
       );
     }
     await this.prisma.grade.update({

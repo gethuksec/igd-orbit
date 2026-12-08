@@ -302,9 +302,10 @@ export default function EmployeeList() {
                         <div className="flex items-center gap-2">
                           <Briefcase className="w-4 h-4 text-gray-400 dark:text-gray-500" />
                           <div className="text-[15px] font-medium text-gray-900 dark:text-gray-100">{user.employee?.position || user.employee?.positionDetail?.name || '-'}</div>
-                          {(user.employee?.positionDetail as any)?.grade && (
+                          {/* IGDERP-380: current grade = active contract grade */}
+                          {(user.employee as any)?.grade && (
                             <span className="font-mono text-xs text-muted-foreground">
-                              G{(user.employee.positionDetail as any).grade.rank}
+                              G{(user.employee as any).grade.rank}
                             </span>
                           )}
                         </div>

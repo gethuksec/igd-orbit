@@ -452,6 +452,8 @@ model KpiPeriodLock {
 
 // ORG-DEPT-DIV-GRADE (IGDERP-277): Grade = staff-only tier ladder G1-G6.
 // One band per title lives on Position.minSalary; grade is the rung inside it.
+// IGDERP-380: allowed rungs live on the position_grades pivot (staff G1-G6,
+// non-staff G1 only); contracts snapshot the chosen rung in gradeId.
 model Grade {
   id        String   @id @default(uuid())
   code      String   @unique // G1..G6
@@ -462,7 +464,7 @@ model Grade {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   // Relations
-  positions Position[]
+  positionGrades PositionGrade[]
   contracts Contract[]
 
   @@index([code])
@@ -472,8 +474,8 @@ model Grade {
 }
 
 // ORG-DEPT-DIV-GRADE (IGDERP-277): Position = job-title master (replaces
-// Employee.position free text). Staff titles (rank 6) expand to one row per
-// grade (e.g. CS-1..CS-6); L0-L5 titles are single rows with gradeId null.
+// Employee.position free text). IGDERP-380: one row per title; allowed grades
+// live on the position_grades pivot (staff G1-G6, L0-L5 G1 only).
 model Position {
   id            String   @id @default(uuid())
   code          String   @unique
@@ -482,7 +484,6 @@ model Position {
   divisionId    String?  @map("division_id")
   departmentId  String?  @map("department_id")
   parentPositionId String? @map("parent_position_id") // N+1: direct atasan title; null = top (MU). Vertical approval edge.
-  gradeId       String?  @map("grade_id") // every title carries a grade; non-staff defaults to G1
   minSalary     Decimal? @map("min_salary") @db.Decimal(15, 2) // band floor, open ceiling; set at title create, editable
   defaultRoleId String?  @map("default_role_id") // suggests Role at intake (IGDERP-270), admin can override
   defaultShiftId String? @map("default_shift_id") // Q1 title default shift (IGDERP-265)
@@ -495,7 +496,7 @@ model Position {
   department  Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   parentPosition Position?  @relation("PositionHierarchy", fields: [parentPositionId], references: [id], onDelete: SetNull)
   childPositions Position[] @relation("PositionHierarchy")
-  grade       Grade?      @relation(fields: [gradeId], references: [id], onDelete: SetNull)
+  positionGrades PositionGrade[]
   defaultRole Role?       @relation("PositionDefaultRole", fields: [defaultRoleId], references: [id], onDelete: SetNull)
   defaultShift Shift?     @relation("PositionDefaultShift", fields: [defaultShiftId], references: [id], onDelete: SetNull)
   employees   Employee[]
@@ -506,9 +507,26 @@ model Position {
   @@index([parentPositionId])
   @@index([divisionId])
   @@index([departmentId])
-  @@index([gradeId])
   @@index([isActive])
   @@map("positions")
+}
+
+// IGDERP-380: allowed grade rungs per title. Staff titles link G1-G6,
+// L0-L5 titles link G1 only. Contracts validate gradeId against this set.
+model PositionGrade {
+  id         String   @id @default(uuid())
+  positionId String   @map("position_id")
+  gradeId    String   @map("grade_id")
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  position Position @relation(fields: [positionId], references: [id], onDelete: Cascade)
+  grade    Grade    @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+
+  @@unique([positionId, gradeId])
+  @@index([positionId])
+  @@index([gradeId])
+  @@map("position_grades")
 }
 
 // ============================================

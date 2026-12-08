@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/services/api";
 import { contractsService, type Contract } from "@/services/contracts.service";
 import { workingLocationsService } from "@/services/working-locations.service";
-import { gradesService } from "@/services/grades.service";
 import SearchableSelect from "@/components/hr/SearchableSelect";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -21,7 +20,7 @@ interface PositionOption {
   code: string;
   name: string;
   rank: number;
-  gradeId: string | null;
+  positionGrades?: { isActive: boolean; grade: { id: string; code: string; name: string } }[];
 }
 
 const toDateInput = (v: string | null | undefined) => (v ? v.slice(0, 10) : "");
@@ -48,7 +47,6 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
   const [matrix, setMatrix] = useState<{
     titleCode: string;
     grades: { id: string; code: string; name: string }[];
-    positions: { id: string; code: string; gradeId: string | null }[];
   } | null>(null);
   const [matrixLoading, setMatrixLoading] = useState(false);
 
@@ -59,15 +57,6 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
     queryFn: async () => {
       const res = await api.get("/positions", { params: { limit: 300 } });
       return (res.data?.data ?? []) as PositionOption[];
-    },
-    enabled: open,
-  });
-
-  const { data: grades = [] } = useQuery({
-    queryKey: ["grades-options"],
-    queryFn: async () => {
-      const res = await gradesService.getAll({ limit: 100 });
-      return res.data;
     },
     enabled: open,
   });
@@ -116,7 +105,7 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
             setMatrixLoading(true);
             const res = await contractsService.getGradesByPosition(full.positionId);
             if (!cancelled) {
-              setMatrix({ titleCode: res.titleCode, grades: res.grades ?? [], positions: res.positions ?? [] });
+              setMatrix({ titleCode: res.titleCode, grades: res.grades ?? [] });
             }
           } catch {
             if (!cancelled) setMatrix(null);
@@ -135,31 +124,23 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, contract?.id]);
 
-  const familyOf = (code: string) => code.replace(/-\d$/, "");
-  const titleLabelOf = (p: PositionOption) => (p.rank === 6 ? p.name.replace(/\s+\d$/, "") : p.name);
+  // IGDERP-380: one row per title — no family collapse, no positionId remap.
+  const titleOptions = positions.map((p: PositionOption) => ({
+    value: p.code,
+    label: p.name,
+    sub: p.rank === 6 ? "Staff · G1–G6" : `Level ${p.rank}`,
+  }));
 
-  const titleOptions = (() => {
-    const seen = new Map<string, { value: string; label: string; sub: string }>();
-    for (const p of positions) {
-      const key = p.rank === 6 ? familyOf(p.code) : p.code;
-      if (!seen.has(key)) {
-        seen.set(key, {
-          value: key,
-          label: titleLabelOf(p),
-          sub: p.rank === 6 ? "Staff · G1–G6" : `Level ${p.rank}`,
-        });
-      }
-    }
-    return [...seen.values()];
+  const selectedPos = positions.find((p) => p.id === form.positionId) ?? null;
+  const selectedTitle = selectedPos?.code ?? "";
+
+  const allowedGrades = (() => {
+    const m = matrix && matrix.titleCode === selectedTitle ? matrix : null;
+    if (m) return m.grades;
+    return (selectedPos?.positionGrades || [])
+      .filter((p) => p.isActive)
+      .map((p) => p.grade);
   })();
-
-  const selectedTitle = (() => {
-    const pos = positions.find((p) => p.id === form.positionId) ?? null;
-    if (!pos) return "";
-    return pos.rank === 6 ? familyOf(pos.code) : pos.code;
-  })();
-
-  const selectedIsStaff = (() => positions.find((p) => p.id === form.positionId)?.rank === 6)();
 
   const onTitleChange = async (titleCode: string) => {
     if (!titleCode) {
@@ -167,54 +148,32 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
       setMatrix(null);
       return;
     }
-    const family = positions.filter((p) =>
-      p.rank === 6 ? familyOf(p.code) === titleCode : p.code === titleCode,
-    );
-    if (family.length === 0) return;
-    const isStaff = family[0].rank === 6;
-    const targetGradeId = isStaff
-      ? (family.some((p) => p.gradeId === form.gradeId) ? form.gradeId : (family[0].gradeId ?? ""))
-      : "";
-    const targetPos = isStaff ? (family.find((p) => p.gradeId === targetGradeId) ?? family[0]) : family[0];
-    setForm((f) => ({ ...f, positionId: targetPos.id, gradeId: targetGradeId }));
-    if (isStaff) {
-      try {
-        setMatrixLoading(true);
-        const res = await contractsService.getGradesByPosition(targetPos.id);
-        setMatrix({ titleCode: res.titleCode ?? titleCode, grades: res.grades ?? [], positions: res.positions ?? [] });
-      } catch {
-        setMatrix(null);
-      } finally {
-        setMatrixLoading(false);
-      }
-    } else {
-      setMatrix({ titleCode, grades: [], positions: [] });
+    const title = positions.find((p) => p.code === titleCode);
+    if (!title) return;
+    const allowed = (title.positionGrades || []).filter((p) => p.isActive).map((p) => p.grade);
+    const targetGradeId =
+      allowed.some((g) => g.id === form.gradeId) ? form.gradeId : (allowed[0]?.id ?? "");
+    setForm((f) => ({ ...f, positionId: title.id, gradeId: targetGradeId }));
+    try {
+      setMatrixLoading(true);
+      const res = await contractsService.getGradesByPosition(title.id);
+      setMatrix({ titleCode: res.titleCode ?? titleCode, grades: res.grades ?? [] });
+    } catch {
+      setMatrix(null);
+    } finally {
+      setMatrixLoading(false);
     }
   };
 
+  // IGDERP-380: grade never remaps the position — it snapshots the rung.
   const onGradeChange = (gradeId: string) => {
-    const pos = positions.find((p) => p.id === form.positionId) ?? null;
-    if (!pos || pos.rank !== 6) {
-      set("gradeId", gradeId);
-      return;
-    }
-    const family = familyOf(pos.code);
-    const matrixRow =
-      matrix && matrix.titleCode === family ? matrix.positions.find((r) => r.gradeId === gradeId) : null;
-    const match = matrixRow
-      ? positions.find((p) => p.id === matrixRow.id)
-      : positions.find((p) => p.id !== pos.id && familyOf(p.code) === family && p.gradeId === gradeId);
-    if (match) {
-      setForm((f) => ({ ...f, gradeId, positionId: match.id }));
-    } else {
-      set("gradeId", gradeId);
-    }
+    set("gradeId", gradeId);
   };
 
   const matrixForTitle = matrix && matrix.titleCode === selectedTitle ? matrix : null;
-  const gradeSource = matrixForTitle ? matrixForTitle.grades : grades;
+  const gradeSource = matrixForTitle ? matrixForTitle.grades : allowedGrades;
   const gradeOptions = (gradeSource ?? []).map((g: any) => ({ value: g.id, label: g.code, sub: g.name }));
-  const gradeDisabled = !selectedTitle || (!!form.positionId && !selectedIsStaff);
+  const gradeDisabled = !selectedTitle || matrixLoading;
   const branchOptions = branches.map((b) => ({ value: b.id, label: b.code, sub: b.name }));
   const locationOptions = locations.map((l) => ({ value: l.id, label: `${l.code} — ${l.name}` }));
 

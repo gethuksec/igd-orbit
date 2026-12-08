@@ -77,9 +77,17 @@ export class PayrollService {
         user: true,
         branch: true,
         department: true,
-        position: { include: { grade: true } },
+        position: true,
       },
     });
+
+    // IGDERP-380: employee grade = active contract grade (one title row can
+    // carry many rungs now, so position no longer encodes the grade).
+    const activeContracts = await this.prisma.contract.findMany({
+      where: { employeeId: { in: employees.map((e) => e.id) }, status: 'active' },
+      include: { grade: true },
+    });
+    const gradeByEmployee = new Map(activeContracts.map((c: any) => [c.employeeId, c.grade ?? null]));
 
     if (employees.length === 0) {
       throw new NotFoundException('No active employees found');
@@ -287,7 +295,7 @@ export class PayrollService {
         'NOMINAL-LEMBUR', 'TOTAL-KPI', 'KEKURANGAN-BLN-LALU', 'NOMINAL-TFS',
         'NOMINAL-BA', 'NOMINAL-LBL-LIBUR', 'NOMINAL-PLG-CEPAT', 'KELALAIAN', 'PENYESUAIAN',
       ]);
-      const gradeCode = (employee as any).position?.grade?.code as string | undefined;
+      const gradeCode = (gradeByEmployee.get(employee.id) as any)?.code as string | undefined;
       for (const { master, notes } of selectedMasters) {
         if (KNOWN_CODES.has(master.code)) continue;
         let amount = new Decimal(0);

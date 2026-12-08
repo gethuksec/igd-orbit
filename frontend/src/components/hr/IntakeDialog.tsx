@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/services/api";
 import { contractsService, type ContractType } from "@/services/contracts.service";
 import { workingLocationsService } from "@/services/working-locations.service";
-import { gradesService } from "@/services/grades.service";
 import SearchableSelect from "@/components/hr/SearchableSelect";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -25,9 +24,8 @@ interface PositionOption {
   code: string;
   name: string;
   rank: number;
-  gradeId: string | null;
   defaultRoleId: string | null;
-  grade?: { id: string; code: string; name: string } | null;
+  positionGrades?: { isActive: boolean; grade: { id: string; code: string; name: string } }[];
 }
 
 const todayISO = () => {
@@ -63,8 +61,8 @@ const emptyForm = {
  * employee + first contract + branches + access in one transaction).
  *
  * Contract status is automatic: started (start ≤ today) → active,
- * otherwise draft. Staff titles (rank 6) expand per grade — picking a grade
- * remaps the position to the matching title + grade row.
+ * otherwise draft. IGDERP-380: one row per title — the grade dropdown is
+ * filtered to the title's active pivot rungs; positionId never remaps.
  */
 export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEmployeeId }: Props) {
   const [form, setForm] = useState({ ...emptyForm });
@@ -73,7 +71,6 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
   const [matrix, setMatrix] = useState<{
     titleCode: string;
     grades: { id: string; code: string; name: string; rank?: number }[];
-    positions: { id: string; code: string; gradeId: string | null }[];
   } | null>(null);
   const [matrixLoading, setMatrixLoading] = useState(false);
 
@@ -124,15 +121,6 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
     enabled: open,
   });
 
-  const { data: grades = [] } = useQuery({
-    queryKey: ["grades-options"],
-    queryFn: async () => {
-      const res = await gradesService.getAll({ limit: 100 });
-      return res.data;
-    },
-    enabled: open,
-  });
-
   const { data: employees = [] } = useQuery({
     queryKey: ["employees-options"],
     queryFn: async () => {
@@ -157,46 +145,31 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
 
   const set = (k: string, v: any) => setForm((f) => ({ ...f, [k]: v }));
 
-  const familyOf = (code: string) => code.replace(/-\d$/, "");
-  const titleLabelOf = (p: PositionOption) =>
-    p.rank === 6 ? p.name.replace(/\s+\d$/, "") : p.name;
+  // IGDERP-380: one row per title — no family collapse, no positionId remap.
+  // Grade options are the title's active pivot rungs (BE matrix when loaded,
+  // else the positionGrades already on the option row).
+  const titleOptions = positions.map((p) => ({
+    value: p.code,
+    label: p.name,
+    sub: p.rank === 6 ? "Staff · G1–G6" : `Level ${p.rank}`,
+  }));
 
-  // D4 (IGDERP-301): single title picker — staff variants (TC-1..TC-6)
-  // collapse to one title; the grade dropdown then selects the rung and
-  // remaps to the concrete position row on save.
-  const titleOptions = (() => {
-    const seen = new Map<string, { value: string; label: string; sub: string }>();
-    for (const p of positions) {
-      const key = p.rank === 6 ? familyOf(p.code) : p.code;
-      if (!seen.has(key)) {
-        seen.set(key, {
-          value: key,
-          label: titleLabelOf(p),
-          sub: p.rank === 6 ? "Staff · G1–G6" : `Level ${p.rank}`,
-        });
-      }
-    }
-    return [...seen.values()];
-  })();
-
-  const selectedTitle = (() => {
-    const pos = positions.find((p) => p.id === form.positionId) ?? null;
-    if (!pos) return "";
-    return pos.rank === 6 ? familyOf(pos.code) : pos.code;
-  })();
-
-  const selectedIsStaff = (() => {
-    const pos = positions.find((p) => p.id === form.positionId) ?? null;
-    return pos?.rank === 6;
+  const selectedPos = positions.find((p) => p.id === form.positionId) ?? null;
+  const selectedTitle = selectedPos?.code ?? "";
+  const allowedGrades = (() => {
+    if (matrix && matrix.titleCode === selectedTitle) return matrix.grades;
+    return (selectedPos?.positionGrades || [])
+      .filter((p) => p.isActive)
+      .map((p) => p.grade);
   })();
 
   const reloadMatrix = async (positionId: string, titleCode: string) => {
     setMatrixLoading(true);
     try {
       const res = await contractsService.getGradesByPosition(positionId);
-      setMatrix({ titleCode: res.titleCode ?? titleCode, grades: res.grades ?? [], positions: res.positions ?? [] });
+      setMatrix({ titleCode: res.titleCode ?? titleCode, grades: res.grades ?? [] });
     } catch {
-      // Best-effort: fall back to the local family mapping below.
+      // Best-effort: fall back to the positionGrades on the option row.
       setMatrix(null);
     } finally {
       setMatrixLoading(false);
@@ -209,28 +182,17 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
       setMatrix(null);
       return;
     }
-    const family = positions.filter((p) =>
-      p.rank === 6 ? familyOf(p.code) === titleCode : p.code === titleCode,
-    );
-    if (family.length === 0) return;
-    const isStaff = family[0].rank === 6;
-    // Keep the current grade when it exists in the new family, else first rung.
-    const targetGradeId = isStaff
-      ? (family.some((p) => p.gradeId === form.gradeId) ? form.gradeId : (family[0].gradeId ?? ""))
-      : "";
-    const targetPos = isStaff
-      ? (family.find((p) => p.gradeId === targetGradeId) ?? family[0])
-      : family[0];
-    setForm((f) => ({ ...f, positionId: targetPos.id, gradeId: targetGradeId }));
-    if (isStaff) {
-      void reloadMatrix(targetPos.id, titleCode);
-    } else {
-      // Empty-grade positions: graceful — clear the grade, disable dropdown.
-      setMatrix({ titleCode, grades: [], positions: [] });
-    }
-    if (mode !== "karyawan" || roleTouched || !targetPos) return;
+    const title = positions.find((p) => p.code === titleCode);
+    if (!title) return;
+    // Keep the current grade when it stays allowed, else take the first rung.
+    const allowed = (title.positionGrades || []).filter((p) => p.isActive).map((p) => p.grade);
+    const targetGradeId =
+      allowed.some((g) => g.id === form.gradeId) ? form.gradeId : (allowed[0]?.id ?? "");
+    setForm((f) => ({ ...f, positionId: title.id, gradeId: targetGradeId }));
+    void reloadMatrix(title.id, titleCode);
+    if (mode !== "karyawan" || roleTouched || !title) return;
     try {
-      const res = await contractsService.suggestRole(targetPos.id);
+      const res = await contractsService.suggestRole(title.id);
       if (res.suggestedRole) set("roleId", res.suggestedRole.id);
     } catch {
       /* suggestion is best-effort */
@@ -249,29 +211,8 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chain, mode, form.entryType, form.employeeId]);
 
-  const onGradeChange = (gradeId: string) => {
-    const pos = positions.find((p) => p.id === form.positionId) ?? null;
-    if (!pos || pos.rank !== 6) {
-      // Non-staff titles: grade rides along as a snapshot, position untouched.
-      set("gradeId", gradeId);
-      return;
-    }
-    const family = familyOf(pos.code);
-    // Prefer the BE matrix mapping when loaded, else the local family rows.
-    const matrixRow = matrix && matrix.titleCode === family
-      ? matrix.positions.find((r) => r.gradeId === gradeId)
-      : null;
-    const match = matrixRow
-      ? positions.find((p) => p.id === matrixRow.id)
-      : positions.find(
-          (p) => p.id !== pos.id && familyOf(p.code) === family && p.gradeId === gradeId
-        );
-    if (match) {
-      setForm((f) => ({ ...f, gradeId, positionId: match.id }));
-    } else {
-      set("gradeId", gradeId);
-    }
-  };
+  // IGDERP-380: grade never remaps the position — it snapshots the rung.
+  const onGradeChange = (gradeId: string) => set("gradeId", gradeId);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -348,12 +289,12 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
   const branchOptions = branches.map((b) => ({ value: b.id, label: b.code, sub: b.name }));
   const locationOptions = locations.map((l) => ({ value: l.id, label: `${l.code} — ${l.name}` }));
   const roleOptions = roles.map((r) => ({ value: r.id, label: r.code, sub: r.name }));
-  // D4: grade options come from the BE matrix for the selected title when
-  // loaded; otherwise fall back to the full grade list. Empty for non-staff.
+  // IGDERP-380: grade options = the title's active pivot rungs.
+  // Non-staff titles expose G1 only.
   const matrixForTitle = matrix && matrix.titleCode === selectedTitle ? matrix : null;
-  const gradeSource = matrixForTitle ? matrixForTitle.grades : grades;
+  const gradeSource = matrixForTitle ? matrixForTitle.grades : allowedGrades;
   const gradeOptions = (gradeSource ?? []).map((g: any) => ({ value: g.id, label: g.code, sub: g.name }));
-  const gradeDisabled = !selectedTitle || (!!form.positionId && !selectedIsStaff);
+  const gradeDisabled = !selectedTitle || matrixLoading;
   const chainOptions = chain.map((c: any) => ({
     value: c.id,
     label: `${c.contractNumber} · ${c.type}`,

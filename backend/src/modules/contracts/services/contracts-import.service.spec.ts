@@ -65,6 +65,7 @@ async function boot() {
     employee: mockDelegate(),
     workingLocation: mockDelegate(),
     position: mockDelegate(),
+    positionGrade: mockDelegate(),
     grade: mockDelegate(),
     division: mockDelegate(),
     department: mockDelegate(),
@@ -101,13 +102,27 @@ function stubMasters(prisma: any) {
   prisma.employee.findMany.mockResolvedValue([{ id: 'emp-1', employeeCode: 'IGD.23-0008' }]);
   prisma.user.findMany.mockResolvedValue([]);
   prisma.position.findMany.mockResolvedValue([
-    { id: 'pos-tc1', code: 'TC-1', rank: 6, departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true },
-    { id: 'pos-tc2', code: 'TC-2', rank: 6, departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true },
+    { id: 'pos-tc', code: 'TC', rank: 6, departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true },
     { id: 'pos-hs', code: 'HS', rank: 4, departmentId: 'dept-ops', divisionId: null, isActive: true },
     { id: 'pos-cs', code: 'CS', rank: 6, departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true },
     { id: 'pos-spv-sc', code: 'SPV-SC', rank: 4, departmentId: 'dept-sup', divisionId: null, isActive: true },
     { id: 'pos-as-srv', code: 'AS-SRV', rank: 4, departmentId: 'dept-ops', divisionId: null, isActive: true },
   ]);
+  prisma.positionGrade.findMany.mockResolvedValue([
+    { positionId: 'pos-tc', gradeId: 'g-1' },
+    { positionId: 'pos-tc', gradeId: 'g-2' },
+    { positionId: 'pos-cs', gradeId: 'g-1' },
+  ]);
+  // IGDERP-380: commit path validates through the real ContractsService.
+  prisma.positionGrade.findFirst.mockImplementation(async (a: any) => {
+    const ok =
+      (a.where.positionId === 'pos-tc' && (a.where.gradeId === 'g-1' || a.where.gradeId === 'g-2')) ||
+      (a.where.positionId === 'pos-cs' && a.where.gradeId === 'g-1') ||
+      (a.where.positionId === 'pos-hs' && a.where.gradeId === 'g-1') ||
+      (a.where.positionId === 'pos-spv-sc' && a.where.gradeId === 'g-1') ||
+      (a.where.positionId === 'pos-as-srv' && a.where.gradeId === 'g-1');
+    return ok ? { positionId: a.where.positionId, gradeId: a.where.gradeId } : null;
+  });
   prisma.grade.findMany.mockResolvedValue([{ id: 'g-1', code: 'G1' }, { id: 'g-2', code: 'G2' }]);
   prisma.division.findMany.mockResolvedValue([
     { id: 'div-srv', code: 'DIV-OPS-SRV' },
@@ -120,10 +135,8 @@ function stubMasters(prisma: any) {
     a.where.employeeCode === 'IGD.23-0008' || a.where.id === 'emp-1' ? { id: 'emp-1' } : null,
   );
   prisma.position.findUnique.mockImplementation(async (a: any) =>
-    a.where.code === 'TC-1' || a.where.id === 'pos-tc1'
-      ? { id: 'pos-tc1', departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true }
-      : a.where.code === 'TC-2' || a.where.id === 'pos-tc2'
-      ? { id: 'pos-tc2', departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true }
+    a.where.code === 'TC' || a.where.id === 'pos-tc'
+      ? { id: 'pos-tc', departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true }
       : a.where.code === 'HS' || a.where.id === 'pos-hs'
         ? { id: 'pos-hs', departmentId: 'dept-ops', divisionId: null, isActive: true }
         : a.where.code === 'CS' || a.where.id === 'pos-cs'
@@ -187,7 +200,7 @@ describe('ContractsImportService dryRun (IGDERP-298)', () => {
       type: 'pkwt',
       startDate: '2023-10-01',
       endDate: '2027-02-28',
-      positionCode: 'TC-2',
+      positionCode: 'TC',
       gradeCode: 'G2',
       divisionCode: 'DIV-OPS-SRV',
       departmentCode: 'DEPT-OPS',
@@ -283,7 +296,7 @@ describe('ContractsImportService dryRun (IGDERP-298)', () => {
     legacy[5] = '';
     const res = await imports.dryRun(await payrollBuffer([legacy]));
     expect(res.rows[0].status).toBe('ok');
-    expect(res.rows[0].preview.positionCode).toBe('TC-2');
+    expect(res.rows[0].preview.positionCode).toBe('TC');
     expect(res.rows[0].preview.gradeCode).toBe('G2');
   });
 
@@ -458,7 +471,7 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
     expect(Number(empData.basicSalary)).toBe(1200000);
     const cData = tx.contract.create.mock.calls[0][0].data;
     expect(cData.status).toBe('draft');
-    expect(cData.positionId).toBe('pos-tc2');
+    expect(cData.positionId).toBe('pos-tc');
   });
 
   it('skips error rows and reports them', async () => {
@@ -533,7 +546,7 @@ describe('ContractsService activation gate (IGDERP-271)', () => {
       type: 'pkwt',
       startDate: new Date('2023-10-01'),
       endDate: new Date('2024-09-30'),
-      positionId: 'pos-tc2',
+      positionId: 'pos-tc',
       gradeId: 'g-2',
       basicSalary: 1400000,
       contractWorkingLocations: [{ workingLocationId: 'wl-1' }],
@@ -556,6 +569,7 @@ describe('ContractsService activation gate (IGDERP-271)', () => {
     const { contracts, prisma }: any = await boot();
     prisma.contract.findUnique.mockResolvedValue(draftExisting());
     prisma.contract.count.mockResolvedValue(0);
+    prisma.positionGrade.findFirst.mockResolvedValue({ positionId: 'pos-tc', gradeId: 'g-2' });
     const tx: any = {
       contractWorkingLocation: mockDelegate(),
       contractBranch: mockDelegate(),
@@ -599,7 +613,7 @@ describe('buildImportTemplate', () => {
         hireDate: new Date('2023-10-01'),
         basicSalary: '1400000.00',
         user: { fullName: 'BINTANG PERMATA', email: 'bintang@igd.local', phone: '0811' },
-        position: { code: 'TC-2' },
+        position: { code: 'TC' },
         division: { code: 'DIV-OPS-SRV' },
         branch: { code: 'BR-001' },
       },
@@ -615,7 +629,7 @@ describe('buildImportTemplate', () => {
     ]);
     prisma.branch.findMany.mockResolvedValue([{ code: 'BR-001', name: 'IGD Jember Pusat' }]);
     prisma.position.findMany.mockResolvedValue([
-      { code: 'TC-2', name: 'STAFF TEKNISI', rank: 6, departmentId: 'd1', divisionId: 'v1' },
+      { code: 'TC', name: 'STAFF TEKNISI', rank: 6, departmentId: 'd1', divisionId: 'v1' },
     ]);
     prisma.department.findMany.mockResolvedValue([{ id: 'd1', code: 'DEPT-OPS' }]);
     prisma.division.findMany.mockResolvedValue([{ id: 'v1', code: 'DIV-OPS-SRV' }]);
@@ -627,7 +641,6 @@ describe('buildImportTemplate', () => {
       name: 'BINTANG PERMATA',
       nip: 'IGD.23-0008',
       jabatan: 'TC',
-      grade: '2',
     });
     expect(rows[0].basicSalaryRaw).toBe(1400000);
     // Nameless employee falls back to NIP so the row still matches on re-upload.

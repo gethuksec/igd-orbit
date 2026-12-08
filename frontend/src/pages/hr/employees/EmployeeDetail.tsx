@@ -134,9 +134,10 @@ export default function EmployeeDetail() {
                 </p>
                 <p className="text-base font-semibold text-gray-900 dark:text-gray-100">
                   {employee.position || (employee as any).positionDetail?.name}
-                  {(employee as any).positionDetail?.grade && (
+                  {/* IGDERP-380: current grade = active contract grade */}
+                  {(employee as any)?.grade && (
                     <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-200">
-                      G{(employee as any).positionDetail.grade.rank}
+                      G{(employee as any).grade.rank}
                     </span>
                   )}
                 </p>

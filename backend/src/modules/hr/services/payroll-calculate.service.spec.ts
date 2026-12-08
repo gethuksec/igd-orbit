@@ -41,7 +41,7 @@ describe('PayrollService.calculatePayroll (master checklist)', () => {
     user: { id: 'u-1', fullName: 'Bintang Permata' },
     branch: { id: 'b-1' },
     department: { id: 'd-1' },
-    position: { id: 'p-1', name: 'teknisi-1', grade: { code: 'G1' } },
+    position: { id: 'p-1', name: 'teknisi-1' },
   };
 
   const summary: any = {
@@ -72,6 +72,9 @@ describe('PayrollService.calculatePayroll (master checklist)', () => {
       },
       leaveRequest: {
         findMany: jest.fn(async () => []),
+      },
+      contract: {
+        findMany: jest.fn(async () => [{ employeeId: 'emp-1', grade: { code: 'G1' } }]),
       },
       payroll: {
         findUnique: jest.fn(async () => null),

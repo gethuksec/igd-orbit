@@ -6,9 +6,10 @@ import {
 } from '../../../../prisma/org-structure';
 
 /**
- * Org-structure contract (IGDERP-277).
- * Guards the chart-locked shape: 3 departments, 6 divisions, G1-G6 grades,
- * 26 titles (11 non-staff + 15 staff × 6 grade rows = 101 position rows).
+ * Org-structure contract (IGDERP-277, pivot IGDERP-380).
+ * Guards the chart-locked shape: 3 departments, 7 divisions, G1-G6 grades,
+ * 29 titles (12 non-staff + 17 staff; one position row per title, rungs on
+ * the position_grades pivot: 12 x G1 + 17 x G1-G6 = 114 pivot rows).
  */
 describe('org-structure contract (IGDERP-277)', () => {
   it('has exactly 3 root departments', () => {
@@ -25,8 +26,8 @@ describe('org-structure contract (IGDERP-277)', () => {
     }
   });
 
-  it('has exactly 6 divisions, all under live departments', () => {
-    expect(ORG_DIVISIONS).toHaveLength(6);
+  it('has exactly 7 divisions, all under live departments', () => {
+    expect(ORG_DIVISIONS).toHaveLength(7);
     const liveDepts = new Set(ORG_DEPARTMENTS.map((d) => d.code));
     const codes = new Set<string>();
     for (const div of ORG_DIVISIONS) {
@@ -34,12 +35,12 @@ describe('org-structure contract (IGDERP-277)', () => {
       codes.add(div.code);
       expect(liveDepts.has(div.department)).toBe(true);
     }
-    // 1 marketing + 2 operation + 3 support
+    // 1 marketing + 3 operation + 3 support
     const perDept = ORG_DIVISIONS.reduce<Record<string, number>>((acc, d) => {
       acc[d.department] = (acc[d.department] ?? 0) + 1;
       return acc;
     }, {});
-    expect(perDept).toEqual({ 'DEPT-MKT': 1, 'DEPT-OPS': 2, 'DEPT-SUP': 3 });
+    expect(perDept).toEqual({ 'DEPT-MKT': 1, 'DEPT-OPS': 3, 'DEPT-SUP': 3 });
   });
 
   it('has grades G1-G6 with unique ranks', () => {
@@ -48,14 +49,15 @@ describe('org-structure contract (IGDERP-277)', () => {
     expect(new Set(ORG_GRADES.map((g) => g.code)).size).toBe(6);
   });
 
-  it('has 26 chart titles: 11 non-staff + 15 staff', () => {
-    expect(ORG_POSITION_TITLES).toHaveLength(26);
+  it('has 29 chart titles: 12 non-staff + 17 staff', () => {
+    expect(ORG_POSITION_TITLES).toHaveLength(29);
     const staff = ORG_POSITION_TITLES.filter((t) => t.rank === 6);
     const rest = ORG_POSITION_TITLES.filter((t) => t.rank !== 6);
-    expect(staff).toHaveLength(15);
-    expect(rest).toHaveLength(11);
-    // 11 non-staff + 15 staff × 6 grades = 101 position rows
-    expect(rest.length + staff.length * ORG_GRADES.length).toBe(101);
+    expect(staff).toHaveLength(17);
+    expect(rest).toHaveLength(12);
+    // One position row per title; rungs live on the pivot:
+    // 12 non-staff x G1 + 17 staff x 6 grades = 114 pivot rows
+    expect(rest.length * 1 + staff.length * ORG_GRADES.length).toBe(114);
   });
 
   it('links every non-MU title to a live department/division', () => {

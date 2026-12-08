@@ -229,6 +229,19 @@ export class UsersService {
                   name: true,
                   rank: true,
                   minSalary: true,
+                  positionGrades: {
+                    where: { isActive: true },
+                    select: {
+                      isActive: true,
+                      grade: { select: { id: true, code: true, name: true, rank: true } },
+                    },
+                  },
+                },
+              },
+              contracts: {
+                where: { status: 'active' },
+                take: 1,
+                select: {
                   grade: { select: { id: true, code: true, name: true, rank: true } },
                 },
               },
@@ -496,6 +509,19 @@ export class UsersService {
                   name: true,
                   rank: true,
                   minSalary: true,
+                  positionGrades: {
+                    where: { isActive: true },
+                    select: {
+                      isActive: true,
+                      grade: { select: { id: true, code: true, name: true, rank: true } },
+                    },
+                  },
+                },
+              },
+              contracts: {
+                where: { status: 'active' },
+                take: 1,
+                select: {
                   grade: { select: { id: true, code: true, name: true, rank: true } },
                 },
               },
@@ -739,6 +765,19 @@ export class UsersService {
                 name: true,
                 rank: true,
                 minSalary: true,
+                positionGrades: {
+                  where: { isActive: true },
+                  select: {
+                    isActive: true,
+                    grade: { select: { id: true, code: true, name: true, rank: true } },
+                  },
+                },
+              },
+            },
+            contracts: {
+              where: { status: 'active' },
+              take: 1,
+              select: {
                 grade: { select: { id: true, code: true, name: true, rank: true } },
               },
             },

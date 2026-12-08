@@ -147,6 +147,8 @@ interface MasterCache {
   usersByEmail: Map<string, { id: string }>;
   positions: Map<string, { id: string; rank?: number | null; departmentId?: string | null; divisionId?: string | null }>;
   grades: Map<string, { id: string }>;
+  /** IGDERP-380: active pivot rungs per position id. */
+  positionRungs: Map<string, Set<string>>;
   divisions: Map<string, { id: string }>;
   divisionsById: Map<string, { code: string }>;
   departments: Map<string, { id: string }>;
@@ -249,7 +251,7 @@ export class ContractsImportService {
   }
 
   private async loadMasters(): Promise<MasterCache> {
-    const [employees, users, positions, grades, divisions, departments, branches, activeContracts] =
+    const [employees, users, positions, grades, divisions, departments, branches, activeContracts, pivots] =
       await Promise.all([
         this.prisma.employee.findMany({ select: { id: true, employeeCode: true } }),
         this.prisma.user.findMany({ select: { id: true, email: true } }),
@@ -270,7 +272,11 @@ export class ContractsImportService {
           },
           select: { employeeId: true },
         }),
-      ]);
+        (this.prisma as any).positionGrade.findMany({
+          where: { isActive: true, grade: { isActive: true } },
+          select: { positionId: true, gradeId: true },
+        }),
+        ]);
     const employeesMap = new Map(
       (employees as any[]).map((e) => [String(e.employeeCode).trim().toUpperCase(), { id: e.id }]),
     );
@@ -286,6 +292,14 @@ export class ContractsImportService {
         ]),
       ),
       grades: new Map((grades as any[]).map((g) => [String(g.code).toUpperCase(), { id: g.id }])),
+      positionRungs: (() => {
+        const m = new Map<string, Set<string>>();
+        for (const p of pivots as any[]) {
+          if (!m.has(p.positionId)) m.set(p.positionId, new Set());
+          m.get(p.positionId)!.add(p.gradeId);
+        }
+        return m;
+      })(),
       divisions: new Map((divisions as any[]).map((d) => [String(d.code).toUpperCase(), { id: d.id }])),
       divisionsById: new Map((divisions as any[]).map((d) => [d.id, { code: d.code }])),
       departments: new Map((departments as any[]).map((d) => [String(d.code).toUpperCase(), { id: d.id }])),
@@ -417,16 +431,9 @@ export class ContractsImportService {
         gradeCode = `G${gradeRank}`;
         const g = masters.grades.get(gradeCode);
         if (g) gradeId = g.id;
-        positionCode = `${titleCode}-${gradeRank}`;
-        const p = masters.positions.get(positionCode);
-        if (p) {
-          positionId = p.id;
-          positionRank = p.rank ?? null;
-          positionDivisionId = p.divisionId ?? null;
-          positionDepartmentId = p.departmentId ?? null;
-        }
       }
-      if (!positionId) {
+      // IGDERP-380: one row per title — look up the base code directly.
+      if (titleCode) {
         positionCode = titleCode;
         const p = masters.positions.get(titleCode);
         if (p) {
@@ -472,10 +479,18 @@ export class ContractsImportService {
           notes.push('GRADE G1 tidak ada di master — lengkapi manual');
         }
       } else {
-        if (gradeRank !== null && !gradeId) incomplete.push('grade');
-        else if (gradeRank === null) incomplete.push('grade');
+        // IGDERP-380: staff grade must be an active rung of the title.
         preview.positionCode = positionId ? positionCode : null;
-        preview.gradeCode = gradeId ? gradeCode : null;
+        if (gradeRank === null || !gradeId) {
+          incomplete.push('grade');
+          preview.gradeCode = null;
+        } else if (!masters.positionRungs.get(positionId!)?.has(gradeId)) {
+          errors.push(`GRADE ${gradeCode} tidak aktif untuk jabatan ${positionCode} — aktifkan rung di master Grade`);
+          preview.positionCode = null;
+          preview.gradeCode = null;
+        } else {
+          preview.gradeCode = gradeCode;
+        }
       }
 
       // DIVISI: optional override — otherwise derived from the position.

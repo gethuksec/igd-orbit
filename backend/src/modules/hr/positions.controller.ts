@@ -16,6 +16,7 @@ import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
 import { Roles } from '../../shared/decorators';
 import { CreatePositionDto } from './dto/create-position.dto';
 import { UpdatePositionDto } from './dto/update-position.dto';
+import { UpdatePositionGradesDto } from './dto/update-position-grades.dto';
 
 /**
  * Positions Controller (IGDERP-277)
@@ -71,6 +72,13 @@ export class PositionsController {
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() dto: CreatePositionDto) {
     return this.svc.create(dto);
+  }
+
+  @Put(':id/grades')
+  @UseGuards(RolesGuard)
+  @Roles(...WRITE_ROLES)
+  async updateGrades(@Param('id') id: string, @Body() dto: UpdatePositionGradesDto) {
+    return this.svc.updateGrades(id, dto.gradeIds);
   }
 
   @Put(':id')
