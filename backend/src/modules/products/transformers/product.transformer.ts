@@ -8,7 +8,7 @@ type ProductWithRelations = Product & {
   category?: Category;
   subCategory?: { id: string; code: string; name: string } | null;
   brand?: Brand | null;
-  supplier?: { id: string; name: string; customerCode: string } | null;
+  supplier?: { id: string; name: string; supplierCode: string } | null;
   unit?: { id: string; name: string } | null;
   size?: { id: string; name: string } | null;
   color?: { id: string; name: string } | null;
@@ -115,7 +115,7 @@ export interface TransformedProduct {
   supplier?: {
     id: string;
     name: string;
-    customerCode: string;
+    supplierCode: string;
   } | null;
   costPrice: number;
   sellingPrice: number;
@@ -338,7 +338,7 @@ export class ProductTransformer {
         ? {
             id: (product as any).supplier.id,
             name: (product as any).supplier.name,
-            customerCode: (product as any).supplier.customerCode,
+            supplierCode: (product as any).supplier.supplierCode,
           }
         : null,
       costPrice: this.toNumber(product.costPrice),

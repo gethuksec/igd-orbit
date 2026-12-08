@@ -328,6 +328,19 @@ export class CustomersService {
   }
 
   /**
+   * IGDERP-381: customer ids that were migrated to the suppliers table.
+   * These rows anchor sell-side history but are invisible via /customers —
+   * the supplier row is the live record.
+   */
+  private async migratedCustomerIds(): Promise<string[]> {
+    const mapped = await this.prisma.supplier.findMany({
+      where: { legacyCustomerId: { not: null } },
+      select: { legacyCustomerId: true },
+    });
+    return mapped.map((m) => m.legacyCustomerId as string);
+  }
+
+  /**
    * Find all customers with pagination and filters
    * @param query - Query parameters
    * @returns Paginated list of customers
@@ -351,8 +364,13 @@ export class CustomersService {
     const limitNum = typeof limit === 'string' ? parseInt(limit, 10) : limit || 20;
 
     const skip = (pageNum - 1) * limitNum;
+
+    // IGDERP-381: legacy supplier rows (migrated to suppliers) are invisible here.
+    const migratedIds = await this.migratedCustomerIds();
+
     const where: Prisma.CustomerWhereInput = {
       deletedAt: filterStatus === 'active' ? null : { not: null },
+      ...(migratedIds.length > 0 ? { id: { notIn: migratedIds } } : {}),
     };
 
     // isActive filter - only apply if explicitly provided
@@ -531,6 +549,15 @@ export class CustomersService {
     });
 
     if (!customer) {
+      throw new NotFoundException('Customer not found');
+    }
+
+    // IGDERP-381: migrated supplier rows are invisible via /customers/:id
+    const migrated = await this.prisma.supplier.findFirst({
+      where: { legacyCustomerId: id },
+      select: { id: true },
+    });
+    if (migrated) {
       throw new NotFoundException('Customer not found');
     }
 
@@ -1064,22 +1091,8 @@ export class CustomersService {
       );
     }
 
-    // IGDERP-72: master delete guards — supplier with assigned stock or
-    // purchase history must not be deleted (soft-delete blocked, not silent).
-    if (customer.customerType === 'wholesale') {
-      const [productCount, poCount] = await Promise.all([
-        this.prisma.product.count({ where: { supplierId: id, deletedAt: null } }),
-        this.prisma.purchaseOrder.count({ where: { supplierId: id } }).catch(() => 0),
-      ]);
-      const blocking: string[] = [];
-      if (productCount > 0) blocking.push(`${productCount} produk masih menunjuk supplier ini`);
-      if (poCount > 0) blocking.push(`${poCount} purchase order terkait`);
-      if (blocking.length > 0) {
-        throw new BadRequestException(
-          `Supplier tidak bisa dihapus: ${blocking.join('; ')}. Pindahkan relasi dulu.`,
-        );
-      }
-    }
+    // IGDERP-381: buy-side delete guards moved to SuppliersService — product,
+    // purchase-order and purchase-return rows point at suppliers, never here.
 
     // Any customer with sales/service history keeps history safe: block.
     const [txCount, soCount] = await Promise.all([
@@ -1107,10 +1120,14 @@ export class CustomersService {
    * @returns Overall customer statistics
    */
   async getOverallStatistics() {
+    const migratedIds = await this.migratedCustomerIds();
+    const migratedExclusion =
+      migratedIds.length > 0 ? { id: { notIn: migratedIds } } : {};
     const totalCustomers = await this.prisma.customer.count({
       where: {
         deletedAt: null,
         isActive: true,
+        ...migratedExclusion,
       },
     });
 
@@ -1119,6 +1136,7 @@ export class CustomersService {
       where: {
         deletedAt: null,
         isActive: true,
+        ...migratedExclusion,
       },
       include: {
         tier: true,
@@ -1829,8 +1847,14 @@ export class CustomersService {
    */
   async exportCustomersToXlsx(): Promise<Buffer> {
     const { buildCustomerExportWorkbook } = require('../../shared/utils/customer-import-template');
+    // IGDERP-381: migrated supplier rows stay out of the customer export.
+    const migratedIds = await this.migratedCustomerIds();
     const customers = await this.prisma.customer.findMany({
-      where: { deletedAt: null, isActive: true },
+      where: {
+        deletedAt: null,
+        isActive: true,
+        ...(migratedIds.length > 0 ? { id: { notIn: migratedIds } } : {}),
+      },
       orderBy: { name: 'asc' },
       include: { tier: true },
     });

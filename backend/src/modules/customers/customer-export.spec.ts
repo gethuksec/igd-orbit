@@ -45,6 +45,7 @@ describe('CustomersService customer XLSX export (round-trip)', () => {
       update: jest.Mock;
     };
     customerTier: { findUnique: jest.Mock };
+    supplier: { findMany: jest.Mock; findFirst: jest.Mock };
   };
 
   const customerRow = {
@@ -83,6 +84,11 @@ describe('CustomersService customer XLSX export (round-trip)', () => {
         update: jest.fn(),
       },
       customerTier: { findUnique: jest.fn() },
+      // IGDERP-381: export excludes rows migrated to the suppliers table
+      supplier: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
     };
     prisma.customer.findMany.mockResolvedValue([customerRow]);
 

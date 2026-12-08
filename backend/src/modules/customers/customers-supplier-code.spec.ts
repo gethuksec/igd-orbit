@@ -8,10 +8,11 @@ jest.mock('exceljs', () => ({}), { virtual: true });
 const SUPPLIER_CODE_RE = /^[A-Z0-9]{10}$/;
 
 /**
- * IGDERP-312 — wholesale (supplier) auto-codes are 10-char alphanumeric;
+ * IGDERP-312 — wholesale auto-codes are 10-char alphanumeric
+ * (bulk-buyer customers; suppliers have their own sequence since IGDERP-381);
  * retail/corporate keep the CUST- prefix.
  */
-describe('CustomersService supplier codes (IGDERP-312)', () => {
+describe('CustomersService wholesale codes (IGDERP-312)', () => {
   let service: CustomersService;
   let prisma: {
     customer: {

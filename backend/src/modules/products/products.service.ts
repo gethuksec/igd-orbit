@@ -484,7 +484,7 @@ export class ProductsService {
     }
     if (include.includes('supplier')) {
       includeObj.supplier = {
-        select: { id: true, name: true, customerCode: true },
+        select: { id: true, name: true, supplierCode: true },
       };
     }
     if (include.includes('stock')) {
@@ -811,7 +811,7 @@ export class ProductsService {
           select: {
             id: true,
             name: true,
-            customerCode: true,
+            supplierCode: true,
           },
         },
         productStocks: includeStock
@@ -2048,14 +2048,13 @@ export class ProductsService {
           }
         }
 
-        // Find supplier (optional) - lookup by name in customers with customerType='wholesale'
+        // Find supplier (optional) - lookup by name in the suppliers table
         let supplierId: string | undefined;
         const supplierName = rowData['supplier'] || '';
         if (supplierName) {
-          const supplier = await this.prisma.customer.findFirst({
+          const supplier = await this.prisma.supplier.findFirst({
             where: {
               name: { equals: supplierName, mode: 'insensitive' },
-              customerType: 'wholesale',
               deletedAt: null,
             },
           });
@@ -2300,7 +2299,7 @@ export class ProductsService {
       this.prisma.size.findMany({ where: { isActive: true } }),
       this.prisma.color.findMany({ where: { isActive: true } }),
       this.prisma.warehouse.findMany({ where: { isActive: true } }),
-      this.prisma.customer.findMany({ where: { customerType: 'wholesale', deletedAt: null } }),
+      this.prisma.supplier.findMany({ where: { deletedAt: null } }),
       this.prisma.customerTier.findMany({ where: { isActive: true }, orderBy: { level: 'asc' } }).catch(() => []),
       this.prisma.branch.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
     ]);

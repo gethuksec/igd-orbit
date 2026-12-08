@@ -11,6 +11,7 @@ describe('StockInService', () => {
     branch: { findUnique: jest.Mock };
     warehouse: { findUnique: jest.Mock; findMany: jest.Mock };
     customer: { findUnique: jest.Mock };
+    supplier: { findUnique: jest.Mock };
     product: { findMany: jest.Mock };
     unit: { findMany: jest.Mock };
     stockIn: { create: jest.Mock; update: jest.Mock; findUnique: jest.Mock; findMany: jest.Mock; count: jest.Mock };
@@ -89,6 +90,8 @@ describe('StockInService', () => {
         findMany: jest.fn().mockResolvedValue([goodWarehouse]),
       },
       customer: { findUnique: jest.fn().mockResolvedValue(null) },
+      // IGDERP-381: supplier validation reads the suppliers table
+      supplier: { findUnique: jest.fn().mockResolvedValue(null) },
       product: { findMany: jest.fn().mockResolvedValue([product]) },
       unit: { findMany: jest.fn().mockResolvedValue([unit]) },
       stockIn: {
@@ -156,11 +159,11 @@ describe('StockInService', () => {
       );
     });
 
-    it('rejects a non-wholesale supplier', async () => {
-      prisma.customer.findUnique.mockResolvedValue({
+    it('rejects a deleted supplier', async () => {
+      prisma.supplier.findUnique.mockResolvedValue({
         id: 'sup-1',
-        name: 'PT Retail',
-        customerType: 'retail',
+        name: 'PT Lama',
+        deletedAt: new Date(),
       });
       await expect(
         service.create({ ...baseDto, supplierId: 'sup-1' }, 'user-1'),
@@ -229,10 +232,10 @@ describe('StockInService', () => {
     });
 
     it('persists a real supplier with a name snapshot', async () => {
-      prisma.customer.findUnique.mockResolvedValue({
+      prisma.supplier.findUnique.mockResolvedValue({
         id: 'sup-1',
         name: 'PT Sumber Jaya',
-        customerType: 'wholesale',
+        deletedAt: null,
       });
       await service.create({ ...baseDto, supplierId: 'sup-1' }, 'user-1');
       const created = tx.stockIn.create.mock.calls[0][0].data;

@@ -79,7 +79,7 @@ describe('ProductsService — XLSX product export (round-trip)', () => {
       size: { findMany: jest.fn() },
       color: { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn() },
       warehouse: { findMany: jest.fn() },
-      customer: { findMany: jest.fn() },
+      supplier: { findMany: jest.fn() },
       customerTier: { findMany: jest.fn() },
       branch: { findMany: jest.fn() },
       productStock: { upsert: jest.fn() },
@@ -98,7 +98,7 @@ describe('ProductsService — XLSX product export (round-trip)', () => {
     prisma.unit.findMany.mockResolvedValue([{ id: 'unit-1', name: 'Pcs' }]);
     prisma.size.findMany.mockResolvedValue([{ id: 'size-1', name: 'M' }]);
     prisma.color.findMany.mockResolvedValue([{ id: 'color-1', name: 'Hitam' }]);
-    prisma.customer.findMany.mockResolvedValue([{ id: 'sup-1', name: 'Supplier Y' }]);
+    prisma.supplier.findMany.mockResolvedValue([{ id: 'sup-1', name: 'Supplier Y' }]);
     prisma.product.findFirst.mockResolvedValue(null);
 
     const module: TestingModule = await Test.createTestingModule({

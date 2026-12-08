@@ -70,7 +70,7 @@ describe('PurchaseReturnsService (S4 — IGDERP-84 manual + IGDERP-83 receiving)
       purchaseReturnItem: { findMany: jest.fn() },
       warehouse: { findFirst: jest.fn() },
       stockOpname: { findFirst: jest.fn().mockResolvedValue(null) },
-      customer: { findUnique: jest.fn() },
+      supplier: { findUnique: jest.fn() },
       product: { findMany: jest.fn() },
     };
     tx = {
@@ -229,7 +229,7 @@ describe('PurchaseReturnsService (S4 — IGDERP-84 manual + IGDERP-83 receiving)
   });
 
   it('manual mode: creates a return without a PO (supplier + free invoice + manual prices)', async () => {
-    prisma.customer.findUnique.mockResolvedValue({ id: 'sup-1' });
+    prisma.supplier.findUnique.mockResolvedValue({ id: 'sup-1' });
     prisma.product.findMany.mockResolvedValue([
       { id: 'prod-1', name: 'Charger' },
       { id: 'prod-2', name: 'Case' },
@@ -280,7 +280,7 @@ describe('PurchaseReturnsService (S4 — IGDERP-84 manual + IGDERP-83 receiving)
         'user-1',
       ),
     ).rejects.toThrow('Nomor invoice supplier wajib diisi');
-    prisma.customer.findUnique.mockResolvedValue({ id: 'sup-1' });
+    prisma.supplier.findUnique.mockResolvedValue({ id: 'sup-1' });
     await expect(
       service.create(
         {

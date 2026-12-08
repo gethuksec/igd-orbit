@@ -43,7 +43,7 @@ export class StockInItemDto {
 
 /**
  * Create Stock In document DTO.
- * supplierId is either a real supplier (Customer wholesale) UUID or the
+ * supplierId is either a real supplier (suppliers table) UUID or the
  * explicit 'NO_SUPPLIER' sentinel.
  */
 export class CreateStockInDto {
