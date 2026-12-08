@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { PrismaService } from '../../shared/services/prisma.service';
 import { ChartOfAccountsService } from './services/chart-of-accounts.service';
 import { JournalEntriesService } from './services/journal-entries.service';
 import { ExpensesService } from './services/expenses.service';
@@ -15,7 +14,6 @@ import { FinancialReportsController } from './financial-reports.controller';
 
 @Module({
   providers: [
-    PrismaService,
     ChartOfAccountsService,
     JournalEntriesService,
     ExpensesService,
@@ -41,4 +39,3 @@ import { FinancialReportsController } from './financial-reports.controller';
   ],
 })
 export class FinanceModule {}
-

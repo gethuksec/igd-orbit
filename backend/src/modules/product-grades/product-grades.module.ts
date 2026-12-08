@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ProductGradesController } from './product-grades.controller';
 import { ProductGradesService } from './product-grades.service';
-import { PrismaService } from '../../shared/services';
 
 /**
  * Product Grades Module (IGDERP-333)
@@ -9,7 +8,7 @@ import { PrismaService } from '../../shared/services';
  */
 @Module({
   controllers: [ProductGradesController],
-  providers: [ProductGradesService, PrismaService],
+  providers: [ProductGradesService],
   exports: [ProductGradesService],
 })
 export class ProductGradesModule {}

@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { WarehousesController } from './warehouses.controller';
 import { WarehousesService } from './warehouses.service';
 import { StockCorrectionsService } from './stock-corrections.service';
-import { PrismaService } from '../../shared/services';
 
 /**
  * Warehouses Module
@@ -10,7 +9,7 @@ import { PrismaService } from '../../shared/services';
  */
 @Module({
   controllers: [WarehousesController],
-  providers: [WarehousesService, StockCorrectionsService, PrismaService],
+  providers: [WarehousesService, StockCorrectionsService],
   exports: [WarehousesService, StockCorrectionsService],
 })
 export class WarehousesModule {}

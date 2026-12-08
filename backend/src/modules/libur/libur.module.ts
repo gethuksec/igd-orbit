@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { LiburController } from './libur.controller';
 import { LiburService } from './libur.service';
-import { PrismaService } from '../../shared/services';
 import { ShiftsModule } from '../shifts/shifts.module';
 
 /**
@@ -10,7 +9,7 @@ import { ShiftsModule } from '../shifts/shifts.module';
 @Module({
   imports: [ShiftsModule],
   controllers: [LiburController],
-  providers: [LiburService, PrismaService],
+  providers: [LiburService],
   exports: [LiburService],
 })
 export class LiburModule {}

@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
-import { PrismaService, PasswordService } from '../../shared/services';
+import { PasswordService } from '../../shared/services';
 import { AuthModule } from '../auth/auth.module';
 
 /**
@@ -11,7 +11,7 @@ import { AuthModule } from '../auth/auth.module';
 @Module({
   imports: [AuthModule],
   controllers: [UsersController],
-  providers: [UsersService, PrismaService, PasswordService],
+  providers: [UsersService, PasswordService],
   exports: [UsersService],
 })
 export class UsersModule {}

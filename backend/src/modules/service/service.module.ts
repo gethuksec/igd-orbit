@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { PrismaService } from '../../shared/services/prisma.service';
 import { StorageService } from '../../shared/services/storage.service';
 import { FileTokenService } from '../../shared/services/file-token.service';
 import { ServiceOrdersService } from './service-orders.service';
@@ -14,11 +13,18 @@ import { ApprovalSettingsModule } from '../approval-settings/approval-settings.m
 
 @Module({
   imports: [FinanceModule, SalesModule, ApprovalSettingsModule],
-  providers: [PrismaService, StorageService, FileTokenService, ServiceOrdersService, ServiceTypesService, ServiceReturnsService],
-  controllers: [ServiceOrdersController, ServiceTypesController, ServiceReturnsController],
+  providers: [
+    StorageService,
+    FileTokenService,
+    ServiceOrdersService,
+    ServiceTypesService,
+    ServiceReturnsService,
+  ],
+  controllers: [
+    ServiceOrdersController,
+    ServiceTypesController,
+    ServiceReturnsController,
+  ],
   exports: [ServiceOrdersService, ServiceTypesService, ServiceReturnsService],
 })
 export class ServiceModule {}
-
-
-

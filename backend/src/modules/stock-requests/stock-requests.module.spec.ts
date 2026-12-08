@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { PrismaService } from '../../shared/services';
+import { PrismaModule } from '../../shared/modules/prisma.module';
 import { StockRequestsModule } from './stock-requests.module';
 import { StockRequestsService } from './stock-requests.service';
 import { StockRequestsController } from './stock-requests.controller';
@@ -12,7 +13,7 @@ import { StockRequestsController } from './stock-requests.controller';
 describe('StockRequestsModule wiring', () => {
   it('compiles with a mocked PrismaService', async () => {
     const module = await Test.createTestingModule({
-      imports: [StockRequestsModule],
+      imports: [PrismaModule, StockRequestsModule],
     })
       .overrideProvider(PrismaService)
       .useValue({})

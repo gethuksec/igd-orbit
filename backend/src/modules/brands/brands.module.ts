@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { BrandsController } from './brands.controller';
 import { BrandsService } from './brands.service';
-import { PrismaService } from '../../shared/services';
 
 /**
  * Brands Module
@@ -9,8 +8,7 @@ import { PrismaService } from '../../shared/services';
  */
 @Module({
   controllers: [BrandsController],
-  providers: [BrandsService, PrismaService],
+  providers: [BrandsService],
   exports: [BrandsService],
 })
 export class BrandsModule {}
-

@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { PrismaService } from '../../shared/services/prisma.service';
 import { PasswordService } from '../../shared/services/password.service';
 import { FileTokenService } from '../../shared/services/file-token.service';
 import { AttendanceService } from './services/attendance.service';
@@ -47,7 +46,6 @@ import { ShiftsModule } from '../shifts/shifts.module';
     MobileController,
   ],
   providers: [
-    PrismaService,
     PasswordService,
     FileTokenService,
     AttendanceService,
@@ -81,4 +79,3 @@ import { ShiftsModule } from '../shifts/shifts.module';
   ],
 })
 export class HRModule {}
-

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { PrismaModule } from './shared/modules/prisma.module';
 import { appConfig, databaseConfig, redisConfig, jwtConfig } from './config';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
@@ -9,17 +10,17 @@ import { ProductsModule } from './modules/products/products.module';
 import { CategoriesModule } from './modules/categories/categories.module';
 import { ProductGradesModule } from './modules/product-grades/product-grades.module';
 import { BrandsModule } from './modules/brands/brands.module';
-import { ColorsModule } from "./modules/colors/colors.module";
-import { UnitsModule } from "./modules/units/units.module";
-import { SizesModule } from "./modules/sizes/sizes.module";
-import { ExpeditionsModule } from "./modules/expeditions/expeditions.module";
-import { WarehousesModule } from "./modules/warehouses/warehouses.module";
-import { CustomerTypesModule } from "./modules/customer-types/customer-types.module";
-import { WilayahModule } from "./modules/wilayah/wilayah.module";
-import { LeaveTypesModule } from "./modules/leave-types/leave-types.module";
-import { PenaltyTypesModule } from "./modules/penalty-types/penalty-types.module";
-import { LiburModule } from "./modules/libur/libur.module";
-import { ShiftsModule } from "./modules/shifts/shifts.module";
+import { ColorsModule } from './modules/colors/colors.module';
+import { UnitsModule } from './modules/units/units.module';
+import { SizesModule } from './modules/sizes/sizes.module';
+import { ExpeditionsModule } from './modules/expeditions/expeditions.module';
+import { WarehousesModule } from './modules/warehouses/warehouses.module';
+import { CustomerTypesModule } from './modules/customer-types/customer-types.module';
+import { WilayahModule } from './modules/wilayah/wilayah.module';
+import { LeaveTypesModule } from './modules/leave-types/leave-types.module';
+import { PenaltyTypesModule } from './modules/penalty-types/penalty-types.module';
+import { LiburModule } from './modules/libur/libur.module';
+import { ShiftsModule } from './modules/shifts/shifts.module';
 import { ContractsModule } from './modules/contracts/contracts.module';
 import { WorkingLocationsModule } from './modules/working-locations/working-locations.module';
 import { CustomersModule } from './modules/customers/customers.module';
@@ -56,6 +57,7 @@ import { FileAccessModule } from './modules/file-access/file-access.module';
       load: [appConfig, databaseConfig, redisConfig, jwtConfig],
       envFilePath: ['.env.local', '.env'],
     }),
+    PrismaModule,
     AuthModule,
     UsersModule,
     ProductsModule,
