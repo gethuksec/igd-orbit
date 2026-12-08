@@ -152,6 +152,35 @@ describe('WarehousesService warehouse identity invariants', () => {
     );
   });
 
+  it('rejects creating a second outlet BAD warehouse for the same outlet', async () => {
+    prisma.branch.findUnique.mockResolvedValue({ id: 'br-1' });
+    prisma.warehouse.findUnique.mockResolvedValue(null);
+    prisma.warehouse.findFirst.mockResolvedValue({ id: 'wh-bad-existing' });
+
+    await expect(
+      service.create({
+        name: 'Another Bad Stock',
+        code: 'WH-BAD-02',
+        type: 'BAD',
+        scope: 'OUTLET',
+        outletId: 'br-1',
+      } as any),
+    ).rejects.toThrow('This outlet already has an active Bad Stock warehouse');
+
+    expect(prisma.warehouse.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects switching an outlet warehouse to BAD when the outlet already has one', async () => {
+    prisma.warehouse.findUnique.mockResolvedValue(warehouseRow({ type: 'GOOD' }));
+    prisma.warehouse.findFirst.mockResolvedValue({ id: 'wh-bad-existing' });
+
+    await expect(
+      service.update('wh-1', { type: 'BAD' } as any),
+    ).rejects.toThrow('This outlet already has an active Bad Stock warehouse');
+
+    expect(prisma.warehouse.update).not.toHaveBeenCalled();
+  });
+
   it('rejects creating a second active system GOOD warehouse', async () => {
     prisma.warehouse.findFirst.mockImplementation(async ({ where }: any) =>
       where?.isMarketplace === true
@@ -372,6 +401,19 @@ describe('WarehousesService D8 delete/deactivate guard', () => {
     seedCleanCounts();
     prisma.salesTransaction.count.mockResolvedValue(2);
     await expect(service.delete('wh-1')).rejects.toThrow('2 transaksi penjualan');
+  });
+
+  it('soft-deletes an unencumbered outlet BAD warehouse (central-only guard)', async () => {
+    prisma.warehouse.findUnique.mockResolvedValue(
+      warehouseRow({ type: 'BAD', scope: 'OUTLET', outletId: 'br-1' }),
+    );
+
+    await service.delete('wh-1');
+
+    expect(prisma.warehouse.update).toHaveBeenCalledWith({
+      where: { id: 'wh-1' },
+      data: { isActive: false },
+    });
   });
 
   it('soft-deletes an unencumbered warehouse (all counts zero)', async () => {

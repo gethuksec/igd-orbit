@@ -11,9 +11,8 @@ import { toast } from "sonner";
 interface WarehouseFormData {
   name: string;
   code: string;
-  type: "GOOD" | "BAD";
+  type: "GOOD" | "BAD" | "MARKETPLACE";
   scope: "OUTLET" | "SYSTEM";
-  isMarketplace: boolean;
   outletId: string;
   city: string;
   address: string;
@@ -29,7 +28,6 @@ const defaultForm: WarehouseFormData = {
   code: "",
   type: "GOOD",
   scope: "OUTLET",
-  isMarketplace: false,
   outletId: "",
   city: "",
   address: "",
@@ -92,9 +90,8 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
       setForm({
         name: warehouse.name || "",
         code: warehouse.code || "",
-        type: warehouse.type || "GOOD",
+        type: (warehouse as any).isMarketplace === true ? "MARKETPLACE" : warehouse.type || "GOOD",
         scope: warehouse.scope || "OUTLET",
-        isMarketplace: (warehouse as any).isMarketplace === true,
         outletId: warehouse.outletId || "",
         city: warehouse.city || "",
         address: warehouse.address || "",
@@ -116,12 +113,17 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
 
   const saveMutation = useMutation({
     mutationFn: (data: WarehouseFormData) => {
-      const mp = data.type === "GOOD" && data.scope === "SYSTEM" && data.isMarketplace;
+      // MARKETPLACE is a SYSTEM + GOOD-flagged warehouse; everything else
+      // passes scope/type straight through.
+      const mp = data.type === "MARKETPLACE";
+      const scope = mp ? "SYSTEM" : data.scope;
+      const { type: _kind, ...rest } = data;
       const submitData: WarehouseInput = {
-        ...data,
-        scope: mp ? "SYSTEM" : data.scope,
-        isMarketplace: mp ? true : data.type === "GOOD" && data.scope === "SYSTEM" ? false : undefined,
-        outletId: data.scope === "SYSTEM" ? null : data.outletId || undefined,
+        ...rest,
+        type: mp || _kind === "MARKETPLACE" ? "GOOD" : _kind,
+        scope,
+        isMarketplace: mp ? true : data.type === "GOOD" && scope === "SYSTEM" ? false : undefined,
+        outletId: scope === "SYSTEM" ? null : data.outletId || undefined,
         // Creation is always active; status is only editable on edit.
         isActive: isEdit ? data.isActive : true,
       };
@@ -220,7 +222,8 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
                   setForm({
                     ...form,
                     scope,
-                    isMarketplace: scope === "OUTLET" ? false : form.isMarketplace,
+                    // MARKETPLACE only exists under SYSTEM.
+                    type: scope === "OUTLET" && form.type === "MARKETPLACE" ? "GOOD" : form.type,
                     outletId: scope === "SYSTEM" ? "" : form.outletId,
                   });
                 }}
@@ -238,19 +241,23 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
                 required
                 value={form.type}
                 onChange={(e) => {
-                  const type = e.target.value as "GOOD" | "BAD";
-                  setForm({
-                    ...form,
-                    type,
-                    isMarketplace: type === "BAD" ? false : form.isMarketplace,
-                  });
+                  const type = e.target.value as "GOOD" | "BAD" | "MARKETPLACE";
+                  setForm({ ...form, type });
                 }}
                 className={inputCls}
               >
-                <option value="GOOD">GOOD — Stok normal</option>
-                <option value="BAD">
-                  {form.scope === "SYSTEM" ? "BAD — Central Bad Stock" : "BAD — Bad stock outlet"}
-                </option>
+                {form.scope === "OUTLET" ? (
+                  <>
+                    <option value="GOOD">GOOD — Stok normal</option>
+                    <option value="BAD">BAD — Bad stock outlet</option>
+                  </>
+                ) : (
+                  <>
+                    <option value="GOOD">GOOD — Central Good Stock</option>
+                    <option value="BAD">BAD — Central Bad Stock</option>
+                    <option value="MARKETPLACE">MARKETPLACE — Gudang marketplace</option>
+                  </>
+                )}
               </select>
             </div>
             {form.scope === "OUTLET" ? (
@@ -276,28 +283,9 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
               <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 p-3 text-sm text-amber-900 dark:text-amber-100">
                 {form.type === "BAD"
                   ? "Central Bad Stock adalah satu gudang system-wide tanpa outlet pemilik."
-                  : "Central Good Stock adalah satu gudang system-wide tanpa outlet pemilik."}
-              </div>
-            )}
-            {form.scope === "SYSTEM" && form.type === "GOOD" && (
-              <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-3">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={form.isMarketplace}
-                    onChange={(e) =>
-                      setForm({ ...form, isMarketplace: e.target.checked })
-                    }
-                    className="h-4 w-4 rounded"
-                  />
-                  <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                    Gudang marketplace khusus
-                  </span>
-                </label>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                  Satu gudang system-wide aktif. Rak RAK-M0001…, avalon ACCA00001-M,
-                  skema sama dengan central-good/bad.
-                </p>
+                  : form.type === "MARKETPLACE"
+                    ? "Gudang marketplace khusus — satu gudang system-wide aktif. Rak RAK-M0001…, avalon ACCA00001-M."
+                    : "Central Good Stock adalah satu gudang system-wide tanpa outlet pemilik."}
               </div>
             )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

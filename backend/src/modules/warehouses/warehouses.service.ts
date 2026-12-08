@@ -242,6 +242,21 @@ export class WarehousesService {
       }
     }
 
+    if (identity.scope === 'OUTLET' && identity.type === 'BAD') {
+      // One bad stock per outlet — a second active OUTLET/BAD is rejected.
+      const existingOutletBad = await this.prisma.warehouse.findFirst({
+        where: {
+          type: 'BAD',
+          scope: 'OUTLET',
+          outletId: identity.outletId,
+          isActive: true,
+        },
+      });
+      if (existingOutletBad) {
+        throw new ConflictException('This outlet already has an active Bad Stock warehouse');
+      }
+    }
+
     // Generate code if not provided
     let code = dto.code;
     if (!code) {
@@ -339,6 +354,9 @@ export class WarehousesService {
       }
     }
 
+    // Effective active state after this update (drives the single-active guards).
+    const effectiveActive = dto.isActive !== undefined ? dto.isActive : warehouse.isActive;
+
     if (
       warehouse.scope === 'SYSTEM' &&
       warehouse.isActive &&
@@ -359,14 +377,12 @@ export class WarehousesService {
 
     if (
       identity.scope === 'SYSTEM' &&
-      warehouse.isActive
+      effectiveActive
     ) {
       // IGDERP-340: same exemption as create — flagging a row as marketplace
       // must not trip on central-good, and central rows ignore marketplace rows.
       if (isMarketplace) {
-        if (dto.isActive !== false || warehouse.isActive) {
-          await this.assertNoActiveMarketplace(id);
-        }
+        await this.assertNoActiveMarketplace(id);
       } else {
         const existingSystem = await this.prisma.warehouse.findFirst({
           where: {
@@ -384,6 +400,27 @@ export class WarehousesService {
               : 'The active Central Good Stock warehouse already exists',
           );
         }
+      }
+    }
+
+    if (
+      identity.scope === 'OUTLET' &&
+      identity.type === 'BAD' &&
+      effectiveActive
+    ) {
+      // One bad stock per outlet — reactivating or moving a second OUTLET/BAD
+      // onto an outlet that already has one is rejected.
+      const existingOutletBad = await this.prisma.warehouse.findFirst({
+        where: {
+          type: 'BAD',
+          scope: 'OUTLET',
+          outletId: identity.outletId,
+          isActive: true,
+          id: { not: id },
+        },
+      });
+      if (existingOutletBad) {
+        throw new ConflictException('This outlet already has an active Bad Stock warehouse');
       }
     }
 
@@ -449,7 +486,7 @@ export class WarehousesService {
       throw new NotFoundException('Warehouse not found');
     }
 
-    if (warehouse.type === 'BAD' && warehouse.isActive) {
+    if (warehouse.type === 'BAD' && warehouse.scope === 'SYSTEM' && warehouse.isActive) {
       throw new BadRequestException(
         'Central Bad Stock cannot be deactivated while it is the active system BAD warehouse',
       );
