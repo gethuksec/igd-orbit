@@ -26,9 +26,9 @@ export class CreateCustomerDto {
   @IsOptional()
   isActive?: boolean; // Status toggle (supplier list edit modal)
 
-  // Valid values come from the customer_types master; the service validates
-  // (IGDERP-382) so user-added types keep working without a DTO change.
-  @IsString({ message: 'Customer type must be a string' })
+  @IsEnum(['retail', 'wholesale', 'corporate'], {
+    message: 'Customer type must be one of: retail, wholesale, corporate',
+  })
   @IsNotEmpty({ message: 'Customer type is required' })
   customerType!: string;
 

@@ -30,14 +30,6 @@ const CUSTOMER_PHONE_REGEX = /^(\+62|0)[0-9]{9,12}$/;
 
 const CUSTOMER_TYPES = ['retail', 'wholesale', 'corporate'] as const;
 
-/**
- * Legacy fallback for customerType validation (pre-migration safety).
- * The customer_types master is the source of truth (IGDERP-382); this
- * triple is only used when the master table is unreachable or empty so
- * customer/supplier creation never 500s mid-migration.
- */
-const LEGACY_CUSTOMER_TYPES: readonly string[] = CUSTOMER_TYPES;
-
 /** Import defaults when KABUPATEN/KOTA + PROVINSI are blank. */
 const IMPORT_DEFAULT_CITY = 'Jember';
 const IMPORT_DEFAULT_PROVINCE = 'Jawa Timur';
@@ -214,47 +206,14 @@ export class CustomersService {
   }
 
   /**
-   * List canonical customerType codes from the customer_types master (IGDERP-382).
-   * Returns null when the master is unreachable, empty, or pre-migration
-   * (missing kind column) — callers fall back to the legacy triple.
-   */
-  private async listCustomerTypeCodes(): Promise<string[] | null> {
-    try {
-      const rows = await this.prisma.customerType.findMany({
-        where: { kind: 'customer', isActive: true, deletedAt: null },
-        select: { code: true },
-      });
-      if (rows && rows.length > 0) {
-        return rows.map((r) => r.code.trim().toLowerCase());
-      }
-      return null;
-    } catch {
-      return null; // pre-migration / unreachable → legacy fallback below
-    }
-  }
-
-  /**
-   * Resolve a raw customerType against the customer_types master (IGDERP-382).
-   * Only kind='customer' rows count — kind='sales' rows (Credit/Direct) belong
-   * to POS and must never validate a Customer write. Falls back to the legacy
-   * hardcoded triple when the master is unreachable/empty/pre-migration.
+   * Resolve a raw customerType against the static enum.
+   * Throws quoting offender on unknown values.
    */
   async resolveCustomerType(raw: unknown): Promise<string> {
-    return this.matchCustomerType(
-      String(raw ?? ''),
-      await this.listCustomerTypeCodes(),
-    );
-  }
-
-  /**
-   * Match a raw customerType against a code list (sync; throws quoting offender).
-   */
-  private matchCustomerType(input: string, valid: readonly string[] | null): string {
-    const t = input.trim().toLowerCase();
-    const allowed = valid ?? LEGACY_CUSTOMER_TYPES;
-    if (!t || !allowed.includes(t)) {
+    const t = String(raw ?? '').trim().toLowerCase();
+    if (!t || !(CUSTOMER_TYPES as readonly string[]).includes(t)) {
       throw new BadRequestException(
-        `Jenis Pelanggan "${input.trim()}" tidak dikenal. Pilihan: ${allowed.join(', ')}`,
+        `Jenis Pelanggan "${String(raw ?? '').trim()}" tidak dikenal. Pilihan: ${CUSTOMER_TYPES.join(', ')}`,
       );
     }
     return t;
@@ -760,7 +719,7 @@ export class CustomersService {
       greeting = normed || undefined;
     }
 
-    // Validate customerType against the customer_types master (IGDERP-382).
+    // Validate customerType against static enum.
     const customerType = await this.resolveCustomerType(
       createCustomerDto.customerType,
     );
@@ -980,7 +939,7 @@ export class CustomersService {
     const updateData: any = {};
 
     if (updateCustomerDto.customerType !== undefined) {
-      // Validate against the customer_types master (IGDERP-382).
+      // Validate against static enum.
       updateData.customerType = await this.resolveCustomerType(
         updateCustomerDto.customerType,
       );
@@ -1995,8 +1954,7 @@ export class CustomersService {
       for (const c of found) byCode.set(c.customerCode, c);
     }
 
-    // One master lookup for the whole file (IGDERP-382); the per-row loop is sync.
-    const validCustomerTypes = await this.listCustomerTypeCodes();
+    // Static enum validation for the whole file; the per-row loop is sync.
     const built: CustomerImportPreviewRow[] = raw.map((r) => {
       const errors: string[] = [];
       const name = r.name?.trim() || undefined;
@@ -2046,11 +2004,11 @@ export class CustomersService {
 
       let customerType = 'retail';
       if (r.customerTypeRaw) {
-        // Validate against the customer_types master (IGDERP-382).
-        try {
-          customerType = this.matchCustomerType(r.customerTypeRaw, validCustomerTypes);
-        } catch (e) {
-          errors.push(`Baris ${r.rowNumber}: ${(e as Error).message}`);
+        const t = r.customerTypeRaw.trim().toLowerCase();
+        if (!(CUSTOMER_TYPES as readonly string[]).includes(t)) {
+          errors.push(`Baris ${r.rowNumber}: Jenis Pelanggan "${r.customerTypeRaw.trim()}" tidak dikenal. Pilihan: ${CUSTOMER_TYPES.join(', ')}`);
+        } else {
+          customerType = t;
         }
       }
 
@@ -2224,7 +2182,7 @@ export class CustomersService {
             'Kontak tidak valid (format +62XXXXXXXXX atau 0XXXXXXXXX, 9-12 digit)',
           );
         }
-        // Validate against the customer_types master (IGDERP-382).
+        // Validate against static enum.
         const customerType = await this.resolveCustomerType(
           row.customerType || 'retail',
         );

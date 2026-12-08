@@ -9,23 +9,6 @@ export interface CustomerType {
   updatedAt: string;
 }
 
-export const CUSTOMER_TYPE_FALLBACK = [
-  { value: 'retail', label: 'Retail' },
-  { value: 'wholesale', label: 'Wholesale' },
-  { value: 'corporate', label: 'Corporate' },
-];
-
-/** Map master rows to select options (codes are canonical uppercase). */
-export function toCustomerTypeOptions(
-  rows: CustomerType[] | undefined,
-): { value: string; label: string }[] {
-  if (!rows || rows.length === 0) return CUSTOMER_TYPE_FALLBACK;
-  return rows.map((t) => ({
-    value: t.code.trim().toLowerCase(),
-    label: t.name,
-  }));
-}
-
 export interface CustomerTypeListResponse {
   data: CustomerType[];
   meta: {
@@ -43,7 +26,6 @@ export const customerTypesService = {
     search?: string;
     includeInactive?: boolean;
     status?: string;
-    kind?: 'customer' | 'sales';
   }): Promise<CustomerTypeListResponse> {
     try {
       const response = await api.get("/customer-types", { params });

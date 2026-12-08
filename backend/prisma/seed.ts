@@ -690,6 +690,21 @@ async function main() {
 
   // 10-11. Customers + suppliers — removed 2026-12-02 (no customer/supplier seed).
 
+  // 11b. POS sales channel types (customer_types, POS-only): direct, whatsapp, marketplace.
+  console.log('🏷️ Creating customer types (POS channels)...');
+  const customerTypes = [
+    { code: 'DIRECT', name: 'Direct' },
+    { code: 'WHATSAPP', name: 'Whatsapp' },
+    { code: 'MARKETPLACE', name: 'Marketplace' },
+  ];
+  for (const ct of customerTypes) {
+    await prisma.customerType.upsert({
+      where: { code: ct.code },
+      update: { name: ct.name, isActive: true },
+      create: { code: ct.code, name: ct.name, isActive: true },
+    });
+  }
+
   // 12. Create Service Types
   console.log('🔧 Creating service types...');
   const serviceTypes = [
