@@ -196,7 +196,8 @@ export default function SmartRepairPage() {
         draftLoadedRef.current = true;
         return;
       }
-      setForm((f) => ({ ...f, ...d.form }));
+      // Tgl Terima auto hari ini — jangan restore tanggal basi dari draft kemarin
+      setForm((f) => ({ ...f, ...d.form, receivedDate: isoLocal() }));
       setRows(d.rows || []);
       setSelectedLayanan(d.selectedLayanan || []);
       setChecklist(d.checklist || []);
@@ -434,7 +435,7 @@ export default function SmartRepairPage() {
       deviceSerial: form.deviceSerial || undefined, deviceCondition: form.complaint, complaint: form.complaint,
       serviceSubType: 'quick', assignedTechnicianId: form.technicianId || undefined, layananIds: selectedLayanan,
       layananItems: selectedLayanan.map((id) => ({ serviceTypeId: id, estimatedCost: Number(layananCost[id] || 0), notes: (layananNotes[id] || []).join(', ') || undefined })),
-      receivedDate: new Date(form.receivedDate).toISOString(), promisedDate: form.promisedDate ? new Date(form.promisedDate).toISOString() : undefined,
+      receivedDate: new Date().toISOString(), promisedDate: form.promisedDate ? new Date(form.promisedDate).toISOString() : undefined,
       estimatedCost: estimasiEfektif, finalPrice: estimasiEfektif, downPayment: downPayment || undefined, warrantyDays: Math.max(0, Number(form.warrantyDays || 30)),
       deviceLockType: lockType, devicePassword: lockValue || undefined,
       taxPpn: false, taxIncPpn: false, taxPph22: false, taxPph23: false,
@@ -525,7 +526,7 @@ export default function SmartRepairPage() {
         <Card><CardContent className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
           <div><Label><span className="text-red-500 dark:text-red-400">*</span> Outlet</Label><Select value={form.outlet} onValueChange={handleOutletChange} className="mt-1"><option value="">Pilih Outlet</option>{branches.map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></div>
           <div><Label><span className="text-red-500 dark:text-red-400">*</span> Gudang</Label><Select value={form.warehouseId} onValueChange={handleWarehouseChange} disabled={!form.outlet} className="mt-1"><option value="">Pilih Gudang</option>{warehouses.map((w: any) => <option key={w.id} value={w.id} disabled={!!w.hasActiveOpname}>{w.name}{w.hasActiveOpname ? ` · opname ${w.activeOpnameNumber || 'berjalan'}` : ''}</option>)}</Select></div>
-          <div><Label>Tgl Terima</Label><Input type="datetime-local" value={form.receivedDate} onChange={(e) => setF({ receivedDate: e.target.value })} className="mt-1" /></div>
+          <div><Label>Tgl Terima <span className="text-muted-foreground">(otomatis hari ini)</span></Label><Input type="datetime-local" value={form.receivedDate} disabled title="Terisi otomatis — tanggal & jam hari ini" className="mt-1" /></div>
           <div><Label>Estimasi Selesai <span className="text-muted-foreground">(auto)</span></Label><Input type="datetime-local" value={form.promisedDate} onChange={(e) => { setEstimasiAuto(false); setF({ promisedDate: e.target.value }); }} className="mt-1" /></div>
           <p className="text-xs text-muted-foreground lg:col-span-4">Estimasi selesai = antrian SLA (utama dulu, berikut menumpuk) — tetap bisa diubah manual.</p>
         </CardContent></Card>
