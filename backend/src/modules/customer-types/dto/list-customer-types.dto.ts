@@ -30,8 +30,4 @@ export class ListCustomerTypesDto {
   @IsString()
   @IsOptional()
   status?: 'all' | 'active' | 'inactive'; // Filter by status
-
-  @IsString()
-  @IsOptional()
-  kind?: 'customer' | 'sales'; // IGDERP-382: domain filter
 }

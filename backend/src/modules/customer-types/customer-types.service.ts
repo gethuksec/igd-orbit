@@ -19,7 +19,7 @@ export class CustomerTypesService {
 
   /**
    * Generate unique customer type code
-   * Format: CTP-{random}
+   * Format: SLT-{random}
    * @returns Generated code string
    */
   async generateCode(): Promise<string> {
@@ -30,7 +30,7 @@ export class CustomerTypesService {
 
     while (!isUnique && attempts < maxAttempts) {
       const random = randomBytes(4).toString('hex').toUpperCase();
-      code = `CTP-${random}`;
+      code = `SLT-${random}`;
 
       const existing = await this.prisma.customerType.findUnique({
         where: { code },
@@ -56,7 +56,7 @@ export class CustomerTypesService {
    * @returns Paginated list of customer types
    */
   async findAll(query: ListCustomerTypesDto) {
-    const { page = 1, limit = 20, search, includeInactive, status, kind } = query;
+    const { page = 1, limit = 20, search, includeInactive, status } = query;
     
     // Ensure page and limit are numbers (fallback if transform didn't work)
     const pageNum = typeof page === 'string' ? parseInt(page, 10) : page || 1;
@@ -77,12 +77,6 @@ export class CustomerTypesService {
     } else if (!includeInactive) {
       // Default: active only (backward compatible)
       where.isActive = true;
-    }
-
-    // Domain filter (IGDERP-382): 'customer' = Pelanggan/Supplier types,
-    // 'sales' = POS sales types. Omit to list both (POS legacy behavior).
-    if (kind === 'customer' || kind === 'sales') {
-      where.kind = kind;
     }
 
     // Search filter
@@ -163,13 +157,11 @@ export class CustomerTypesService {
       throw new ConflictException('Customer type name must be unique');
     }
 
-    // Create customer type (IGDERP-382: kind defaults to 'customer' — this is
-    // the customer-type master; POS sales types are managed with kind='sales')
+    // Create customer type
     const customerType = await this.prisma.customerType.create({
       data: {
         code,
         name: createCustomerTypeDto.name,
-        kind: createCustomerTypeDto.kind ?? 'customer',
         isActive: true,
       },
     });
@@ -225,9 +217,6 @@ export class CustomerTypesService {
     }
     if (updateCustomerTypeDto.code !== undefined) {
       updateData.code = updateCustomerTypeDto.code;
-    }
-    if (updateCustomerTypeDto.kind !== undefined) {
-      updateData.kind = updateCustomerTypeDto.kind;
     }
     if (updateCustomerTypeDto.isActive !== undefined) {
       updateData.isActive = updateCustomerTypeDto.isActive;

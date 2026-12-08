@@ -17,10 +17,6 @@ import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { customersService } from '../../services/customers.service';
-import {
-  customerTypesService,
-  toCustomerTypeOptions,
-} from '../../services/customer-types.service';
 import { toast } from 'sonner';
 
 export default function CustomerForm() {
@@ -65,15 +61,6 @@ export default function CustomerForm() {
     queryFn: () => customersService.getById(id!),
     enabled: !!id,
   });
-
-  // Customer-type options from master (IGDERP-382), hardcoded fallback
-  const { data: typeMaster } = useQuery({
-    queryKey: ['customer-types', { kind: 'customer' }],
-    queryFn: () =>
-      customerTypesService.getAll({ kind: 'customer', status: 'active' }),
-    staleTime: 10 * 60 * 1000,
-  });
-  const typeOptions = toCustomerTypeOptions(typeMaster?.data);
 
   // Tier conversion will be handled in the submit handler via tierCode
 
@@ -245,11 +232,9 @@ export default function CustomerForm() {
                     onChange={(e) => setFormData({ ...formData, customerType: e.target.value })}
                     required
                   >
-                    {typeOptions.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
+                    <option value="retail">Retail</option>
+                    <option value="wholesale">Wholesale</option>
+                    <option value="corporate">Corporate</option>
                   </Select>
                 </div>
 

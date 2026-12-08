@@ -674,7 +674,6 @@ model CustomerType {
   id        String   @id @default(uuid())
   code      String   @unique
   name      String
-  kind      String   @default("sales") @map("kind") // IGDERP-382: 'customer' = Pelanggan/Supplier types, 'sales' = POS sales types (Credit/Direct)
   isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -683,7 +682,6 @@ model CustomerType {
   // Relations
   @@index([code])
   @@index([isActive])
-  @@index([kind])
   @@map("customer_types")
 }
 

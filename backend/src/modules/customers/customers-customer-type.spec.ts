@@ -3,10 +3,9 @@ import { PrismaService } from '../../shared/services/prisma.service';
 import { CustomersService } from './customers.service';
 
 /**
- * IGDERP-382 — customerType validated against the customer_types master.
- * - Only kind='customer' rows count; kind='sales' (Credit/Direct) never validates.
+ * CustomerType static enum validation (POS-only master — customer side uses
+ * hardcoded retail/wholesale/corporate).
  * - Case-insensitive match, canonical lowercase storage, offender quoted on reject.
- * - Empty master / DB error → legacy triple fallback so writes never 500.
  */
 const ExcelJS = require('exceljs');
 
@@ -56,11 +55,9 @@ async function toBuffer(rows: any[][]): Promise<Buffer> {
   return (await wb.xlsx.writeBuffer()) as Buffer;
 }
 
-describe('CustomersService customerType master (IGDERP-382)', () => {
+describe('CustomersService customerType static enum', () => {
   let service: CustomersService;
   let prisma: any;
-
-  const MASTER = [{ code: 'RETAIL' }, { code: 'WHOLESALE' }, { code: 'CORPORATE' }];
 
   beforeEach(async () => {
     prisma = {
@@ -72,8 +69,6 @@ describe('CustomersService customerType master (IGDERP-382)', () => {
         update: jest.fn(),
       },
       customerTier: { findUnique: jest.fn().mockResolvedValue(null) },
-      // Populated per-test (master hit) or left empty (legacy fallback)
-      customerType: { findMany: jest.fn().mockResolvedValue([]) },
       branch: { findUnique: jest.fn().mockResolvedValue(null) },
     };
 
@@ -95,35 +90,20 @@ describe('CustomersService customerType master (IGDERP-382)', () => {
   });
 
   describe('resolveCustomerType', () => {
-    it('resolves case-insensitively against kind=customer rows only', async () => {
-      prisma.customerType.findMany.mockResolvedValue(MASTER);
+    it('resolves case-insensitively to lowercase', async () => {
       await expect(service.resolveCustomerType('WHOLESALE')).resolves.toBe('wholesale');
-      expect(prisma.customerType.findMany).toHaveBeenCalledWith({
-        where: { kind: 'customer', isActive: true, deletedAt: null },
-        select: { code: true },
-      });
+      await expect(service.resolveCustomerType('Retail')).resolves.toBe('retail');
+      await expect(service.resolveCustomerType('CORPORATE')).resolves.toBe('corporate');
     });
 
     it('rejects unknown values, quoting the offender', async () => {
-      prisma.customerType.findMany.mockResolvedValue(MASTER);
       await expect(service.resolveCustomerType('vip')).rejects.toThrow('"vip"');
-    });
-
-    it('falls back to the legacy triple when the master is empty', async () => {
-      prisma.customerType.findMany.mockResolvedValue([]);
-      await expect(service.resolveCustomerType('retail')).resolves.toBe('retail');
-      await expect(service.resolveCustomerType('nope')).rejects.toThrow('"nope"');
-    });
-
-    it('falls back to the legacy triple when the master query fails', async () => {
-      prisma.customerType.findMany.mockRejectedValue(new Error('column kind does not exist'));
-      await expect(service.resolveCustomerType('corporate')).resolves.toBe('corporate');
+      await expect(service.resolveCustomerType('')).rejects.toThrow('tidak dikenal');
     });
   });
 
-  describe('create/update with master validation', () => {
-    it('stores canonical lowercase when master matches uppercase input', async () => {
-      prisma.customerType.findMany.mockResolvedValue(MASTER);
+  describe('create/update with static validation', () => {
+    it('stores canonical lowercase on create', async () => {
       await service.create(
         { customerType: 'Wholesale', name: 'PT Maju', phone: '0812000111222' } as any,
         'user-1',
@@ -134,7 +114,6 @@ describe('CustomersService customerType master (IGDERP-382)', () => {
     });
 
     it('rejects unknown types on create without writing', async () => {
-      prisma.customerType.findMany.mockResolvedValue(MASTER);
       await expect(
         service.create({ customerType: 'vip', name: 'X', phone: '0812000111222' } as any, 'user-1'),
       ).rejects.toThrow('"vip"');
@@ -142,7 +121,6 @@ describe('CustomersService customerType master (IGDERP-382)', () => {
     });
 
     it('rejects unknown types on update', async () => {
-      prisma.customerType.findMany.mockResolvedValue(MASTER);
       prisma.customer.findUnique.mockResolvedValue({ id: 'c1', email: null, phone: '0811' });
       await expect(service.update('c1', { customerType: 'vip' } as any, 'user-1')).rejects.toThrow(
         '"vip"',
@@ -151,9 +129,8 @@ describe('CustomersService customerType master (IGDERP-382)', () => {
     });
   });
 
-  describe('import with master validation', () => {
+  describe('import with static validation', () => {
     it('preview flags unknown types with row number and quoted value', async () => {
-      prisma.customerType.findMany.mockResolvedValue(MASTER);
       prisma.customer.findMany.mockResolvedValue([]);
       const buf = await toBuffer([
         R({ name: 'Budi', phone: '081234567890', type: 'vip' }),
@@ -164,7 +141,6 @@ describe('CustomersService customerType master (IGDERP-382)', () => {
     });
 
     it('confirm fails rows with unknown types, quoting the value', async () => {
-      prisma.customerType.findMany.mockResolvedValue(MASTER);
       const res = await service.confirmCustomerImport(
         {
           rows: [
