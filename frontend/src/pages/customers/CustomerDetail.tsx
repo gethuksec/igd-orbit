@@ -13,6 +13,10 @@ import {
   Wrench,
 } from 'lucide-react';
 import { customersService } from '../../services/customers.service';
+import {
+  customerTypesService,
+  toCustomerTypeOptions,
+} from '../../services/customer-types.service';
 import { salesService } from '../../services/sales.service';
 import WilayahCascade from '@/components/WilayahCascade';
 import GreetingSelect, { formatSapaan } from '@/components/GreetingSelect';
@@ -86,6 +90,14 @@ export default function CustomerDetail() {
     queryFn: () => customersService.getById(id!),
     enabled: !!id,
     retry: 1,
+  });
+
+  // Type options from master (IGDERP-382), hardcoded fallback
+  const { data: typeMaster } = useQuery({
+    queryKey: ['customer-types', { kind: 'customer' }],
+    queryFn: () =>
+      customerTypesService.getAll({ kind: 'customer', status: 'active' }),
+    staleTime: 10 * 60 * 1000,
   });
 
   // ── Profil edit state (only used in edit mode; read-only otherwise) ──
@@ -277,8 +289,15 @@ export default function CustomerDetail() {
   }
 
   const c: any = customer;
+  // Type options + label from master (IGDERP-382), hardcoded fallback
+  const typeOptions = toCustomerTypeOptions(typeMaster?.data);
   const typeLabel =
-    c.customerType === 'retail' ? 'Retail' : c.customerType === 'wholesale' ? 'Wholesale' : 'Corporate';
+    typeOptions.find((o) => o.value === c.customerType)?.label ||
+    (c.customerType === 'retail'
+      ? 'Retail'
+      : c.customerType === 'wholesale'
+        ? 'Wholesale'
+        : 'Corporate');
 
   const pillCls = (active: boolean) =>
     `px-3 py-1 rounded-md text-xs font-medium border transition-colors ${
@@ -511,9 +530,11 @@ export default function CustomerDetail() {
                   <div>
                     <Label className={labelCls}>Jenis Pelanggan <span className="text-red-500">*</span></Label>
                     <Select value={formData.customerType} onChange={(e) => setFormData({ ...formData, customerType: e.target.value })}>
-                      <option value="retail">Retail</option>
-                      <option value="wholesale">Wholesale</option>
-                      <option value="corporate">Corporate</option>
+                      {typeOptions.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
                     </Select>
                   </div>
                   <div>
