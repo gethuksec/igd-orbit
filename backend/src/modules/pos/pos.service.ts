@@ -310,9 +310,13 @@ export class PosService {
   async listWarehouses(outletId?: string) {
     // D1: warehouses now live in their own table (were branches with isWarehouse=true)
     // D5: optional outlet filter — per-page explicit branch model (no global context)
+    // Outlet BAD warehouses are stored stock classification only — PoS/Smart
+    // Repair can only sell from GOOD (submit path enforces it), so the
+    // dropdown must not offer BAD in the first place.
     const list = await this.prisma.warehouse.findMany({
       where: {
         isActive: true,
+        type: 'GOOD',
         ...(outletId ? { outletId } : {}),
       },
       select: { id: true, name: true, code: true, outletId: true },
