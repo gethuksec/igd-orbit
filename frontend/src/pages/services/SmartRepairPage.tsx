@@ -471,7 +471,7 @@ export default function SmartRepairPage() {
   };
   const createCustomer = async () => {
     if (!quickCustomer.name.trim() || !PHONE_RE.test(quickCustomer.phone.trim())) return toast.error('Nama dan No. HP valid wajib diisi');
-    const res = await fetch('/api/v1/customers', { method: 'POST', headers: { ...authHeader(), 'Content-Type': 'application/json' }, body: JSON.stringify({ customerType: 'retail', greeting: quickCustomer.greeting || undefined, name: quickCustomer.name.trim(), phone: quickCustomer.phone.trim(), subdistrict: quickCustomer.subdistrict || undefined }) });
+    const res = await fetch('/api/v1/customers', { method: 'POST', headers: { ...authHeader(), 'Content-Type': 'application/json' }, body: JSON.stringify({ greeting: quickCustomer.greeting || undefined, name: quickCustomer.name.trim(), phone: quickCustomer.phone.trim(), subdistrict: quickCustomer.subdistrict || undefined }) });
     if (!res.ok) return toast.error('Gagal membuat pelanggan');
     const customer = await res.json();
     chooseCustomer(customer); setQuickCustomer({ greeting: '', name: '', phone: '', subdistrict: '' }); setOpenCustomer(false); toast.success('Pelanggan dibuat dan dipilih');

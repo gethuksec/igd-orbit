@@ -968,7 +968,6 @@ model CustomerTier {
 model Customer {
   id                   String    @id @default(uuid())
   customerCode         String    @unique @map("customer_code")
-  customerType         String    @map("customer_type") // 'retail', 'wholesale', 'corporate'
   tierId               String?   @map("tier_id")
   greeting             String?   // Sapaan: mas, mbak, bapak, ibu, toko (IGDERP-360)
   name                 String
@@ -1026,7 +1025,6 @@ model Customer {
   @@index([email])
   @@index([phone])
   @@index([tierId])
-  @@index([customerType])
   @@index([isActive])
   @@index([isBlacklisted])
   @@index([deletedAt])
@@ -1035,7 +1033,6 @@ model Customer {
 
 // IGDERP-381: suppliers live in their own table. A supplier is the buy-side
 // party (product sourcing, purchase orders, purchase returns, stock-in).
-// Sell-side bulk buyers stay on customers with customerType='wholesale'.
 // legacyCustomerId maps rows backfilled from the old shared table.
 model Supplier {
   id                   String    @id @default(uuid())

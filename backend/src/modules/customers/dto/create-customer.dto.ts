@@ -26,12 +26,6 @@ export class CreateCustomerDto {
   @IsOptional()
   isActive?: boolean; // Status toggle (supplier list edit modal)
 
-  @IsEnum(['retail', 'wholesale', 'corporate'], {
-    message: 'Customer type must be one of: retail, wholesale, corporate',
-  })
-  @IsNotEmpty({ message: 'Customer type is required' })
-  customerType!: string;
-
   @IsUUID('4', { message: 'Tier ID must be a valid UUID' })
   @IsOptional()
   tierId?: string;

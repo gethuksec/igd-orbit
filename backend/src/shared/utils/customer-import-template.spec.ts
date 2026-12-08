@@ -24,7 +24,6 @@ const EXPECTED_HEADERS = [
   'PROFESI',
   'AGAMA',
   'LEVEL',
-  'JENIS PELANGGAN',
   'JENIS IDENTITAS',
   'NOMOR IDENTITAS',
   'NAMA IDENTITAS',
@@ -45,7 +44,7 @@ async function toBuffer(headers: string[], rows: any[][]): Promise<Buffer> {
 }
 
 describe('customer IMPORT_COLUMNS', () => {
-  it('matches the 22-col template exactly (header order)', () => {
+  it('matches the 21-col template exactly (header order)', () => {
     expect(IMPORT_COLUMNS.map((c: any) => c.label)).toEqual(EXPECTED_HEADERS);
   });
 
@@ -73,7 +72,6 @@ describe('customer template round-trip', () => {
       'Import Pelanggan',
       'Master Kecamatan',
       'Master Level',
-      'Master Tipe',
       'Master Identitas',
       'Contoh',
     ]);
@@ -101,7 +99,7 @@ describe('customer template round-trip', () => {
     const buf = await toBuffer(EXPECTED_HEADERS, [
       [
         'C-1', 'mas', 'Budi', '081234567890', 'Jl. A', 'Kepatihan', 'Kaliwates',
-        '', '', 'Wiraswasta', 'Islam', 'SILVER', 'retail',
+        '', '', 'Wiraswasta', 'Islam', 'SILVER',
         'KTP', '3509010101900001', 'BUDI SANTOSO', '', '', '15/01/1990', 'L', '1500000', 'ok',
       ],
     ]);
@@ -118,7 +116,6 @@ describe('customer template round-trip', () => {
       occupation: 'Wiraswasta',
       religion: 'Islam',
       levelRaw: 'SILVER',
-      customerTypeRaw: 'retail',
       idTypeRaw: 'KTP',
       idNumber: '3509010101900001',
       idName: 'BUDI SANTOSO',
@@ -130,8 +127,8 @@ describe('customer template round-trip', () => {
 
   it('legacy 8-col template still parses (absent cols resolve to empty)', async () => {
     const buf = await toBuffer(
-      ['Kode', 'Nama', 'Kontak', 'Alamat', 'Tanggal Lahir(dd/mm/yyyy)', 'Jenis Kelamin(L/P)', 'Type Customer', 'Keterangan'],
-      [['C-1', 'Budi', '081234567890', 'Jl. A', '15/01/1990', 'L', 'retail', 'x']],
+      ['Kode', 'Nama', 'Kontak', 'Alamat', 'Tanggal Lahir(dd/mm/yyyy)', 'Jenis Kelamin(L/P)', 'Keterangan'],
+      [['C-1', 'Budi', '081234567890', 'Jl. A', '15/01/1990', 'L', 'x']],
     );
     const rows = await parseCustomerImportBuffer(buf);
     expect(rows).toHaveLength(1);
@@ -142,8 +139,8 @@ describe('customer template round-trip', () => {
 
   it('matches Indonesian/English header aliases', async () => {
     const buf = await toBuffer(
-      ['kode', 'nama', 'telepon', 'alamat', 'kelurahan', 'kecamatan', 'kota', 'provinsi', 'profesi', 'agama', 'tier', 'customer type', 'id type', 'id number', 'tax id', 'tanggal lahir', 'jenis kelamin', 'plafon', 'notes'],
-      [['C-1', 'Budi', '081234567890', 'Jl. A', 'Kep', 'Kaliwates', 'Jember', 'Jawa Timur', 'Wiraswasta', 'Islam', 'SILVER', 'retail', 'KTP', '123', '456', '15/01/1990', 'L', '1500000', 'x']],
+      ['kode', 'nama', 'telepon', 'alamat', 'kelurahan', 'kecamatan', 'kota', 'provinsi', 'profesi', 'agama', 'tier', 'id type', 'id number', 'tax id', 'tanggal lahir', 'jenis kelamin', 'plafon', 'notes'],
+      [['C-1', 'Budi', '081234567890', 'Jl. A', 'Kep', 'Kaliwates', 'Jember', 'Jawa Timur', 'Wiraswasta', 'Islam', 'SILVER', 'KTP', '123', '456', '15/01/1990', 'L', '1500000', 'x']],
     );
     const rows = await parseCustomerImportBuffer(buf);
     expect(rows).toHaveLength(1);
@@ -168,7 +165,7 @@ describe('customer template round-trip', () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Import Pelanggan');
     ws.addRow(EXPECTED_HEADERS);
-    ws.addRow(['', '', 'Budi', '081234567890', '', '', '', '', '', '', '', '', 'retail', '', '', '', '', '', new Date(1990, 0, 15), 'L', '', '']);
+    ws.addRow(['', '', 'Budi', '081234567890', '', '', '', '', '', '', '', '', '', '', '', '', '', new Date(1990, 0, 15), 'L', '', '']);
     const buf = (await wb.xlsx.writeBuffer()) as Buffer;
     const rows = await parseCustomerImportBuffer(buf);
     expect(rows[0].dateOfBirthRaw).toBe('15/01/1990');

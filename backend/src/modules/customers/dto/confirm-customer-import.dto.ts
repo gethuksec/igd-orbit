@@ -121,12 +121,6 @@ export class ConfirmCustomerImportRowDto {
   @IsOptional()
   gender?: string;
 
-  @IsIn(['retail', 'wholesale', 'corporate'], {
-    message: 'Customer type must be one of: retail, wholesale, corporate',
-  })
-  @IsOptional()
-  customerType?: string;
-
   @IsString({ message: 'Notes must be a string' })
   @IsOptional()
   notes?: string;

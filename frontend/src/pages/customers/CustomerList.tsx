@@ -28,20 +28,18 @@ export default function CustomerList() {
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const [sortBy, setSortBy] = useState<'createdAt' | 'name'>('createdAt');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
-  const [filterType, setFilterType] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [showImportModal, setShowImportModal] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [customerToDelete, setCustomerToDelete] = useState<{ id: string; name: string } | null>(null);
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['customers', page, limit, searchTerm, filterType, filterStatus, sortBy, sortOrder],
+    queryKey: ['customers', page, limit, searchTerm, filterStatus, sortBy, sortOrder],
     queryFn: () =>
       customersService.getAll({
         page,
         limit,
         search: searchTerm || undefined,
-        type: filterType || undefined,
         status: filterStatus || undefined,
         sort: sortBy,
         order: sortOrder,
@@ -147,9 +145,6 @@ export default function CustomerList() {
               {formatSapaan((customer as any).greeting) ? `${formatSapaan((customer as any).greeting)}, ${customer.name}` : customer.name}
             </div>
             <div className="text-xs text-muted-foreground mt-1 font-mono">{customer.customerCode}</div>
-            <div className="text-xs text-muted-foreground mt-0.5 capitalize">
-              {customer.customerType === 'retail' ? 'Retail' : customer.customerType === 'wholesale' ? 'Wholesale' : 'Corporate'}
-            </div>
           </div>
         </div>
       ),
@@ -273,16 +268,6 @@ export default function CustomerList() {
         searchPlaceholder="Cari nama, telepon, email, kode..."
         fields={[
           {
-            key: 'type',
-            label: 'Tipe Pelanggan',
-            type: 'select',
-            options: [
-              { value: 'retail', label: 'Retail' },
-              { value: 'wholesale', label: 'Wholesale' },
-              { value: 'corporate', label: 'Corporate' },
-            ],
-          },
-          {
             key: 'status',
             label: 'Status',
             type: 'select',
@@ -292,19 +277,14 @@ export default function CustomerList() {
             ],
           },
         ]}
-        values={{ type: filterType, status: filterStatus }}
+        values={{ status: filterStatus }}
         onFieldChange={(key, v) => {
-          if (key === 'type') {
-            setFilterType(v);
-            setPage(1);
-          }
           if (key === 'status') {
             setFilterStatus(v);
             setPage(1);
           }
         }}
         onReset={() => {
-          setFilterType('');
           setFilterStatus('');
           setPage(1);
         }}

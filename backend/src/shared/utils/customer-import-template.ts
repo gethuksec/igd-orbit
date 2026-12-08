@@ -1,9 +1,9 @@
 /**
  * Customer XLSX import — template + parser.
  *
- * Template (EXACT, 22 cols, byte-identical headers):
+ * Template (EXACT, 21 cols, byte-identical headers):
  * ["KODE","SAPAAN","NAMA","KONTAK (WHATSAPP)","ALAMAT","KELURAHAN","KECAMATAN",
- *  "KABUPATEN/KOTA","PROVINSI","PROFESI","AGAMA","LEVEL","JENIS PELANGGAN",
+ *  "KABUPATEN/KOTA","PROVINSI","PROFESI","AGAMA","LEVEL",
  *  "JENIS IDENTITAS","NOMOR IDENTITAS","NAMA IDENTITAS","NOMOR NPWP","NAMA NPWP",
  *  "TANGGAL LAHIR(DD/MM/YYYY)","JENIS KELAMIN(L/P)","PLAFON NILAI","KETERANGAN"]
  * Sapaan fixed 5 (IGDERP-360): mas, mbak, bapak, ibu, toko — faktur renders
@@ -31,7 +31,6 @@ export interface CustomerImportColumnDef {
     | 'occupation'
     | 'religion'
     | 'level'
-    | 'customerType'
     | 'idType'
     | 'idNumber'
     | 'idName'
@@ -131,19 +130,6 @@ export const IMPORT_COLUMNS: CustomerImportColumnDef[] = [
     required: false,
   },
   {
-    key: 'customerType',
-    label: 'JENIS PELANGGAN',
-    aliases: [
-      'jenispelanggan',
-      'typecustomer',
-      'customertype',
-      'tipecustomer',
-      'tipepelanggan',
-      'type',
-    ],
-    required: false,
-  },
-  {
     key: 'idType',
     label: 'JENIS IDENTITAS',
     aliases: ['jenisidentitas', 'idtype', 'tipeidentitas'],
@@ -219,7 +205,6 @@ export interface RawCustomerImportRow {
   occupation?: string;
   religion?: string;
   levelRaw?: string;
-  customerTypeRaw?: string;
   idTypeRaw?: string;
   idNumber?: string;
   idName?: string;
@@ -291,7 +276,6 @@ export async function parseCustomerImportBuffer(buffer: Buffer): Promise<RawCust
     const occupation = get('occupation');
     const religion = get('religion');
     const levelRaw = get('level');
-    const customerTypeRaw = get('customerType');
     const idTypeRaw = get('idType');
     const idNumber = get('idNumber');
     const idName = get('idName');
@@ -314,7 +298,6 @@ export async function parseCustomerImportBuffer(buffer: Buffer): Promise<RawCust
       !occupation &&
       !religion &&
       !levelRaw &&
-      !customerTypeRaw &&
       !idTypeRaw &&
       !idNumber &&
       !idName &&
@@ -340,7 +323,6 @@ export async function parseCustomerImportBuffer(buffer: Buffer): Promise<RawCust
       occupation: occupation || undefined,
       religion: religion || undefined,
       levelRaw: levelRaw || undefined,
-      customerTypeRaw: customerTypeRaw || undefined,
       idTypeRaw: idTypeRaw || undefined,
       idNumber: idNumber || undefined,
       idName: idName || undefined,
@@ -366,16 +348,16 @@ function styleHeader(row: any) {
 const SAMPLE_ROWS: string[][] = [
   [
     'CUST-001', 'mas', 'Budi Santoso', '081234567890', 'Jl. Merdeka No. 1', 'Kepatihan',
-    'Kaliwates', '', '', 'Wiraswasta', 'Islam', 'SILVER', 'retail',
+    'Kaliwates', '', '', 'Wiraswasta', 'Islam', 'SILVER',
     'KTP', '3509010101900001', 'BUDI SANTOSO', '', '', '15/01/1990', 'L', '1500000', 'Pelanggan setia',
   ],
   [
     '', 'mbak', 'Siti Aminah', '081234567891', 'Jl. Sudirman No. 2', '', 'Sumbersari',
-    '', '', '', '', 'USER', 'wholesale', '', '', '', '', '', '20/05/1985', 'P', '', '',
+    '', '', '', '', 'USER', '', '', '', '', '', '20/05/1985', 'P', '', '',
   ],
   [
     '', 'toko', 'PT Maju Jaya', '021987654321', 'Jl. Gatot Subroto No. 10', '', 'Patrang',
-    '', '', '', '', '', 'corporate', '', '', '', '123456789012345', 'PT MAJU JAYA', '', '', '', 'Hapus baris contoh sebelum upload',
+    '', '', '', '', '', '', '', '', '123456789012345', 'PT MAJU JAYA', '', '', '', 'Hapus baris contoh sebelum upload',
   ],
 ];
 
@@ -409,8 +391,6 @@ export const MASTER_LEVELS: Array<{ level: string; tier: string }> = [
   { level: 'GOLD', tier: 'GOLD' },
   { level: 'PLATINUM', tier: 'PLATINUM' },
 ];
-
-export const MASTER_TYPES: string[] = ['retail', 'wholesale', 'corporate'];
 
 export const MASTER_ID_TYPES: string[] = ['KTP', 'SIM', 'PASSPORT', 'KITAS', 'KK'];
 
@@ -495,12 +475,6 @@ export async function buildCustomerImportTemplate(): Promise<Buffer> {
   for (const m of MASTER_LEVELS) levelSheet.addRow([m.level, m.tier]);
   levelSheet.columns = [{ width: 16 }, { width: 16 }];
 
-  const typeSheet = wb.addWorksheet('Master Tipe');
-  typeSheet.addRow(['JENIS PELANGGAN']);
-  styleHeader(typeSheet.getRow(1));
-  for (const t of MASTER_TYPES) typeSheet.addRow([t]);
-  typeSheet.columns = [{ width: 20 }];
-
   const idSheet = wb.addWorksheet('Master Identitas');
   idSheet.addRow(['JENIS IDENTITAS']);
   styleHeader(idSheet.getRow(1));
@@ -512,7 +486,6 @@ export async function buildCustomerImportTemplate(): Promise<Buffer> {
   addList('greeting', ['"mas,mbak,bapak,ibu,toko"']);
   addList('subdistrict', [`'Master Kecamatan'!$A$2:$A$${KECAMATAN_JEMBER.length + 1}`]);
   addList('level', ['"USER,REGULAR,SILVER,GOLD,PLATINUM"']);
-  addList('customerType', ['"retail,wholesale,corporate"']);
   addList('idType', ['"KTP,SIM,PASSPORT,KITAS,KK"']);
   addList('gender', ['"L,P"']);
 

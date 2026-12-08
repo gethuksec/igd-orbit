@@ -183,7 +183,7 @@ describe('CategoriesService isActive handling (IGDERP-69)', () => {
       let caught: any = null;
       try {
         await pipe.transform(
-          { 'filter[type]': 'wholesale', limit: 1000 },
+          { 'filter[status]': 'active', limit: 1000 },
           { type: 'query', metatype: ListCustomersDto },
         );
       } catch (e) {
@@ -196,13 +196,13 @@ describe('CategoriesService isActive handling (IGDERP-69)', () => {
       );
     });
 
-    it('ListCustomersDto accepts filter[type]=wholesale + limit=100', async () => {
+    it('ListCustomersDto strips removed filter[type] + limit=100', async () => {
       const out = (await pipe.transform(
         { 'filter[type]': 'wholesale', limit: 100 },
         { type: 'query', metatype: ListCustomersDto },
       )) as ListCustomersDto;
 
-      expect(out['filter[type]']).toBe('wholesale');
+      expect((out as any)['filter[type]']).toBeUndefined();
       expect(out.limit).toBe(100);
     });
   });

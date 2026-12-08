@@ -28,8 +28,6 @@ import { ConfirmCustomerImportDto } from './dto/confirm-customer-import.dto';
 
 const CUSTOMER_PHONE_REGEX = /^(\+62|0)[0-9]{9,12}$/;
 
-const CUSTOMER_TYPES = ['retail', 'wholesale', 'corporate'] as const;
-
 /** Import defaults when KABUPATEN/KOTA + PROVINSI are blank. */
 const IMPORT_DEFAULT_CITY = 'Jember';
 const IMPORT_DEFAULT_PROVINCE = 'Jawa Timur';
@@ -103,7 +101,6 @@ export interface CustomerImportPreviewRow {
   religion?: string;
   tierCode?: string;
   level?: string;
-  customerType: string;
   idType?: string;
   idNumber?: string;
   idName?: string;
@@ -168,55 +165,6 @@ export class CustomersService {
     }
 
     return code!;
-  }
-
-  /**
-   * Generate unique supplier code (wholesale customers only)
-   * Format: 10-char alphanumeric (A-Z, 0-9), e.g. "7KQ2M9XD4PQ"
-   * Retail/corporate customers keep the CUST- prefix.
-   * @returns Generated code string
-   */
-  async generateSupplierCode(): Promise<string> {
-    const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-    let code: string;
-    let isUnique = false;
-    let attempts = 0;
-    const maxAttempts = 10;
-
-    while (!isUnique && attempts < maxAttempts) {
-      const bytes = randomBytes(10);
-      code = Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join('');
-
-      const existing = await this.prisma.customer.findUnique({
-        where: { customerCode: code },
-      });
-
-      if (!existing) {
-        isUnique = true;
-      }
-
-      attempts++;
-    }
-
-    if (!isUnique) {
-      throw new BadRequestException('Failed to generate unique supplier code after multiple attempts');
-    }
-
-    return code!;
-  }
-
-  /**
-   * Resolve a raw customerType against the static enum.
-   * Throws quoting offender on unknown values.
-   */
-  async resolveCustomerType(raw: unknown): Promise<string> {
-    const t = String(raw ?? '').trim().toLowerCase();
-    if (!t || !(CUSTOMER_TYPES as readonly string[]).includes(t)) {
-      throw new BadRequestException(
-        `Jenis Pelanggan "${String(raw ?? '').trim()}" tidak dikenal. Pilihan: ${CUSTOMER_TYPES.join(', ')}`,
-      );
-    }
-    return t;
   }
 
   /**
@@ -365,7 +313,6 @@ export class CustomersService {
       limit = 20,
       search,
       'filter[tier]': filterTier,
-      'filter[type]': filterType,
       'filter[branch]': filterBranch,
       'filter[status]': filterStatus = 'active',
       'filter[blacklisted]': filterBlacklisted,
@@ -426,11 +373,6 @@ export class CustomersService {
       }
     }
 
-    // Type filter (single value — app-wide convention, matches DTO)
-    if (filterType) {
-      where.customerType = filterType;
-    }
-
     // Branch filter
     if (filterBranch) {
       where.preferredBranchId = filterBranch;
@@ -483,7 +425,6 @@ export class CustomersService {
           return {
             id: customer.id,
             customerCode: customer.customerCode,
-            customerType: customer.customerType,
             name: customer.name,
             email: customer.email,
             phone: customer.phone,
@@ -517,7 +458,6 @@ export class CustomersService {
           return {
             id: customer.id,
             customerCode: customer.customerCode || '',
-            customerType: customer.customerType,
             name: customer.name || '',
             email: customer.email || null,
             phone: customer.phone || '',
@@ -581,7 +521,6 @@ export class CustomersService {
     return {
       id: customer.id,
       customerCode: customer.customerCode,
-      customerType: customer.customerType,
       tier: customer.tier
         ? {
             id: customer.tier.id,
@@ -636,13 +575,9 @@ export class CustomersService {
    */
   async create(createCustomerDto: CreateCustomerDto, _userId: string) {
     // Generate customer code if not provided
-    // Wholesale (supplier) codes are 10-char alphanumeric; other types keep CUST- prefix
     let customerCode = createCustomerDto.customerCode;
     if (!customerCode) {
-      customerCode =
-        createCustomerDto.customerType === 'wholesale'
-          ? await this.generateSupplierCode()
-          : await this.generateCustomerCode();
+      customerCode = await this.generateCustomerCode();
     } else {
       // Check code uniqueness
       const existing = await this.prisma.customer.findUnique({
@@ -719,15 +654,9 @@ export class CustomersService {
       greeting = normed || undefined;
     }
 
-    // Validate customerType against static enum.
-    const customerType = await this.resolveCustomerType(
-      createCustomerDto.customerType,
-    );
-
     // Prepare customer data
     const customerData: any = {
       customerCode,
-      customerType,
       name: createCustomerDto.name,
       phone: createCustomerDto.phone,
       creditLimit: createCustomerDto.creditLimit || 0,
@@ -833,7 +762,6 @@ export class CustomersService {
     return {
       id: customer.id,
       customerCode: customer.customerCode,
-      customerType: customer.customerType,
       name: customer.name,
       email: customer.email,
       phone: customer.phone,
@@ -938,12 +866,6 @@ export class CustomersService {
     // Prepare update data
     const updateData: any = {};
 
-    if (updateCustomerDto.customerType !== undefined) {
-      // Validate against static enum.
-      updateData.customerType = await this.resolveCustomerType(
-        updateCustomerDto.customerType,
-      );
-    }
     if (updateCustomerDto.isActive !== undefined) {
       updateData.isActive = updateCustomerDto.isActive;
     }
@@ -1070,7 +992,6 @@ export class CustomersService {
     return {
       id: updatedCustomer.id,
       customerCode: updatedCustomer.customerCode,
-      customerType: updatedCustomer.customerType,
       name: updatedCustomer.name,
       email: updatedCustomer.email,
       phone: updatedCustomer.phone,
@@ -1616,7 +1537,6 @@ export class CustomersService {
 
         // Map CSV columns to DTO - support both Indonesian and English column names
         const customerData: any = {
-          customerType: rowData['jenis_pelanggan'] || rowData['customer_type'] || rowData['customertype'] || 'retail',
           name: rowData['nama'] || rowData['name'] || '',
           phone: rowData['telepon'] || rowData['phone'] || '',
           email: rowData['email'] || undefined,
@@ -1765,7 +1685,6 @@ export class CustomersService {
       'Tanggal Lahir(dd/mm/yyyy)',
       'Jenis Kelamin(L/P)',
       'Kategori Pelanggan',
-      'Jenis Pelanggan',
       'Plafon Nilai',
       'Plafon Jumlah Nota',
       'Negara',
@@ -1812,7 +1731,6 @@ export class CustomersService {
         formattedDate,
         (customer as any).gender || '',
         typeof customer.tier === 'object' && customer.tier ? customer.tier.name : '',
-        customer.customerType || '',
         customer.creditLimit ? customer.creditLimit.toString() : '0',
         (customer as any).creditLimitNoteCount || '0',
         (customer as any).country || 'Indonesia',
@@ -1901,7 +1819,6 @@ export class CustomersService {
         c.occupation || '',
         c.religion || '',
         c.tier?.code || '',
-        c.customerType || '',
         c.idType || '',
         c.idNumber || '',
         c.idName || '',
@@ -2002,16 +1919,6 @@ export class CustomersService {
         }
       }
 
-      let customerType = 'retail';
-      if (r.customerTypeRaw) {
-        const t = r.customerTypeRaw.trim().toLowerCase();
-        if (!(CUSTOMER_TYPES as readonly string[]).includes(t)) {
-          errors.push(`Baris ${r.rowNumber}: Jenis Pelanggan "${r.customerTypeRaw.trim()}" tidak dikenal. Pilihan: ${CUSTOMER_TYPES.join(', ')}`);
-        } else {
-          customerType = t;
-        }
-      }
-
       // Kecamatan: blank allowed (legacy files), filled must be Jember-scoped (strict).
       let subdistrict: string | undefined;
       if (r.subdistrictRaw) {
@@ -2087,7 +1994,6 @@ export class CustomersService {
         religion: r.religion?.trim() || undefined,
         tierCode,
         level,
-        customerType,
         idType,
         idNumber,
         idName,
@@ -2182,10 +2088,6 @@ export class CustomersService {
             'Kontak tidak valid (format +62XXXXXXXXX atau 0XXXXXXXXX, 9-12 digit)',
           );
         }
-        // Validate against static enum.
-        const customerType = await this.resolveCustomerType(
-          row.customerType || 'retail',
-        );
         // Sapaan (IGDERP-360): normalize variants, reject unknown.
         let greeting: string | undefined;
         if (row.greeting !== undefined && row.greeting !== '') {
@@ -2252,7 +2154,7 @@ export class CustomersService {
           dateOfBirth = row.dateOfBirth;
         }
 
-        const data: any = { customerType, name, phone };
+        const data: any = { name, phone };
         const customerCode = row.customerCode?.trim();
         if (customerCode) data.customerCode = customerCode;
         if (greeting) data.greeting = greeting;

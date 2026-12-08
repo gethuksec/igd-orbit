@@ -26,7 +26,6 @@ export default function CustomerForm() {
   const isEdit = !!id;
 
   const [formData, setFormData] = useState({
-    customerType: 'retail',
     greeting: '',
     name: '',
     phone: '',
@@ -67,7 +66,6 @@ export default function CustomerForm() {
   useEffect(() => {
     if (customer) {
       setFormData({
-        customerType: customer.customerType || 'retail',
         greeting: (customer as any).greeting || '',
         name: customer.name || '',
         phone: customer.phone || '',
@@ -107,7 +105,6 @@ export default function CustomerForm() {
   const mutation = useMutation({
     mutationFn: async (data: any) => {
       const submitData: any = {
-        customerType: data.customerType,
         greeting: data.greeting || undefined,
         name: data.name,
         phone: data.phone,

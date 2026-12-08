@@ -93,7 +93,6 @@ export default function CustomerDetail() {
     greeting: '',
     name: '',
     gender: '',
-    customerType: 'retail',
     tier: 'REGULAR',
     phone: '',
     email: '',
@@ -117,7 +116,6 @@ export default function CustomerDetail() {
       greeting: c.greeting || '',
       name: c.name || '',
       gender: c.gender || '',
-      customerType: c.customerType || 'retail',
       tier:
         typeof c.tier === 'object' && c.tier !== null
           ? c.tier.code
@@ -143,7 +141,6 @@ export default function CustomerDetail() {
       if (!formData.phone.trim()) throw new Error('Telepon wajib diisi');
       if (!formData.subdistrict.trim()) throw new Error('Kecamatan wajib diisi');
       const payload: any = {
-        customerType: formData.customerType,
         greeting: formData.greeting || undefined,
         name: formData.name.trim(),
         phone: formData.phone.trim(),
@@ -277,12 +274,6 @@ export default function CustomerDetail() {
   }
 
   const c: any = customer;
-  const typeLabel =
-    c.customerType === 'retail'
-      ? 'Retail'
-      : c.customerType === 'wholesale'
-        ? 'Wholesale'
-        : 'Corporate';
 
   const pillCls = (active: boolean) =>
     `px-3 py-1 rounded-md text-xs font-medium border transition-colors ${
@@ -425,9 +416,6 @@ export default function CustomerDetail() {
           </h1>
           <div className="flex items-center gap-2 mt-1">
             <span className="font-mono text-xs text-gray-500 dark:text-gray-400 tabular-nums">{c.customerCode}</span>
-            <span className="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-xs text-gray-600 dark:text-gray-400">
-              {typeLabel}
-            </span>
             <span className="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-xs text-gray-600 dark:text-gray-400">
               {tierName}
             </span>
@@ -650,7 +638,6 @@ export default function CustomerDetail() {
                     <Field label="Nama" value={c.name} />
                   </div>
                   <Field label="Jenis Kelamin" value={genderLabel(c.gender)} />
-                  <Field label="Jenis Pelanggan" value={typeLabel} />
                   <Field label="Tier" value={tierName} />
                   <Field label="Telepon" value={c.phone} mono />
                   <div className="sm:col-span-2">

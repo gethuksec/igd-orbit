@@ -96,7 +96,6 @@ export default function CustomerImportModal({
           religion: r.religion || undefined,
           tierCode: r.tierCode || undefined,
           level: r.level || undefined,
-          customerType: r.customerType || undefined,
           idType: r.idType || undefined,
           idNumber: r.idNumber || undefined,
           idName: r.idName || undefined,

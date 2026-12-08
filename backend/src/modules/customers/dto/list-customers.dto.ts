@@ -27,13 +27,6 @@ export class ListCustomersDto {
   @IsOptional()
   'filter[tier]'?: string[]; // Tier IDs
 
-  @IsString({ message: 'Filter type must be a string' })
-  @IsIn(['retail', 'wholesale', 'corporate'], {
-    message: 'Filter type must be one of: retail, wholesale, corporate',
-  })
-  @IsOptional()
-  'filter[type]'?: string;
-
   @IsString({ message: 'Filter branch must be a string' })
   @IsOptional()
   'filter[branch]'?: string; // Branch ID

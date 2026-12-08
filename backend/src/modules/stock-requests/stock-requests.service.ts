@@ -199,7 +199,7 @@ export class StockRequestsService {
     }
     const customerCode = await this.generateIntakeCustomerCode();
     return this.prisma.customer.create({
-      data: { customerCode, customerType: 'retail', greeting, name, phone: phone || null, subdistrict },
+      data: { customerCode, greeting, name, phone: phone || null, subdistrict },
       select: { id: true, greeting: true, name: true, phone: true, subdistrict: true },
     });
   }

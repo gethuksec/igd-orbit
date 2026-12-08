@@ -21,7 +21,6 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
       update: jest.Mock;
     };
     customerTier: { findUnique: jest.Mock };
-    customerType: { findMany: jest.Mock };
     supplier: { findMany: jest.Mock; findFirst: jest.Mock };
   };
 
@@ -36,8 +35,6 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
         update: jest.fn(),
       },
       customerTier: { findUnique: jest.fn() },
-      // IGDERP-382: empty master → resolver falls back to the legacy triple
-      customerType: { findMany: jest.fn().mockResolvedValue([]) },
       // IGDERP-381: Pelanggan exclusion probes the suppliers table
       supplier: {
         findMany: jest.fn().mockResolvedValue([]),
@@ -58,7 +55,6 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
   describe('create', () => {
     const baseDto = {
       customerCode: 'CUST-TEST-001',
-      customerType: 'retail',
       name: 'Test Pelanggan',
       phone: '0812999888777',
     };
@@ -138,7 +134,6 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
       prisma.customer.update.mockImplementation(async ({ data }: any) => ({
         id: 'cust-1',
         customerCode: 'CUST-TEST-001',
-        customerType: 'retail',
         name: 'Test Pelanggan',
         email: 'e2e-test@test.com',
         phone: '0812999888777',
@@ -249,7 +244,6 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
     it('tierCode survives whitelist on CreateCustomerDto', async () => {
       const out = (await pipe.transform(
         {
-          customerType: 'retail',
           name: 'Test Pelanggan',
           phone: '0812999888777',
           tierCode: 'GOLD',
@@ -297,7 +291,7 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
 
     it('no longer blocks wholesale delete on buy-side references (IGDERP-381: guard moved to SuppliersService)', async () => {
       const { service, mockPrisma } = await setup(
-        { id: 'sup-1', customerType: 'wholesale', creditUsed: { toNumber: () => 0 } },
+        { id: 'sup-1', creditUsed: { toNumber: () => 0 } },
         {},
       );
       await service.softDelete('sup-1', 'u-1');
@@ -309,7 +303,7 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
 
     it('blocks customer delete with sales history', async () => {
       const { service } = await setup(
-        { id: 'c-1', customerType: 'retail', creditUsed: { toNumber: () => 0 } },
+        { id: 'c-1', creditUsed: { toNumber: () => 0 } },
         { txs: 2 },
       );
       await expect(service.softDelete('c-1', 'u-1')).rejects.toThrow(/tidak bisa dihapus/);
@@ -317,7 +311,7 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
 
     it('soft-deletes a clean supplier', async () => {
       const { service, mockPrisma } = await setup(
-        { id: 'sup-1', customerType: 'wholesale', creditUsed: { toNumber: () => 0 } },
+        { id: 'sup-1', creditUsed: { toNumber: () => 0 } },
         {},
       );
       await service.softDelete('sup-1', 'u-1');
