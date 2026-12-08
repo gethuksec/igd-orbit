@@ -21,6 +21,7 @@ describe('CustomersService supplier codes (IGDERP-312)', () => {
       update: jest.Mock;
     };
     customerTier: { findUnique: jest.Mock };
+    customerType: { findMany: jest.Mock };
   };
 
   beforeEach(async () => {
@@ -32,6 +33,8 @@ describe('CustomersService supplier codes (IGDERP-312)', () => {
         update: jest.fn(),
       },
       customerTier: { findUnique: jest.fn() },
+      // IGDERP-382: empty master → resolver falls back to the legacy triple
+      customerType: { findMany: jest.fn().mockResolvedValue([]) },
     };
 
     const module: TestingModule = await Test.createTestingModule({

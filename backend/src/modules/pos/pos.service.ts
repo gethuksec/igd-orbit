@@ -378,11 +378,21 @@ export class PosService {
   }
 
   async listCustomerTypes() {
-    return this.prisma.customerType.findMany({
-      where: { isActive: true },
-      select: { id: true, name: true, code: true },
-      orderBy: { name: 'asc' },
-    });
+    // IGDERP-382: POS only uses kind='sales' rows (Credit/Direct). Fall back
+    // to the unfiltered list pre-migration (missing kind column) so POS never 500s.
+    try {
+      return await this.prisma.customerType.findMany({
+        where: { kind: 'sales', isActive: true },
+        select: { id: true, name: true, code: true },
+        orderBy: { name: 'asc' },
+      });
+    } catch {
+      return this.prisma.customerType.findMany({
+        where: { isActive: true },
+        select: { id: true, name: true, code: true },
+        orderBy: { name: 'asc' },
+      });
+    }
   }
 
   async listBranches() {

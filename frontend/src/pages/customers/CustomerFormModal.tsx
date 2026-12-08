@@ -10,6 +10,10 @@ import {
   CreditCard,
 } from 'lucide-react';
 import { customersService } from '../../services/customers.service';
+import {
+  customerTypesService,
+  toCustomerTypeOptions,
+} from '../../services/customer-types.service';
 import { toast } from 'sonner';
 import KecamatanSearch from '@/components/KecamatanSearch';
 import GreetingSelect from '@/components/GreetingSelect';
@@ -61,6 +65,15 @@ export default function CustomerFormModal({ open, onClose, customerId }: Custome
   const isEdit = !!customerId;
   const [activeTab, setActiveTab] = useState('basic');
   const [formData, setFormData] = useState(defaultFormData);
+
+  // Customer-type options from master (IGDERP-382), hardcoded fallback
+  const { data: typeMaster } = useQuery({
+    queryKey: ['customer-types', { kind: 'customer' }],
+    queryFn: () =>
+      customerTypesService.getAll({ kind: 'customer', status: 'active' }),
+    staleTime: 10 * 60 * 1000,
+  });
+  const typeOptions = toCustomerTypeOptions(typeMaster?.data);
 
   const { data: customer, isLoading: loadingCustomer } = useQuery({
     queryKey: ['customer', customerId],
@@ -302,9 +315,11 @@ export default function CustomerFormModal({ open, onClose, customerId }: Custome
                       onChange={(e) => update('customerType', e.target.value)}
                       required
                     >
-                      <option value="retail">Retail</option>
-                      <option value="wholesale">Wholesale</option>
-                      <option value="corporate">Corporate</option>
+                      {typeOptions.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
                     </Select>
                   </div>
 

@@ -13,6 +13,10 @@ import {
   Mail,
 } from 'lucide-react';
 import { customersService } from '../../services/customers.service';
+import {
+  customerTypesService,
+  toCustomerTypeOptions,
+} from '../../services/customer-types.service';
 import { formatSapaan } from '@/components/GreetingSelect';
 import { toast } from 'sonner';
 import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, ExportButton, datedFilename } from '@/components/shared';
@@ -70,6 +74,15 @@ export default function CustomerList() {
     }, 500);
     return () => clearTimeout(debounce);
   }, [searchTerm]);
+
+  // Customer-type filter options from master (IGDERP-382), hardcoded fallback
+  const { data: typeMaster } = useQuery({
+    queryKey: ['customer-types', { kind: 'customer' }],
+    queryFn: () =>
+      customerTypesService.getAll({ kind: 'customer', status: 'active' }),
+    staleTime: 10 * 60 * 1000,
+  });
+  const typeOptions = toCustomerTypeOptions(typeMaster?.data);
 
   const customers = data?.data || [];
   const pagination = data?.meta || { page: 1, limit: 20, total: 0, totalPages: 1 };
@@ -276,11 +289,7 @@ export default function CustomerList() {
             key: 'type',
             label: 'Tipe Pelanggan',
             type: 'select',
-            options: [
-              { value: 'retail', label: 'Retail' },
-              { value: 'wholesale', label: 'Wholesale' },
-              { value: 'corporate', label: 'Corporate' },
-            ],
+            options: typeOptions,
           },
           {
             key: 'status',

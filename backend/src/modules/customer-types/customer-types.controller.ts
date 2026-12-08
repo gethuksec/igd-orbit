@@ -17,8 +17,8 @@ import { Roles } from '../../shared/decorators';
 import { CreateCustomerTypeDto, UpdateCustomerTypeDto, ListCustomerTypesDto } from './dto';
 
 /**
- * Sales Types Controller
- * Handles sales type management endpoints
+ * Customer Types Controller
+ * Handles customer type management endpoints
  */
 @Controller('customer-types')
 @UseGuards(JwtAuthGuard)
@@ -26,7 +26,7 @@ export class CustomerTypesController {
   constructor(private readonly customerTypesService: CustomerTypesService) {}
 
   /**
-   * List all sales types
+   * List all customer types
    * GET /api/v1/customer-types
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
@@ -43,7 +43,7 @@ export class CustomerTypesController {
   }
 
   /**
-   * Get sales type detail
+   * Get customer type detail
    * GET /api/v1/customer-types/:id
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
@@ -55,7 +55,7 @@ export class CustomerTypesController {
   }
 
   /**
-   * Create sales type
+   * Create customer type
    * POST /api/v1/customer-types
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
@@ -68,7 +68,7 @@ export class CustomerTypesController {
   }
 
   /**
-   * Update sales type
+   * Update customer type
    * PUT /api/v1/customer-types/:id
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
@@ -83,7 +83,7 @@ export class CustomerTypesController {
   }
 
   /**
-   * Delete sales type (soft delete)
+   * Delete customer type (soft delete)
    * DELETE /api/v1/customer-types/:id
    * Permissions: CSO, SPV
    */

@@ -3,8 +3,8 @@ import { CustomerTypesController } from './customer-types.controller';
 import { CustomerTypesService } from './customer-types.service';
 
 /**
- * Sales Types Module
- * Handles sales type management operations
+ * Customer Types Module
+ * Handles customer type management operations
  */
 @Module({
   controllers: [CustomerTypesController],
