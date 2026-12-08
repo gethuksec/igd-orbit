@@ -5,7 +5,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
-import { PrismaService, PasswordService } from '../../shared/services';
+import { PasswordService } from '../../shared/services';
 import { RedisModule } from '../../shared/modules/redis.module';
 
 /**
@@ -28,7 +28,7 @@ import { RedisModule } from '../../shared/modules/redis.module';
     RedisModule,
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, PrismaService, PasswordService],
+  providers: [AuthService, JwtStrategy, PasswordService],
   exports: [AuthService, JwtModule, PassportModule],
 })
 export class AuthModule {}

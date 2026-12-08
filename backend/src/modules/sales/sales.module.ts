@@ -5,7 +5,6 @@ import { SalesReturnsController } from './sales-returns.controller';
 import { SalesReturnsService } from './sales-returns.service';
 import { CustomerDepositsController } from './customer-deposits.controller';
 import { CustomerDepositsService } from './customer-deposits.service';
-import { PrismaService } from '../../shared/services';
 import { CustomersModule } from '../customers/customers.module';
 import { FinanceModule } from '../finance/finance.module';
 import { MandatoryRulesModule } from '../mandatory-rules/mandatory-rules.module';
@@ -25,9 +24,11 @@ import { MandatoryRulesModule } from '../mandatory-rules/mandatory-rules.module'
     SalesTransactionsService,
     SalesReturnsService,
     CustomerDepositsService,
-    PrismaService,
   ],
-  exports: [SalesTransactionsService, SalesReturnsService, CustomerDepositsService],
+  exports: [
+    SalesTransactionsService,
+    SalesReturnsService,
+    CustomerDepositsService,
+  ],
 })
 export class SalesModule {}
-

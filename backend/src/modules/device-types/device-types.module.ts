@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { DeviceTypesController } from './device-types.controller';
 import { DeviceTypesService } from './device-types.service';
-import { PrismaService } from '../../shared/services';
 
 /**
  * Device Types Module (IGDERP-169)
@@ -9,7 +8,7 @@ import { PrismaService } from '../../shared/services';
  */
 @Module({
   controllers: [DeviceTypesController],
-  providers: [DeviceTypesService, PrismaService],
+  providers: [DeviceTypesService],
   exports: [DeviceTypesService],
 })
 export class DeviceTypesModule {}

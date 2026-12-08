@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ServiceCheckpointsController } from './service-checkpoints.controller';
 import { ServiceCheckpointsService } from './service-checkpoints.service';
-import { PrismaService } from '../../shared/services';
 
 /**
  * Service Checkpoints Module
@@ -9,7 +8,7 @@ import { PrismaService } from '../../shared/services';
  */
 @Module({
   controllers: [ServiceCheckpointsController],
-  providers: [ServiceCheckpointsService, PrismaService],
+  providers: [ServiceCheckpointsService],
   exports: [ServiceCheckpointsService],
 })
 export class ServiceCheckpointsModule {}

@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { WilayahController } from './wilayah.controller';
 import { WilayahService } from './wilayah.service';
-import { PrismaService } from '../../shared/services';
 
 /**
  * Wilayah Module (IGDERP-376)
@@ -9,7 +8,7 @@ import { PrismaService } from '../../shared/services';
  */
 @Module({
   controllers: [WilayahController],
-  providers: [WilayahService, PrismaService],
+  providers: [WilayahService],
   exports: [WilayahService],
 })
 export class WilayahModule {}

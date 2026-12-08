@@ -1,7 +1,6 @@
-import { Module } from "@nestjs/common";
-import { CustomerTiersController } from "./customer-tiers.controller";
-import { CustomerTiersService } from "./customer-tiers.service";
-import { PrismaService } from "../../shared/services";
+import { Module } from '@nestjs/common';
+import { CustomerTiersController } from './customer-tiers.controller';
+import { CustomerTiersService } from './customer-tiers.service';
 
 /**
  * CustomerTiers Module
@@ -9,7 +8,7 @@ import { PrismaService } from "../../shared/services";
  */
 @Module({
   controllers: [CustomerTiersController],
-  providers: [CustomerTiersService, PrismaService],
+  providers: [CustomerTiersService],
   exports: [CustomerTiersService],
 })
 export class CustomerTiersModule {}
