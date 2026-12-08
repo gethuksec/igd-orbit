@@ -20,7 +20,8 @@ type UserWithRelations = User & {
     departmentId: string | null;
     divisionId: string | null;
     positionId: string | null;
-    position?: { id: string; code: string; name: string; rank: number; grade?: { code: string; name: string } | null } | null;
+    position?: { id: string; code: string; name: string; rank: number; positionGrades?: { isActive: boolean; grade: { id: string; code: string; name: string; rank: number } }[] } | null;
+    contracts?: { grade: { id: string; code: string; name: string; rank: number } | null }[];
     division?: { id: string; code: string; name: string } | null;
     hireDate: Date | null;
     employmentType: string | null;
@@ -60,6 +61,8 @@ export interface TransformedUser {
     divisionId: string | null;
     positionId: string | null;
     position: string | null;
+    /** IGDERP-380: current grade = active contract grade. */
+    grade: { id: string; code: string; name: string; rank: number } | null;
     hireDate: Date | null;
     employmentType: string | null;
     basicSalary: number | null;
@@ -72,7 +75,7 @@ export interface TransformedUser {
     branch?: { id: string; code: string; name: string } | null;
     department?: { id: string; name: string } | null;
     division?: { id: string; code: string; name: string } | null;
-    positionDetail?: { id: string; code: string; name: string; rank: number; minSalary?: any; grade?: { id: string; code: string; name: string; rank: number } | null } | null;
+    positionDetail?: { id: string; code: string; name: string; rank: number; minSalary?: any; positionGrades?: { isActive: boolean; grade: { id: string; code: string; name: string; rank: number } }[] } | null;
   } | null;
   roles: Array<{
     id: string;
@@ -134,6 +137,8 @@ export class UserTransformer {
           divisionId: user.employee.divisionId ?? null,
           positionId: user.employee.positionId ?? null,
           position: (user.employee as any).position?.name ?? null,
+          // IGDERP-380: employee grade resolves from the active contract.
+          grade: (user.employee as any).contracts?.[0]?.grade ?? null,
           hireDate: user.employee.hireDate,
           employmentType: user.employee.employmentType,
           basicSalary: user.employee.basicSalary

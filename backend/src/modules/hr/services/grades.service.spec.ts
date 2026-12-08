@@ -50,9 +50,9 @@ describe('GradesService (IGDERP-277)', () => {
     );
   });
 
-  it('blocks deactivation while positions attached', async () => {
+  it('blocks deactivation while titles attached', async () => {
     const { service, prisma }: any = await boot();
-    prisma.grade.findUnique.mockResolvedValue({ id: 'g-1', _count: { positions: 3 } });
+    prisma.grade.findUnique.mockResolvedValue({ id: 'g-1', _count: { positionGrades: 3 } });
     await expect(service.remove('g-1')).rejects.toBeInstanceOf(BadRequestException);
   });
 

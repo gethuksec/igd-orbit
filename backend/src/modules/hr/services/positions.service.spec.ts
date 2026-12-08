@@ -9,17 +9,23 @@ function mockDelegate() {
     findMany: jest.fn(),
     count: jest.fn(),
     create: jest.fn(),
+    createMany: jest.fn(),
     update: jest.fn(),
+    updateMany: jest.fn(),
+    upsert: jest.fn(),
   };
 }
 
 async function boot() {
-  const delegates = {
+  const delegates: any = {
     position: mockDelegate(),
+    positionGrade: mockDelegate(),
     division: mockDelegate(),
     department: mockDelegate(),
     grade: mockDelegate(),
     role: mockDelegate(),
+    shift: { findFirst: jest.fn() },
+    $transaction: jest.fn(async (ops: any[]) => Promise.all(ops)),
   };
   const module: TestingModule = await Test.createTestingModule({
     providers: [PositionsService, { provide: PrismaService, useValue: delegates }],
@@ -28,52 +34,35 @@ async function boot() {
 }
 
 const ACTIVE = { id: 'x', isActive: true };
+const G1 = { id: 'g1', code: 'G1', rank: 1, isActive: true };
+const GRADES_6 = [1, 2, 3, 4, 5, 6].map((r) => ({ id: `g${r}`, code: `G${r}`, rank: r, isActive: true }));
 
-describe('PositionsService (IGDERP-277)', () => {
-  it('creates staff position with grade', async () => {
+describe('PositionsService (IGDERP-277, pivot IGDERP-380)', () => {
+  it('creates one staff row with G1-G6 pivots (no gradeId input)', async () => {
     const { service, prisma }: any = await boot();
-    prisma.position.findUnique.mockResolvedValue(null);
-    prisma.grade.findUnique.mockResolvedValue(ACTIVE);
+    prisma.position.findUnique
+      .mockResolvedValueOnce(null) // code free
+      .mockResolvedValue({ id: 'p-1', code: 'WH', name: 'STAFF WAREHOUSE', rank: 6 }); // findById
+    prisma.grade.findMany.mockResolvedValue(GRADES_6);
     prisma.position.create.mockImplementation(async ({ data }: any) => ({ id: 'p-1', ...data }));
-    const res: any = await service.create({
-      code: 'CS-3',
-      name: 'STAFF CASHIER 3',
-      rank: 6,
-      gradeId: 'g3',
-      minSalary: 3000000,
-    });
-    expect(res.code).toBe('CS-3');
-    expect(res.gradeId).toBe('g3');
+    prisma.positionGrade.createMany.mockResolvedValue({ count: 6 });
+    const res: any = await service.create({ code: 'WH', name: 'STAFF WAREHOUSE', rank: 6 });
+    expect(res.code).toBe('WH');
+    expect(res.gradeId).toBeUndefined();
+    expect(prisma.position.create).toHaveBeenCalledTimes(1);
+    const pivotData = prisma.positionGrade.createMany.mock.calls[0][0].data;
+    expect(pivotData).toHaveLength(6);
   });
 
-  it('rejects staff position without grade', async () => {
+  it('creates non-staff title with a single G1 pivot', async () => {
     const { service, prisma }: any = await boot();
-    prisma.position.findUnique.mockResolvedValue(null);
-    await expect(
-      service.create({ code: 'CS-X', name: 'X', rank: 6 } as any),
-    ).rejects.toBeInstanceOf(BadRequestException);
-  });
-
-  it('allows explicit grade on non-staff position', async () => {
-    const { service, prisma }: any = await boot();
-    prisma.position.findUnique.mockResolvedValue(null);
-    prisma.grade.findUnique.mockResolvedValue(ACTIVE);
-    prisma.position.create.mockImplementation(async ({ data }: any) => ({ id: 'p-3', ...data }));
-    const res: any = await service.create({
-      code: 'MU',
-      name: 'Manager Unit',
-      rank: 2,
-      gradeId: 'g1',
-    } as any);
-    expect(res.gradeId).toBe('g1');
-  });
-
-  it('creates non-staff title defaulting to G1', async () => {
-    const { service, prisma }: any = await boot();
-    prisma.position.findUnique.mockResolvedValue(null);
+    prisma.position.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({ id: 'p-2', code: 'MU', rank: 2 });
     prisma.role.findUnique.mockResolvedValue(ACTIVE);
-    prisma.grade.findUnique.mockResolvedValue({ id: 'g-g1', code: 'G1', isActive: true });
+    prisma.grade.findUnique.mockResolvedValue(G1);
     prisma.position.create.mockImplementation(async ({ data }: any) => ({ id: 'p-2', ...data }));
+    prisma.positionGrade.createMany.mockResolvedValue({ count: 1 });
     const res: any = await service.create({
       code: 'MU',
       name: 'MANAGER UNIT',
@@ -82,13 +71,14 @@ describe('PositionsService (IGDERP-277)', () => {
       defaultRoleId: 'r-mu',
     });
     expect(res.rank).toBe(2);
-    expect(res.gradeId).toBe('g-g1');
+    const pivotData = prisma.positionGrade.createMany.mock.calls[0][0].data;
+    expect(pivotData).toEqual([{ positionId: 'p-2', gradeId: 'g1', isActive: true }]);
   });
 
   it('rejects duplicate code', async () => {
     const { service, prisma }: any = await boot();
     prisma.position.findUnique.mockResolvedValue({ id: 'dup' });
-    await expect(service.create({ code: 'CS-1', name: 'X', rank: 6, gradeId: 'g' } as any)).rejects.toBeInstanceOf(
+    await expect(service.create({ code: 'WH', name: 'X', rank: 6 } as any)).rejects.toBeInstanceOf(
       ConflictException,
     );
   });
@@ -98,7 +88,7 @@ describe('PositionsService (IGDERP-277)', () => {
     prisma.position.findUnique.mockResolvedValue(null);
     prisma.division.findUnique.mockResolvedValue(null);
     await expect(
-      service.create({ code: 'SE-1', name: 'X', rank: 6, gradeId: 'g1', divisionId: 'nope' } as any),
+      service.create({ code: 'WH', name: 'X', rank: 6, divisionId: 'nope' } as any),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
@@ -115,37 +105,83 @@ describe('PositionsService (IGDERP-277)', () => {
   });
 });
 
-describe('PositionsService.getGradesByPosition (IGDERP-301 D4)', () => {
-  it('returns the grade matrix for staff titles', async () => {
+describe('PositionsService.updateGrades (IGDERP-380 pivot)', () => {
+  it('replaces the staff rung set', async () => {
     const { service, prisma }: any = await boot();
-    prisma.position.findUnique.mockResolvedValue({ id: 'p-tc2', code: 'TC-2', rank: 6, gradeId: 'g2' });
-    prisma.position.findMany.mockResolvedValue([
-      { id: 'p-tc1', code: 'TC-1', gradeId: 'g1' },
-      { id: 'p-tc2', code: 'TC-2', gradeId: 'g2' },
-    ]);
-    prisma.grade.findMany.mockResolvedValue([
-      { id: 'g1', code: 'G1', rank: 1 },
-      { id: 'g2', code: 'G2', rank: 2 },
-    ]);
-    const res: any = await service.getGradesByPosition('p-tc2');
-    expect(res.titleCode).toBe('TC');
-    expect(res.grades).toHaveLength(2);
-    expect(res.positions).toHaveLength(2);
-    expect(res.gradeId).toBe('g2');
+    prisma.position.findUnique.mockResolvedValue({ id: 'p-wh', code: 'WH', rank: 6 });
+    prisma.grade.findMany.mockResolvedValue([GRADES_6[0], GRADES_6[1], GRADES_6[2]]);
+    const res: any = await service.updateGrades('p-wh', ['g1', 'g2', 'g3']);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(res).toBeDefined();
   });
 
-  it('returns grade options for non-staff titles (no remap)', async () => {
-    const { service: svc2, prisma: prisma2 }: any = await boot();
-    prisma2.position.findUnique.mockResolvedValue({ id: 'p-mu', code: 'MU', rank: 2, gradeId: 'g1' });
-    prisma2.grade.findMany.mockResolvedValue([
-      { id: 'g1', code: 'G1', rank: 1 },
-      { id: 'g2', code: 'G2', rank: 2 },
+  it('rejects an empty rung set', async () => {
+    const { service, prisma }: any = await boot();
+    prisma.position.findUnique.mockResolvedValue({ id: 'p-wh', code: 'WH', rank: 6 });
+    await expect(service.updateGrades('p-wh', [])).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects unknown grades', async () => {
+    const { service, prisma }: any = await boot();
+    prisma.position.findUnique.mockResolvedValue({ id: 'p-wh', code: 'WH', rank: 6 });
+    prisma.grade.findMany.mockResolvedValue([G1]);
+    await expect(service.updateGrades('p-wh', ['g1', 'nope'])).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
+  it('rejects non-G1 rungs on non-staff titles', async () => {
+    const { service, prisma }: any = await boot();
+    prisma.position.findUnique.mockResolvedValue({ id: 'p-mu', code: 'MU', rank: 2 });
+    prisma.grade.findMany.mockResolvedValue([G1, GRADES_6[1]]);
+    await expect(service.updateGrades('p-mu', ['g1', 'g2'])).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
+  it('accepts G1 on non-staff titles', async () => {
+    const { service, prisma }: any = await boot();
+    prisma.position.findUnique.mockResolvedValue({ id: 'p-mu', code: 'MU', rank: 2 });
+    prisma.grade.findMany.mockResolvedValue([G1]);
+    await service.updateGrades('p-mu', ['g1']);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('404s unknown position ids', async () => {
+    const { service, prisma }: any = await boot();
+    prisma.position.findUnique.mockResolvedValue(null);
+    await expect(service.updateGrades('nope', ['g1'])).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('PositionsService.getGradesByPosition (IGDERP-301 matrix, pivot)', () => {
+  it('returns active pivot rungs as grades plus the full rung matrix', async () => {
+    const { service, prisma }: any = await boot();
+    prisma.position.findUnique.mockResolvedValue({ id: 'p-wh', code: 'WH', rank: 6 });
+    prisma.positionGrade.findMany.mockResolvedValue([
+      { positionId: 'p-wh', gradeId: 'g1', isActive: true, grade: GRADES_6[0] },
+      { positionId: 'p-wh', gradeId: 'g3', isActive: true, grade: GRADES_6[2] },
     ]);
-    const res: any = await svc2.getGradesByPosition('p-mu');
-    expect(res.grades).toHaveLength(2);
+    prisma.grade.findMany.mockResolvedValue(GRADES_6);
+    const res: any = await service.getGradesByPosition('p-wh');
+    expect(res.titleCode).toBe('WH');
+    expect(res.grades.map((g: any) => g.code)).toEqual(['G1', 'G3']);
+    expect(res.rungs).toHaveLength(6);
+    expect(res.rungs.find((r: any) => r.code === 'G2').allowed).toBe(false);
+    expect(res.rungs.find((r: any) => r.code === 'G3').active).toBe(true);
     expect(res.positions).toEqual([]);
-    expect(res.titleCode).toBe('MU');
-    expect(res.gradeId).toBe('g1');
+  });
+
+  it('returns the single G1 rung for non-staff titles', async () => {
+    const { service, prisma }: any = await boot();
+    prisma.position.findUnique.mockResolvedValue({ id: 'p-mu', code: 'MU', rank: 2 });
+    prisma.positionGrade.findMany.mockResolvedValue([
+      { positionId: 'p-mu', gradeId: 'g1', isActive: true, grade: G1 },
+    ]);
+    prisma.grade.findMany.mockResolvedValue(GRADES_6);
+    const res: any = await service.getGradesByPosition('p-mu');
+    expect(res.grades.map((g: any) => g.code)).toEqual(['G1']);
+    expect(res.positions).toEqual([]);
   });
 
   it('404s unknown position ids', async () => {
@@ -159,34 +195,30 @@ describe('PositionsService N+1 (vertical atasan edge)', () => {
   const PARENT = { id: 'p-as', code: 'AS-SE', rank: 5, isActive: true, parentPositionId: 'p-hs' };
   const GRANDPARENT = { id: 'p-hs', code: 'HS', rank: 4, isActive: true, parentPositionId: null };
 
-  function parentChain(prisma: any) {
-    prisma.position.findUnique.mockImplementation(async ({ where }: any) => {
-      if (where.id === 'p-as') return PARENT;
-      if (where.id === 'p-hs') return GRANDPARENT;
-      if (where.id === 'p-mu-top') return { id: 'p-mu-top', rank: 2, isActive: true, parentPositionId: null };
-      return null;
-    });
-  }
-
   it('accepts a higher-rank active parent on create', async () => {
     const { service, prisma }: any = await boot();
-    prisma.position.findUnique.mockResolvedValueOnce(null); // code free
-    parentChain(prisma);
-    prisma.grade.findUnique.mockResolvedValue({ id: 'g2', isActive: true });
+    let calls = 0;
+    prisma.position.findUnique.mockImplementation(async ({ where }: any) => {
+      calls += 1;
+      if (calls === 1) return null; // code free
+      if (where.id === 'p-as') return PARENT;
+      if (where.id === 'p-hs') return GRANDPARENT;
+      return { id: 'p-se', code: 'SE', rank: 6 }; // findById
+    });
+    prisma.grade.findMany.mockResolvedValue(GRADES_6);
     prisma.position.create.mockImplementation(async ({ data }: any) => ({ id: 'p-se', ...data }));
     const res: any = await service.create({
-      code: 'SE-1',
-      name: 'STAFF SE 1',
+      code: 'SE',
+      name: 'STAFF SE',
       rank: 6,
-      gradeId: 'g2',
       parentPositionId: 'p-as',
     } as any);
-    expect(res.parentPositionId).toBe('p-as');
+    expect(res.code).toBe('SE');
   });
 
   it('rejects self as parent on update', async () => {
     const { service, prisma }: any = await boot();
-    prisma.position.findUnique.mockResolvedValue({ id: 'p-as', rank: 5, gradeId: 'g1' });
+    prisma.position.findUnique.mockResolvedValue({ id: 'p-as', rank: 5 });
     await expect(
       service.update('p-as', { parentPositionId: 'p-as' } as any),
     ).rejects.toBeInstanceOf(BadRequestException);
@@ -197,7 +229,7 @@ describe('PositionsService N+1 (vertical atasan edge)', () => {
     prisma.position.findUnique.mockResolvedValueOnce(null); // code free
     prisma.position.findUnique.mockResolvedValue({ id: 'p-peer', rank: 6, isActive: true, parentPositionId: null });
     await expect(
-      service.create({ code: 'SE-9', name: 'X', rank: 6, gradeId: 'g2', parentPositionId: 'p-peer' } as any),
+      service.create({ code: 'SE', name: 'X', rank: 6, parentPositionId: 'p-peer' } as any),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
@@ -206,7 +238,7 @@ describe('PositionsService N+1 (vertical atasan edge)', () => {
     prisma.position.findUnique.mockResolvedValueOnce(null); // code free
     prisma.position.findUnique.mockResolvedValue({ id: 'p-old', rank: 4, isActive: false, parentPositionId: null });
     await expect(
-      service.create({ code: 'SE-9', name: 'X', rank: 6, gradeId: 'g2', parentPositionId: 'p-old' } as any),
+      service.create({ code: 'SE', name: 'X', rank: 6, parentPositionId: 'p-old' } as any),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
@@ -215,7 +247,7 @@ describe('PositionsService N+1 (vertical atasan edge)', () => {
     // p-mid (rank 5) tries to take p-a (rank 4) whose own chain loops back to p-mid.
     prisma.position.findUnique.mockImplementation(async ({ where }: any) => {
       if (where.code) return null;
-      if (where.id === 'p-mid') return { id: 'p-mid', rank: 5, gradeId: 'g1' };
+      if (where.id === 'p-mid') return { id: 'p-mid', rank: 5 };
       if (where.id === 'p-a') return { id: 'p-a', rank: 4, isActive: true, parentPositionId: 'p-mid' };
       return null;
     });

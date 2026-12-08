@@ -304,6 +304,24 @@ export class ContractsService {
     }
   }
 
+  /**
+   * IGDERP-380: the chosen grade must be an active rung of the title —
+   * contracts never remap positionId, they snapshot gradeId from the pivot.
+   */
+  private async assertGradeAllowed(positionId: string, gradeId: string) {
+    const pivot = await (this.prisma as any).positionGrade.findFirst({
+      where: {
+        positionId,
+        gradeId,
+        isActive: true,
+        grade: { isActive: true },
+      },
+    });
+    if (!pivot) {
+      throw new BadRequestException('Grade tidak tersedia untuk jabatan ini (rung nonaktif)');
+    }
+  }
+
   private async generateContractNumber(now: Date): Promise<string> {
     const prefix = `CTR-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
     for (let i = 0; i < 10; i++) {
@@ -329,6 +347,10 @@ export class ContractsService {
       }
     }
     await this.assertRefs(dto);
+    // IGDERP-380: grade must be an active rung of the selected title.
+    if (dto.positionId && dto.gradeId) {
+      await this.assertGradeAllowed(dto.positionId, dto.gradeId);
+    }
     // IGDERP-299 (D1 anti-replace): a fresh row must not shadow an active
     // contract — renewals/promotions/adjustments link via previousContractId.
     if (!dto.previousContractId && (await hasActiveContract(this.prisma as any, dto.employeeId))) {
@@ -424,6 +446,8 @@ export class ContractsService {
     if (missing.length > 0) {
       throw new BadRequestException(`Cannot activate: incomplete — missing: ${missing.join(', ')}`);
     }
+    // IGDERP-380: activation also requires the grade to be an active rung.
+    await this.assertGradeAllowed(positionId, gradeId);
     const endDate =
       dto.endDate !== undefined
         ? dto.endDate
@@ -477,6 +501,12 @@ export class ContractsService {
         branchIds: dto.branchIds,
         primaryBranchId: dto.primaryBranchId ?? null,
       });
+      // IGDERP-380: merged combo must stay within the title's active rungs.
+      const mergedPositionId = dto.positionId !== undefined ? dto.positionId : (existing as any).positionId;
+      const mergedGradeId = dto.gradeId !== undefined ? dto.gradeId : (existing as any).gradeId;
+      if (mergedPositionId && mergedGradeId) {
+        await this.assertGradeAllowed(mergedPositionId, mergedGradeId);
+      }
     }
     if (dto.endDate !== undefined) {
       // Same-stage extension: editing endDate keeps the cap check on the new span.

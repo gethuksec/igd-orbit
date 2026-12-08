@@ -112,9 +112,9 @@ export const contractsService = {
     positionId: string;
     titleCode: string;
     rank: number;
-    gradeId: string | null;
     grades: { id: string; code: string; name: string; rank: number }[];
-    positions: { id: string; code: string; gradeId: string | null }[];
+    rungs: { id: string; code: string; name: string; rank: number; allowed: boolean; active: boolean }[];
+    positions: never[];
   }> {
     const response = await api.get(`/positions/${positionId}/grades`);
     return response.data.data || response.data;

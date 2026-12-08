@@ -12,6 +12,7 @@ export const ORG_DIVISIONS: OrgDivisionDef[] = [
   { code: 'DIV-MKT', name: 'Marketing', department: 'DEPT-MKT' },
   { code: 'DIV-OPS-SE', name: 'Store Sales', department: 'DEPT-OPS' },
   { code: 'DIV-OPS-SRV', name: 'Store Service', department: 'DEPT-OPS' },
+  { code: 'DIV-539B1F79', name: 'Service & Sales', department: 'DEPT-OPS' },
   { code: 'DIV-SUP-SC', name: 'Supply Chain', department: 'DEPT-SUP' },
   { code: 'DIV-SUP-FIN', name: 'Finance & Accounting', department: 'DEPT-SUP' },
   { code: 'DIV-SUP-HRD', name: 'HRD', department: 'DEPT-SUP' },
@@ -41,8 +42,8 @@ export interface OrgPositionTitleDef {
   parentTitleCode?: string | null; // N+1: direct atasan title; null/omitted = top (MU)
 }
 
-// Staff titles (rank 6) expand to one Position row per grade (TITLE-G1..G6).
-// L0-L5 titles are single rows. FL sits in the sales scope per chart grouping.
+// Staff titles (rank 6) link G1-G6 on the position_grades pivot (IGDERP-380).
+// L0-L5 titles are single rows linked to G1 only.
 // N+1 chain (thread 20261125-hierarchy): each title's direct atasan.
 // Mirrors ROLE_TREE parents where codes overlap; MU is the top (no parent).
 export const ORG_POSITION_TITLES: OrgPositionTitleDef[] = [
@@ -72,4 +73,7 @@ export const ORG_POSITION_TITLES: OrgPositionTitleDef[] = [
   { titleCode: 'HR', name: 'STAFF HUMAN RESOURCE', rank: 6, department: 'DEPT-SUP', division: 'DIV-SUP-HRD', parentTitleCode: 'SPV-HRD' },
   { titleCode: 'MT', name: 'STAFF MT SALES & SERVICE', rank: 6, department: 'DEPT-SUP', division: 'DIV-SUP-HRD', parentTitleCode: 'SPV-HRD' },
   { titleCode: 'IT', name: 'STAFF IT', rank: 6, department: 'DEPT-SUP', division: 'DIV-SUP-HRD', parentTitleCode: 'SPV-HRD' },
+  { titleCode: 'WH', name: 'STAFF WAREHOUSE', rank: 6, department: 'DEPT-SUP', division: 'DIV-SUP-SC', parentTitleCode: 'SPV-SC' },
+  { titleCode: 'CS_CR', name: 'STAFF CUSTOMER SERVICE & CASHIER', rank: 6, department: 'DEPT-OPS', division: 'DIV-539B1F79', parentTitleCode: 'HS' },
+  { titleCode: 'AS', name: 'ASSISTANT STORE SERVICE & SALES', rank: 5, department: 'DEPT-OPS', division: 'DIV-539B1F79', parentTitleCode: 'HS' },
 ];

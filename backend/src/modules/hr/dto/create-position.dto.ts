@@ -37,10 +37,6 @@ export class CreatePositionDto {
   @IsOptional()
   parentPositionId?: string | null; // N+1: direct atasan title; null = top (MU)
 
-  @IsUUID('4')
-  @IsOptional()
-  gradeId?: string;
-
   @IsNumber({}, { message: 'minSalary must be a number' })
   @Min(0)
   @IsOptional()

@@ -808,7 +808,8 @@ async function main() {
     });
     divByCode.set(d.code, saved);
   }
-  // 16a. Grades + Positions — flat 26 title rows, no grade expansion (IGDERP-277).
+  // 16a. Grades + Positions — one row per title + position_grades pivot
+  // (IGDERP-380). Staff titles link G1-G6, L0-L5 link G1 only.
   console.log('🏗️ Creating grades, positions...');
   const gradeByCode = new Map<string, { id: string }>();
   for (const g of ORG_GRADES) {
@@ -819,26 +820,37 @@ async function main() {
     });
     gradeByCode.set(g.code, saved);
   }
+  const STAFF_RANK_SEED = 6;
   let positionCount = 0;
   for (const t of ORG_POSITION_TITLES) {
     const divisionId = t.division ? divByCode.get(t.division)!.id : null;
     const departmentId = t.department ? deptByCode.get(t.department)!.id : null;
     const defaultRoleId = roleByCode.get(t.titleCode)?.id ?? null;
-    // Flat titles: one row per title code, no grade (gradeId always null).
-    await prisma.position.upsert({
+    const saved = await prisma.position.upsert({
       where: { code: t.titleCode },
       update: {
         name: t.name, rank: t.rank, divisionId, departmentId,
-        gradeId: null, defaultRoleId, isActive: true,
+        defaultRoleId, isActive: true,
       },
       create: {
         code: t.titleCode, name: t.name, rank: t.rank, divisionId, departmentId,
-        gradeId: null, defaultRoleId, isActive: true,
+        defaultRoleId, isActive: true,
       },
     });
+    // Allowed rungs: staff G1-G6, non-staff G1 only.
+    const rungCodes = t.rank === STAFF_RANK_SEED
+      ? ORG_GRADES.map((g) => g.code)
+      : ['G1'];
+    for (const rung of rungCodes) {
+      await prisma.positionGrade.upsert({
+        where: { positionId_gradeId: { positionId: saved.id, gradeId: gradeByCode.get(rung)!.id } },
+        update: { isActive: true },
+        create: { positionId: saved.id, gradeId: gradeByCode.get(rung)!.id, isActive: true },
+      });
+    }
     positionCount++;
   }
-  console.log(`✅ Positions seeded: ${positionCount} rows`);
+  console.log(`✅ Positions seeded: ${positionCount} rows (+ pivots)`);
   // N+1 wiring (thread 20261125-hierarchy): second pass sets
   // parentPositionId from ORG_POSITION_TITLES.parentTitleCode.
   for (const t of ORG_POSITION_TITLES) {
@@ -856,7 +868,7 @@ async function main() {
       data: { parentPositionId: parentId },
     });
   }
-  console.log('✅ N+1 chain wired (flat titles, no grades)');
+  console.log('✅ N+1 chain wired (one row per title + pivot rungs)');
   // 16b. HR master data — IGDERP-261 (7-Nov agreed rules; nominal HR fills denda amounts)
   console.log('📋 Creating HR master data...');
   const leaveTypes = [

@@ -2,35 +2,15 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Award, Check, Plus } from "lucide-react";
 import { gradesService } from "@/services/grades.service";
-import { api } from "@/services/api";
+import { positionsService, type Position } from "@/services/positions.service";
 import { BreadcrumbHeader, StatCard, FilterToolbar } from "@/components/shared";
 import { toast } from "sonner";
 
-interface StaffRow {
-  id: string;
-  code: string;
-  name: string;
-  rank: number;
-  gradeId: string | null;
-  isActive: boolean;
-  divisionId: string | null;
-  departmentId: string | null;
-  defaultRoleId: string | null;
-  minSalary: number | string | null;
-}
-
-const familyKeyOf = (code: string) => {
-  const m = code.match(/^(.*)-\d$/);
-  return m ? m[1] : code;
-};
-
-const familyLabelOf = (name: string) => name.replace(/\s\d$/, "");
-
 /**
- * Grade master as title × grade assignment (IGDERP-270). Staff titles
- * (rank 6) expand to one row per rung; toggling a cell creates, removes
- * (soft-deactivates), or reactivates the matching position row.
- * Grade definitions (G1–G6) are fixed and shown read-only.
+ * Grade master as title × grade assignment (IGDERP-270, pivot IGDERP-380).
+ * One row per staff title; toggling a cell replaces the title's allowed
+ * rung set via PUT /positions/:id/grades. Non-staff titles stay on G1 and
+ * are hidden here.
  */
 export default function GradeList() {
   const queryClient = useQueryClient();
@@ -46,76 +26,65 @@ export default function GradeList() {
   });
 
   const {
-    data: staffRows = [],
+    data: titles = [],
     isLoading: rowsLoading,
     error,
     refetch,
   } = useQuery({
     queryKey: ["grade-matrix"],
     queryFn: async () => {
-      const res = await api.get("/positions", {
-        params: { limit: 500, rank: 6, includeInactive: true },
-      });
-      const body = res.data;
-      const rows = body?.data?.data ?? body?.data ?? [];
-      return (Array.isArray(rows) ? rows : []) as StaffRow[];
+      const res = await positionsService.getAll({ limit: 500, rank: 6, includeInactive: true });
+      return res.data ?? [];
     },
   });
 
   const isLoading = gradesLoading || rowsLoading;
 
   const families = useMemo(() => {
-    const map = new Map<string, { key: string; label: string; rows: StaffRow[] }>();
-    for (const r of staffRows) {
-      const key = familyKeyOf(r.code);
-      if (!map.has(key)) map.set(key, { key, label: familyLabelOf(r.name), rows: [] });
-      map.get(key)!.rows.push(r);
-      // Prefer an active row's name for the family label.
-      if (r.isActive) map.get(key)!.label = familyLabelOf(r.name);
-    }
     const q = searchTerm.trim().toLowerCase();
-    const all = [...map.values()].sort((a, b) => a.label.localeCompare(b.label));
+    const all = [...titles].sort((a, b) => a.name.localeCompare(b.name));
     if (!q) return all;
     return all.filter(
-      (f) => f.label.toLowerCase().includes(q) || f.key.toLowerCase().includes(q)
+      (t) => t.name.toLowerCase().includes(q) || t.code.toLowerCase().includes(q),
     );
-  }, [staffRows, searchTerm]);
+  }, [titles, searchTerm]);
 
-  const activeRungs = staffRows.filter((r) => r.isActive).length;
+  const activeRungs = useMemo(
+    () =>
+      titles.reduce(
+        (n, t) => n + (t.positionGrades || []).filter((p) => p.isActive).length,
+        0,
+      ),
+    [titles],
+  );
+
   const busy = pending !== null;
 
   const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ["positions"] });
     queryClient.invalidateQueries({ queryKey: ["positions-options"] });
     refetch();
   };
 
-  const toggle = async (familyKey: string, gradeId: string, gradeRank: number) => {
-    const fam = families.find((f) => f.key === familyKey);
-    if (!fam) return;
-    const row = fam.rows.find((r) => r.gradeId === gradeId);
-    const cellKey = `${familyKey}:${gradeId}`;
+  const activeGradeIds = (t: Position) =>
+    (t.positionGrades || []).filter((p) => p.isActive).map((p) => p.grade.id);
+
+  const toggle = async (title: Position, gradeId: string) => {
+    const cellKey = `${title.id}:${gradeId}`;
     setPending(cellKey);
     try {
-      if (row && row.isActive) {
-        await api.delete(`/positions/${row.id}`);
-        toast.success("Rung dinonaktifkan");
-      } else if (row && !row.isActive) {
-        await api.put(`/positions/${row.id}`, { isActive: true });
-        toast.success("Rung diaktifkan");
+      const current = new Set(activeGradeIds(title));
+      if (current.has(gradeId)) {
+        current.delete(gradeId);
       } else {
-        const donor = fam.rows.find((r) => r.isActive) ?? fam.rows[0];
-        await api.post("/positions", {
-          code: `${familyKey}-${gradeRank}`,
-          name: `${fam.label} ${gradeRank}`,
-          rank: 6,
-          gradeId,
-          divisionId: donor?.divisionId ?? undefined,
-          departmentId: donor?.departmentId ?? undefined,
-          defaultRoleId: donor?.defaultRoleId ?? undefined,
-          minSalary: donor?.minSalary !== null && donor?.minSalary !== undefined ? Number(donor.minSalary) : undefined,
-        });
-        toast.success("Rung ditambahkan");
+        current.add(gradeId);
       }
+      if (current.size === 0) {
+        toast.error("Jabatan harus punya minimal 1 grade aktif");
+        return;
+      }
+      await positionsService.updateGrades(title.id, [...current]);
+      toast.success("Rung diperbarui");
       refresh();
     } catch (e: any) {
       toast.error(e.response?.data?.message || "Gagal mengubah rung");
@@ -143,7 +112,7 @@ export default function GradeList() {
         <StatCard
           icon={<Award className="h-5 w-5" />}
           label="Total Rung"
-          value={isLoading ? "-" : staffRows.length}
+          value={isLoading ? "-" : titles.length * grades.length}
         />
         <StatCard
           icon={<Award className="h-5 w-5" />}
@@ -186,48 +155,31 @@ export default function GradeList() {
             </tr>
           </thead>
           <tbody>
-            {families.map((f) => {
+            {families.map((t) => {
+              const active = new Set(activeGradeIds(t));
               return (
-                <tr key={f.key} className="border-b border-gray-50 last:border-0">
+                <tr key={t.id} className="border-b border-gray-50 last:border-0">
                   <td className="px-4 py-2.5">
-                    <div className="text-[15px] font-medium text-gray-900 dark:text-gray-100">{f.label}</div>
-                    <div className="text-xs text-muted-foreground font-mono">{f.key}</div>
+                    <div className="text-[15px] font-medium text-gray-900 dark:text-gray-100">{t.name}</div>
+                    <div className="text-xs text-muted-foreground font-mono">{t.code}</div>
                   </td>
                   {grades.map((g) => {
-                    const row = f.rows.find((r) => r.gradeId === g.id);
+                    const on = active.has(g.id);
                     return (
                       <td key={g.id} className="px-2 py-2.5 text-center">
-                        {row && row.isActive ? (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => toggle(f.key, g.id, g.rank)}
-                            title={`${row.code} — aktif, klik untuk nonaktifkan`}
-                            className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-green-100 dark:bg-green-950 text-green-700 dark:text-green-300 border border-green-200 dark:border-green-800 hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400 hover:border-red-200 dark:hover:border-red-800 transition-colors disabled:opacity-50"
-                          >
-                            <Check className="w-4 h-4" />
-                          </button>
-                        ) : row && !row.isActive ? (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => toggle(f.key, g.id, g.rank)}
-                            title={`${row.code} — nonaktif, klik untuk aktifkan`}
-                            className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-400 dark:text-gray-500 border border-gray-200 dark:border-gray-700 hover:bg-green-50 dark:hover:bg-green-950 hover:text-green-700 dark:hover:text-green-300 hover:border-green-200 dark:hover:border-green-800 transition-colors disabled:opacity-50"
-                          >
-                            <Check className="w-4 h-4" />
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => toggle(f.key, g.id, g.rank)}
-                            title={`Tambah rung ${g.code}`}
-                            className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 text-gray-300 dark:text-gray-600 hover:border-primary-400 hover:text-primary-500 dark:hover:text-primary-400 transition-colors disabled:opacity-50"
-                          >
-                            <Plus className="w-4 h-4" />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => toggle(t, g.id)}
+                          title={`${t.code} · ${g.code} — ${on ? "aktif, klik untuk nonaktifkan" : "nonaktif, klik untuk aktifkan"}`}
+                          className={
+                            on
+                              ? "inline-flex items-center justify-center w-8 h-8 rounded-lg bg-green-100 dark:bg-green-950 text-green-700 dark:text-green-300 border border-green-200 dark:border-green-800 hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400 hover:border-red-200 dark:hover:border-red-800 transition-colors disabled:opacity-50"
+                              : "inline-flex items-center justify-center w-8 h-8 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 text-gray-300 dark:text-gray-600 hover:border-primary-400 hover:text-primary-500 dark:hover:text-primary-400 transition-colors disabled:opacity-50"
+                          }
+                        >
+                          {on ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                        </button>
                       </td>
                     );
                   })}
