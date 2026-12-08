@@ -30,11 +30,27 @@ describe('normalizeWarehouseIdentity', () => {
     ).toEqual({ type: 'GOOD', scope: 'SYSTEM', outletId: null });
   });
 
+  it('allows an outlet-owned BAD warehouse (outlet bad stock)', () => {
+    expect(
+      normalizeWarehouseIdentity({
+        type: 'BAD',
+        scope: 'OUTLET',
+        outletId: 'outlet-1',
+      }),
+    ).toEqual({ type: 'BAD', scope: 'OUTLET', outletId: 'outlet-1' });
+  });
+
+  it('defaults BAD with an outlet to OUTLET scope', () => {
+    expect(
+      normalizeWarehouseIdentity({ type: 'BAD', outletId: 'outlet-1' }),
+    ).toEqual({ type: 'BAD', scope: 'OUTLET', outletId: 'outlet-1' });
+  });
+
   it.each([
-    [{ type: 'BAD', scope: 'OUTLET', outletId: 'outlet-1' }],
     [{ type: 'BAD', scope: 'SYSTEM', outletId: 'outlet-1' }],
     [{ type: 'GOOD', scope: 'SYSTEM', outletId: 'outlet-1' }],
     [{ type: 'GOOD', scope: 'OUTLET', outletId: null }],
+    [{ type: 'BAD', scope: 'OUTLET', outletId: null }],
   ])('rejects invalid warehouse identity %#', (input) => {
     expect(() => normalizeWarehouseIdentity(input)).toThrow(BadRequestException);
   });

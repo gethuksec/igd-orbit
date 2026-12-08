@@ -21,18 +21,21 @@ export interface NormalizedWarehouseIdentity {
 /**
  * Apply the inventory warehouse invariants at the application boundary.
  *
- * GOOD warehouses are outlet-owned except the single system-scoped
- * central-good warehouse. BAD is reserved for the single system-scoped
- * Central Bad Stock warehouse. System warehouses never carry an outlet.
+ * GOOD and BAD warehouses can both be outlet-owned (scope OUTLET, one outlet
+ * each). SYSTEM warehouses are outlet-less and system-wide: exactly one
+ * active central-good and one active central-bad. System warehouses never
+ * carry an outlet.
  */
 export function normalizeWarehouseIdentity(
   input: WarehouseIdentityInput,
 ): NormalizedWarehouseIdentity {
   const type = (input.type ?? 'GOOD').trim().toUpperCase();
-  const scope = (input.scope ?? (type === 'BAD' ? 'SYSTEM' : 'OUTLET'))
+  // Default scope follows the outlet: an outlet owner means OUTLET (GOOD or
+  // BAD); outlet-less BAD stays SYSTEM (Central Bad Stock); else OUTLET.
+  const outletId = input.outletId ?? null;
+  const scope = (input.scope ?? (outletId ? 'OUTLET' : type === 'BAD' ? 'SYSTEM' : 'OUTLET'))
     .trim()
     .toUpperCase();
-  const outletId = input.outletId ?? null;
 
   if (!WAREHOUSE_TYPES.includes(type as WarehouseType)) {
     throw new BadRequestException('Warehouse type must be GOOD or BAD');
@@ -48,9 +51,9 @@ export function normalizeWarehouseIdentity(
         'System warehouses must not have an outlet (central-good / central-bad)',
       );
     }
-  } else if (type !== 'GOOD' || !outletId) {
+  } else if (!outletId) {
     throw new BadRequestException(
-      'Outlet warehouses must be GOOD warehouses with an outlet',
+      'Outlet warehouses must have an outlet',
     );
   }
 

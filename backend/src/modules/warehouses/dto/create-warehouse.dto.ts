@@ -24,7 +24,7 @@ export class CreateWarehouseDto {
 
   @IsString({ message: 'Warehouse type must be a string' })
   @IsOptional()
-  type?: string; // GOOD (default) or BAD (Central Bad Stock)
+  type?: string; // GOOD or BAD (GOOD default; BAD allowed for OUTLET and SYSTEM)
 
   @IsString({ message: 'Warehouse scope must be a string' })
   @IsOptional()
