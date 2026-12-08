@@ -24,7 +24,6 @@ export default function CustomerForm() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const isEdit = !!id;
-  const [activeTab, setActiveTab] = useState('basic');
 
   const [formData, setFormData] = useState({
     customerType: 'retail',
@@ -186,13 +185,6 @@ export default function CustomerForm() {
     );
   }
 
-  const tabs = [
-    { id: 'basic', label: 'Informasi Dasar', icon: User },
-    { id: 'address', label: 'Alamat & Lokasi', icon: MapPin },
-    { id: 'identity', label: 'Identitas & Pajak', icon: CreditCard },
-    { id: 'credit', label: 'Kredit & Plafon', icon: Award },
-  ];
-
   return (
     <div className="w-full space-y-4">
       {/* Page Header */}
@@ -203,36 +195,18 @@ export default function CustomerForm() {
 
       </BreadcrumbHeader>
 
-      {/* Tabs */}
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 overflow-hidden">
-        <div className="border-b border-gray-200 dark:border-gray-700">
-          <div className="flex overflow-x-auto">
-            {tabs.map((tab) => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center gap-2 px-6 py-4 font-semibold transition-all whitespace-nowrap ${
-                    activeTab === tab.id
-                      ? 'text-primary-600 dark:text-primary-400 border-b-2 border-primary-600 bg-primary-50 dark:bg-primary-950'
-                      : 'text-gray-600 dark:text-gray-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-gray-50 dark:hover:bg-gray-800'
-                  }`}
-                >
-                  <Icon className="w-5 h-5" />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
+      {/* Form — stacked sections, no tabs (same structure as detail page) */}
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Section: Informasi Dasar */}
+        <section className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6 sm:p-8">
+          <div className="flex items-center gap-3 pb-4 mb-6 border-b border-gray-200 dark:border-gray-700">
+            <span className="p-2 rounded-lg bg-primary-50 dark:bg-primary-950 text-primary-600 dark:text-primary-400">
+              <User className="w-5 h-5" />
+            </span>
+            <h2 className="text-base font-bold text-gray-900 dark:text-white">Informasi Dasar</h2>
           </div>
-        </div>
-
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="p-8">
-          {/* Tab: Basic Information */}
-          {activeTab === 'basic' && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div>
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Sapaan</Label>
                   <GreetingSelect
@@ -276,14 +250,6 @@ export default function CustomerForm() {
                 </div>
 
                 <div>
-                  <WilayahCascade
-                    value={{ province: formData.province, city: formData.city, subdistrict: formData.subdistrict }}
-                    onChange={(next) => setFormData({ ...formData, ...next })}
-                    required
-                  />
-                </div>
-
-                <div>
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Email</Label>
                     <Input
                       type="email"
@@ -307,12 +273,18 @@ export default function CustomerForm() {
                 </div>
               </div>
             </div>
-          )}
+        </section>
 
-          {/* Tab: Address & Location - Combined with Personal Data */}
-          {activeTab === 'address' && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Section: Alamat & Lokasi */}
+        <section className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6 sm:p-8">
+          <div className="flex items-center gap-3 pb-4 mb-6 border-b border-gray-200 dark:border-gray-700">
+            <span className="p-2 rounded-lg bg-primary-50 dark:bg-primary-950 text-primary-600 dark:text-primary-400">
+              <MapPin className="w-5 h-5" />
+            </span>
+            <h2 className="text-base font-bold text-gray-900 dark:text-white">Alamat &amp; Lokasi</h2>
+          </div>
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div className="lg:col-span-2">
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Alamat</Label>
                     <Textarea
@@ -327,6 +299,7 @@ export default function CustomerForm() {
                   <WilayahCascade
                     value={{ province: formData.province, city: formData.city, subdistrict: formData.subdistrict }}
                     onChange={(next) => setFormData({ ...formData, ...next })}
+                    required
                     postalCode={formData.postalCode}
                     onPostalCodeChange={(v) => setFormData({ ...formData, postalCode: v })}
                   />
@@ -374,12 +347,18 @@ export default function CustomerForm() {
                 </div>
               </div>
             </div>
-          )}
+        </section>
 
-          {/* Tab: Identity & Tax - Combined */}
-          {activeTab === 'identity' && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Section: Identitas & Pajak */}
+        <section className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6 sm:p-8">
+          <div className="flex items-center gap-3 pb-4 mb-6 border-b border-gray-200 dark:border-gray-700">
+            <span className="p-2 rounded-lg bg-primary-50 dark:bg-primary-950 text-primary-600 dark:text-primary-400">
+              <CreditCard className="w-5 h-5" />
+            </span>
+            <h2 className="text-base font-bold text-gray-900 dark:text-white">Identitas &amp; Pajak</h2>
+          </div>
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div>
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Jenis Identitas</Label>
                   <Select
@@ -467,12 +446,18 @@ export default function CustomerForm() {
                 </div>
               </div>
             </div>
-          )}
+        </section>
 
-          {/* Tab: Credit & Limit - Combined with Notes */}
-          {activeTab === 'credit' && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Section: Kredit & Plafon */}
+        <section className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6 sm:p-8">
+          <div className="flex items-center gap-3 pb-4 mb-6 border-b border-gray-200 dark:border-gray-700">
+            <span className="p-2 rounded-lg bg-primary-50 dark:bg-primary-950 text-primary-600 dark:text-primary-400">
+              <Award className="w-5 h-5" />
+            </span>
+            <h2 className="text-base font-bold text-gray-900 dark:text-white">Kredit &amp; Plafon</h2>
+          </div>
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div>
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Plafon Nilai (Credit Limit)</Label>
                     <Input
@@ -519,31 +504,31 @@ export default function CustomerForm() {
                 </div>
               </div>
             </div>
-          )}
-          {/* Form Actions */}
-          <div className="mt-8 pt-6 border-t border-gray-200 dark:border-gray-700 flex items-center justify-end gap-4">
-            <button
-              type="button"
-              onClick={() => navigate('/customers')}
-              className="px-6 py-3 border-2 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-xl hover:bg-white dark:hover:bg-gray-800 hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-400 transition-all font-semibold"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={mutation.isPending}
-              className="flex items-center gap-2 px-8 py-3 bg-primary text-primary-foreground rounded-lg font-medium shadow-sm hover:bg-primary/90 transition-colors disabled:opacity-50"
-            >
-              {mutation.isPending ? (
-                <Loader2 className="w-5 h-5 animate-spin" />
-              ) : (
-                <Save className="w-5 h-5" />
-              )}
-              <span>{isEdit ? 'Simpan Perubahan' : 'Simpan Pelanggan'}</span>
-            </button>
-          </div>
-        </form>
-      </div>
+        </section>
+
+        {/* Form Actions */}
+        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 px-6 sm:px-8 py-5 flex items-center justify-end gap-4">
+          <button
+            type="button"
+            onClick={() => navigate('/customers')}
+            className="px-6 py-3 border-2 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-xl hover:bg-white dark:hover:bg-gray-800 hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-400 transition-all font-semibold"
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            disabled={mutation.isPending}
+            className="flex items-center gap-2 px-8 py-3 bg-primary text-primary-foreground rounded-lg font-medium shadow-sm hover:bg-primary/90 transition-colors disabled:opacity-50"
+          >
+            {mutation.isPending ? (
+              <Loader2 className="w-5 h-5 animate-spin" />
+            ) : (
+              <Save className="w-5 h-5" />
+            )}
+            <span>{isEdit ? 'Simpan Perubahan' : 'Simpan Pelanggan'}</span>
+          </button>
+        </div>
+      </form>
     </div>
   );
 }
