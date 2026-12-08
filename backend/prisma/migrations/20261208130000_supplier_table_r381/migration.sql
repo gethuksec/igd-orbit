@@ -115,6 +115,14 @@ BEGIN
   END IF;
 END $$;
 
+-- FK SWAP FIRST: drop the customers-bound constraints before repointing.
+-- The repoint writes fresh supplier UUIDs the old FK would reject, and the
+-- new FK would reject the legacy customer UUIDs — so the swap straddles
+-- the repoint (drop → repoint → add). Runs in one transaction.
+ALTER TABLE "products" DROP CONSTRAINT IF EXISTS "products_supplier_id_fkey";
+ALTER TABLE "purchase_orders" DROP CONSTRAINT IF EXISTS "purchase_orders_supplier_id_fkey";
+ALTER TABLE "purchase_returns" DROP CONSTRAINT IF EXISTS "purchase_returns_supplier_id_fkey";
+
 UPDATE "products" p
 SET "supplier_id" = s."id"
 FROM "suppliers" s
@@ -136,21 +144,26 @@ FROM "suppliers" s
 WHERE s."legacy_customer_id" = si."supplier_id";
 
 -- Retarget FK constraints from customers(id) to suppliers(id).
-ALTER TABLE "products" DROP CONSTRAINT IF EXISTS "products_supplier_id_fkey";
+-- The repoint above ran unconstrained; the new FKs now validate every row.
 ALTER TABLE "products" ADD CONSTRAINT "products_supplier_id_fkey"
   FOREIGN KEY ("supplier_id") REFERENCES "suppliers"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
-ALTER TABLE "purchase_orders" DROP CONSTRAINT IF EXISTS "purchase_orders_supplier_id_fkey";
 ALTER TABLE "purchase_orders" ADD CONSTRAINT "purchase_orders_supplier_id_fkey"
   FOREIGN KEY ("supplier_id") REFERENCES "suppliers"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
-ALTER TABLE "purchase_returns" DROP CONSTRAINT IF EXISTS "purchase_returns_supplier_id_fkey";
 ALTER TABLE "purchase_returns" ADD CONSTRAINT "purchase_returns_supplier_id_fkey"
   FOREIGN KEY ("supplier_id") REFERENCES "suppliers"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- ---------------------------------------------------------------------------
 -- DOWNGRADE (run manually, in this order; no data loss — supplier rows and
--- their codes survive in the suppliers table until the final DELETE):
+-- their codes survive in the suppliers table until the final DELETE).
+-- Same straddle rule as the upgrade: drop the suppliers-bound FKs FIRST
+-- (the legacy customer UUIDs would violate them), repoint, then re-add
+-- the customers-bound FKs:
+--
+-- ALTER TABLE "products" DROP CONSTRAINT "products_supplier_id_fkey";
+-- ALTER TABLE "purchase_orders" DROP CONSTRAINT "purchase_orders_supplier_id_fkey";
+-- ALTER TABLE "purchase_returns" DROP CONSTRAINT "purchase_returns_supplier_id_fkey";
 --
 -- UPDATE "products" p SET "supplier_id" = s."legacy_customer_id"
 -- FROM "suppliers" s WHERE s."id" = p."supplier_id";
@@ -160,13 +173,10 @@ ALTER TABLE "purchase_returns" ADD CONSTRAINT "purchase_returns_supplier_id_fkey
 -- FROM "suppliers" s WHERE s."id" = pr."supplier_id";
 -- UPDATE "stock_ins" si SET "supplier_id" = s."legacy_customer_id"
 -- FROM "suppliers" s WHERE s."id" = si."supplier_id";
--- ALTER TABLE "products" DROP CONSTRAINT "products_supplier_id_fkey";
 -- ALTER TABLE "products" ADD CONSTRAINT "products_supplier_id_fkey"
 --   FOREIGN KEY ("supplier_id") REFERENCES "customers"("id") ON DELETE SET NULL ON UPDATE CASCADE;
--- ALTER TABLE "purchase_orders" DROP CONSTRAINT "purchase_orders_supplier_id_fkey";
 -- ALTER TABLE "purchase_orders" ADD CONSTRAINT "purchase_orders_supplier_id_fkey"
 --   FOREIGN KEY ("supplier_id") REFERENCES "customers"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
--- ALTER TABLE "purchase_returns" DROP CONSTRAINT "purchase_returns_supplier_id_fkey";
 -- ALTER TABLE "purchase_returns" ADD CONSTRAINT "purchase_returns_supplier_id_fkey"
 --   FOREIGN KEY ("supplier_id") REFERENCES "customers"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 -- DELETE FROM "suppliers";
