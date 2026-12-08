@@ -122,6 +122,8 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
         scope: mp ? "SYSTEM" : data.scope,
         isMarketplace: mp ? true : data.type === "GOOD" && data.scope === "SYSTEM" ? false : undefined,
         outletId: data.scope === "SYSTEM" ? null : data.outletId || undefined,
+        // Creation is always active; status is only editable on edit.
+        isActive: isEdit ? data.isActive : true,
       };
       if (isEdit) {
         return warehousesService.update(submitId!, submitData);
@@ -208,6 +210,28 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
             </div>
             <div>
               <label className={labelCls}>
+                Scope Gudang <span className="text-red-500 dark:text-red-400">*</span>
+              </label>
+              <select
+                required
+                value={form.scope}
+                onChange={(e) => {
+                  const scope = e.target.value as "OUTLET" | "SYSTEM";
+                  setForm({
+                    ...form,
+                    scope,
+                    isMarketplace: scope === "OUTLET" ? false : form.isMarketplace,
+                    outletId: scope === "SYSTEM" ? "" : form.outletId,
+                  });
+                }}
+                className={inputCls}
+              >
+                <option value="OUTLET">OUTLET — milik satu outlet</option>
+                <option value="SYSTEM">SYSTEM — system-wide (central)</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>
                 Jenis Gudang <span className="text-red-500 dark:text-red-400">*</span>
               </label>
               <select
@@ -218,42 +242,17 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
                   setForm({
                     ...form,
                     type,
-                    // BAD is always system-wide; GOOD keeps the chosen scope.
-                    scope: type === "BAD" ? "SYSTEM" : form.scope === "SYSTEM" && form.type === "GOOD" ? "SYSTEM" : "OUTLET",
                     isMarketplace: type === "BAD" ? false : form.isMarketplace,
-                    outletId: type === "BAD" ? "" : form.outletId,
                   });
                 }}
                 className={inputCls}
               >
                 <option value="GOOD">GOOD — Stok normal</option>
-                <option value="BAD">BAD — Central Bad Stock</option>
+                <option value="BAD">
+                  {form.scope === "SYSTEM" ? "BAD — Central Bad Stock" : "BAD — Bad stock outlet"}
+                </option>
               </select>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                Scope: {form.scope === "SYSTEM" ? "System-wide" : "Outlet"}
-              </p>
             </div>
-            {form.type === "GOOD" && (
-              <div>
-                <label className={labelCls}>Scope Gudang</label>
-                <select
-                  value={form.scope}
-                  onChange={(e) => {
-                    const scope = e.target.value as "OUTLET" | "SYSTEM";
-                    setForm({
-                      ...form,
-                      scope,
-                      isMarketplace: scope === "OUTLET" ? false : form.isMarketplace,
-                      outletId: scope === "SYSTEM" ? "" : form.outletId,
-                    });
-                  }}
-                  className={inputCls}
-                >
-                  <option value="OUTLET">OUTLET — milik satu outlet</option>
-                  <option value="SYSTEM">SYSTEM — system-wide (central)</option>
-                </select>
-              </div>
-            )}
             {form.scope === "OUTLET" ? (
               <div>
                 <label className={labelCls}>
@@ -275,7 +274,9 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
               </div>
             ) : (
               <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 p-3 text-sm text-amber-900 dark:text-amber-100">
-                Central Bad Stock adalah satu gudang system-wide tanpa outlet pemilik.
+                {form.type === "BAD"
+                  ? "Central Bad Stock adalah satu gudang system-wide tanpa outlet pemilik."
+                  : "Central Good Stock adalah satu gudang system-wide tanpa outlet pemilik."}
               </div>
             )}
             {form.scope === "SYSTEM" && form.type === "GOOD" && (
@@ -363,27 +364,29 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
                 placeholder="No. HP contact person"
               />
             </div>
-            <div>
-              <label className={labelCls}>Status</label>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setForm((prev) => ({ ...prev, isActive: !prev.isActive }))}
-                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                    form.isActive ? "bg-green-500" : "bg-gray-300 dark:bg-gray-600"
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                      form.isActive ? "translate-x-6" : "translate-x-1"
+            {isEdit && (
+              <div>
+                <label className={labelCls}>Status</label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setForm((prev) => ({ ...prev, isActive: !prev.isActive }))}
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                      form.isActive ? "bg-green-500" : "bg-gray-300 dark:bg-gray-600"
                     }`}
-                  />
-                </button>
-                <span className="text-sm text-gray-600 dark:text-gray-400">
-                  {form.isActive ? "Aktif" : "Tidak Aktif"}
-                </span>
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                        form.isActive ? "translate-x-6" : "translate-x-1"
+                      }`}
+                    />
+                  </button>
+                  <span className="text-sm text-gray-600 dark:text-gray-400">
+                    {form.isActive ? "Aktif" : "Tidak Aktif"}
+                  </span>
+                </div>
               </div>
-            </div>
+            )}
             <div className="flex gap-3 pt-2">
               <Button
                 type="button"

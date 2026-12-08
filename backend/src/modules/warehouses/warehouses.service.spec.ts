@@ -126,6 +126,32 @@ describe('WarehousesService warehouse identity invariants', () => {
     );
   });
 
+  it('allows creating an outlet BAD warehouse (outlet bad stock)', async () => {
+    prisma.branch.findUnique.mockResolvedValue({ id: 'br-1' });
+    prisma.warehouse.findUnique.mockResolvedValue(null);
+    prisma.warehouse.findFirst.mockResolvedValue(null);
+    prisma.warehouse.create.mockImplementation(async ({ data }: any) => ({ id: 'wh-bad-1', ...data }));
+
+    await service.create({
+      name: 'Gudang Bad Stock Outlet',
+      code: 'WH-BAD-01',
+      type: 'BAD',
+      scope: 'OUTLET',
+      outletId: 'br-1',
+    } as any);
+
+    expect(prisma.warehouse.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          code: 'WH-BAD-01',
+          type: 'BAD',
+          scope: 'OUTLET',
+          outletId: 'br-1',
+        }),
+      }),
+    );
+  });
+
   it('rejects creating a second active system GOOD warehouse', async () => {
     prisma.warehouse.findFirst.mockImplementation(async ({ where }: any) =>
       where?.isMarketplace === true
