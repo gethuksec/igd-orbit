@@ -1815,11 +1815,12 @@ export class ProductsService {
     // const branches = await this.prisma.branch.findMany();
 
     for (const product of data) {
-      // Get member pricing
+      // Get member pricing (absolute per-tier Harga; legacy rows stored {discount}).
       const memberPricing = (product.memberPricing as any) || {};
-      const platinum = memberPricing.platinum?.discount || '';
-      const gold = memberPricing.gold?.discount || '';
-      const silver = memberPricing.silver?.discount || '';
+      const tierPrice = (k: string) => (memberPricing[k]?.price ?? memberPricing[k]?.discount) || '';
+      const platinum = tierPrice('platinum');
+      const gold = tierPrice('gold');
+      const silver = tierPrice('silver');
 
       // Get stock per branch
       const branchStocks: Record<string, number> = {};
@@ -2259,7 +2260,7 @@ export class ProductsService {
         'Harga Modal': num(p.costPrice),
         Supplier: p.supplier?.name || '',
       };
-      for (const t of masters.tiers) rec[`Harga ${t}`] = mp?.[String(t).toLowerCase()]?.discount ?? 0;
+      for (const t of masters.tiers) rec[`Harga ${t}`] = mp?.[String(t).toLowerCase()]?.price ?? mp?.[String(t).toLowerCase()]?.discount ?? 0;
       for (const b of masters.branches) rec[`Harga ${b}`] = branchPriceByBranch.get(String(b).toLowerCase()) ?? 0;
       for (const t of masters.tiers) rec[`Masa Garansi ${t}`] = wb?.[String(t).toLowerCase()] ?? 30;
       for (const w of masters.warehouses) {
@@ -2442,12 +2443,13 @@ export class ProductsService {
         }
       }
 
-      // Member-pricing discounts (numeric or empty). Legacy raws plus
-      // dynamic `Harga {TIER}` cells (tierPricesRaw) for live tier codes.
-      // A filled tier column whose tier no longer exists (deleted after
-      // download) is a row error — re-download the template.
+      // Per-tier selling prices (absolute Harga, numeric or empty — NOT a
+      // discount %). Legacy raws plus dynamic `Harga {TIER}` cells
+      // (tierPricesRaw) for live tier codes. A filled tier column whose
+      // tier no longer exists (deleted after download) is a row error —
+      // re-download the template.
       const liveTierCodes = new Set((liveTiers as any[]).map((t) => String(t.code).toLowerCase()));
-      const memberPricing: Record<string, { discount: number }> = {};
+      const memberPricing: Record<string, { price: number }> = {};
       const tierEntries: Array<[any, string]> = [
         [raw.platinumRaw, 'platinum'],
         [raw.goldRaw, 'gold'],
@@ -2465,9 +2467,9 @@ export class ProductsService {
           continue;
         }
         const n = parseProductImportNumber(rawKey);
-        if (n !== null) memberPricing[tier] = { discount: n };
+        if (n !== null) memberPricing[tier] = { price: n };
         else if (!isEmpty) {
-          errors.push(`Diskon ${tier} harus berupa angka`);
+          errors.push(`Harga ${String(tier).toUpperCase()} harus berupa angka`);
         }
       }
 

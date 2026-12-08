@@ -44,7 +44,11 @@ export interface ProductImportMasters {
 }
 
 const DEFAULT_MASTERS: Required<ProductImportMasters> = {
-  tiers: ['REGULAR', 'SILVER', 'GOLD', 'PLATINUM'],
+  // No REGULAR tier — regular customers pay sellingPrice with no tier row.
+  // Existing DBs that still carry an active REGULAR row keep working: the
+  // template/ preview are live-tier-driven, so Harga REGULAR still appears
+  // and validates there (back-compat), it just ships on no fresh template.
+  tiers: ['SILVER', 'GOLD', 'PLATINUM'],
   branches: ['IGD Jember Pusat', 'IGD Jember Kalisat', 'IGD Jember iSaid'],
   warehouses: ['Gudang Pusat', 'Gudang Cabang Jember'],
   categories: ['Elektronik', 'Handphone', 'Laptop', 'Sparepart', 'Accessories'],
