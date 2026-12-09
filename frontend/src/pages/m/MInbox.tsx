@@ -33,10 +33,11 @@ export default function MInbox() {
     staleTime: 60_000,
     retry: false,
   });
+  const myEmpId = me?.employee?.id;
   const { data: assignments } = useQuery({
-    queryKey: ['m-inbox-shifts', me?.id],
-    queryFn: () => shiftsService.getAssignments({ employeeId: me?.id, limit: 3 }),
-    enabled: !!me?.id,
+    queryKey: ['m-inbox-shifts', myEmpId],
+    queryFn: () => shiftsService.getAssignments({ employeeId: myEmpId, limit: 3 }),
+    enabled: !!myEmpId,
     staleTime: 300_000,
     retry: false,
   });

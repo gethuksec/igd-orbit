@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Camera, CheckCircle2, Loader2, X } from 'lucide-react';
 import { hrService } from '../../services/hr.service';
+import { usersService } from '../../services/users.service';
 import { useMe } from './MobileShell';
 
 function compressImage(file: File): Promise<Blob> {
@@ -43,6 +44,16 @@ export default function MClockSheet({
 }) {
   const queryClient = useQueryClient();
   const { data: me } = useMe();
+  // IGDERP-373 parity: clock-in validates against employee.branch_id, not the
+  // role branch — resolve the outlet from the employee record like desktop.
+  const { data: myUser } = useQuery({
+    queryKey: ['m-my-employee', me?.id],
+    queryFn: () => usersService.getById(me!.id),
+    enabled: !!me?.id,
+    staleTime: 300_000,
+    retry: false,
+  });
+  const myEmp: any = (myUser as any)?.data ?? myUser;
   const fileRef = useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -56,7 +67,8 @@ export default function MClockSheet({
   const submit = useMutation({
     mutationFn: async () => {
       if (!photo) throw new Error('Foto selfie wajib diisi');
-      const branchId = me?.userBranches?.[0]?.branchId;
+      const branchId =
+        myEmp?.employee?.branch?.id || me?.userBranches?.[0]?.branchId;
       if (!branchId) throw new Error('Akun belum terhubung ke outlet');
       const pos = await getPosition().catch(() => null);
       const blob = await compressImage(photo);

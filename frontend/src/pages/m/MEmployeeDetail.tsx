@@ -16,16 +16,18 @@ export default function MEmployeeDetail() {
 
   const emp: any = (u as any)?.data ?? u;
   const name = emp?.employee?.fullName || emp?.fullName || emp?.email || '-';
+  const jabatan = emp?.employee?.position || emp?.employee?.positionDetail?.name || '-';
+  const outlet =
+    emp?.employee?.branch?.name ||
+    emp?.userBranches?.map((b: any) => b.branch?.name).filter(Boolean).join(', ') ||
+    '-';
   const rows: Array<[string, string]> = [
     ['Nama lengkap', name],
-    ['Jabatan', emp?.employee?.position || '-'],
+    ['Jabatan', jabatan],
     ['Kode karyawan', emp?.employee?.employeeCode || '-'],
     ['Email', emp?.email || '-'],
     ['Telepon', emp?.employee?.phone || emp?.phone || '-'],
-    [
-      'Outlet',
-      emp?.userBranches?.map((b: any) => b.branch?.name).filter(Boolean).join(', ') || '-',
-    ],
+    ['Outlet', outlet],
   ];
 
   return (
