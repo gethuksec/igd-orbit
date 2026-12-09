@@ -7,6 +7,7 @@ import { branchesService } from "../../services/branches.service";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { FormSelect } from '@/components/ui/form-select';
 
 interface WarehouseFormData {
   name: string;
@@ -214,7 +215,7 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
               <label className={labelCls}>
                 Scope Gudang <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <select
+              <FormSelect
                 required
                 value={form.scope}
                 onChange={(e) => {
@@ -227,24 +228,22 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
                     outletId: scope === "SYSTEM" ? "" : form.outletId,
                   });
                 }}
-                className={inputCls}
               >
                 <option value="OUTLET">OUTLET — milik satu outlet</option>
                 <option value="SYSTEM">SYSTEM — system-wide (central)</option>
-              </select>
+              </FormSelect>
             </div>
             <div>
               <label className={labelCls}>
                 Jenis Gudang <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <select
+              <FormSelect
                 required
                 value={form.type}
                 onChange={(e) => {
                   const type = e.target.value as "GOOD" | "BAD" | "MARKETPLACE";
                   setForm({ ...form, type });
                 }}
-                className={inputCls}
               >
                 {form.scope === "OUTLET" ? (
                   <>
@@ -258,18 +257,17 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
                     <option value="MARKETPLACE">MARKETPLACE — Gudang marketplace</option>
                   </>
                 )}
-              </select>
+              </FormSelect>
             </div>
             {form.scope === "OUTLET" ? (
               <div>
                 <label className={labelCls}>
                   Outlet <span className="text-red-500 dark:text-red-400">*</span>
                 </label>
-                <select
+                <FormSelect
                   required
                   value={form.outletId}
                   onChange={(e) => setForm({ ...form, outletId: e.target.value })}
-                  className={inputCls}
                 >
                   <option value="">Pilih outlet...</option>
                   {outlets.map((b: any) => (
@@ -277,7 +275,7 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
                       {b.name} ({b.code})
                     </option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
             ) : (
               <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 p-3 text-sm text-amber-900 dark:text-amber-100">

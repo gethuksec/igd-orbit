@@ -6,6 +6,7 @@ import { Plus, X, Save } from 'lucide-react';
 import { hrService } from '@/services/hr.service';
 import { payrollComponentsService } from '@/services/payroll-components.service';
 import { toast } from 'sonner';
+import { FormSelect } from '@/components/ui/form-select';
 
 interface SelectedComponent {
   masterId: string;
@@ -128,20 +129,17 @@ export default function PayrollCalculationForm() {
             <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
               Bulan <span className="text-red-500 dark:text-red-400">*</span>
             </label>
-            <select
+            <FormSelect
               value={periodMonth}
               onChange={(e) => setPeriodMonth(parseInt(e.target.value))}
               required
-              className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent ${
-                errors.period_month ? 'border-red-300 dark:border-red-700' : 'border-gray-300 dark:border-gray-600'
-              }`}
             >
               {Array.from({ length: 12 }, (_, i) => i + 1).map((month) => (
                 <option key={month} value={month}>
                   {new Date(2000, month - 1).toLocaleString('id-ID', { month: 'long' })}
                 </option>
               ))}
-            </select>
+            </FormSelect>
             {errors.period_month && <p className="mt-1 text-sm text-red-600 dark:text-red-400">{errors.period_month}</p>}
           </div>
 
@@ -205,12 +203,9 @@ export default function PayrollCalculationForm() {
                       <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
                         Komponen <span className="text-red-500 dark:text-red-400">*</span>
                       </label>
-                      <select
+                      <FormSelect
                         value={component.masterId}
                         onChange={(e) => updateComponent(index, 'masterId', e.target.value)}
-                        className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent ${
-                          errors[`component_${index}_master`] ? 'border-red-300 dark:border-red-700' : 'border-gray-300 dark:border-gray-600'
-                        }`}
                       >
                         <option value="">{isLoadingMasters ? 'Memuat...' : '-- Pilih komponen --'}</option>
                         {masters
@@ -220,7 +215,7 @@ export default function PayrollCalculationForm() {
                               {m.name} ({m.category === 'earning' ? '+' : '-'})
                             </option>
                           ))}
-                      </select>
+                      </FormSelect>
                       {errors[`component_${index}_master`] && (
                         <p className="mt-1 text-sm text-red-600 dark:text-red-400">{errors[`component_${index}_master`]}</p>
                       )}

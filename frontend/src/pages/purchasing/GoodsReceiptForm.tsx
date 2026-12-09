@@ -23,9 +23,8 @@ import { api } from '@/services/api';
 import { toast } from 'sonner';
 import { formatCurrency } from '@/utils/format';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
+import { FormSelect } from '@/components/ui/form-select';
 
-const SELECT_CLS =
-  'h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
 
 export default function GoodsReceiptForm() {
   const { poId } = useParams();
@@ -295,12 +294,11 @@ export default function GoodsReceiptForm() {
                 <Label className="block mb-2">
                   Purchase Order {!isHibah && '*'}
                 </Label>
-                <select
+                <FormSelect
                   value={formData.purchase_order_id}
                   onChange={(e) => setFormData({ ...formData, purchase_order_id: e.target.value })}
                   required={!isHibah}
                   disabled={isHibah || isPoLocked}
-                  className={SELECT_CLS}
                 >
                   <option value="">Pilih Purchase Order</option>
                   {isPoLocked && po && !orderedPOs?.some((p) => p.id === po.id) && (
@@ -313,7 +311,7 @@ export default function GoodsReceiptForm() {
                       {po.poNumber} - {po.supplier?.name} ({formatCurrency(po.totalAmount)})
                     </option>
                   ))}
-                </select>
+                </FormSelect>
                 {isPoLocked && po && (
                   <p className="text-sm text-muted-foreground mt-1">
                     PO diambil dari PO: {po.poNumber}
@@ -329,12 +327,11 @@ export default function GoodsReceiptForm() {
 
               <div>
                 <Label className="block mb-2">Cabang *</Label>
-                <select
+                <FormSelect
                   value={formData.branch_id}
                   onChange={(e) => setFormData({ ...formData, branch_id: e.target.value })}
                   required
                   disabled={isPoLocked}
-                  className={SELECT_CLS}
                 >
                   <option value="">Pilih Cabang</option>
                   {branches?.map((b: any) => (
@@ -342,7 +339,7 @@ export default function GoodsReceiptForm() {
                       {b.name}
                     </option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
 
               <div>

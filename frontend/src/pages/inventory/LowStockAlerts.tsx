@@ -12,6 +12,7 @@ import {
 import { BreadcrumbHeader, StatCard } from '@/components/shared';
 import { inventoryService } from '../../services/inventory.service';
 import { api } from '@/services/api';
+import { FormSelect } from '@/components/ui/form-select';
 
 export default function LowStockAlerts() {
   // D7: page-local filter (kept its own 'ALL' option; no global context)
@@ -100,10 +101,9 @@ export default function LowStockAlerts() {
       <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-4">
         <div className="flex items-center gap-4">
           <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Filter Cabang:</label>
-          <select
+          <FormSelect
             value={selectedBranch}
             onChange={(e) => setSelectedBranch(e.target.value)}
-            className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
           >
             <option value="ALL">Semua Cabang</option>
             {branches?.map((branch: any) => (
@@ -111,7 +111,7 @@ export default function LowStockAlerts() {
                 {branch.name} ({branch.code})
               </option>
             ))}
-          </select>
+          </FormSelect>
         </div>
       </div>
 

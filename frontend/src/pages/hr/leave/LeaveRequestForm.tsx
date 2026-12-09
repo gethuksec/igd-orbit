@@ -6,6 +6,7 @@ import { Save, Paperclip, Loader2 } from 'lucide-react';
 import { hrService } from '@/services/hr.service';
 import { leaveTypesService, type LeaveType } from '@/services/leave-types.service';
 import { toast } from 'sonner';
+import { FormSelect } from '@/components/ui/form-select';
 
 export default function LeaveRequestForm() {
   const navigate = useNavigate();
@@ -117,10 +118,9 @@ export default function LeaveRequestForm() {
           <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
             Tipe Cuti <span className="text-red-500 dark:text-red-400">*</span>
           </label>
-          <select
+          <FormSelect
             value={formData.leave_type}
             onChange={(e) => setFormData({ ...formData, leave_type: e.target.value })}
-            className="w-full px-4 py-3 border text-base border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
           >
             <option value="">Pilih tipe cuti...</option>
             {leaveTypes.map((t) => (
@@ -129,7 +129,7 @@ export default function LeaveRequestForm() {
                 {t.isPaid && t.quotaDays ? ` (${t.quotaDays} hari/thn)` : t.isPaid ? '' : ' (tanpa gaji)'}
               </option>
             ))}
-          </select>
+          </FormSelect>
           {errors.leave_type && <p className="mt-1 text-sm text-red-600 dark:text-red-400">{errors.leave_type}</p>}
         </div>
 

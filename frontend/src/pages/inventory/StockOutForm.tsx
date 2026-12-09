@@ -12,7 +12,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select } from '@/components/ui/select';
+import { FormSelect } from '@/components/ui/form-select';
 import { toast } from 'sonner';
 import { api } from '../../services/api';
 import {
@@ -263,7 +263,7 @@ export default function StockOutForm({
                   <span className="text-red-500 dark:text-red-400"> *</span>
                 )}
               </Label>
-              <Select
+              <FormSelect
                 value={outletId}
                 onChange={(e) => setOutletId(e.target.value)}
                 disabled={selectedWarehouse?.scope === 'SYSTEM'}
@@ -278,7 +278,7 @@ export default function StockOutForm({
                     {b.name} ({b.code})
                   </option>
                 ))}
-              </Select>
+              </FormSelect>
               {selectedWarehouse?.scope === 'SYSTEM' && (
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                   Central Bad Stock tidak memerlukan outlet.
@@ -289,7 +289,7 @@ export default function StockOutForm({
               <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Gudang Sumber <span className="text-red-500 dark:text-red-400">*</span>
               </Label>
-              <Select
+              <FormSelect
                 value={warehouseId}
                 onChange={(e) => handleWarehouseChange(e.target.value)}
                 required
@@ -301,7 +301,7 @@ export default function StockOutForm({
                     {w.scope === 'SYSTEM' ? ' — Pusat Barang Rusak' : ''}
                   </option>
                 ))}
-              </Select>
+              </FormSelect>
             </div>
             <div>
               <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Tanggal</Label>
@@ -424,7 +424,7 @@ export default function StockOutForm({
                         />
                       </td>
                       <td className="px-4 py-3">
-                        <Select
+                        <FormSelect
                           value={line.unitId}
                           onChange={(e) => {
                             const u = (units as any[]).find((x: any) => x.id === e.target.value);
@@ -433,7 +433,6 @@ export default function StockOutForm({
                               unitName: u?.name || '',
                             });
                           }}
-                          className="h-9"
                         >
                           <option value="">-</option>
                           {(units as any[]).map((u: any) => (
@@ -441,7 +440,7 @@ export default function StockOutForm({
                               {u.name}
                             </option>
                           ))}
-                        </Select>
+                        </FormSelect>
                       </td>
                       <td className="px-4 py-3">
                         <Input

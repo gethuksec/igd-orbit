@@ -10,6 +10,7 @@ import { Switch } from '@/components/ui/switch';
 import { toast } from 'sonner';
 import { LabelCard } from '@/components/purchasing/LabelCard';
 import { labelPrintingService, type LabelSettings } from '@/services/labelPrinting.service';
+import { FormSelect } from '@/components/ui/form-select';
 
 const SAMPLE_LABEL = {
   barcode: '8991234567890',
@@ -105,29 +106,27 @@ export default function BarcodeSetting() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="label-symbology">Simbol</Label>
-                <select
+                <FormSelect
                   id="label-symbology"
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                   value={form.symbology}
                   onChange={(e) => update({ symbology: e.target.value })}
                 >
                   <option value="BARCODE">Barcode (CODE128)</option>
                   <option value="QR">QR Code</option>
-                </select>
+                </FormSelect>
               </div>
             </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="label-paper">Media Cetak</Label>
-              <select
+              <FormSelect
                 id="label-paper"
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 value={form.paperType}
                 onChange={(e) => update({ paperType: e.target.value })}
               >
                 <option value="THERMAL">Thermal (1 label / halaman)</option>
                 <option value="A4">A4 (grid kolom)</option>
-              </select>
+              </FormSelect>
             </div>
 
             <div className="space-y-3 pt-1">

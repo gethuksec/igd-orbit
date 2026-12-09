@@ -27,6 +27,7 @@ import {
   ResponsiveContainer,
 } from 'recharts';
 import { api } from '../../services/api';
+import { FormSelect } from '@/components/ui/form-select';
 
 interface CustomGraph {
   id: string;
@@ -442,7 +443,7 @@ export function CustomGraphBuilder({
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Data Source (Table) *
                 </label>
-                <select
+                <FormSelect
                   value={formData.tableName}
                   onChange={(e) =>
                     setFormData({
@@ -451,7 +452,6 @@ export function CustomGraphBuilder({
                       dataFields: [],
                     })
                   }
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-indonesia-red-500"
                 >
                   <option value="">Select a table...</option>
                   {AVAILABLE_TABLES.map((table) => (
@@ -459,7 +459,7 @@ export function CustomGraphBuilder({
                       {table.label}
                     </option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
 
               {selectedTable && (
@@ -495,10 +495,9 @@ export function CustomGraphBuilder({
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                       Group By (Optional)
                     </label>
-                    <select
+                    <FormSelect
                       value={formData.groupBy || ''}
                       onChange={(e) => setFormData({ ...formData, groupBy: e.target.value })}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-indonesia-red-500"
                     >
                       <option value="">No grouping</option>
                       {selectedTable.fields
@@ -508,7 +507,7 @@ export function CustomGraphBuilder({
                             {field.label}
                           </option>
                         ))}
-                    </select>
+                    </FormSelect>
                     <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                       Group data by this field (e.g., by date, by category)
                     </p>

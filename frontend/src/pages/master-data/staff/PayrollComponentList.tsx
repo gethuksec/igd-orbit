@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
+import { FormSelect } from '@/components/ui/form-select';
 
 type StatusFilter = "all" | "active" | "inactive";
 type CategoryFilter = "all" | "earning" | "deduction";
@@ -380,27 +381,25 @@ export default function PayrollComponentList() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Kategori</label>
-                <select
+                <FormSelect
                   value={formData.category}
                   onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 >
                   <option value="earning">Pemasukan</option>
                   <option value="deduction">Potongan</option>
-                </select>
+                </FormSelect>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Sumber</label>
-                <select
+                <FormSelect
                   value={formData.source}
                   onChange={(e) => setFormData({ ...formData, source: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 >
                   <option value="manual">manual — HR isi</option>
                   <option value="fixed">fixed — nominal tetap</option>
                   <option value="grade">grade — prefill master grade</option>
                   <option value="computed">computed — BE hitung</option>
-                </select>
+                </FormSelect>
               </div>
             </div>
             <div>

@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
 import { useBranchStore } from '@/stores/branchStore';
 import { api } from '../../../services/api';
+import { FormSelect } from '@/components/ui/form-select';
 
 export default function PettyCashFundForm() {
   const navigate = useNavigate();
@@ -123,11 +124,10 @@ export default function PettyCashFundForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Cabang <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <select
+              <FormSelect
                 value={formData.branch_id}
                 onChange={(e) => setFormData({ ...formData, branch_id: e.target.value })}
                 required
-                className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               >
                 <option value="">Pilih Cabang</option>
                 {availableBranches.map((branch) => (
@@ -135,7 +135,7 @@ export default function PettyCashFundForm() {
                     {branch.name}
                   </option>
                 ))}
-              </select>
+              </FormSelect>
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">

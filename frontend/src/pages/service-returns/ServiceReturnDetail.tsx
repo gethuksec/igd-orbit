@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import { api } from '@/services/api';
 import { BreadcrumbHeader } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { FormSelect } from '@/components/ui/form-select';
 
 const getCurrentUser = () => {
   try {
@@ -481,7 +482,7 @@ export default function ServiceReturnDetail() {
                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
                   Resolution Type <span className="text-red-500 dark:text-red-400">*</span>
                 </label>
-                <select
+                <FormSelect
                   value={approveData.resolutionType}
                   onChange={(e) =>
                     setApproveData((prev) => ({
@@ -489,13 +490,12 @@ export default function ServiceReturnDetail() {
                       resolutionType: e.target.value as any,
                     }))
                   }
-                  className="w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base"
                 >
                   <option value="re-service">Re-Service</option>
                   <option value="refund">Refund</option>
                   <option value="discount">Discount</option>
                   <option value="replacement">Replacement</option>
-                </select>
+                </FormSelect>
               </div>
               <div>
                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
@@ -611,12 +611,11 @@ export default function ServiceReturnDetail() {
                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
                   Service Type
                 </label>
-                <select
+                <FormSelect
                   value={reServiceData.serviceTypeId}
                   onChange={(e) =>
                     setReServiceData((prev) => ({ ...prev, serviceTypeId: e.target.value }))
                   }
-                  className="w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base"
                 >
                   <option value="">Pilih Service Type (Optional)</option>
                   {serviceTypes?.map((type: any) => (
@@ -624,7 +623,7 @@ export default function ServiceReturnDetail() {
                       {type.name}
                     </option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
               <div>
                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Notes</label>

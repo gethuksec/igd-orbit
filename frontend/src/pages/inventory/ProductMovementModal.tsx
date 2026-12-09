@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { inventoryService } from '../../services/inventory.service';
+import { FormSelect } from '@/components/ui/form-select';
 
 interface Props {
   product: { id: string; name?: string; sku?: string } | null;
@@ -94,20 +95,19 @@ export default function ProductMovementModal({ product, open, onClose }: Props) 
         <div className="flex flex-wrap items-end gap-2">
           <div>
             <Label className="text-xs">Tipe</Label>
-            <select
+            <FormSelect
               value={movementType}
               onChange={(e) => {
                 setMovementType(e.target.value);
                 setPage(1);
               }}
-              className="flex h-9 rounded-md border border-input bg-background px-2 text-sm"
             >
               <option value="">Semua</option>
               <option value="IN">Masuk</option>
               <option value="OUT">Keluar</option>
               <option value="TRANSFER">Transfer</option>
               <option value="ADJUSTMENT">Penyesuaian</option>
-            </select>
+            </FormSelect>
           </div>
           <div>
             <Label className="text-xs">Dari</Label>
@@ -133,13 +133,12 @@ export default function ProductMovementModal({ product, open, onClose }: Props) 
               className="h-9"
             />
           </div>
-          <select
+          <FormSelect
             value={pageSize}
             onChange={(e) => {
               setPageSize(Number(e.target.value));
               setPage(1);
             }}
-            className="h-9 rounded-md border border-input bg-background px-1 text-xs"
             title="Baris per halaman"
           >
             {PAGE_SIZE_OPTIONS.map((n) => (
@@ -147,7 +146,7 @@ export default function ProductMovementModal({ product, open, onClose }: Props) 
                 {n} / halaman
               </option>
             ))}
-          </select>
+          </FormSelect>
           <span className="ml-auto text-xs text-muted-foreground">{total} pergerakan</span>
         </div>
 

@@ -4,12 +4,13 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Eye, Edit, Trash2, Users, Mail, Phone, Shield, CheckCircle, XCircle, RefreshCw, Loader2 } from 'lucide-react';
 import { usersService, type User } from '../../services/users.service';
 import { toast } from 'sonner';
-import { BreadcrumbHeader, StatCard, SearchFilter, DataTable, StatusDot } from '@/components/shared';
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import RequirePermission from '../../components/guards/RequirePermission';
 import { UserFormModal } from './components/UserFormModal';
+import { FormSelect } from '@/components/ui/form-select';
 type StatusFilter = 'all' | 'active' | 'banned';
 
 export default function UserList() {
@@ -260,26 +261,32 @@ export default function UserList() {
       </div>
 
       {/* Search & Filter */}
-      <SearchFilter
+      <FilterToolbar
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder="Cari nama, email, atau telepon..."
-        filters={[
+        fields={[
           {
             key: 'status',
             label: 'Status',
-            value: statusFilter,
-            onChange: (v) => {
-              setStatusFilter(v as StatusFilter);
-              setPage(1);
-            },
+            type: 'select',
             options: [
-              { value: 'all', label: 'Semua' },
               { value: 'active', label: 'Aktif' },
               { value: 'banned', label: 'Dibanned' },
             ],
           },
         ]}
+        values={{ status: statusFilter === 'all' ? '' : statusFilter }}
+        onFieldChange={(key, v) => {
+          if (key === 'status') {
+            setStatusFilter((v || 'all') as StatusFilter);
+            setPage(1);
+          }
+        }}
+        onReset={() => {
+          setStatusFilter('all');
+          setPage(1);
+        }}
       />
 
       {/* User Table */}
@@ -353,20 +360,19 @@ export default function UserList() {
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <select
+            <FormSelect
               value={limit}
               onChange={(e) => {
                 setLimit(parseInt(e.target.value) as 10 | 20 | 50 | 100);
                 setPage(1);
               }}
-              className="h-9 rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               title="Per Halaman"
             >
               <option value={10}>10</option>
               <option value={20}>20</option>
               <option value={50}>50</option>
               <option value={100}>100</option>
-            </select>
+            </FormSelect>
             <Button variant="outline" size="sm" onClick={() => setPage(page - 1)} disabled={page === 1}>
               Sebelumnya
             </Button>

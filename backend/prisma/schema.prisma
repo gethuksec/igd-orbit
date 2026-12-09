@@ -168,6 +168,7 @@ model Branch {
   phone           String?
   email           String?
   address         String?
+  subdistrict     String?  @map("subdistrict") // Kecamatan — wilayah cascade (dropdown standard)
   city            String?
   province        String?
   director        String?

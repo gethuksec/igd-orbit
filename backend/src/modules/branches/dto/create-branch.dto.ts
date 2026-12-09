@@ -31,6 +31,10 @@ export class CreateBranchDto {
   @IsOptional()
   address?: string;
 
+  @IsString({ message: 'Subdistrict must be a string' })
+  @IsOptional()
+  subdistrict?: string;
+
   @IsString({ message: 'City must be a string' })
   @IsOptional()
   city?: string;

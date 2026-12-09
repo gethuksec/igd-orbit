@@ -14,7 +14,7 @@ import WilayahCascade from '@/components/WilayahCascade';
 import GreetingSelect from '@/components/GreetingSelect';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select } from '@/components/ui/select';
+import { FormSelect } from '@/components/ui/form-select';
 import { Textarea } from '@/components/ui/textarea';
 import { customersService } from '../../services/customers.service';
 import { paymentTermsService } from '../../services/payment-terms.service';
@@ -256,7 +256,7 @@ export default function CustomerForm() {
 
                 <div>
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Tier</Label>
-                    <Select
+                    <FormSelect
                       value={formData.tier}
                       onChange={(e) => setFormData({ ...formData, tier: e.target.value })}
                     >
@@ -264,7 +264,7 @@ export default function CustomerForm() {
                       <option value="SILVER">Silver</option>
                       <option value="GOLD">Gold</option>
                       <option value="PLATINUM">Platinum</option>
-                    </Select>
+                    </FormSelect>
                 </div>
               </div>
             </div>
@@ -321,14 +321,14 @@ export default function CustomerForm() {
 
                 <div>
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Jenis Kelamin</Label>
-                  <Select
+                  <FormSelect
                     value={formData.gender}
                     onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
                   >
                     <option value="">Pilih Jenis Kelamin</option>
                     <option value="L">Laki-laki</option>
                     <option value="P">Perempuan</option>
-                  </Select>
+                  </FormSelect>
                 </div>
 
                 <div>
@@ -356,7 +356,7 @@ export default function CustomerForm() {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div>
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Jenis Identitas</Label>
-                  <Select
+                  <FormSelect
                     value={formData.idType}
                     onChange={(e) => setFormData({ ...formData, idType: e.target.value })}
                   >
@@ -365,7 +365,7 @@ export default function CustomerForm() {
                     <option value="SIM">SIM</option>
                     <option value="PASSPORT">Passport</option>
                     <option value="KITAS">KITAS</option>
-                  </Select>
+                  </FormSelect>
                 </div>
 
                 <div>
@@ -390,14 +390,14 @@ export default function CustomerForm() {
 
                 <div>
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Jenis Identitas Pajak</Label>
-                  <Select
+                  <FormSelect
                     value={formData.taxIdType}
                     onChange={(e) => setFormData({ ...formData, taxIdType: e.target.value })}
                   >
                     <option value="">Pilih Jenis Identitas Pajak</option>
                     <option value="NPWP">NPWP</option>
                     <option value="KTP">KTP</option>
-                  </Select>
+                  </FormSelect>
                 </div>
 
                 <div>
@@ -479,7 +479,7 @@ export default function CustomerForm() {
 
                 <div>
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Termin Pembayaran</Label>
-                  <Select
+                  <FormSelect
                     value={formData.paymentTermId}
                     onChange={(e) => setFormData({ ...formData, paymentTermId: e.target.value })}
                   >
@@ -487,7 +487,7 @@ export default function CustomerForm() {
                     {termOptions.map((term: any) => (
                       <option key={term.id} value={term.id}>{term.name}</option>
                     ))}
-                  </Select>
+                  </FormSelect>
                 </div>
 
                 <div className="lg:col-span-2">

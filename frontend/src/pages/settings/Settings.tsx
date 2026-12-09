@@ -2,6 +2,7 @@ import { Bell, Shield, Globe, Moon, Sun, Monitor } from 'lucide-react';
 import { BreadcrumbHeader } from '@/components/shared';
 import { useThemeStore, type ThemeMode } from '@/stores/themeStore';
 import { cn } from '@/lib/utils';
+import { FormSelect } from '@/components/ui/form-select';
 
 const THEME_OPTIONS: Array<{ value: ThemeMode; label: string; Icon: typeof Sun }> = [
   { value: 'light', label: 'Terang', Icon: Sun },
@@ -89,13 +90,12 @@ export default function Settings() {
                 <p className="font-medium text-gray-900 dark:text-gray-100">Bahasa</p>
                 <p className="text-sm text-gray-500 dark:text-gray-400">Pilih bahasa untuk antarmuka</p>
               </div>
-              <select
+              <FormSelect
                 defaultValue="id"
-                className="px-4 py-2 border-2 border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500"
               >
                 <option value="id">Bahasa Indonesia</option>
                 <option value="en">English</option>
-              </select>
+              </FormSelect>
             </div>
             <div className="flex items-center justify-between py-2">
               <div>

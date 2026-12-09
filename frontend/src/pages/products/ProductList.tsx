@@ -27,6 +27,7 @@ import { formatDateTimeId } from "@/lib/utils";
 import { Button } from '../../components/ui/button';
 import { BreadcrumbHeader, StatCard, DataTable, FilterToolbar, ExportButton, datedFilename, StatusDot } from '@/components/shared';
 import type { Column } from '@/components/shared';
+import { FormSelect } from '@/components/ui/form-select';
 
 export default function ProductList() {
   const [searchTerm, setSearchTerm] = useState('');
@@ -796,19 +797,18 @@ export default function ProductList() {
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-2">
               <label className="text-sm font-medium text-gray-600 dark:text-gray-400 whitespace-nowrap">Per Hal:</label>
-              <select
+              <FormSelect
                 value={limit}
                 onChange={(e) => {
                   setLimit(parseInt(e.target.value) as 10 | 20 | 50 | 100);
                   setPage(1);
                 }}
-                className="h-9 rounded-lg border border-input bg-background px-3 py-1.5 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 <option value={10}>10</option>
                 <option value={20}>20</option>
                 <option value={50}>50</option>
                 <option value={100}>100</option>
-              </select>
+              </FormSelect>
             </div>
             <button
               onClick={() => setPage(page - 1)}

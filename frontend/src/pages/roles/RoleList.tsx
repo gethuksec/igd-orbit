@@ -19,6 +19,7 @@ import { usePermissions } from '../../hooks/usePermissions';
 import { RoleHierarchyTree } from './components/RoleHierarchyTree';
 import { RoleFormModal } from './components/RoleFormModal';
 import { formatDateTimeId } from '@/lib/utils';
+import { FormSelect } from '@/components/ui/form-select';
 
 export default function RoleList() {
   const [searchTerm, setSearchTerm] = useState('');
@@ -296,20 +297,19 @@ export default function RoleList() {
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <select
+            <FormSelect
               value={limit}
               onChange={(e) => {
                 setLimit(parseInt(e.target.value) as 10 | 20 | 50 | 100);
                 setPage(1);
               }}
-              className="h-9 rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               title="Per Halaman"
             >
               <option value={10}>10</option>
               <option value={20}>20</option>
               <option value={50}>50</option>
               <option value={100}>100</option>
-            </select>
+            </FormSelect>
             <Button variant="outline" size="sm" onClick={() => setPage(page - 1)} disabled={page === 1}>
               Sebelumnya
             </Button>

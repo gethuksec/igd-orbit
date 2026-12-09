@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
+import { FormSelect } from '@/components/ui/form-select';
 
 type StatusFilter = "all" | "active" | "inactive";
 
@@ -342,16 +343,15 @@ export default function WorkingLocationList() {
             </div>
             <div>
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Link Branch</label>
-              <select
+              <FormSelect
                 value={formData.branchId}
                 onChange={(e) => setFormData({ ...formData, branchId: e.target.value })}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm"
               >
                 <option value="">— Tidak ada —</option>
                 {(branches || []).map((b) => (
                   <option key={b.id} value={b.id}>{b.code} — {b.name}</option>
                 ))}
-              </select>
+              </FormSelect>
             </div>
             <div className="grid grid-cols-3 gap-4">
               <div>

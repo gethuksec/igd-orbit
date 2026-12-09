@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
+import { FormSelect } from '@/components/ui/form-select';
 
 type StatusFilter = "all" | "active" | "inactive";
 
@@ -384,15 +385,14 @@ export default function PenaltyTypeList() {
             {editing && (
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Perhitungan</label>
-              <select
+              <FormSelect
                 value={formData.calculation}
                 onChange={(e) => setFormData({ ...formData, calculation: e.target.value })}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               >
                 <option value="fixed">fixed — nominal tetap</option>
                 <option value="percent-tier">percent-tier — tier % nominal layer</option>
                 <option value="flexible">flexible — nominal saat penindakan</option>
-              </select>
+              </FormSelect>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Pulang-cepat pakai percent-tier 25–100%.</p>
             </div>
             )}
@@ -424,17 +424,16 @@ export default function PenaltyTypeList() {
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Approver</label>
               {roles.length > 0 ? (
-                <select
+                <FormSelect
                   value={formData.approverRole}
                   onChange={(e) => setFormData({ ...formData, approverRole: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 >
                   {roles.map((r) => (
                     <option key={r.id} value={r.code}>
                       {r.name} ({r.code})
                     </option>
                   ))}
-                </select>
+                </FormSelect>
               ) : (
                 <input
                   type="text"

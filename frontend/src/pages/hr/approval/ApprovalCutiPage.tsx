@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { toast } from "sonner";
+import { FormSelect } from '@/components/ui/form-select';
 
 function statusPill(status: string) {
   if (status === "approved") return <StatusDot tone="ok">Disetujui</StatusDot>;
@@ -320,10 +321,9 @@ export default function ApprovalCutiPage() {
           <div className="space-y-4">
             <div>
               <label className="block text-sm font-medium mb-1">Tipe cuti</label>
-              <select
+              <FormSelect
                 value={fType}
                 onChange={(e) => setFType(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm"
               >
                 <option value="">Pilih tipe</option>
                 {(leaveTypes ?? []).map((t: any) => (
@@ -331,7 +331,7 @@ export default function ApprovalCutiPage() {
                     {t.name}
                   </option>
                 ))}
-              </select>
+              </FormSelect>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>

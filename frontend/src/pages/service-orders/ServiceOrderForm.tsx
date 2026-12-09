@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import KecamatanSearch from '@/components/KecamatanSearch';
 import { BreadcrumbHeader } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { FormSelect } from '@/components/ui/form-select';
 
 // Common device units for combobox suggestions
 const COMMON_DEVICE_UNITS = [
@@ -314,14 +315,13 @@ export default function ServiceOrderForm() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                   Kategori (Service Type) <span className="text-red-500 dark:text-red-400">*</span>
                 </label>
-                <select
+                <FormSelect
                   required
                   value={selectedServiceTypeId}
                   onChange={(e) => {
                     setSelectedServiceTypeId(e.target.value);
                     setSelectedSubType('');
                   }}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent appearance-none bg-white dark:bg-gray-900"
                 >
                   <option value="">Pilih Kategori Service</option>
                   {(serviceTypes || []).map((st: any) => (
@@ -329,7 +329,7 @@ export default function ServiceOrderForm() {
                       {st.name} {st.code ? `(${st.code})` : ''}
                     </option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
 
               <div>
@@ -577,17 +577,16 @@ export default function ServiceOrderForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Jenis Perangkat <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <select
+              <FormSelect
                 required
                 value={formData.deviceType}
                 onChange={(e) => setFormData({ ...formData, deviceType: e.target.value as any })}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent appearance-none bg-white dark:bg-gray-900"
               >
                 {(deviceTypes as any[]).map((d: any) => <option key={d.id} value={d.code}>{d.name}</option>)}
                 {!(deviceTypes as any[]).some((d: any) => d.code === formData.deviceType) && formData.deviceType && (
                   <option value={formData.deviceType}>{formData.deviceType}</option>
                 )}
-              </select>
+              </FormSelect>
             </div>
             <div className="relative">
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
@@ -732,11 +731,10 @@ export default function ServiceOrderForm() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Service Type <span className="text-red-500 dark:text-red-400">*</span>
                 </label>
-                <select
+                <FormSelect
                   required
                   value={formData.serviceTypeId}
                   onChange={(e) => setFormData({ ...formData, serviceTypeId: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent appearance-none bg-white dark:bg-gray-900"
                 >
                   <option value="">Pilih Service Type</option>
                   {(serviceTypes || []).map((st: any) => (
@@ -744,27 +742,26 @@ export default function ServiceOrderForm() {
                       {st.name}
                     </option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Tipe Service
                 </label>
-                <select
+                <FormSelect
                   value={formData.serviceSubType}
                   onChange={(e) => setFormData({ ...formData, serviceSubType: e.target.value as any })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent appearance-none bg-white dark:bg-gray-900"
                 >
                   <option value="">Pilih Tipe</option>
                   <option value="quick">Quick</option>
                   <option value="inap">INAP</option>
-                </select>
+                </FormSelect>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Prioritas
                 </label>
-                <select
+                <FormSelect
                   value={formData.priority}
                   onChange={(e) => {
                     const newPriority = e.target.value as 'normal' | 'urgent';
@@ -775,11 +772,10 @@ export default function ServiceOrderForm() {
                       promisedDate: '',
                     });
                   }}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent appearance-none bg-white dark:bg-gray-900"
                 >
                   <option value="normal">Normal</option>
                   <option value="urgent">Urgent</option>
-                </select>
+                </FormSelect>
                 {formData.priority === 'urgent' && (
                   <p className="text-xs text-orange-600 dark:text-orange-400 mt-1">
                     ⚠️ Prioritas urgent: Service harus selesai dalam 1 hari
@@ -851,10 +847,9 @@ export default function ServiceOrderForm() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Assign Teknisi {!isEdit && <span className="text-red-500 dark:text-red-400">*</span>}
                 </label>
-                <select
+                <FormSelect
                   value={formData.assignedTechnicianId}
                   onChange={(e) => setFormData({ ...formData, assignedTechnicianId: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent appearance-none bg-white dark:bg-gray-900"
                 >
                   <option value="">Pilih Teknisi</option>
                   {Array.isArray(technicians) && technicians.map((tech: any) => (
@@ -862,7 +857,7 @@ export default function ServiceOrderForm() {
                       {tech.fullName || tech.name || tech.email}
                     </option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
           </div>
         </div>

@@ -31,6 +31,7 @@ import {
   type IntakeLink,
   type StockRequest,
 } from '@/services/stock-requests.service';
+import { FormSelect } from '@/components/ui/form-select';
 
 const PAGE_SIZE = 20;
 
@@ -461,8 +462,7 @@ export default function StockRequestList() {
             setPage(1);
           }}
         />
-        <select
-          className="min-h-[42px] px-3 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-900 text-sm"
+        <FormSelect
           value={status}
           onChange={(e) => {
             setStatus(e.target.value);
@@ -473,9 +473,8 @@ export default function StockRequestList() {
           {Object.entries(SR_STATUS_LABEL).map(([v, l]) => (
             <option key={v} value={v}>{l}</option>
           ))}
-        </select>
-        <select
-          className="min-h-[42px] px-3 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-900 text-sm"
+        </FormSelect>
+        <FormSelect
           value={requestType}
           onChange={(e) => {
             setRequestType(e.target.value);
@@ -485,9 +484,8 @@ export default function StockRequestList() {
           <option value="">Semua tipe</option>
           <option value="EXIT">Tidak jadi beli</option>
           <option value="LIMIT">Stok habis</option>
-        </select>
-        <select
-          className="min-h-[42px] px-3 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-900 text-sm"
+        </FormSelect>
+        <FormSelect
           value={branchId}
           onChange={(e) => {
             setBranchId(e.target.value);
@@ -498,7 +496,7 @@ export default function StockRequestList() {
           {(branches as any[]).map((b: any) => (
             <option key={b.id} value={b.id}>{b.name} ({b.code})</option>
           ))}
-        </select>
+        </FormSelect>
       </div>
 
       <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6">

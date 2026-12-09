@@ -9,6 +9,7 @@ import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { FormSelect } from '@/components/ui/form-select';
 
 function currentPeriod(): string {
   const d = new Date();
@@ -252,10 +253,9 @@ export default function ApprovalLiburPage() {
           <div className="space-y-4">
             <div>
               <label className="block text-sm font-medium mb-1">Karyawan</label>
-              <select
+              <FormSelect
                 value={formEmployee}
                 onChange={(e) => setFormEmployee(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm"
               >
                 <option value="">Pilih karyawan</option>
                 {(employees ?? []).map((e) => (
@@ -263,7 +263,7 @@ export default function ApprovalLiburPage() {
                     {e.user?.fullName || e.employeeCode} ({e.employeeCode})
                   </option>
                 ))}
-              </select>
+              </FormSelect>
             </div>
             <div>
               <label className="block text-sm font-medium mb-1">Tanggal libur</label>

@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { BreadcrumbHeader, FilterToolbar, StatusDot } from "@/components/shared";
 import { Loader2, Plus, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { FormSelect } from '@/components/ui/form-select';
 
 interface Department {
   id: string;
@@ -249,16 +250,15 @@ export default function DepartmentList() {
           </div>
           <div>
             <label className="block text-sm font-medium mb-1">Induk (Opsional)</label>
-            <select
+            <FormSelect
               value={form.parentDepartmentId ?? ""}
               onChange={(e) => setForm({ ...form, parentDepartmentId: e.target.value })}
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500"
             >
               <option value="">Tanpa induk (level 1)</option>
               {(data?.data || []).filter((d: Department) => !editing || d.id !== editing.id).map((d: Department) => (
                 <option key={d.id} value={d.id}>{d.name} (L{d.level ?? 1})</option>
               ))}
-            </select>
+            </FormSelect>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Level anak = induk + 1 (level 0 dicadangkan).</p>
           </div>
           <div className="flex items-center gap-2">

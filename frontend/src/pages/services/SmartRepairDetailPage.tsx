@@ -37,7 +37,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
-import { Select } from '@/components/ui/select';
+import { FormSelect } from '@/components/ui/form-select';
 // IGDERP-387: termin at the SR payment step
 import { paymentTermsService } from '../../services/payment-terms.service';
 import { BreadcrumbHeader } from '@/components/shared';
@@ -1259,12 +1259,12 @@ export default function SmartRepairDetailPage() {
           </DialogHeader>
           <div className="space-y-2">
             <Label className="text-sm text-gray-600 dark:text-gray-400">Teknisi</Label>
-            <Select value={techId} onValueChange={setTechId} className="w-full">
+            <FormSelect value={techId} onValueChange={setTechId} className="w-full">
               <option value="">Pilih teknisi</option>
               {(technicians as any[]).map((t) => (
                 <option key={t.id} value={t.id}>{t.fullName || t.email}</option>
               ))}
-            </Select>
+            </FormSelect>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpenTeknisi(false)}>Kembali</Button>
@@ -1287,10 +1287,9 @@ export default function SmartRepairDetailPage() {
           <div className="space-y-3">
             <div className="space-y-1">
               <Label className="text-sm text-gray-600 dark:text-gray-400">Layanan</Label>
-              <Select
+              <FormSelect
                 value={waktuLayanan}
-                onValueChange={setWaktuLayanan}
-                className="w-full"
+                onValueChange={setWaktuLayanan} className="w-full"
               >
                 <option value="">Pilih layanan</option>
                 {((order?.layanan?.length
@@ -1303,7 +1302,7 @@ export default function SmartRepairDetailPage() {
                     {st.name}
                   </option>
                 ))}
-              </Select>
+              </FormSelect>
             </div>
             <div className="space-y-1">
               <Label className="text-sm text-gray-600 dark:text-gray-400">
@@ -1411,20 +1410,19 @@ export default function SmartRepairDetailPage() {
                       <tr key={idx} className="border-b border-gray-50">
                         <td className="px-3 py-2 font-medium">{r.name}</td>
                         <td className="px-2 py-2">
-                          <Select
+                          <FormSelect
                             value={r.warehouseId || ''}
                             onChange={(e) =>
                               setBarangRows((rows) =>
                                 rows.map((x, i) => (i === idx ? { ...x, warehouseId: e.target.value } : x)),
                               )
                             }
-                            className="h-8 text-xs"
                           >
                             <option value="">Pilih Gudang</option>
                             {(detailWarehouses as any[]).map((w: any) => (
                               <option key={w.id} value={w.id}>{w.name}</option>
                             ))}
-                          </Select>
+                          </FormSelect>
                         </td>
                         <td className="text-center py-2">
                           <Input
@@ -1524,12 +1522,12 @@ export default function SmartRepairDetailPage() {
           <div className="space-y-3">
             <div>
               <Label><span className="text-red-500 dark:text-red-400">*</span> Layanan</Label>
-              <Select value={layananModalPick} onValueChange={setLayananModalPick} className="mt-1">
+              <FormSelect value={layananModalPick} onValueChange={setLayananModalPick} className="mt-1">
                 <option value="">Pilih layanan</option>
                 {(serviceTypes as any[])
                   .filter((st) => !(order.layanan as any[]).some((l) => l.serviceTypeId === st.id))
                   .map((st) => <option key={st.id} value={st.id}>{st.name} · SLA {formatSLA(Number(st.slaHours))}</option>)}
-              </Select>
+              </FormSelect>
             </div>
             <div>
               <Label>Tag / mapping kerusakan</Label>
@@ -1638,17 +1636,16 @@ export default function SmartRepairDetailPage() {
             </div>
             <div>
               <Label>Termin</Label>
-              <Select
+              <FormSelect
                 value={selectedSrTerm?.id ?? ''}
-                onChange={(e) => setBayarTermId(e.target.value)}
-                className="mt-1"
+                onChange={(e) => setBayarTermId(e.target.value)} className="mt-1"
                 disabled={srTermOptions.length <= 1}
               >
                 {srTermOptions.length === 0 && <option value="">Tunai</option>}
                 {srTermOptions.map((term: any) => (
                   <option key={term.id} value={term.id}>{term.name}</option>
                 ))}
-              </Select>
+              </FormSelect>
             </div>
             {srCredit ? (
               <div className="rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 p-2 text-sm">

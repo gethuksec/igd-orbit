@@ -16,6 +16,7 @@ import {
 import { inventoryService } from '../../services/inventory.service';
 import { toast } from 'sonner';
 import { api } from '@/services/api';
+import { FormSelect } from '@/components/ui/form-select';
 
 export default function StockOpnameDetail() {
   const { id } = useParams<{ id: string }>();
@@ -447,10 +448,9 @@ export default function StockOpnameDetail() {
         </div>
         {isActiveOpname && (
           <div className="flex gap-2 mt-4">
-            <select
+            <FormSelect
               value={memberPick}
               onChange={(e) => setMemberPick(e.target.value)}
-              className="flex-1 px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
             >
               <option value="">+ Tambah anggota…</option>
               {memberOptions.map((u: any) => (
@@ -458,7 +458,7 @@ export default function StockOpnameDetail() {
                   {u.fullName || u.username}
                 </option>
               ))}
-            </select>
+            </FormSelect>
             <button
               type="button"
               onClick={() => memberPick && addMemberMutation.mutate(memberPick)}

@@ -3,10 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/services/api";
 import { contractsService, type ContractType } from "@/services/contracts.service";
 import { workingLocationsService } from "@/services/working-locations.service";
-import SearchableSelect from "@/components/hr/SearchableSelect";
+import SearchableSelect from "@/components/shared/SearchableSelect";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { FormSelect } from '@/components/ui/form-select';
 
 export type IntakeMode = "kontrak" | "karyawan";
 export type EntryType = "new" | "update";
@@ -421,16 +422,15 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
           </div>
           <div>
             <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Tipe kontrak</label>
-            <select value={form.type} onChange={(e) => {
+            <FormSelect value={form.type} onChange={(e) => {
               const t = e.target.value as ContractType;
               setForm((f) => ({ ...f, type: t, endDate: t === "pkwtt" ? "" : f.endDate }));
-            }}
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm">
+            }}>
               <option value="trial">Trial</option>
               <option value="probation">Probation</option>
               <option value="pkwt">PKWT</option>
               <option value="pkwtt">PKWTT</option>
-            </select>
+            </FormSelect>
           </div>
           <div>
             <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Tanggal mulai</label>

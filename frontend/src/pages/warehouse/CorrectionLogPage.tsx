@@ -9,6 +9,7 @@ import { BreadcrumbHeader, DataTable, StatusDot } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { formatDateTimeId } from "@/lib/utils";
+import { FormSelect } from '@/components/ui/form-select';
 
 /**
  * Global stock-correction log (IGDERP-339): filterable history per avalon/SKU,
@@ -214,40 +215,37 @@ export default function CorrectionLogPage() {
       <div className="flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-3">
         <div>
           <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Status</label>
-          <select
+          <FormSelect
             value={status}
             onChange={(e) => { setStatus(e.target.value); setPage(1); }}
-            className="px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
           >
             {STATUS_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
-          </select>
+          </FormSelect>
         </div>
         <div>
           <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Jenis</label>
-          <select
+          <FormSelect
             value={kind}
             onChange={(e) => { setKind(e.target.value); setPage(1); }}
-            className="px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
           >
             {KIND_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
-          </select>
+          </FormSelect>
         </div>
         <div>
           <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Gudang</label>
-          <select
+          <FormSelect
             value={warehouseId}
             onChange={(e) => { setWarehouseId(e.target.value); setPage(1); }}
-            className="px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm max-w-[220px]"
           >
             <option value="">Semua gudang</option>
             {warehouses.map((w: any) => (
               <option key={w.id} value={w.id}>{w.name}</option>
             ))}
-          </select>
+          </FormSelect>
         </div>
         <div>
           <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Dari</label>

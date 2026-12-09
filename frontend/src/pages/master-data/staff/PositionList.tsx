@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
+import { FormSelect } from '@/components/ui/form-select';
 
 type StatusFilter = "all" | "active" | "inactive";
 
@@ -479,17 +480,16 @@ export default function PositionList() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-sm font-medium mb-1">Level (L0–L6)</label>
-                <select
+                <FormSelect
                   value={formData.rank}
                   onChange={(e) => setFormData({ ...formData, rank: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm"
                 >
                   {[0, 1, 2, 3, 4, 5, 6].map((r) => (
                     <option key={r} value={String(r)}>
                       L{r}
                     </option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">Grade</label>
@@ -502,10 +502,9 @@ export default function PositionList() {
             </div>
             <div>
               <label className="block text-sm font-medium mb-1">Atasan langsung</label>
-              <select
+              <FormSelect
                 value={formData.parentPositionId}
                 onChange={(e) => setFormData({ ...formData, parentPositionId: e.target.value })}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm"
               >
                 <option value="">— Puncak (tanpa atasan) —</option>
                 {eligibleParents.map((p) => (
@@ -513,7 +512,7 @@ export default function PositionList() {
                     {p.code} · {p.name} (L{p.rank})
                   </option>
                 ))}
-              </select>
+              </FormSelect>
               <p className="text-xs text-muted-foreground mt-1">
                 Satu level di atas — yang menyetujui/menolak pengajuan tim ini.
               </p>
@@ -521,10 +520,9 @@ export default function PositionList() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-sm font-medium mb-1">Divisi</label>
-                <select
+                <FormSelect
                   value={formData.divisionId}
                   onChange={(e) => setFormData({ ...formData, divisionId: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm"
                 >
                   <option value="">— Tanpa divisi —</option>
                   {(divisions || []).map((d) => (
@@ -532,14 +530,13 @@ export default function PositionList() {
                       {d.name}
                     </option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">Departemen</label>
-                <select
+                <FormSelect
                   value={formData.departmentId}
                   onChange={(e) => setFormData({ ...formData, departmentId: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm"
                 >
                   <option value="">— Tanpa departemen —</option>
                   {(departments || []).map((d) => (
@@ -547,7 +544,7 @@ export default function PositionList() {
                       {d.name}
                     </option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -567,10 +564,9 @@ export default function PositionList() {
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">Role Default</label>
-                <select
+                <FormSelect
                   value={formData.defaultRoleId}
                   onChange={(e) => setFormData({ ...formData, defaultRoleId: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm"
                 >
                   <option value="">— Tanpa role —</option>
                   {(roles || []).map((r) => (
@@ -578,7 +574,7 @@ export default function PositionList() {
                       {r.code} — {r.name}
                     </option>
                   ))}
-                </select>
+                </FormSelect>
                 <p className="text-xs text-muted-foreground mt-1">
                   Saran role saat intake kontrak (bisa dioverride).
                 </p>
@@ -586,10 +582,9 @@ export default function PositionList() {
             </div>
             <div>
               <label className="block text-sm font-medium mb-1">Default Shift (opsional)</label>
-              <select
+              <FormSelect
                 value={formData.defaultShiftId}
                 onChange={(e) => setFormData({ ...formData, defaultShiftId: e.target.value })}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm"
               >
                 <option value="">— Tanpa default shift —</option>
                 {(shiftOptions || []).map((s) => (
@@ -597,7 +592,7 @@ export default function PositionList() {
                     {s.code} · {s.name}
                   </option>
                 ))}
-              </select>
+              </FormSelect>
               <p className="text-xs text-muted-foreground mt-1">
                 Dipakai sebagai saran shift saat assign roster &amp; acuan jam attendance bila tanpa roster.
               </p>

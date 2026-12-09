@@ -145,6 +145,7 @@ export class BranchesService {
       where.OR = [
         { name: { contains: search.trim(), mode: 'insensitive' } },
         { code: { contains: search.trim(), mode: 'insensitive' } },
+        { subdistrict: { contains: search.trim(), mode: 'insensitive' } },
         { city: { contains: search.trim(), mode: 'insensitive' } },
         { province: { contains: search.trim(), mode: 'insensitive' } },
       ];
@@ -186,6 +187,7 @@ export class BranchesService {
         phone: branch.phone,
         email: branch.email,
         address: branch.address,
+        subdistrict: branch.subdistrict,
         city: branch.city,
         province: branch.province,
         director: branch.director,
@@ -260,6 +262,7 @@ export class BranchesService {
       phone: branch.phone,
       email: branch.email,
       address: branch.address,
+      subdistrict: branch.subdistrict,
       city: branch.city,
       province: branch.province,
       director: branch.director,
@@ -363,6 +366,7 @@ export class BranchesService {
         phone: createBranchDto.phone || null,
         email: createBranchDto.email || null,
         address: createBranchDto.address || null,
+        subdistrict: createBranchDto.subdistrict || null,
         city: createBranchDto.city || null,
         province: createBranchDto.province || null,
         director: createBranchDto.director || null,
@@ -393,6 +397,7 @@ export class BranchesService {
       phone: branch.phone,
       email: branch.email,
       address: branch.address,
+      subdistrict: branch.subdistrict,
       city: branch.city,
       province: branch.province,
       director: branch.director,
@@ -474,6 +479,9 @@ export class BranchesService {
     if (updateBranchDto.address !== undefined) {
       updateData.address = updateBranchDto.address || null;
     }
+    if (updateBranchDto.subdistrict !== undefined) {
+      updateData.subdistrict = updateBranchDto.subdistrict || null;
+    }
     if (updateBranchDto.city !== undefined) {
       updateData.city = updateBranchDto.city || null;
     }
@@ -523,6 +531,7 @@ export class BranchesService {
       phone: updated.phone,
       email: updated.email,
       address: updated.address,
+      subdistrict: updated.subdistrict,
       city: updated.city,
       province: updated.province,
       director: updated.director,

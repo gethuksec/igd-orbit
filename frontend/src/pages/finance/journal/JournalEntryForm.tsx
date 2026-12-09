@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { financeService, type ChartOfAccount, type JournalLine } from '../../../services/finance.service';
 import { toast } from 'sonner';
+import { FormSelect } from '@/components/ui/form-select';
 
 export default function JournalEntryForm() {
   const { id } = useParams<{ id: string }>();
@@ -251,18 +252,17 @@ export default function JournalEntryForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Tipe <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <select
+              <FormSelect
                 value={formData.entry_type}
                 onChange={(e) =>
                   setFormData({ ...formData, entry_type: e.target.value as 'manual' | 'auto' })
                 }
                 required
                 disabled={isEdit}
-                className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent disabled:bg-gray-100 dark:disabled:bg-gray-800"
               >
                 <option value="manual">Manual</option>
                 <option value="auto">Auto</option>
-              </select>
+              </FormSelect>
             </div>
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">

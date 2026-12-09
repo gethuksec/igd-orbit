@@ -18,6 +18,7 @@ import { unitsService } from '../../services/units.service';
 import { colorsService } from '../../services/colors.service';
 import { productGradesService } from '../../services/productGrades.service';
 import { api } from '../../services/api';
+import { FormSelect } from '@/components/ui/form-select';
 
 // IGDERP-374: Stitch rework — /products/:id is a single editable page with
 // 2 tabs (Detail Produk form + Aktifitas Stok table). /products/:id/edit
@@ -552,12 +553,12 @@ export default function ProductDetail() {
               </label>
               <label className="flex flex-col gap-1.5">
                 <span className={labelCls}>Satuan</span>
-                <select value={form.unitId} onChange={(e) => set({ unitId: e.target.value })} className={`${inputCls} bg-white dark:bg-gray-900`}>
+                <FormSelect value={form.unitId} onChange={(e) => set({ unitId: e.target.value })}>
                   <option value="">Pilih Satuan</option>
                   {units.map((u: any) => (
                     <option key={u.id} value={u.id}>{u.name}</option>
                   ))}
-                </select>
+                </FormSelect>
               </label>
             </div>
             <label className="flex flex-col gap-1.5">
@@ -577,48 +578,48 @@ export default function ProductDetail() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <label className="flex flex-col gap-1.5">
                 <span className={labelCls}>Kategori <span className="text-primary-500">*</span></span>
-                <select value={form.categoryId} onChange={(e) => set({ categoryId: e.target.value })} className={`${inputCls} bg-white dark:bg-gray-900`}>
+                <FormSelect value={form.categoryId} onChange={(e) => set({ categoryId: e.target.value })}>
                   <option value="">Pilih Kategori</option>
                   {(categories || []).map((c: any) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
-                </select>
+                </FormSelect>
               </label>
               <label className="flex flex-col gap-1.5">
                 <span className={labelCls}>Brand</span>
-                <select value={form.brandId} onChange={(e) => set({ brandId: e.target.value })} className={`${inputCls} bg-white dark:bg-gray-900`}>
+                <FormSelect value={form.brandId} onChange={(e) => set({ brandId: e.target.value })}>
                   <option value="">Pilih Brand</option>
                   {(brands || []).map((b: any) => (
                     <option key={b.id} value={b.id}>{b.name}</option>
                   ))}
-                </select>
+                </FormSelect>
               </label>
               <label className="flex flex-col gap-1.5">
                 <span className={labelCls}>Warna</span>
-                <select value={form.colorId} onChange={(e) => set({ colorId: e.target.value })} className={`${inputCls} bg-white dark:bg-gray-900`}>
+                <FormSelect value={form.colorId} onChange={(e) => set({ colorId: e.target.value })}>
                   <option value="">Pilih Warna</option>
                   {colors.map((c: any) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
-                </select>
+                </FormSelect>
               </label>
               <label className="flex flex-col gap-1.5 sm:col-span-2">
                 <span className={labelCls}>Supplier</span>
-                <select value={form.supplierId} onChange={(e) => set({ supplierId: e.target.value })} className={`${inputCls} bg-white dark:bg-gray-900`}>
+                <FormSelect value={form.supplierId} onChange={(e) => set({ supplierId: e.target.value })}>
                   <option value="">Pilih Supplier</option>
                   {(suppliers || []).map((s: any) => (
                     <option key={s.id} value={s.id}>{s.name}</option>
                   ))}
-                </select>
+                </FormSelect>
               </label>
               <label className="flex flex-col gap-1.5">
                 <span className={labelCls}>Grade</span>
-                <select value={form.gradeId} onChange={(e) => set({ gradeId: e.target.value })} className={`${inputCls} bg-white dark:bg-gray-900`}>
+                <FormSelect value={form.gradeId} onChange={(e) => set({ gradeId: e.target.value })}>
                   <option value="">Pilih Grade</option>
                   {(grades || []).map((g: any) => (
                     <option key={g.id} value={g.id}>{g.name}</option>
                   ))}
-                </select>
+                </FormSelect>
               </label>
             </div>
           </section>
@@ -914,29 +915,27 @@ export default function ProductDetail() {
             </div>
             <label className="flex flex-col gap-1.5">
               <span className={labelCls}>Jenis Aktifitas</span>
-              <select
+              <FormSelect
                 value={draftJenis}
                 onChange={(e) => setDraftJenis(e.target.value)}
-                className={`${inputCls} bg-white dark:bg-gray-950`}
               >
                 <option value="">Semua Jenis Aktifitas</option>
                 {JENIS_OPTIONS.map((o) => (
                   <option key={o} value={o}>{o}</option>
                 ))}
-              </select>
+              </FormSelect>
             </label>
             <label className="flex flex-col gap-1.5">
               <span className={labelCls}>Operator</span>
-              <select
+              <FormSelect
                 value={draftOperator}
                 onChange={(e) => setDraftOperator(e.target.value)}
-                className={`${inputCls} bg-white dark:bg-gray-950`}
               >
                 <option value="">Semua Operator</option>
                 {operatorOptions.map((o) => (
                   <option key={o} value={o}>{o}</option>
                 ))}
-              </select>
+              </FormSelect>
             </label>
             <div className="flex items-center justify-end gap-3 pt-1">
               <button
