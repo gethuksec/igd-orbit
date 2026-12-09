@@ -244,7 +244,7 @@ export default function BranchDetail() {
           <IntakeLinkCard branchId={branch.id} intakePath={(branch as any).intakePath ?? null} />
 
           {/* Alamat & Lokasi */}
-          {(branch.address || branch.city || branch.province) && (
+          {(branch.address || branch.city || branch.province || (branch as any).subdistrict) && (
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
@@ -260,9 +260,11 @@ export default function BranchDetail() {
                   </div>
                 )}
                 <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Kota & Provinsi</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Kecamatan, Kota & Provinsi</p>
                   <p className="text-sm text-gray-700 dark:text-gray-300">
-                    {[branch.city, branch.province].filter(Boolean).join(', ') || '-'}
+                    {[(branch as any).subdistrict, branch.city, branch.province]
+                      .filter(Boolean)
+                      .join(', ') || '-'}
                   </p>
                 </div>
               </CardContent>

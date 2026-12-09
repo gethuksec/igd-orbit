@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/dialog';
 import { toast } from 'sonner';
 import { formatDateTimeId } from '@/lib/utils';
+import WilayahCascade from '@/components/WilayahCascade';
 
 type StatusFilter = 'all' | 'active' | 'inactive';
 
@@ -28,6 +29,7 @@ interface SimpleFormData {
   phone: string;
   email: string;
   address: string;
+  subdistrict: string;
   city: string;
   province: string;
   isActive: boolean;
@@ -39,6 +41,7 @@ const defaultForm: SimpleFormData = {
   phone: '',
   email: '',
   address: '',
+  subdistrict: '',
   city: '',
   province: '',
   isActive: true,
@@ -137,6 +140,7 @@ export default function BranchList() {
       phone: branch.phone || '',
       email: branch.email || '',
       address: branch.address || '',
+      subdistrict: branch.subdistrict || '',
       city: branch.city || '',
       province: branch.province || '',
       isActive: branch.isActive !== false,
@@ -440,30 +444,14 @@ export default function BranchList() {
               placeholder="Alamat lengkap (opsional)"
             />
           </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Kota
-              </label>
-              <Input
-                type="text"
-                value={formData.city}
-                onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                placeholder="Kota"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Provinsi
-              </label>
-              <Input
-                type="text"
-                value={formData.province}
-                onChange={(e) => setFormData({ ...formData, province: e.target.value })}
-                placeholder="Provinsi"
-              />
-            </div>
-          </div>
+          <WilayahCascade
+            value={{
+              province: formData.province,
+              city: formData.city,
+              subdistrict: formData.subdistrict,
+            }}
+            onChange={(next) => setFormData((prev) => ({ ...prev, ...next }))}
+          />
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Status</label>
             <div className="flex items-center gap-2">

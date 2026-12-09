@@ -8,6 +8,7 @@ export interface Branch {
   phone?: string;
   email?: string;
   address?: string;
+  subdistrict?: string;
   city?: string;
   province?: string;
   director?: string;
