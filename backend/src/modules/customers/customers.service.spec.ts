@@ -20,7 +20,7 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
       create: jest.Mock;
       update: jest.Mock;
     };
-    customerTier: { findUnique: jest.Mock };
+    customerTier: { findUnique: jest.Mock; findFirst: jest.Mock };
     supplier: { findMany: jest.Mock; findFirst: jest.Mock };
   };
 
@@ -34,7 +34,7 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
         create: jest.fn(),
         update: jest.fn(),
       },
-      customerTier: { findUnique: jest.fn() },
+      customerTier: { findUnique: jest.fn(), findFirst: jest.fn() },
       // IGDERP-381: Pelanggan exclusion probes the suppliers table
       supplier: {
         findMany: jest.fn().mockResolvedValue([]),
@@ -75,15 +75,15 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
     });
 
     it('resolves tierCode GOLD (uppercase) to tierId on create', async () => {
-      prisma.customerTier.findUnique.mockResolvedValue(GOLD_TIER);
+      prisma.customerTier.findFirst.mockResolvedValue(GOLD_TIER);
 
       const result = await service.create(
         { ...baseDto, tierCode: 'GOLD' } as CreateCustomerDto,
         'user-1',
       );
 
-      expect(prisma.customerTier.findUnique).toHaveBeenCalledWith({
-        where: { code: 'GOLD' },
+      expect(prisma.customerTier.findFirst).toHaveBeenCalledWith({
+        where: { code: 'GOLD', deletedAt: null },
       });
       expect(prisma.customer.create).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -94,20 +94,20 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
     });
 
     it('resolves lowercase tierCode (case-insensitive) on create', async () => {
-      prisma.customerTier.findUnique.mockResolvedValue(GOLD_TIER);
+      prisma.customerTier.findFirst.mockResolvedValue(GOLD_TIER);
 
       await service.create(
         { ...baseDto, tierCode: 'gold' } as CreateCustomerDto,
         'user-1',
       );
 
-      expect(prisma.customerTier.findUnique).toHaveBeenCalledWith({
-        where: { code: 'GOLD' },
+      expect(prisma.customerTier.findFirst).toHaveBeenCalledWith({
+        where: { code: 'GOLD', deletedAt: null },
       });
     });
 
     it('leaves tier null for unknown tierCode on create (no throw)', async () => {
-      prisma.customerTier.findUnique.mockResolvedValue(null);
+      prisma.customerTier.findFirst.mockResolvedValue(null);
 
       const result = await service.create(
         { ...baseDto, tierCode: 'NOPE' } as CreateCustomerDto,
@@ -147,7 +147,7 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
     });
 
     it('applies tierCode GOLD on update (IGDERP-68 repro: PUT tierCode:GOLD)', async () => {
-      prisma.customerTier.findUnique.mockResolvedValue(GOLD_TIER);
+      prisma.customerTier.findFirst.mockResolvedValue(GOLD_TIER);
 
       const result = await service.update(
         'cust-1',
@@ -179,7 +179,7 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
     });
 
     it('tierId still takes precedence over tierCode on update', async () => {
-      prisma.customerTier.findUnique.mockResolvedValue({
+      prisma.customerTier.findFirst.mockResolvedValue({
         id: 'tier-direct-id',
         code: 'SILVER',
         name: 'Silver',
@@ -191,10 +191,10 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
         'user-1',
       );
 
-      // tierId path validates via findUnique on the id — the tierCode
+      // tierId path validates via findFirst on the id — the tierCode
       // code-lookup must NOT run when tierId is set
-      expect(prisma.customerTier.findUnique).not.toHaveBeenCalledWith({
-        where: { code: 'GOLD' },
+      expect(prisma.customerTier.findFirst).not.toHaveBeenCalledWith({
+        where: { code: 'GOLD', deletedAt: null },
       });
       expect(prisma.customer.update).toHaveBeenCalledWith(
         expect.objectContaining({

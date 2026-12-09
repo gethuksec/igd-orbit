@@ -64,7 +64,7 @@ describe('CustomersService customer XLSX import', () => {
       create: jest.Mock;
       update: jest.Mock;
     };
-    customerTier: { findUnique: jest.Mock };
+    customerTier: { findUnique: jest.Mock; findFirst: jest.Mock };
   };
 
   beforeEach(async () => {
@@ -76,7 +76,7 @@ describe('CustomersService customer XLSX import', () => {
         create: jest.fn(),
         update: jest.fn(),
       },
-      customerTier: { findUnique: jest.fn() },
+      customerTier: { findUnique: jest.fn(), findFirst: jest.fn() },
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -89,7 +89,7 @@ describe('CustomersService customer XLSX import', () => {
   function mockCreateOk(id = 'cust-new') {
     prisma.customer.findUnique.mockResolvedValue(null);
     prisma.customer.findFirst.mockResolvedValue(null);
-    prisma.customerTier.findUnique.mockImplementation(async ({ where }: any) => {
+    prisma.customerTier.findFirst.mockImplementation(async ({ where }: any) => {
       if (where?.code) return { id: `tier-${String(where.code).toLowerCase()}`, code: where.code };
       return null;
     });

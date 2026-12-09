@@ -19,7 +19,9 @@ export class CustomerTiersService {
    * @returns List of customer tiers
    */
   async findAll() {
+    // dev2-389: hidden forever — never return soft-deleted tiers.
     return this.prisma.customerTier.findMany({
+      where: { deletedAt: null },
       orderBy: { createdAt: "desc" },
       include: {
         _count: {
@@ -47,7 +49,10 @@ export class CustomerTiersService {
     status?: string,
   ) {
     const skip = (page - 1) * limit;
-    const where: any = {};
+    // dev2-389: deletedAt is the source of truth — soft-deleted tiers are
+    // hidden from every list view (no restore endpoint). isActive stays as
+    // the separate deactivate toggle surfaced via status/inactive filters.
+    const where: any = { deletedAt: null };
 
     // Apply status filter (new style)
     if (status === 'active') {
@@ -108,8 +113,9 @@ export class CustomerTiersService {
    * @returns Customer tier with customer count
    */
   async findById(id: string) {
-    const tier = await this.prisma.customerTier.findUnique({
-      where: { id },
+    // dev2-389: soft-deleted tiers behave as not found (hidden forever).
+    const tier = await this.prisma.customerTier.findFirst({
+      where: { id, deletedAt: null },
       include: {
         _count: {
           select: {
@@ -140,8 +146,10 @@ export class CustomerTiersService {
     if (!code) {
       code = await this.generateCode();
     } else {
-      const existing = await this.prisma.customerTier.findUnique({
-        where: { code },
+      // dev2-389: codes are reusable after soft delete (partial unique index
+      // WHERE deleted_at IS NULL) — only live tiers block reuse.
+      const existing = await this.prisma.customerTier.findFirst({
+        where: { code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException("Customer tier code already exists");
@@ -177,8 +185,9 @@ export class CustomerTiersService {
    * @returns Updated customer tier
    */
   async update(id: string, updateCustomerTierDto: UpdateCustomerTierDto) {
-    const existing = await this.prisma.customerTier.findUnique({
-      where: { id },
+    // dev2-389: updating a soft-deleted tier behaves as not found.
+    const existing = await this.prisma.customerTier.findFirst({
+      where: { id, deletedAt: null },
     });
 
     if (!existing) {
@@ -206,8 +215,9 @@ export class CustomerTiersService {
 
     // Check code uniqueness if updating
     if (rest.code && rest.code !== existing.code) {
-      const codeExists = await this.prisma.customerTier.findUnique({
-        where: { code: rest.code },
+      // dev2-389: only live tiers block code reuse.
+      const codeExists = await this.prisma.customerTier.findFirst({
+        where: { code: rest.code, deletedAt: null },
       });
       if (codeExists) {
         throw new ConflictException("Customer tier code already exists");
@@ -230,17 +240,19 @@ export class CustomerTiersService {
   }
 
   /**
-   * Delete customer tier (soft delete — sets isActive=false so the
-   * inactive filter can list it; history-safe, same as other masters)
+   * Delete customer tier (true soft delete — sets deletedAt + isActive=false;
+   * the row is hidden from every read with no restore path).
    * @param id - Customer tier ID
    */
   async delete(id: string): Promise<void> {
-    const tier = await this.prisma.customerTier.findUnique({
-      where: { id },
+    const tier = await this.prisma.customerTier.findFirst({
+      where: { id, deletedAt: null },
       include: {
         _count: {
           select: {
-            customers: true,
+            // dev2-389: only live customers block deletion — tiers whose
+            // customers are all soft-deleted must stay deletable (no deadlock).
+            customers: { where: { deletedAt: null } },
           },
         },
       },
@@ -257,10 +269,10 @@ export class CustomerTiersService {
       );
     }
 
-    // Soft delete (set isActive to false)
+    // True soft delete: timestamp the deletion and deactivate.
     await this.prisma.customerTier.update({
       where: { id },
-      data: { isActive: false },
+      data: { isActive: false, deletedAt: new Date() },
     });
   }
 
@@ -280,8 +292,9 @@ export class CustomerTiersService {
       const random = randomBytes(4).toString("hex").toUpperCase();
       code = `TIER-${random}`;
 
-      const existing = await this.prisma.customerTier.findUnique({
-        where: { code },
+      // dev2-389: generated codes only need to avoid live tiers.
+      const existing = await this.prisma.customerTier.findFirst({
+        where: { code, deletedAt: null },
       });
 
       if (!existing) {
