@@ -22,7 +22,6 @@ export const POS_MANDATORY_FIELDS: MandatoryField[] = [
   { key: 'outlet', label: 'Outlet transaksi berjalan terisi otomatis' },
   { key: 'gudang', label: 'Gudang asal stok' },
   { key: 'termin', label: 'Termin wajib diisi' },
-  { key: 'termin_non_tunai', label: 'Boleh pilih termin selain Tunai' },
   { key: 'tanggal_faktur', label: 'Tanggal faktur terkunci hari ini' },
   { key: 'tanggal_jatuh_tempo', label: 'Tanggal jatuh tempo diisi jika termin selain tunai' },
   { key: 'pelanggan', label: 'Pelanggan wajib diisi' },
@@ -53,7 +52,6 @@ export const POS_MANDATORY_FIELDS: MandatoryField[] = [
 /** Fields known to the system per menu (currently only POS has rules). */
 export const SERVICE_MANDATORY_FIELDS: MandatoryField[] = [
   { key: 'termin', label: 'Termin wajib diisi saat pembayaran' },
-  { key: 'termin_non_tunai', label: 'Boleh pilih termin selain Tunai saat pembayaran' },
 ];
 
 export const MANDATORY_FIELDS_BY_MENU: Record<string, MandatoryField[]> = {
