@@ -130,7 +130,7 @@ describe('PaymentTermsService IGDERP-387 guards', () => {
 
   it('create() strips SUPERADMIN/OWNER ids from the allow-list', async () => {
     prisma.paymentTerm.findFirst.mockResolvedValue(null);
-    prisma.paymentTerm.create.mockImplementation((args: any) => Promise.resolve({ id: 't90', roleAccess: [] }));
+    prisma.paymentTerm.create.mockImplementation(() => Promise.resolve({ id: 't90', roleAccess: [] }));
     prisma.role.findMany
       .mockResolvedValueOnce([
         { id: 'role-hs' },
