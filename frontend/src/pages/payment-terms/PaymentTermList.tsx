@@ -375,7 +375,7 @@ export default function PaymentTermList() {
       <Dialog
         open={formModalOpen}
         onOpenChange={(open) => {
-          if (!open) { setFormModalOpen(false); setEditingPaymentTerm(null); setFormData({ name: "", days: 0, isActive: true }); }
+          if (!open) { setFormModalOpen(false); setEditingPaymentTerm(null); setFormData({ name: "", days: 0, isActive: true, allowedRoleIds: [] }); }
         }}
       >
         <DialogContent className="sm:max-w-md">
@@ -460,7 +460,7 @@ export default function PaymentTermList() {
             <div className="flex gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => { setFormModalOpen(false); setEditingPaymentTerm(null); setFormData({ name: "", days: 0, isActive: true }); }}
+                onClick={() => { setFormModalOpen(false); setEditingPaymentTerm(null); setFormData({ name: "", days: 0, isActive: true, allowedRoleIds: [] }); }}
                 className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 font-medium transition-colors"
                 disabled={saveMutation.isPending}
               >Batal</button>
