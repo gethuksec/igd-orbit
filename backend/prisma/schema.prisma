@@ -96,6 +96,7 @@ model Role {
   parentRoleId       String?  @map("parent_role_id") // For role hierarchy
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
 
   // Relations
   userBranches UserBranch[]
@@ -183,6 +184,7 @@ model Branch {
   attendanceRadiusM Int      @default(100) @map("attendance_radius_m") // IGDERP-275: clock-in radius
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
 
   // Relations
   headOfService      User?              @relation("BranchHeadOfService", fields: [headOfServiceId], references: [id], onDelete: SetNull)
@@ -234,6 +236,7 @@ model Warehouse {
   isMarketplace Boolean  @default(false) @map("is_marketplace") // IGDERP-342: dedicated marketplace warehouse (SYSTEM scope, single active)
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
 
   // Relations
   outlet             Branch?            @relation(fields: [outletId], references: [id], onDelete: Restrict)
@@ -268,6 +271,7 @@ model Department {
   isActive           Boolean  @default(true) @map("is_active")
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
 
   // Relations
   parentDepartment  Department?        @relation("DepartmentHierarchy", fields: [parentDepartmentId], references: [id], onDelete: SetNull)
@@ -299,6 +303,7 @@ model Division {
   isActive     Boolean  @default(true) @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
 
   // Relations
   department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
@@ -466,6 +471,7 @@ model Grade {
   isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
 
   // Relations
   positionGrades PositionGrade[]
@@ -494,6 +500,7 @@ model Position {
   isActive      Boolean  @default(true) @map("is_active")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
 
   // Relations
   division    Division?   @relation(fields: [divisionId], references: [id], onDelete: SetNull)
@@ -548,6 +555,7 @@ model Category {
   rackPrefix       String?  @unique @map("rack_prefix") // IGDERP-324: frozen readable prefix (first-3 alpha of name, fallback scan, pad X)
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
 
   // Relations
   parentCategory      Category?  @relation("CategoryHierarchy", fields: [parentCategoryId], references: [id], onDelete: SetNull)
@@ -575,6 +583,7 @@ model ProductGrade {
   isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
 
   // Relations
   products Product[]
@@ -594,6 +603,7 @@ model Brand {
   isActive    Boolean  @default(true) @map("is_active")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
 
   // Relations
   products Product[]
@@ -980,6 +990,7 @@ model CustomerTier {
   isActive           Boolean  @default(true) @map("is_active")
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
 
   // Relations
   customers Customer[]
@@ -1952,6 +1963,7 @@ model ServiceCheckpoint {
   sortOrder Int      @default(0) @map("sort_order")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
 
   @@index([isActive, sortOrder])
   @@map("service_checkpoints")
@@ -1966,6 +1978,7 @@ model DeviceType {
   sortOrder Int      @default(0) @map("sort_order")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
 
   @@index([isActive, sortOrder])
   @@map("device_types")
@@ -2812,6 +2825,7 @@ model WorkingLocation {
   isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
 
   // Relations
   branch    Branch?    @relation(fields: [branchId], references: [id], onDelete: SetNull)
