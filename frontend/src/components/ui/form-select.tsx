@@ -12,6 +12,8 @@ export interface FormSelectProps extends React.SelectHTMLAttributes<HTMLSelectEl
   selectSize?: 'sm' | 'md';
   /** Value-first alternative to `onChange` — kept so the old `ui/select` call sites migrate without a rewrite. */
   onValueChange?: (value: string) => void;
+  /** Extra classes on the relative wrapper (width overrides for inline/footer use). */
+  wrapperClassName?: string;
 }
 
 /**
@@ -28,8 +30,8 @@ export interface FormSelectProps extends React.SelectHTMLAttributes<HTMLSelectEl
  * kecamatan select render with no arrow at all.
  */
 export const FormSelect = React.forwardRef<HTMLSelectElement, FormSelectProps>(
-  ({ className, children, placeholder, selectSize = 'md', onValueChange, onChange, ...props }, ref) => (
-    <div className="relative w-full">
+  ({ className, children, placeholder, selectSize = 'md', onValueChange, onChange, wrapperClassName, ...props }, ref) => (
+    <div className={cn('relative w-full', wrapperClassName)}>
       <select
         ref={ref}
         className={cn(

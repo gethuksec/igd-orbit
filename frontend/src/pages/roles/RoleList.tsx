@@ -297,7 +297,7 @@ export default function RoleList() {
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <FormSelect
+            <FormSelect selectSize="sm" wrapperClassName="w-20"
               value={limit}
               onChange={(e) => {
                 setLimit(parseInt(e.target.value) as 10 | 20 | 50 | 100);

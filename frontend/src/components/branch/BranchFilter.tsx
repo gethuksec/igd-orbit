@@ -77,7 +77,7 @@ export function BranchFilterSelect({
       {label && <span className="text-muted-foreground whitespace-nowrap">{label}:</span>}
       <FormSelect
         selectSize="sm"
-        className={className}
+        wrapperClassName={className || 'w-auto min-w-[9rem]'}
         value={value || ''}
         onChange={(e) => onChange(e.target.value)}
       >

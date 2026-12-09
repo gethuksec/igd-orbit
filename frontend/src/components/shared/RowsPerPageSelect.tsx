@@ -19,6 +19,8 @@ export function RowsPerPageSelect({
     <div className="flex items-center gap-2 text-sm text-muted-foreground">
       <span className="whitespace-nowrap text-xs">Baris per halaman</span>
       <FormSelect
+        selectSize="sm"
+        wrapperClassName="w-20"
         value={String(value)}
         onChange={(e) => onChange(Number(e.target.value))}
       >
