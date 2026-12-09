@@ -114,6 +114,46 @@ describe('PaymentTermsService IGDERP-387 guards', () => {
     expect(where.OR).toBeUndefined();
   });
 
+  it('allowedForRoles() returns every active term for OWNER', async () => {
+    prisma.paymentTerm.findMany.mockResolvedValue([
+      { id: 'tunai', days: 0, isSystem: true },
+      { id: 't30', days: 30, isSystem: false },
+    ]);
+
+    const result = await service.allowedForRoles(['OWNER']);
+
+    expect(result).toHaveLength(2);
+    const where = prisma.paymentTerm.findMany.mock.calls[0][0].where;
+    expect(where.OR).toBeUndefined();
+    expect(prisma.role.findMany).not.toHaveBeenCalled();
+  });
+
+  it('create() strips SUPERADMIN/OWNER ids from the allow-list', async () => {
+    prisma.paymentTerm.findFirst.mockResolvedValue(null);
+    prisma.paymentTerm.create.mockImplementation(() => Promise.resolve({ id: 't90', roleAccess: [] }));
+    prisma.role.findMany
+      .mockResolvedValueOnce([
+        { id: 'role-hs' },
+        { id: 'role-owner' },
+        { id: 'role-su' },
+      ])
+      .mockResolvedValueOnce([
+        { id: 'role-hs', code: 'HS' },
+        { id: 'role-owner', code: 'OWNER' },
+        { id: 'role-su', code: 'SUPERADMIN' },
+      ]);
+
+    await service.create({ name: '90 Hari', days: 90, allowedRoleIds: ['role-hs', 'role-owner', 'role-su'] } as any);
+
+    expect(prisma.paymentTerm.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          roleAccess: { create: [{ roleId: 'role-hs' }] },
+        }),
+      }),
+    );
+  });
+
   it('allowedForRoles() filters on system + role access for other roles', async () => {
     prisma.role.findMany.mockResolvedValue([{ id: 'role-as-se' }]);
     prisma.paymentTerm.findMany.mockResolvedValue([

@@ -113,4 +113,16 @@ describe('MandatoryRulesService.assertTermChoice (IGDERP-387)', () => {
     ).resolves.toEqual(term());
     expect(prisma.paymentTermRole.count).not.toHaveBeenCalled();
   });
+
+  it('bypasses the allow-list for OWNER', async () => {
+    prisma.paymentTerm.findFirst.mockResolvedValue(term());
+
+    await expect(
+      service.assertTermChoice('t30', ['OWNER'], {
+        configured: true,
+        caps: { termin_non_tunai: false },
+      }),
+    ).resolves.toEqual(term());
+    expect(prisma.paymentTermRole.count).not.toHaveBeenCalled();
+  });
 });

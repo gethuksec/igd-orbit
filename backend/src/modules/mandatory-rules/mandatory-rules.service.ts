@@ -247,7 +247,7 @@ export class MandatoryRulesService {
     if (!term) {
       throw new BadRequestException('Termin tidak ditemukan');
     }
-    if (term.isSystem || (roleCodes ?? []).includes('SUPERADMIN')) {
+    if (term.isSystem || (roleCodes ?? []).includes('SUPERADMIN') || (roleCodes ?? []).includes('OWNER')) {
       return term;
     }
     if (opts?.configured && opts.caps?.termin_non_tunai !== true) {

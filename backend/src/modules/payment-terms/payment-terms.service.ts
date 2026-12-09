@@ -10,6 +10,13 @@ import { Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
 
 /**
+ * IGDERP-387 follow-up: SUPERADMIN and OWNER are implicitly all-access and
+ * must never appear in a term's role allow-list — the picker hides them and
+ * the service strips them on save (defence in depth for direct API calls).
+ */
+export const PAYMENT_TERM_EXCLUDED_ROLE_CODES = ['SUPERADMIN', 'OWNER'];
+
+/**
  * Payment Terms Service
  * Handles payment term master data operations
  */
@@ -160,6 +167,21 @@ export class PaymentTermsService {
   }
 
   /**
+   * IGDERP-387 follow-up: drop SUPERADMIN/OWNER ids — they are implicitly
+   * all-access, so persisting them in the allow-list is meaningless noise.
+   */
+  private async dropExcludedRoles(roleIds: string[]) {
+    if (roleIds.length === 0) return [];
+    const roles = await this.prisma.role.findMany({
+      where: { id: { in: roleIds } },
+      select: { id: true, code: true },
+    });
+    return roles
+      .filter((role) => !PAYMENT_TERM_EXCLUDED_ROLE_CODES.includes(role.code))
+      .map((role) => role.id);
+  }
+
+  /**
    * Create new payment term
    * @param createPaymentTermDto - Payment term creation data
    * @returns Created payment term
@@ -193,7 +215,7 @@ export class PaymentTermsService {
     }
 
     const roleIds = allowedRoleIds?.length
-      ? await this.assertRolesExist(allowedRoleIds)
+      ? await this.dropExcludedRoles(await this.assertRolesExist(allowedRoleIds))
       : [];
 
     // Create payment term
@@ -285,7 +307,7 @@ export class PaymentTermsService {
       });
       if (allowedRoleIds !== undefined) {
         const roleIds = allowedRoleIds?.length
-          ? await this.assertRolesExist(allowedRoleIds)
+          ? await this.dropExcludedRoles(await this.assertRolesExist(allowedRoleIds))
           : [];
         await tx.paymentTermRole.deleteMany({ where: { paymentTermId: id } });
         if (roleIds.length) {
@@ -351,7 +373,8 @@ export class PaymentTermsService {
 
   /**
    * IGDERP-387: terms the caller's roles may pick at transaction entry.
-   * System terms (Tunai) are always allowed; SUPERADMIN sees everything.
+   * System terms (Tunai) are always allowed; SUPERADMIN and OWNER
+   * (implicitly all-access, never stored in the allow-list) see everything.
    */
   async allowedForRoles(roleCodes: string[]) {
     const codes = (roleCodes ?? []).filter(Boolean);
@@ -363,7 +386,7 @@ export class PaymentTermsService {
       isSystem: true,
     } as const;
 
-    if (codes.includes('SUPERADMIN')) {
+    if (codes.includes('SUPERADMIN') || codes.includes('OWNER')) {
       return this.prisma.paymentTerm.findMany({
         where: { isActive: true, deletedAt: null },
         select,
