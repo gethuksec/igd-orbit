@@ -784,8 +784,9 @@ export default function POSTransaksi() {
     networkMode: 'always',
     queryFn: () => cachedFetch('pos-allowed-terms', '/api/v1/payment-terms/allowed'),
   });
-  // Configured role with the switch OFF is locked to Tunai regardless of list.
-  const termLocked = enforced && !caps.termin_non_tunai;
+  // IGDERP-387 follow-up: no switch — locked to Tunai when the master grants
+  // this role no non-system term.
+  const termLocked = !(allowedTerms as any[]).some((t) => !t.isSystem);
   const termOptions: any[] = termLocked
     ? (allowedTerms as any[]).filter((t) => t.isSystem)
     : (allowedTerms as any[]);

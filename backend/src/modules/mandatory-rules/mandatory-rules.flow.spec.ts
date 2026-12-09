@@ -4,7 +4,7 @@ import { POS_REQUIRED_DEFAULTS } from './mandatory-fields.catalog';
 /**
  * IGDERP-329/330 — Mandatory rules flow (in-memory Prisma double).
  * Proves the end-to-end service behavior the locked mock needs:
- * empty role renders the full 29-row catalog, four switch flips land,
+ * empty role renders the full 28-row catalog, four switch flips land,
  * requiredCount tracks them, other roles stay empty.
  */
 describe('MandatoryRules flow (IGDERP-329/330)', () => {
@@ -41,7 +41,7 @@ describe('MandatoryRules flow (IGDERP-329/330)', () => {
     const service = new MandatoryRulesService(memoryPrisma() as any);
 
     const before = await service.getRules(CR, 'pos');
-    expect(before.total).toBe(29);
+    expect(before.total).toBe(28);
     expect(before.requiredCount).toBe(0);
 
     for (const fieldKey of POS_REQUIRED_DEFAULTS) {
@@ -56,7 +56,7 @@ describe('MandatoryRules flow (IGDERP-329/330)', () => {
 
     const se = await service.getRules(SE, 'pos');
     expect(se.requiredCount).toBe(0);
-    expect(se.total).toBe(29);
+    expect(se.total).toBe(28);
   });
 
   it('unflipping a switch clears required', async () => {

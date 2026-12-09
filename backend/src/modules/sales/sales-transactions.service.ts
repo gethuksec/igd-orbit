@@ -242,10 +242,7 @@ export class SalesTransactionsService {
 
     // IGDERP-387: term gate — same rule as the PoS sale path.
     const term = this.mandatoryRules
-      ? await this.mandatoryRules.assertTermChoice(createDto.paymentTermId, roleCodes, {
-          caps: resolved?.caps,
-          configured: !!resolved?.configured,
-        })
+      ? await this.mandatoryRules.assertTermChoice(createDto.paymentTermId, roleCodes)
       : null;
     if (term && !term.isSystem && createDto.payment?.method !== 'credit') {
       throw new BadRequestException('Termin non-Tunai wajib memakai metode pembayaran kredit');

@@ -22,8 +22,8 @@ describe('MandatoryRulesService (IGDERP-329/330)', () => {
     service = new MandatoryRulesService(prisma);
   });
 
-  it('exposes the 29-row POS catalog', () => {
-    expect(POS_MANDATORY_FIELDS).toHaveLength(29);
+  it('exposes the 28-row POS catalog', () => {
+    expect(POS_MANDATORY_FIELDS).toHaveLength(28);
     expect(POS_MANDATORY_FIELDS.map((f) => f.key)).toContain('pelanggan');
   });
 
@@ -34,9 +34,9 @@ describe('MandatoryRulesService (IGDERP-329/330)', () => {
       { fieldKey: 'metode_bayar', isRequired: true },
     ]);
     const res = await service.getRules(ROLE_ID, 'pos');
-    expect(res.total).toBe(29);
+    expect(res.total).toBe(28);
     expect(res.requiredCount).toBe(2);
-    expect(res.items).toHaveLength(29);
+    expect(res.items).toHaveLength(28);
     expect(res.items[0]).toEqual({
       fieldKey: 'outlet',
       label: 'Outlet transaksi berjalan terisi otomatis',

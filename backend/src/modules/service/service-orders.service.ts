@@ -1997,15 +1997,8 @@ export class ServiceOrdersService {
     }
 
     // IGDERP-387: non-Tunai term records an AR invoice (no cash payment now).
-    const serviceCaps =
-      this.mandatoryRules && !roleCodes.includes('SUPERADMIN')
-        ? await this.mandatoryRules.resolveForRequest(roleCodes, 'service')
-        : null;
     const term = this.mandatoryRules
-      ? await this.mandatoryRules.assertTermChoice(dto.paymentTermId, roleCodes, {
-          caps: serviceCaps?.caps,
-          configured: !!serviceCaps?.configured,
-        })
+      ? await this.mandatoryRules.assertTermChoice(dto.paymentTermId, roleCodes)
       : null;
     if (term && !term.isSystem) {
       if (!serviceOrder.customerId) {

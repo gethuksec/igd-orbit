@@ -5,7 +5,8 @@ import { MandatoryRulesService } from './mandatory-rules.service';
 
 /**
  * IGDERP-387 — term choice gate: system Tunai always allowed; non-Tunai needs
- * the role allow-list plus (for configured menus) the termin_non_tunai switch.
+ * the role in the term's allow-list. The term master is the single source
+ * of truth (no per-menu switch).
  */
 describe('MandatoryRulesService.assertTermChoice (IGDERP-387)', () => {
   let service: MandatoryRulesService;
@@ -61,7 +62,7 @@ describe('MandatoryRulesService.assertTermChoice (IGDERP-387)', () => {
     prisma.paymentTerm.findFirst.mockResolvedValue(term());
 
     await expect(
-      service.assertTermChoice('t30', ['AS-SE'], { configured: false }),
+      service.assertTermChoice('t30', ['AS-SE']),
     ).resolves.toEqual(term());
     expect(prisma.paymentTermRole.count).toHaveBeenCalledWith({
       where: { paymentTermId: 't30', roleId: { in: ['role-as-se'] } },
@@ -77,39 +78,11 @@ describe('MandatoryRulesService.assertTermChoice (IGDERP-387)', () => {
     );
   });
 
-  it('rejects non-Tunai when the configured menu has termin_non_tunai OFF', async () => {
-    prisma.paymentTerm.findFirst.mockResolvedValue(term());
-
-    await expect(
-      service.assertTermChoice('t30', ['AS-SE'], {
-        configured: true,
-        caps: { termin_non_tunai: false },
-      }),
-    ).rejects.toThrow(
-      new BadRequestException('Termin selain Tunai tidak diizinkan untuk peran ini'),
-    );
-    expect(prisma.paymentTermRole.count).not.toHaveBeenCalled();
-  });
-
-  it('allows non-Tunai when the switch is ON and the role is listed', async () => {
-    prisma.paymentTerm.findFirst.mockResolvedValue(term());
-
-    await expect(
-      service.assertTermChoice('t30', ['AS-SE'], {
-        configured: true,
-        caps: { termin_non_tunai: true },
-      }),
-    ).resolves.toEqual(term());
-  });
-
   it('bypasses the allow-list for SUPERADMIN', async () => {
     prisma.paymentTerm.findFirst.mockResolvedValue(term());
 
     await expect(
-      service.assertTermChoice('t30', ['SUPERADMIN'], {
-        configured: true,
-        caps: { termin_non_tunai: false },
-      }),
+      service.assertTermChoice('t30', ['SUPERADMIN']),
     ).resolves.toEqual(term());
     expect(prisma.paymentTermRole.count).not.toHaveBeenCalled();
   });
@@ -118,10 +91,7 @@ describe('MandatoryRulesService.assertTermChoice (IGDERP-387)', () => {
     prisma.paymentTerm.findFirst.mockResolvedValue(term());
 
     await expect(
-      service.assertTermChoice('t30', ['OWNER'], {
-        configured: true,
-        caps: { termin_non_tunai: false },
-      }),
+      service.assertTermChoice('t30', ['OWNER']),
     ).resolves.toEqual(term());
     expect(prisma.paymentTermRole.count).not.toHaveBeenCalled();
   });

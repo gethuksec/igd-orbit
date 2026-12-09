@@ -40,7 +40,6 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 // IGDERP-387: termin at the SR payment step
 import { paymentTermsService } from '../../services/payment-terms.service';
-import { mandatoryRulesService } from '../../services/mandatory-rules.service';
 import { BreadcrumbHeader } from '@/components/shared';
 import TagCombobox from '@/components/services/TagCombobox';
 import PatternPad from '@/components/services/PatternPad';
@@ -137,22 +136,13 @@ export default function SmartRepairDetailPage() {
     enabled: !!id,
   });
 
-  // IGDERP-387: termin options for the payment step (role-gated at the master).
+  // IGDERP-387 follow-up: no switch — options come straight from the master;
+  // locked to Tunai when it grants this role no non-system term.
   const { data: allowedTerms = [] } = useQuery({
     queryKey: ['sr-allowed-terms'],
     queryFn: () => paymentTermsService.getAllowed(),
   });
-  const { data: serviceCaps } = useQuery({
-    queryKey: ['sr-capabilities'],
-    queryFn: () => mandatoryRulesService.resolve('service'),
-    staleTime: 5 * 60 * 1000,
-    retry: 1,
-  });
-  const serviceEnforced = !!serviceCaps && !serviceCaps.legacy && serviceCaps.configured;
-  const serviceTermLocked = serviceEnforced && !serviceCaps?.caps?.termin_non_tunai;
-  const srTermOptions = serviceTermLocked
-    ? (allowedTerms as any[]).filter((t) => t.isSystem)
-    : (allowedTerms as any[]);
+  const srTermOptions = (allowedTerms as any[]);
   const selectedSrTerm: any =
     srTermOptions.find((t) => t.id === bayarTermId) ??
     srTermOptions.find((t) => t.isSystem) ??

@@ -52,12 +52,9 @@ export class PosService {
     }
 
     // IGDERP-387: term gate — system Tunai always allowed; non-Tunai needs the
-    // role in the term's allow-list (and the switch ON for configured roles).
+    // role in the term's allow-list (term master is the single source of truth).
     const term = this.mandatoryRules
-      ? await this.mandatoryRules.assertTermChoice(dto.paymentTermId, roleCodes, {
-          caps: resolved?.caps,
-          configured: !!resolved?.configured,
-        })
+      ? await this.mandatoryRules.assertTermChoice(dto.paymentTermId, roleCodes)
       : null;
     if (term && !term.isSystem && dto.payment) {
       throw new BadRequestException('Termin non-Tunai tidak boleh disertai pembayaran');

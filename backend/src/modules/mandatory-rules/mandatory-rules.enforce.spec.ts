@@ -68,7 +68,7 @@ describe('MandatoryRules enforcement (IGDERP-334)', () => {
     expect(res.configured).toBe(true);
     expect(res.caps.pelanggan).toBe(true);
     expect(res.caps.diskon).toBe(false);
-    expect(Object.keys(res.caps)).toHaveLength(29);
+    expect(Object.keys(res.caps)).toHaveLength(28);
   });
 
   it('ON + missing field → 400 naming the field', () => {

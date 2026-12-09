@@ -221,16 +221,16 @@ export class MandatoryRulesService {
   }
 
   /**
-   * IGDERP-387 — validate the chosen payment term against the role matrix.
-   * System terms (Tunai) are always allowed. Non-system terms need the role
-   * in payment_term_roles, and a configured menu must have the
-   * `termin_non_tunai` capability ON. Returns the term so callers can derive
+   * IGDERP-387: gate a term choice for the caller's roles.
+   * System terms (Tunai) are always allowed; SUPERADMIN/OWNER bypass.
+   * Any other term needs a row in payment_term_roles for one of the
+   * caller's roles — the term master is the single source of truth
+   * (no per-menu switch). Returns the term so callers can derive
    * the due date from its days.
    */
   async assertTermChoice(
     paymentTermId: string | null | undefined,
     roleCodes: string[],
-    opts?: { caps?: Record<string, boolean>; configured?: boolean },
   ): Promise<{
     id: string;
     code: string;
@@ -249,9 +249,6 @@ export class MandatoryRulesService {
     }
     if (term.isSystem || (roleCodes ?? []).includes('SUPERADMIN') || (roleCodes ?? []).includes('OWNER')) {
       return term;
-    }
-    if (opts?.configured && opts.caps?.termin_non_tunai !== true) {
-      throw new BadRequestException('Termin selain Tunai tidak diizinkan untuk peran ini');
     }
 
     const roles = (roleCodes ?? []).length
