@@ -107,6 +107,7 @@ function stubMasters(prisma: any) {
     { id: 'pos-cs', code: 'CS', rank: 6, departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true },
     { id: 'pos-spv-sc', code: 'SPV-SC', rank: 4, departmentId: 'dept-sup', divisionId: null, isActive: true },
     { id: 'pos-as-srv', code: 'AS-SRV', rank: 4, departmentId: 'dept-ops', divisionId: null, isActive: true },
+    { id: 'pos-as-se', code: 'AS-SE', rank: 5, departmentId: 'dept-ops', divisionId: null, isActive: true },
   ]);
   prisma.positionGrade.findMany.mockResolvedValue([
     { positionId: 'pos-tc', gradeId: 'g-1' },
@@ -120,7 +121,8 @@ function stubMasters(prisma: any) {
       (a.where.positionId === 'pos-cs' && a.where.gradeId === 'g-1') ||
       (a.where.positionId === 'pos-hs' && a.where.gradeId === 'g-1') ||
       (a.where.positionId === 'pos-spv-sc' && a.where.gradeId === 'g-1') ||
-      (a.where.positionId === 'pos-as-srv' && a.where.gradeId === 'g-1');
+      (a.where.positionId === 'pos-as-srv' && a.where.gradeId === 'g-1') ||
+      (a.where.positionId === 'pos-as-se' && a.where.gradeId === 'g-1');
     return ok ? { positionId: a.where.positionId, gradeId: a.where.gradeId } : null;
   });
   prisma.grade.findMany.mockResolvedValue([{ id: 'g-1', code: 'G1' }, { id: 'g-2', code: 'G2' }]);
@@ -145,7 +147,9 @@ function stubMasters(prisma: any) {
             ? { id: 'pos-spv-sc', departmentId: 'dept-sup', divisionId: null, isActive: true }
             : a.where.code === 'AS-SRV' || a.where.id === 'pos-as-srv'
               ? { id: 'pos-as-srv', departmentId: 'dept-ops', divisionId: null, isActive: true }
-              : null,
+              : a.where.code === 'AS-SE' || a.where.id === 'pos-as-se'
+                ? { id: 'pos-as-se', departmentId: 'dept-ops', divisionId: null, isActive: true }
+                : null,
   );
   prisma.grade.findUnique.mockImplementation(async (a: any) =>
     a.where.code === 'G2' || a.where.id === 'g-2'
@@ -338,6 +342,20 @@ describe('ContractsImportService dryRun (IGDERP-298)', () => {
     expect(res.rows[1].incomplete).not.toContain('grade');
   });
 
+  it('resolves AS-SE (live prod head, rank 5) with G1 autofill', async () => {
+    const { imports, prisma }: any = await boot();
+    stubMasters(prisma);
+    const row = [...CLEAN_ROW];
+    row[4] = 'AS-SE';
+    row[5] = '';
+    const res = await imports.dryRun(await payrollBuffer([row]));
+    expect(res.rows[0].status).toBe('ok');
+    expect(res.rows[0].preview.positionCode).toBe('AS-SE');
+    expect(res.rows[0].preview.gradeCode).toBe('G1');
+    expect(res.rows[0].incomplete).not.toContain('jabatan');
+    expect(res.rows[0].incomplete).not.toContain('grade');
+  });
+
   it('validates STATUS KELUARGA strictly when present, nulls empty', async () => {
     const { imports, prisma }: any = await boot();
     stubMasters(prisma);
@@ -373,7 +391,7 @@ describe('ContractsImportService dryRun (IGDERP-298)', () => {
     const { imports, prisma }: any = await boot();
     stubMasters(prisma);
     const unknown = [...CLEAN_ROW];
-    unknown[4] = 'AS-SE';
+    unknown[4] = 'SUPERVISOR';
     unknown[5] = '';
     const empty = [...CLEAN_ROW];
     empty[4] = '';
@@ -381,7 +399,7 @@ describe('ContractsImportService dryRun (IGDERP-298)', () => {
     const res = await imports.dryRun(await payrollBuffer([unknown, empty]));
     expect(res.rows[0].status).toBe('error');
     expect(res.rows[0].errors.join(' ')).toContain('JABATAN');
-    expect(res.rows[0].errors.join(' ')).toContain('AS-SE');
+    expect(res.rows[0].errors.join(' ')).toContain('SUPERVISOR');
     expect(res.rows[1].status).toBe('error');
     expect(res.rows[1].errors.join(' ')).toContain('JABATAN');
   });
