@@ -45,12 +45,15 @@ export default function MEmployee() {
   });
 
   const rows: any[] = (data as any)?.data ?? [];
+  const jabatanOf = (u: any) =>
+    u.employee?.position || u.employee?.positionDetail?.name || '';
+  const outletOf = (u: any) =>
+    u.employee?.branch?.name || u.userBranches?.[0]?.branch?.name || '';
   const needle = q.trim().toLowerCase();
   const visible = needle
     ? rows.filter((u: any) => {
         const empName = u.employee?.fullName || u.fullName || u.email || '';
-        const role = u.employee?.position || u.userBranches?.[0]?.branch?.name || '';
-        return `${empName} ${role}`.toLowerCase().includes(needle);
+        return `${empName} ${jabatanOf(u)} ${outletOf(u)}`.toLowerCase().includes(needle);
       })
     : rows;
   const today = new Date().toISOString().slice(0, 10);
@@ -79,7 +82,7 @@ export default function MEmployee() {
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Cari nama atau divisi..."
+            placeholder="Cari nama, jabatan, atau outlet..."
             className="w-full pl-9 pr-3 py-2.5 bg-ess-canvas border border-ess-line rounded-xl text-sm"
           />
         </div>
@@ -97,7 +100,8 @@ export default function MEmployee() {
         ) : (
           visible.map((u: any, i: number) => {
             const empName = u.employee?.fullName || u.fullName || u.email || '?';
-            const role = u.employee?.position || u.userBranches?.[0]?.branch?.name || u.email;
+            const jabatan = jabatanOf(u) || '-';
+            const outlet = outletOf(u) || '-';
             const uid = u.id || u.employee?.userId;
             return (
               <button
@@ -112,7 +116,8 @@ export default function MEmployee() {
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold text-ess-ink truncate">{empName}</p>
-                  <p className="text-xs text-gray-500 truncate">{role}</p>
+                  <p className="text-xs text-gray-500 truncate">{jabatan}</p>
+                  <p className="text-xs text-gray-400 truncate">{outlet}</p>
                 </div>
                 {uid && onLeaveIds.has(uid) && (
                   <span className="text-[11px] font-bold text-amber-700 bg-amber-100 rounded-full px-2.5 py-1 shrink-0">
