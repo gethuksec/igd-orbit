@@ -230,7 +230,8 @@ export class CustomerTiersService {
   }
 
   /**
-   * Delete customer tier
+   * Delete customer tier (soft delete — sets isActive=false so the
+   * inactive filter can list it; history-safe, same as other masters)
    * @param id - Customer tier ID
    */
   async delete(id: string): Promise<void> {
@@ -256,8 +257,10 @@ export class CustomerTiersService {
       );
     }
 
-    await this.prisma.customerTier.delete({
+    // Soft delete (set isActive to false)
+    await this.prisma.customerTier.update({
       where: { id },
+      data: { isActive: false },
     });
   }
 
