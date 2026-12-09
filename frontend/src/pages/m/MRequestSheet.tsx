@@ -7,6 +7,7 @@ import { leaveTypesService } from '../../services/leave-types.service';
 import { shiftsService } from '../../services/shifts.service';
 import { authService, usersService } from '../../services/users.service';
 import { useMe } from './MobileShell';
+import { FormSelect } from '@/components/ui/form-select';
 
 export type SheetActivity = 'shift' | 'lembur' | 'cuti' | 'libur' | 'presensi' | 'password';
 
@@ -179,11 +180,11 @@ export default function MRequestSheet({
             <div className="px-5 pb-4 space-y-4 overflow-y-auto flex-1">
               <Field label="Aktivitas" required>
                 <div className="relative">
-                  <select value={act} onChange={(e) => { setAct(e.target.value as SheetActivity); setErr(''); }} className={`${inputCls} appearance-none pr-9`}>
+                  <FormSelect value={act} onChange={(e) => { setAct(e.target.value as SheetActivity); setErr(''); }}>
                     {(Object.keys(ACT_LABEL) as SheetActivity[]).map((a) => (
                       <option key={a} value={a}>{ACT_LABEL[a]}</option>
                     ))}
-                  </select>
+                  </FormSelect>
                   <ChevronDown className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                 </div>
               </Field>
@@ -195,29 +196,29 @@ export default function MRequestSheet({
                   </Field>
                   <div className="grid grid-cols-2 gap-3">
                     <Field label="Shift Awal">
-                      <select value={shiftFrom} onChange={(e) => setShiftFrom(e.target.value)} className={inputCls}>
+                      <FormSelect value={shiftFrom} onChange={(e) => setShiftFrom(e.target.value)}>
                         <option value="">Pilih</option>
                         {shiftOpts.map((s: any) => (
                           <option key={s.id} value={s.id}>{s.name} ({s.clockIn}–{s.clockOut})</option>
                         ))}
-                      </select>
+                      </FormSelect>
                     </Field>
                     <Field label="Shift Tujuan">
-                      <select value={shiftTo} onChange={(e) => setShiftTo(e.target.value)} className={inputCls}>
+                      <FormSelect value={shiftTo} onChange={(e) => setShiftTo(e.target.value)}>
                         <option value="">Pilih</option>
                         {shiftOpts.map((s: any) => (
                           <option key={s.id} value={s.id}>{s.name} ({s.clockIn}–{s.clockOut})</option>
                         ))}
-                      </select>
+                      </FormSelect>
                     </Field>
                   </div>
                   <Field label="Rekan Pengganti" required>
-                    <select value={buddy} onChange={(e) => setBuddy(e.target.value)} className={inputCls}>
+                    <FormSelect value={buddy} onChange={(e) => setBuddy(e.target.value)}>
                       <option value="">Pilih karyawan</option>
                       {userOpts.map((u: any) => (
                         <option key={u.id} value={u.employee?.id ?? u.id}>{u.employee?.fullName || u.name || u.email}</option>
                       ))}
-                    </select>
+                    </FormSelect>
                   </Field>
                 </>
               )}
@@ -241,12 +242,12 @@ export default function MRequestSheet({
               {act === 'cuti' && (
                 <>
                   <Field label="Jenis Cuti" required>
-                    <select value={leaveType} onChange={(e) => setLeaveType(e.target.value)} className={inputCls}>
+                    <FormSelect value={leaveType} onChange={(e) => setLeaveType(e.target.value)}>
                       <option value="">Pilih jenis cuti</option>
                       {typeOpts.map((t: any) => (
                         <option key={t.id} value={t.id}>{t.name}</option>
                       ))}
-                    </select>
+                    </FormSelect>
                   </Field>
                   <div className="grid grid-cols-2 gap-3">
                     <Field label="Tanggal Mulai" required>

@@ -557,7 +557,7 @@ export default function ServiceOrderForm() {
                 value={formData.customerSubdistrict}
                 onChange={(v) => setFormData({ ...formData, customerSubdistrict: v })}
                 scope="jember"
-                placeholder="Ketik kecamatan…"
+                placeholder="Pilih kecamatan"
                 className={`w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent bg-white ${isEdit ? 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 cursor-not-allowed' : ''}`}
               />
             </div>
@@ -972,7 +972,7 @@ export default function ServiceOrderForm() {
                   value={formData.customerSubdistrict}
                   onChange={(v) => setFormData({ ...formData, customerSubdistrict: v })}
                   scope="jember"
-                  placeholder="Ketik kecamatan…"
+                  placeholder="Pilih kecamatan"
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500"
                 />
               </div>

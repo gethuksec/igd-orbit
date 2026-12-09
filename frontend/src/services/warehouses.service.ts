@@ -7,7 +7,9 @@ export interface Warehouse {
   id: string;
   code: string;
   name: string;
+  subdistrict?: string | null;
   city?: string | null;
+  province?: string | null;
   address?: string | null;
   phone?: string | null;
   email?: string | null;
@@ -34,7 +36,9 @@ export interface WarehouseInput {
   scope?: WarehouseScope;
   isMarketplace?: boolean;
   outletId?: string | null;
+  subdistrict?: string;
   city?: string;
+  province?: string;
   address?: string;
   phone?: string;
   email?: string;

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -41,6 +41,14 @@ interface BaseProps {
   selectSize?: 'sm' | 'md';
   /** id of the trigger, so a <Label htmlFor> can point at it. */
   id?: string;
+  /**
+   * Remote search — when given, the list comes from this call (debounced 250ms)
+   * instead of the static `options`. Used by the nasional kecamatan picker,
+   * where shipping every district as a client list is not an option.
+   */
+  onSearch?: (query: string) => Promise<SearchOption[]>;
+  /** Min characters before `onSearch` fires (default 2). */
+  searchMinChars?: number;
 }
 
 /**
@@ -54,6 +62,9 @@ interface BaseProps {
  */
 export default function SearchableSelect(props: BaseProps & (SingleProps | MultiProps)) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [remoteOptions, setRemoteOptions] = useState<SearchOption[]>([]);
+  const [remoteLoading, setRemoteLoading] = useState(false);
   const {
     options,
     placeholder = 'Pilih…',
@@ -63,8 +74,40 @@ export default function SearchableSelect(props: BaseProps & (SingleProps | Multi
     className,
     selectSize = 'md',
     id,
+    onSearch,
+    searchMinChars = 2,
   } = props;
 
+  // Remote mode: debounce the query, drop stale responses.
+  useEffect(() => {
+    if (!onSearch) return;
+    const q = query.trim();
+    if (q.length < searchMinChars) {
+      setRemoteOptions([]);
+      setRemoteLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setRemoteLoading(true);
+    const timer = setTimeout(() => {
+      onSearch(q)
+        .then((rows) => {
+          if (!cancelled) setRemoteOptions(rows);
+        })
+        .catch(() => {
+          if (!cancelled) setRemoteOptions([]);
+        })
+        .finally(() => {
+          if (!cancelled) setRemoteLoading(false);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, onSearch, searchMinChars]);
+
+  const shownOptions = onSearch ? remoteOptions : options;
   const byValue = new Map(options.map((o) => [o.value, o]));
 
   const singleValue = props.multiple ? '' : props.value;
@@ -124,12 +167,22 @@ export default function SearchableSelect(props: BaseProps & (SingleProps | Multi
         </button>
       </PopoverTrigger>
       <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
-        <Command>
-          <CommandInput placeholder={searchPlaceholder} />
+        <Command shouldFilter={!onSearch}>
+          <CommandInput
+            placeholder={searchPlaceholder}
+            value={query}
+            onValueChange={setQuery}
+          />
           <CommandList>
-            <CommandEmpty>{emptyText}</CommandEmpty>
+            <CommandEmpty>
+              {remoteLoading
+                ? 'Mencari…'
+                : onSearch && query.trim().length < searchMinChars
+                  ? `Ketik minimal ${searchMinChars} huruf`
+                  : emptyText}
+            </CommandEmpty>
             <CommandGroup>
-              {options.map((o) => (
+              {shownOptions.map((o) => (
                 <CommandItem
                   key={o.value}
                   value={`${o.label} ${o.sub ?? ''} ${o.value}`}

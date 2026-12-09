@@ -21,7 +21,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
-import { BreadcrumbHeader, StatusDot } from '@/components/shared';
+import { BreadcrumbHeader, FilterToolbar, StatusDot } from '@/components/shared';
 import { usePermissions } from '@/hooks/usePermissions';
 import { api } from '@/services/api';
 import {
@@ -31,7 +31,6 @@ import {
   type IntakeLink,
   type StockRequest,
 } from '@/services/stock-requests.service';
-import { FormSelect } from '@/components/ui/form-select';
 
 const PAGE_SIZE = 20;
 
@@ -452,52 +451,56 @@ export default function StockRequestList() {
 
       {canApprove && <IntakeLinksCard />}
 
-      <div className="flex gap-2.5">
-        <Input
-          className="flex-1 min-h-[42px]"
-          placeholder="Cari no. request, pengaju, atau PO…"
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setPage(1);
-          }}
-        />
-        <FormSelect
-          value={status}
-          onChange={(e) => {
-            setStatus(e.target.value);
-            setPage(1);
-          }}
-        >
-          <option value="">Semua status</option>
-          {Object.entries(SR_STATUS_LABEL).map(([v, l]) => (
-            <option key={v} value={v}>{l}</option>
-          ))}
-        </FormSelect>
-        <FormSelect
-          value={requestType}
-          onChange={(e) => {
-            setRequestType(e.target.value);
-            setPage(1);
-          }}
-        >
-          <option value="">Semua tipe</option>
-          <option value="EXIT">Tidak jadi beli</option>
-          <option value="LIMIT">Stok habis</option>
-        </FormSelect>
-        <FormSelect
-          value={branchId}
-          onChange={(e) => {
-            setBranchId(e.target.value);
-            setPage(1);
-          }}
-        >
-          <option value="">Semua outlet</option>
-          {(branches as any[]).map((b: any) => (
-            <option key={b.id} value={b.id}>{b.name} ({b.code})</option>
-          ))}
-        </FormSelect>
-      </div>
+      <FilterToolbar
+        searchValue={search}
+        onSearchChange={(v) => {
+          setSearch(v);
+          setPage(1);
+        }}
+        searchPlaceholder="Cari no. request, pengaju, atau PO…"
+        fields={[
+          {
+            key: 'status',
+            label: 'Status',
+            type: 'select',
+            options: Object.entries(SR_STATUS_LABEL).map(([value, label]) => ({
+              value,
+              label: String(label),
+            })),
+          },
+          {
+            key: 'requestType',
+            label: 'Tipe',
+            type: 'select',
+            options: [
+              { value: 'EXIT', label: 'Tidak jadi beli' },
+              { value: 'LIMIT', label: 'Stok habis' },
+            ],
+          },
+          {
+            key: 'branchId',
+            label: 'Outlet',
+            type: 'select',
+            options: (branches as any[]).map((b: any) => ({
+              value: b.id,
+              label: `${b.name} (${b.code})`,
+            })),
+          },
+        ]}
+        values={{ status, requestType, branchId }}
+        onFieldChange={(key, v) => {
+          if (key === 'status') setStatus(v);
+          if (key === 'requestType') setRequestType(v);
+          if (key === 'branchId') setBranchId(v);
+          setPage(1);
+        }}
+        onReset={() => {
+          setStatus('');
+          setRequestType('');
+          setBranchId('');
+          setPage(1);
+        }}
+      />
 
       <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6">
         {list.isLoading ? (

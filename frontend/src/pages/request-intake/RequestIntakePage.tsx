@@ -665,7 +665,7 @@ export default function RequestIntakePage() {
                   value={quickKec}
                   onChange={setQuickKec}
                   scope="jember"
-                  placeholder="Ketik kecamatan…"
+                  placeholder="Pilih kecamatan"
                   className={`${selectCls} mt-1`}
                 />
               </div>

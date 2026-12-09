@@ -222,7 +222,9 @@ model Warehouse {
   id            String   @id @default(uuid())
   code          String   @unique
   name          String
+  subdistrict   String?  @map("subdistrict") // Kecamatan — wilayah cascade (dropdown standard)
   city          String?
+  province      String?
   address       String?
   phone         String?
   email         String?

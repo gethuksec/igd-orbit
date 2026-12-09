@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { FormSelect } from '@/components/ui/form-select';
+import WilayahCascade from '@/components/WilayahCascade';
 
 interface WarehouseFormData {
   name: string;
@@ -15,7 +16,9 @@ interface WarehouseFormData {
   type: "GOOD" | "BAD" | "MARKETPLACE";
   scope: "OUTLET" | "SYSTEM";
   outletId: string;
+  subdistrict: string;
   city: string;
+  province: string;
   address: string;
   phone: string;
   email: string;
@@ -30,7 +33,9 @@ const defaultForm: WarehouseFormData = {
   type: "GOOD",
   scope: "OUTLET",
   outletId: "",
+  subdistrict: "",
   city: "",
+  province: "",
   address: "",
   phone: "",
   email: "",
@@ -94,7 +99,9 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
         type: (warehouse as any).isMarketplace === true ? "MARKETPLACE" : warehouse.type || "GOOD",
         scope: warehouse.scope || "OUTLET",
         outletId: warehouse.outletId || "",
+        subdistrict: (warehouse as any).subdistrict || "",
         city: warehouse.city || "",
+        province: (warehouse as any).province || "",
         address: warehouse.address || "",
         phone: warehouse.phone || "",
         email: warehouse.email || "",
@@ -286,17 +293,16 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
                     : "Central Good Stock adalah satu gudang system-wide tanpa outlet pemilik."}
               </div>
             )}
+            <WilayahCascade
+              value={{
+                province: form.province,
+                city: form.city,
+                subdistrict: form.subdistrict,
+              }}
+              onChange={(next) => setForm({ ...form, ...next })}
+            />
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div>
-                <label className={labelCls}>Kota</label>
-                <input
-                  type="text"
-                  value={form.city}
-                  onChange={(e) => setForm({ ...form, city: e.target.value })}
-                  className={inputCls}
-                  placeholder="Kota"
-                />
-              </div>
               <div>
                 <label className={labelCls}>Telepon</label>
                 <input
