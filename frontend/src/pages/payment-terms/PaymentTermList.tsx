@@ -40,12 +40,15 @@ export default function PaymentTermList() {
   });
 
   // IGDERP-387: role options for the Akses Role picker.
+  // SUPERADMIN/OWNER are implicitly all-access — never offered here.
   const { data: rolesResp } = useQuery({
     queryKey: ["roles", "termin-access"],
     queryFn: () => api.get("/roles", { params: { limit: 100 } }),
   });
   const roleOptions: { value: string; label: string; sub?: string }[] = (
     (rolesResp as any)?.data?.data ?? (rolesResp as any)?.data ?? []
+  ).filter(
+    (role: any) => role.code !== "SUPERADMIN" && role.code !== "OWNER",
   ).map((role: any) => ({
     value: role.id,
     label: role.code,
