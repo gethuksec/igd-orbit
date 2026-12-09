@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {Plus, Eye, Edit, Trash2, Save, Loader2, Maximize2} from "lucide-react";
 import { sizesService } from "../../services/sizes.service";
 import { api } from "../../services/api";
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot } from "@/components/shared";
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -17,7 +17,7 @@ export default function SizeList() {
   const [searchTerm, setSearchTerm] = useState("");
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const limit = 20;
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
 
   // Modal state
   const [formModalOpen, setFormModalOpen] = useState(false);
@@ -40,7 +40,7 @@ export default function SizeList() {
   };
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["sizes", page, searchTerm, statusFilter],
+    queryKey: ["sizes", page, limit, searchTerm, statusFilter],
     queryFn: () =>
       sizesService.getAll({
         page,
@@ -121,6 +121,20 @@ export default function SizeList() {
       toast.error(error.response?.data?.message || 'Gagal menghapus ukuran');
     },
   });
+  const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
+
   const columns: Column<any>[] = [
     {
       key: "name",
@@ -205,6 +219,7 @@ export default function SizeList() {
 
       <DataTable
         actionsPosition="left"
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={sizes}
         keyExtractor={(s: any) => s.id}
@@ -212,7 +227,7 @@ export default function SizeList() {
         emptyMessage="Tidak ada ukuran ditemukan"
         emptyIcon={<Maximize2 className="w-16 h-16" />}
         actions={(size: any) => (
-          <div className="flex items-center justify-end gap-1">
+          <div className="flex items-center justify-end gap-2">
             <Link to={`/sizes/${size.id}`} title="Lihat Detail" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"><Eye className="h-4 w-4" /></Link>
             <button type="button" onClick={() => openEditModal(size)} title="Edit" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"><Edit className="h-4 w-4" /></button>
             <button type="button" onClick={() => { setSizeToDelete({ id: size.id, name: size.name }); setDeleteModalOpen(true); }} title="Hapus" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"><Trash2 className="h-4 w-4" /></button>
@@ -221,16 +236,56 @@ export default function SizeList() {
       />
 
       {!isLoading && sizes.length > 0 && (
-        <div className="border bg-muted px-4 py-3 rounded-xl">
-          <div className="flex items-center justify-between">
-            <div className="text-sm text-muted-foreground">
-              Menampilkan <span className="font-medium tabular-nums text-foreground">{sizes.length}</span> dari <span className="font-medium tabular-nums text-foreground">{pagination.total}</span> ukuran
-              <span className="ml-2 text-muted-foreground">(Halaman {pagination.page} dari {pagination.totalPages})</span>
-            </div>
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={() => setPage(page - 1)} disabled={page === 1}>Sebelumnya</Button>
-              <Button variant="outline" size="sm" onClick={() => setPage(page + 1)} disabled={page >= pagination.totalPages}>Selanjutnya</Button>
-            </div>
+        <div className="bg-white dark:bg-gray-900 px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-sm text-gray-700 dark:text-gray-300">
+            Menampilkan {sizes.length} dari{' '}
+            <span className="font-medium tabular-nums">{pagination.total}</span> ukuran
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {pagination.page} dari {pagination.totalPages})
+            </span>
+          </div>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page - 1)}
+              disabled={page === 1}
+            >
+              Sebelumnya
+            </Button>
+            {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+              n === '...' ? (
+                <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                  …
+                </span>
+              ) : (
+                <Button
+                  key={n}
+                  variant={n === pagination.page ? 'default' : 'outline'}
+                  size="sm"
+                  className={n === pagination.page ? 'bg-primary text-white' : ''}
+                  onClick={() => setPage(n)}
+                >
+                  {n}
+                </Button>
+              ),
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page + 1)}
+              disabled={page >= pagination.totalPages}
+            >
+              Selanjutnya
+            </Button>
           </div>
         </div>
       )}

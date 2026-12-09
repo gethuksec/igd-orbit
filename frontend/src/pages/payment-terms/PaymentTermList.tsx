@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {Plus, Eye, Edit, Trash2, Save, Loader2, CreditCard, Lock} from "lucide-react";
 import { paymentTermsService } from "../../services/payment-terms.service";
 import { api } from "../../services/api";
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot } from "@/components/shared";
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -19,7 +19,7 @@ export default function PaymentTermList() {
   const [searchTerm, setSearchTerm] = useState("");
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const limit = 20;
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
 
   // Modal state
   const [formModalOpen, setFormModalOpen] = useState(false);
@@ -29,7 +29,7 @@ export default function PaymentTermList() {
   const [paymentTermToDelete, setPaymentTermToDelete] = useState<{ id: string; name: string } | null>(null);
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["payment-terms", page, searchTerm, statusFilter],
+    queryKey: ["payment-terms", page, limit, searchTerm, statusFilter],
     queryFn: () =>
       paymentTermsService.getAll({
         page,
@@ -135,6 +135,20 @@ export default function PaymentTermList() {
     if (days === 0) return "Cash / COD";
     if (days === 1) return `${days} Hari`;
     return `${days} Hari`;
+  };
+
+  const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
   };
 
   const columns: Column<any>[] = [
@@ -286,6 +300,7 @@ export default function PaymentTermList() {
 
       <DataTable
         actionsPosition="left"
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={paymentTerms}
         keyExtractor={(e: any) => e.id}
@@ -293,7 +308,7 @@ export default function PaymentTermList() {
         emptyMessage="Tidak ada termin pembayaran ditemukan"
         emptyIcon={<CreditCard className="w-16 h-16" />}
         actions={(paymentTerm: any) => (
-          <div className="flex items-center justify-end gap-1">
+          <div className="flex items-center justify-end gap-2">
             <Link
               to={`/payment-terms/${paymentTerm.id}`}
               title="Lihat Detail"
@@ -336,40 +351,56 @@ export default function PaymentTermList() {
       />
 
       {!isLoading && paymentTerms.length > 0 && (
-        <div className="border bg-muted px-4 py-3 rounded-xl">
-          <div className="flex items-center justify-between">
-            <div className="text-sm text-muted-foreground">
-              Menampilkan{" "}
-              <span className="font-medium tabular-nums text-foreground">
-                {paymentTerms.length}
-              </span>{" "}
-              dari{" "}
-              <span className="font-medium tabular-nums text-foreground">
-                {pagination.total}
-              </span>{" "}
-              termin
-              <span className="ml-2 text-muted-foreground">
-                (Halaman {pagination.page} dari {pagination.totalPages})
-              </span>
-            </div>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPage(page - 1)}
-                disabled={page === 1}
-              >
-                Sebelumnya
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPage(page + 1)}
-                disabled={page >= pagination.totalPages}
-              >
-                Selanjutnya
-              </Button>
-            </div>
+        <div className="bg-white dark:bg-gray-900 px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-sm text-gray-700 dark:text-gray-300">
+            Menampilkan {paymentTerms.length} dari{' '}
+            <span className="font-medium tabular-nums">{pagination.total}</span> termin
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {pagination.page} dari {pagination.totalPages})
+            </span>
+          </div>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page - 1)}
+              disabled={page === 1}
+            >
+              Sebelumnya
+            </Button>
+            {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+              n === '...' ? (
+                <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                  …
+                </span>
+              ) : (
+                <Button
+                  key={n}
+                  variant={n === pagination.page ? 'default' : 'outline'}
+                  size="sm"
+                  className={n === pagination.page ? 'bg-primary text-white' : ''}
+                  onClick={() => setPage(n)}
+                >
+                  {n}
+                </Button>
+              ),
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page + 1)}
+              disabled={page >= pagination.totalPages}
+            >
+              Selanjutnya
+            </Button>
           </div>
         </div>
       )}

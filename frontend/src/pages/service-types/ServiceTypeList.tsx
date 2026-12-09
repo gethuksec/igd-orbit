@@ -294,6 +294,7 @@ export default function ServiceTypeList() {
 
       <DataTable
         actionsPosition="left"
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={serviceTypes}
         keyExtractor={(st: any) => st.id}
@@ -301,7 +302,7 @@ export default function ServiceTypeList() {
         emptyMessage="Tidak ada layanan ditemukan"
         emptyIcon={<Wrench className="w-16 h-16" />}
         actions={(st: any) => (
-          <div className="flex items-center justify-end gap-1">
+          <div className="flex items-center justify-end gap-2">
             <Link
               to={`/service-types/${st.id}`}
               title="Lihat Detail"
