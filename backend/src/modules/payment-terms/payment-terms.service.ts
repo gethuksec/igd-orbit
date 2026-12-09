@@ -279,7 +279,7 @@ export class PaymentTermsService {
 
     // Update payment term (+ role access when provided — IGDERP-387)
     const updatedPaymentTerm = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.paymentTerm.update({
+      await tx.paymentTerm.update({
         where: { id },
         data: updateData,
       });
