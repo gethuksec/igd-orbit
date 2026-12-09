@@ -79,8 +79,10 @@ services:
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
-      JWT_EXPIRES_IN: 1h
-      REFRESH_TOKEN_EXPIRES_IN: 7d
+      # Session policy (client decision 2026-12-09): access token 1 week,
+      # refresh token 1 month. Keep dev and prod identical.
+      JWT_EXPIRES_IN: 7d
+      REFRESH_TOKEN_EXPIRES_IN: 30d
       DEVICE_PASSWORD_SECRET: ${DEVICE_PASSWORD_SECRET:?set DEVICE_PASSWORD_SECRET in .env}
       STORAGE_TYPE: local
       STORAGE_PATH: ./uploads

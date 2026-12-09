@@ -24,6 +24,10 @@ services:
       # 201 serves via NPM at the public URL; local dev overrides with
       # .env.dev (see .env.dev.example).
       FRONTEND_URL: https://igd.ad8ya.cloud
+      # Session policy (client decision 2026-12-09): access 1 week, refresh
+      # 1 month — explicit here so the tracked compose wins over box .env.dev.
+      JWT_EXPIRES_IN: 7d
+      REFRESH_TOKEN_EXPIRES_IN: 30d
     ports:
       - "3000:3000"
     volumes:

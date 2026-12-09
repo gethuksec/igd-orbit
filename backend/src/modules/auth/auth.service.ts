@@ -244,15 +244,15 @@ export class AuthService {
       permVer,
     };
 
-    // Generate access token (1 hour)
+    // Generate access token (jwt.expiresIn — policy: 1 week)
     const accessToken = this.jwtService.sign(payload, {
-      expiresIn: this.configService.get<string>('jwt.expiresIn') || '1h',
+      expiresIn: this.configService.get<string>('jwt.expiresIn') || '7d',
     });
 
-    // Generate refresh token (7 days)
+    // Generate refresh token (jwt.refreshExpiresIn — policy: 1 month)
     const refreshToken = this.passwordService.generateResetToken(64);
     const refreshExpiresIn =
-      this.configService.get<string>('jwt.refreshExpiresIn') || '7d';
+      this.configService.get<string>('jwt.refreshExpiresIn') || '30d';
 
     // Store refresh token in Redis (with error handling)
     // IGDERP-241/D4: per-user HASH so concurrent devices don't evict each other
@@ -407,7 +407,7 @@ export class AuthService {
     };
 
     const accessToken = this.jwtService.sign(payload, {
-      expiresIn: this.configService.get<string>('jwt.expiresIn') || '1h',
+      expiresIn: this.configService.get<string>('jwt.expiresIn') || '7d',
     });
 
     return { accessToken };

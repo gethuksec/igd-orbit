@@ -32,7 +32,7 @@ export async function bumpPermissionVersion(
     await redis.incr(getPermissionVersionKey(userId));
   } catch (e) {
     // Redis unavailable — fail open but log. Security relies on Redis being up;
-    // without the bump, changes apply at next login/refresh (≤1h token TTL).
+    // without the bump, changes apply at next login/refresh (≤ JWT lifetime).
     console.warn(
       `[D-PERM] Could not bump permission version for user ${userId}:`,
       e,
