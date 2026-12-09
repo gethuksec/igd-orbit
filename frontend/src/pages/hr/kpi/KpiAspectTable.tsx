@@ -95,6 +95,7 @@ export function KpiAspectTable({
       <DataTable
         actionsPosition="left"
         actionsWidth={104}
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={aspects}
         keyExtractor={(a) => a.id}

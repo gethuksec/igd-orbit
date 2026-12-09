@@ -70,6 +70,7 @@ export default function KPIDivisionList() {
     <div className="w-full space-y-6">
       <BreadcrumbHeader title="KPI divisi" subtitle="Periode berjalan, satu baris per divisi" />
       <DataTable
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={rows}
         keyExtractor={(r) => r.division.id}

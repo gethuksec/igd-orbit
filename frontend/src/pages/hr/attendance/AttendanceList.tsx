@@ -450,6 +450,7 @@ export default function AttendanceList() {
       />
 
       <DataTable
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={rows}
         keyExtractor={(r: RosterRow) => r.id}

@@ -109,6 +109,7 @@ export default function KpiAspectMasterList() {
       />
       <DataTable
         actionsPosition="left"
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={summaries}
         keyExtractor={(s) => s.division.id}

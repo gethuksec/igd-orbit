@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { Plus, FileText, CheckCircle, Clock, Award, Trash2, AlertTriangle, Loader2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { contractsService, type Contract } from "@/services/contracts.service";
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot } from "@/components/shared";
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -56,10 +56,10 @@ export default function ContractList() {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [editContract, setEditContract] = useState<Contract | null>(null);
   const [contractToDelete, setContractToDelete] = useState<{ id: string; contractNumber: string } | null>(null);
-  const limit = 20;
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["contracts", page, searchTerm, typeFilter, statusFilter],
+    queryKey: ["contracts", page, limit, searchTerm, typeFilter, statusFilter],
     queryFn: () =>
       contractsService.getAll({
         page,
@@ -93,6 +93,7 @@ export default function ContractList() {
 
   const rows = data?.data ?? [];
   const total = data?.meta?.total ?? rows.length;
+  const pagination = data?.meta ?? { page, limit, total, totalPages: 1 };
   const activeCount = rows.filter((r) => r.status === "active").length;
   const expiringCount = rows.filter((r) => {
     if (r.status !== "active" || !r.endDate) return false;
@@ -100,6 +101,20 @@ export default function ContractList() {
     return days >= 0 && days <= 30;
   }).length;
   const pkwttCount = rows.filter((r) => r.type === "pkwtt").length;
+
+  const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
 
   const columns: Column<Contract>[] = [
     {
@@ -253,7 +268,7 @@ export default function ContractList() {
           if (row.employee?.userId) navigate(`/hr/employees/${row.employee.userId}`);
         }}
         actions={(row: Contract) => (
-          <div className="flex items-center justify-end gap-1">
+          <div className="flex items-center justify-end gap-2">
             {row.status === "draft" && (
               <>
                 <Button
@@ -285,6 +300,62 @@ export default function ContractList() {
           </div>
         )}
       />
+
+      {/* Pagination */}
+      {!isLoading && rows.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-sm text-gray-700 dark:text-gray-300">
+            Menampilkan {rows.length} dari{' '}
+            <span className="font-medium tabular-nums">{pagination.total}</span> kontrak
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {pagination.page} dari {pagination.totalPages})
+            </span>
+          </div>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page - 1)}
+              disabled={page === 1}
+            >
+              Sebelumnya
+            </Button>
+            {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+              n === '...' ? (
+                <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                  …
+                </span>
+              ) : (
+                <Button
+                  key={n}
+                  variant={n === pagination.page ? 'default' : 'outline'}
+                  size="sm"
+                  className={n === pagination.page ? 'bg-primary text-white' : ''}
+                  onClick={() => setPage(n)}
+                >
+                  {n}
+                </Button>
+              ),
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page + 1)}
+              disabled={page >= pagination.totalPages}
+            >
+              Selanjutnya
+            </Button>
+          </div>
+        </div>
+      )}
 
       <IntakeDialog
         open={intakeOpen}
