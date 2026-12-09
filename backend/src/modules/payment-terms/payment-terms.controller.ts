@@ -7,6 +7,7 @@ import {
   Body,
   Param,
   Query,
+  Request,
   UseGuards,
   HttpCode,
   HttpStatus,
@@ -40,6 +41,16 @@ export class PaymentTermsController {
       console.error('Error in paymentTerms.findAll:', error);
       throw error;
     }
+  }
+
+  /**
+   * IGDERP-387: terms the caller's roles may pick (PoS/SR term picker).
+   * GET /api/v1/payment-terms/allowed — any authenticated user.
+   * Declared before :id so the static route wins.
+   */
+  @Get('allowed')
+  async allowed(@Request() req: any) {
+    return this.paymentTermsService.allowedForRoles(req.user?.roles ?? []);
   }
 
   /**

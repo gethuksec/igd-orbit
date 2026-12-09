@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { BreadcrumbHeader } from '@/components/shared';
 import KecamatanSearch from '@/components/KecamatanSearch';
 import { suppliersService } from '../../services/suppliers.service';
+import { paymentTermsService } from '../../services/payment-terms.service';
 import { toast } from 'sonner';
 
 export default function SupplierForm() {
@@ -48,6 +49,7 @@ export default function SupplierForm() {
     taxTransactionDetail: '',
     notes: '',
     contactPerson: '',
+    paymentTermId: '',
   });
 
   const { data: supplier, isLoading: loadingSupplier } = useQuery({
@@ -55,6 +57,13 @@ export default function SupplierForm() {
     queryFn: () => suppliersService.getById(id!),
     enabled: !!id,
   });
+
+  // IGDERP-387: termin master options.
+  const { data: paymentTermsResp } = useQuery({
+    queryKey: ['payment-terms', 'supplier-form'],
+    queryFn: () => paymentTermsService.getAll({ limit: 100, status: 'active' }),
+  });
+  const termOptions: any[] = (paymentTermsResp as any)?.data || [];
 
   useEffect(() => {
     if (supplier) {
@@ -79,6 +88,7 @@ export default function SupplierForm() {
         taxTransactionDetail: (supplier as any).taxTransactionDetail || '',
         notes: (supplier as any).notes || '',
         contactPerson: (supplier as any).contactPerson || '',
+        paymentTermId: (supplier as any).paymentTermId || '',
       });
     }
   }, [supplier]);
@@ -106,6 +116,7 @@ export default function SupplierForm() {
         taxTransactionDetail: data.taxTransactionDetail || undefined,
         notes: data.notes || undefined,
         contactPerson: data.contactPerson || undefined,
+        paymentTermId: data.paymentTermId || '',
       };
 
       if (isEdit) {
@@ -223,6 +234,21 @@ export default function SupplierForm() {
                     onChange={(e) => setFormData({ ...formData, contactPerson: e.target.value })}
                     placeholder="Masukkan nama contact person"
                   />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">
+                    Termin Pembayaran
+                  </label>
+                  <Select
+                    value={formData.paymentTermId}
+                    onChange={(e) => setFormData({ ...formData, paymentTermId: e.target.value })}
+                  >
+                    <option value="">Tanpa termin</option>
+                    {termOptions.map((term: any) => (
+                      <option key={term.id} value={term.id}>{term.name}</option>
+                    ))}
+                  </Select>
                 </div>
 
                 <div>

@@ -94,12 +94,17 @@ export class PaymentTermsService {
         skip,
         take: limitNum,
         orderBy: { name: 'asc' },
+        include: {
+          roleAccess: {
+            include: { role: { select: { id: true, code: true, name: true } } },
+          },
+        },
       }),
       this.prisma.paymentTerm.count({ where }),
     ]);
 
     return {
-      data,
+      data: data.map((term) => this.mapTerm(term)),
       meta: {
         total,
         page: pageNum,
@@ -117,13 +122,41 @@ export class PaymentTermsService {
   async findById(id: string) {
     const paymentTerm = await this.prisma.paymentTerm.findFirst({
       where: { id, deletedAt: null },
+      include: {
+        roleAccess: {
+          include: { role: { select: { id: true, code: true, name: true } } },
+        },
+      },
     });
 
     if (!paymentTerm) {
       throw new NotFoundException('Payment term not found');
     }
 
-    return paymentTerm;
+    return this.mapTerm(paymentTerm);
+  }
+
+  /** IGDERP-387: flatten roleAccess to allowedRoles for the FE. */
+  private mapTerm(term: any) {
+    const { roleAccess, ...rest } = term;
+    return {
+      ...rest,
+      allowedRoles: (roleAccess ?? []).map((entry: any) => entry.role),
+    };
+  }
+
+  /** Validate that every id belongs to an existing role. */
+  private async assertRolesExist(roleIds: string[]) {
+    const unique = [...new Set(roleIds)];
+    if (unique.length === 0) return [];
+    const roles = await this.prisma.role.findMany({
+      where: { id: { in: unique } },
+      select: { id: true },
+    });
+    if (roles.length !== unique.length) {
+      throw new BadRequestException('Satu atau lebih role tidak ditemukan');
+    }
+    return unique;
   }
 
   /**
@@ -132,8 +165,9 @@ export class PaymentTermsService {
    * @returns Created payment term
    */
   async create(createPaymentTermDto: CreatePaymentTermDto) {
+    const { allowedRoleIds, ...payload } = createPaymentTermDto as any;
     // Generate code if not provided
-    let code = createPaymentTermDto.code;
+    let code = payload.code;
     if (!code) {
       code = await this.generateCode();
     } else {
@@ -149,7 +183,7 @@ export class PaymentTermsService {
     // Check name uniqueness
     const existingName = await this.prisma.paymentTerm.findFirst({
       where: {
-        name: createPaymentTermDto.name,
+        name: payload.name,
         deletedAt: null,
       },
     });
@@ -158,17 +192,29 @@ export class PaymentTermsService {
       throw new ConflictException('Payment term name must be unique');
     }
 
+    const roleIds = allowedRoleIds?.length
+      ? await this.assertRolesExist(allowedRoleIds)
+      : [];
+
     // Create payment term
     const paymentTerm = await this.prisma.paymentTerm.create({
       data: {
         code,
-        name: createPaymentTermDto.name,
-        days: createPaymentTermDto.days ?? 0,
+        name: payload.name,
+        days: payload.days ?? 0,
         isActive: true,
+        ...(roleIds.length
+          ? { roleAccess: { create: roleIds.map((roleId) => ({ roleId })) } }
+          : {}),
+      },
+      include: {
+        roleAccess: {
+          include: { role: { select: { id: true, code: true, name: true } } },
+        },
       },
     });
 
-    return paymentTerm;
+    return this.mapTerm(paymentTerm);
   }
 
   /**
@@ -178,6 +224,7 @@ export class PaymentTermsService {
    * @returns Updated payment term
    */
   async update(id: string, updatePaymentTermDto: UpdatePaymentTermDto) {
+    const { allowedRoleIds } = updatePaymentTermDto as any;
     const paymentTerm = await this.prisma.paymentTerm.findFirst({
       where: { id, deletedAt: null },
     });
@@ -186,7 +233,10 @@ export class PaymentTermsService {
       throw new NotFoundException('Payment term not found');
     }
 
-    // Check name uniqueness if updating
+    // IGDERP-387: system terms (Tunai) are immutable — no edit, no deactivate.
+    if (paymentTerm.isSystem) {
+      throw new BadRequestException('Termin sistem tidak dapat diubah');
+    }
     if (updatePaymentTermDto.name && updatePaymentTermDto.name !== paymentTerm.name) {
       const existingName = await this.prisma.paymentTerm.findFirst({
         where: {
@@ -227,13 +277,34 @@ export class PaymentTermsService {
       updateData.isActive = updatePaymentTermDto.isActive;
     }
 
-    // Update payment term
-    const updatedPaymentTerm = await this.prisma.paymentTerm.update({
-      where: { id },
-      data: updateData,
+    // Update payment term (+ role access when provided — IGDERP-387)
+    const updatedPaymentTerm = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.paymentTerm.update({
+        where: { id },
+        data: updateData,
+      });
+      if (allowedRoleIds !== undefined) {
+        const roleIds = allowedRoleIds?.length
+          ? await this.assertRolesExist(allowedRoleIds)
+          : [];
+        await tx.paymentTermRole.deleteMany({ where: { paymentTermId: id } });
+        if (roleIds.length) {
+          await tx.paymentTermRole.createMany({
+            data: roleIds.map((roleId) => ({ paymentTermId: id, roleId })),
+          });
+        }
+      }
+      return tx.paymentTerm.findUnique({
+        where: { id },
+        include: {
+          roleAccess: {
+            include: { role: { select: { id: true, code: true, name: true } } },
+          },
+        },
+      });
     });
 
-    return updatedPaymentTerm;
+    return this.mapTerm(updatedPaymentTerm);
   }
 
   /**
@@ -249,6 +320,25 @@ export class PaymentTermsService {
       throw new NotFoundException('Payment term not found');
     }
 
+    // IGDERP-387: Tunai is the system fallback term — never removable.
+    if (paymentTerm.isSystem) {
+      throw new BadRequestException('Termin sistem tidak dapat dihapus');
+    }
+
+    // Block removal while any master/transaction still points at the term.
+    const [customers, suppliers, serviceOrders, sales] = await Promise.all([
+      this.prisma.customer.count({ where: { paymentTermId: id } }),
+      this.prisma.supplier.count({ where: { paymentTermId: id } }),
+      this.prisma.serviceOrder.count({ where: { paymentTermId: id } }),
+      this.prisma.salesTransaction.count({ where: { paymentTermId: id } }),
+    ]);
+    const usage = customers + suppliers + serviceOrders + sales;
+    if (usage > 0) {
+      throw new BadRequestException(
+        `Termin masih dipakai (${usage} data) — tidak dapat dihapus`,
+      );
+    }
+
     // Soft delete (set isActive to false)
     await this.prisma.paymentTerm.update({
       where: { id },
@@ -256,6 +346,52 @@ export class PaymentTermsService {
         isActive: false,
         deletedAt: new Date(),
       },
+    });
+  }
+
+  /**
+   * IGDERP-387: terms the caller's roles may pick at transaction entry.
+   * System terms (Tunai) are always allowed; SUPERADMIN sees everything.
+   */
+  async allowedForRoles(roleCodes: string[]) {
+    const codes = (roleCodes ?? []).filter(Boolean);
+    const select = {
+      id: true,
+      code: true,
+      name: true,
+      days: true,
+      isSystem: true,
+    } as const;
+
+    if (codes.includes('SUPERADMIN')) {
+      return this.prisma.paymentTerm.findMany({
+        where: { isActive: true, deletedAt: null },
+        select,
+        orderBy: [{ days: 'asc' }, { name: 'asc' }],
+      });
+    }
+
+    const roles = codes.length
+      ? await this.prisma.role.findMany({
+          where: { code: { in: codes } },
+          select: { id: true },
+        })
+      : [];
+    const roleIds = roles.map((role) => role.id);
+
+    return this.prisma.paymentTerm.findMany({
+      where: {
+        isActive: true,
+        deletedAt: null,
+        OR: [
+          { isSystem: true },
+          ...(roleIds.length
+            ? [{ roleAccess: { some: { roleId: { in: roleIds } } } }]
+            : []),
+        ],
+      },
+      select,
+      orderBy: [{ days: 'asc' }, { name: 'asc' }],
     });
   }
 }

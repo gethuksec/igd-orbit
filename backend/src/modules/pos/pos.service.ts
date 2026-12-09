@@ -40,14 +40,27 @@ export class PosService {
     }
 
     // IGDERP-334: capability gate — configured roles only (zero rows = legacy).
+    let resolved: { caps: Record<string, boolean>; configured: boolean } | null = null;
     if (!roleCodes.includes('SUPERADMIN') && this.mandatoryRules) {
-      const resolved = await this.mandatoryRules.resolveForRequest(roleCodes, 'pos');
+      resolved = await this.mandatoryRules.resolveForRequest(roleCodes, 'pos');
       if (resolved.configured) {
         const status = dto.status || (dto.payment ? 'completed' : 'pending');
         this.mandatoryRules.assertPosCapabilities(dto, resolved.caps, {
           completed: status === 'completed' || status === 'held',
         });
       }
+    }
+
+    // IGDERP-387: term gate — system Tunai always allowed; non-Tunai needs the
+    // role in the term's allow-list (and the switch ON for configured roles).
+    const term = this.mandatoryRules
+      ? await this.mandatoryRules.assertTermChoice(dto.paymentTermId, roleCodes, {
+          caps: resolved?.caps,
+          configured: !!resolved?.configured,
+        })
+      : null;
+    if (term && !term.isSystem && dto.payment) {
+      throw new BadRequestException('Termin non-Tunai tidak boleh disertai pembayaran');
     }
 
     // Resolve the outlet-owned GOOD warehouse. Legacy callers may still send
@@ -108,6 +121,13 @@ export class PosService {
     // T21: draft saves (status 'held') have no payment; completed otherwise
     const status = dto.status || (dto.payment ? 'completed' : 'pending');
 
+    // IGDERP-387: due date is derived from the term — Tunai carries none.
+    const invoiceDate = dto.invoiceDate ? new Date(dto.invoiceDate) : new Date();
+    const derivedDueDate =
+      term && !term.isSystem
+        ? new Date(invoiceDate.getTime() + term.days * 86400000)
+        : null;
+
     return this.prisma.$transaction(async (tx) => {
       // Create the transaction with items (snapshot real product name/sku)
       let transaction;
@@ -127,7 +147,7 @@ export class PosService {
           customerTypeId: dto.customerTypeId || null,
           // IGDERP-334: capability-enforced dates
           invoiceDate: dto.invoiceDate ? new Date(dto.invoiceDate) : null,
-          dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
+          dueDate: derivedDueDate,
           status,
           subtotal,
           discountAmount: discountValue,
@@ -135,7 +155,7 @@ export class PosService {
           taxAmount,
           taxPercentage,
           total,
-          paymentStatus: dto.payment ? 'paid' : 'pending',
+          paymentStatus: term && !term.isSystem ? 'pending' : dto.payment ? 'paid' : 'pending',
           receiptNotes: dto.receiptNotes || null,
           internalNotes: dto.internalNotes || dto.keterangan || null,
           items: {

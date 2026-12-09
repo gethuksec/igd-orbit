@@ -224,6 +224,14 @@ export default function SupplierDetail() {
                   <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{supplierData.contactPerson}</p>
                 </div>
               )}
+              {(supplierData as any).paymentTerm && (
+                <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Termin Pembayaran</p>
+                  <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                    {(supplierData as any).paymentTerm.name}
+                  </p>
+                </div>
+              )}
             </CardContent>
           </Card>
 

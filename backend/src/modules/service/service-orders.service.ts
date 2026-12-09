@@ -32,6 +32,7 @@ import { ProcessPaymentDto } from './dto/payment.dto';
 import { VoidPaymentDto } from './dto/void-payment.dto';
 import { JournalEntriesService } from '../finance/services/journal-entries.service';
 import { buildPerWordSearch } from '../../shared/services/search.utils';
+import { MandatoryRulesService } from '../mandatory-rules/mandatory-rules.service';
 
 // IGDERP-136 fix round: DD MMM YYYY HH:mm WIB (server UTC → +7 eksplisit)
 const ID_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -63,6 +64,8 @@ export class ServiceOrdersService {
     private salesTransactionsService?: SalesTransactionsService,
     @Optional()
     private approvalSettingsService?: ApprovalSettingsService,
+    @Optional()
+    private readonly mandatoryRules?: MandatoryRulesService,
   ) {}
   // IGDERP-254: direct instances (not DI) so existing `new Service(...)`
   // specs keep working; stateless, reads env per call.
@@ -1458,6 +1461,10 @@ export class ServiceOrdersService {
       userId,
       serviceNumber: serviceOrder.serviceNumber,
       parts,
+      // IGDERP-387: the faktur carries the same credit term as the SR order.
+      paymentTermId: serviceOrder.paymentTermId ?? null,
+      paymentTermDays: serviceOrder.paymentTermDays ?? null,
+      dueDate: serviceOrder.dueDate ?? null,
     });
   }
 
@@ -1973,7 +1980,7 @@ export class ServiceOrdersService {
     return { lockType: serviceOrder.deviceLockType, value };
   }
 
-  async processPayment(serviceOrderId: string, dto: ProcessPaymentDto, userId: string) {
+  async processPayment(serviceOrderId: string, dto: ProcessPaymentDto, userId: string, roleCodes: string[] = []) {
     const serviceOrder = await this.prisma.serviceOrder.findUnique({
       where: { id: serviceOrderId },
       include: {
@@ -1987,6 +1994,35 @@ export class ServiceOrdersService {
 
     if (serviceOrder.paymentStatus === 'paid') {
       throw new BadRequestException('Service order is already paid');
+    }
+
+    // IGDERP-387: non-Tunai term records an AR invoice (no cash payment now).
+    const serviceCaps =
+      this.mandatoryRules && !roleCodes.includes('SUPERADMIN')
+        ? await this.mandatoryRules.resolveForRequest(roleCodes, 'service')
+        : null;
+    const term = this.mandatoryRules
+      ? await this.mandatoryRules.assertTermChoice(dto.paymentTermId, roleCodes, {
+          caps: serviceCaps?.caps,
+          configured: !!serviceCaps?.configured,
+        })
+      : null;
+    if (term && !term.isSystem) {
+      if (!serviceOrder.customerId) {
+        throw new BadRequestException('Pelanggan wajib diisi untuk termin non-Tunai');
+      }
+      const invoiceDate = new Date();
+      const dueDate = new Date(invoiceDate.getTime() + term.days * 86400000);
+      return this.prisma.serviceOrder.update({
+        where: { id: serviceOrderId },
+        data: {
+          paymentTermId: term.id,
+          paymentTermDays: term.days,
+          dueDate,
+          paymentMethod: 'credit',
+        },
+        include: { branch: true, customer: true, partsUsed: true },
+      });
     }
 
     const totalPrice = Number(serviceOrder.totalPrice || 0);

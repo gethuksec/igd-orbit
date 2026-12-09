@@ -17,6 +17,7 @@ import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { customersService } from '../../services/customers.service';
+import { paymentTermsService } from '../../services/payment-terms.service';
 import { toast } from 'sonner';
 
 export default function CustomerForm() {
@@ -51,6 +52,7 @@ export default function CustomerForm() {
     creditLimit: 0,
     creditLimitNoteCount: 0,
     paymentTermDays: 0,
+    paymentTermId: '',
     tier: 'REGULAR', // Will be converted to tierId
     notes: '',
   });
@@ -60,6 +62,13 @@ export default function CustomerForm() {
     queryFn: () => customersService.getById(id!),
     enabled: !!id,
   });
+
+  // IGDERP-387: termin master options (one term field, days follow the term).
+  const { data: paymentTermsResp } = useQuery({
+    queryKey: ['payment-terms', 'customer-form'],
+    queryFn: () => paymentTermsService.getAll({ limit: 100, status: 'active' }),
+  });
+  const termOptions: any[] = (paymentTermsResp as any)?.data || [];
 
   // Tier conversion will be handled in the submit handler via tierCode
 
@@ -93,6 +102,7 @@ export default function CustomerForm() {
         creditLimit: customer.creditLimit || 0,
         creditLimitNoteCount: (customer as any).creditLimitNoteCount || 0,
         paymentTermDays: (customer as any).paymentTermDays || 0,
+        paymentTermId: (customer as any).paymentTermId || '',
         tier:
           typeof customer.tier === 'object' && customer.tier !== null
             ? customer.tier.code
@@ -129,6 +139,7 @@ export default function CustomerForm() {
         creditLimit: data.creditLimit || 0,
         creditLimitNoteCount: data.creditLimitNoteCount || 0,
         paymentTermDays: data.paymentTermDays || 0,
+        paymentTermId: data.paymentTermId || '',
         notes: data.notes || undefined,
       };
 
@@ -467,14 +478,16 @@ export default function CustomerForm() {
                 </div>
 
                 <div>
-                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Payment Term (Hari)</Label>
-                  <Input
-                    type="number"
-                    value={formData.paymentTermDays}
-                    onChange={(e) => setFormData({ ...formData, paymentTermDays: parseInt(e.target.value) || 0 })}
-                    placeholder="0"
-                    min={0}
-                  />
+                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Termin Pembayaran</Label>
+                  <Select
+                    value={formData.paymentTermId}
+                    onChange={(e) => setFormData({ ...formData, paymentTermId: e.target.value })}
+                  >
+                    <option value="">Tanpa termin</option>
+                    {termOptions.map((term: any) => (
+                      <option key={term.id} value={term.id}>{term.name}</option>
+                    ))}
+                  </Select>
                 </div>
 
                 <div className="lg:col-span-2">

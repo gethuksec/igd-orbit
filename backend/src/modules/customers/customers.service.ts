@@ -492,6 +492,9 @@ export class CustomersService {
       where: { id },
       include: {
         tier: true,
+        paymentTerm: {
+          select: { id: true, name: true, days: true },
+        },
         preferredBranch: {
           select: {
             id: true,
@@ -743,6 +746,18 @@ export class CustomersService {
     if (createCustomerDto.paymentTermDays) {
       customerData.paymentTermDays = createCustomerDto.paymentTermDays;
     }
+    // IGDERP-387: term selection wins and keeps the days snapshot in sync.
+    if (createCustomerDto.paymentTermId) {
+      const term = await this.prisma.paymentTerm.findFirst({
+        where: { id: createCustomerDto.paymentTermId, deletedAt: null },
+        select: { id: true, days: true },
+      });
+      if (!term) {
+        throw new BadRequestException('Termin tidak ditemukan');
+      }
+      customerData.paymentTermId = term.id;
+      customerData.paymentTermDays = term.days;
+    }
     if (createCustomerDto.preferredBranchId) {
       customerData.preferredBranchId = createCustomerDto.preferredBranchId;
     }
@@ -971,6 +986,22 @@ export class CustomersService {
     }
     if (updateCustomerDto.paymentTermDays !== undefined) {
       updateData.paymentTermDays = updateCustomerDto.paymentTermDays || null;
+    }
+    // IGDERP-387: term selection wins and keeps the days snapshot in sync.
+    if (updateCustomerDto.paymentTermId !== undefined) {
+      if (!updateCustomerDto.paymentTermId) {
+        updateData.paymentTermId = null;
+      } else {
+        const term = await this.prisma.paymentTerm.findFirst({
+          where: { id: updateCustomerDto.paymentTermId, deletedAt: null },
+          select: { id: true, days: true },
+        });
+        if (!term) {
+          throw new BadRequestException('Termin tidak ditemukan');
+        }
+        updateData.paymentTermId = term.id;
+        updateData.paymentTermDays = term.days;
+      }
     }
     if (updateCustomerDto.preferredBranchId !== undefined) {
       updateData.preferredBranchId = updateCustomerDto.preferredBranchId || null;

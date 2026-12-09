@@ -219,4 +219,58 @@ export class MandatoryRulesService {
       throw new BadRequestException('Metode pembayaran dikunci Tunai untuk peran ini');
     }
   }
+
+  /**
+   * IGDERP-387 — validate the chosen payment term against the role matrix.
+   * System terms (Tunai) are always allowed. Non-system terms need the role
+   * in payment_term_roles, and a configured menu must have the
+   * `termin_non_tunai` capability ON. Returns the term so callers can derive
+   * the due date from its days.
+   */
+  async assertTermChoice(
+    paymentTermId: string | null | undefined,
+    roleCodes: string[],
+    opts?: { caps?: Record<string, boolean>; configured?: boolean },
+  ): Promise<{
+    id: string;
+    code: string;
+    name: string;
+    days: number;
+    isSystem: boolean;
+  } | null> {
+    if (!paymentTermId) return null;
+
+    const term = await (this.prisma as any).paymentTerm.findFirst({
+      where: { id: paymentTermId, deletedAt: null },
+      select: { id: true, code: true, name: true, days: true, isSystem: true },
+    });
+    if (!term) {
+      throw new BadRequestException('Termin tidak ditemukan');
+    }
+    if (term.isSystem || (roleCodes ?? []).includes('SUPERADMIN')) {
+      return term;
+    }
+    if (opts?.configured && opts.caps?.termin_non_tunai !== true) {
+      throw new BadRequestException('Termin selain Tunai tidak diizinkan untuk peran ini');
+    }
+
+    const roles = (roleCodes ?? []).length
+      ? await (this.prisma as any).role.findMany({
+          where: { code: { in: roleCodes.filter(Boolean) } },
+          select: { id: true },
+        })
+      : [];
+    const allowed = roles.length
+      ? await (this.prisma as any).paymentTermRole.count({
+          where: {
+            paymentTermId: term.id,
+            roleId: { in: roles.map((role: any) => role.id) },
+          },
+        })
+      : 0;
+    if (!allowed) {
+      throw new BadRequestException(`Termin ${term.name} tidak tersedia untuk peran ini`);
+    }
+    return term;
+  }
 }

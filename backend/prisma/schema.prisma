@@ -103,6 +103,7 @@ model Role {
   childRoles   Role[]       @relation("RoleHierarchy")
   defaultForPositions Position[] @relation("PositionDefaultRole")
   mandatoryRules MandatoryRule[]
+  paymentTermAccess PaymentTermRole[] // IGDERP-387
 
   @@index([code])
   @@index([level])
@@ -691,16 +692,39 @@ model PaymentTerm {
   name      String
   days      Int      @default(0)
   isActive  Boolean  @default(true) @map("is_active")
+  // IGDERP-387: system terms (Tunai) are immutable — no edit, no delete,
+  // no deactivate, and always allowed to every role.
+  isSystem  Boolean  @default(false) @map("is_system")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
   deletedAt DateTime? @map("deleted_at")
 
   // Relations
   customers Customer[]
+  roleAccess PaymentTermRole[] // IGDERP-387: role allow-list
+  suppliers Supplier[]        @relation("SupplierPaymentTerm")
+  serviceOrders ServiceOrder[] @relation("ServiceOrderPaymentTerm")
 
   @@index([code])
   @@index([isActive])
   @@map("payment_terms")
+}
+
+// IGDERP-387: which roles may pick a term at transaction entry. Global
+// (applies to PoS/SR/PO); the per-role Mandatory Rules switch is the trigger.
+model PaymentTermRole {
+  id            String   @id @default(uuid())
+  paymentTermId String   @map("payment_term_id")
+  roleId        String   @map("role_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  // Relations
+  paymentTerm PaymentTerm @relation(fields: [paymentTermId], references: [id], onDelete: Cascade)
+  role        Role        @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([paymentTermId, roleId])
+  @@index([roleId])
+  @@map("payment_term_roles")
 }
 
 model Product {
@@ -1057,6 +1081,8 @@ model Supplier {
   taxAddress           String?   @map("tax_address") // Alamat (Pajak)
   idTKU                String?   @map("id_tku") // IDTKU
   taxTransactionDetail String?   @map("tax_transaction_detail") // Detail Transaksi Pajak (01/02/03..dst)
+  paymentTermId        String?   @map("payment_term_id") // IGDERP-387: termin pembayaran supplier
+  paymentTermDays      Int?      @map("payment_term_days") // snapshot of the term's days
   notes                String?   @db.Text // Keterangan
   isActive             Boolean   @default(true) @map("is_active")
   createdAt            DateTime  @default(now()) @map("created_at")
@@ -1067,6 +1093,7 @@ model Supplier {
   products        Product[]        @relation("ProductSupplier")
   purchaseOrders  PurchaseOrder[]  @relation("PurchaseOrderSupplier")
   purchaseReturns PurchaseReturn[] @relation("PurchaseReturnSupplier")
+  paymentTerm     PaymentTerm?     @relation("SupplierPaymentTerm", fields: [paymentTermId], references: [id], onDelete: SetNull)
 
   @@index([supplierCode])
   @@index([legacyCustomerId])
@@ -1854,6 +1881,9 @@ model ServiceOrder {
   invoiceNumber   String?   @unique @map("invoice_number") // INV-SRV-YYYYMM-XXXXXX
   paymentStatus   String    @default("pending") @map("payment_status") // 'pending', 'partial', 'paid'
   paymentMethod   String?   @map("payment_method")
+  paymentTermId   String?   @map("payment_term_id") // IGDERP-387: termin faktur SR
+  paymentTermDays Int?      @map("payment_term_days") // snapshot of the term's days
+  dueDate         DateTime? @map("due_date") @db.Date // invoice date + term days
   paidAt          DateTime? @map("paid_at")
 
   // Feedback
@@ -1884,6 +1914,7 @@ model ServiceOrder {
   // Relations
   branch             Branch                 @relation(fields: [branchId], references: [id], onDelete: Restrict)
   warehouse          Warehouse?             @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+  paymentTerm        PaymentTerm?           @relation("ServiceOrderPaymentTerm", fields: [paymentTermId], references: [id], onDelete: SetNull)
   customer           Customer?              @relation(fields: [customerId], references: [id], onDelete: SetNull)
   serviceType        ServiceType?           @relation(fields: [serviceTypeId], references: [id], onDelete: SetNull)
   assignedTechnician User?                  @relation("ServiceTechnician", fields: [assignedTechnicianId], references: [id], onDelete: SetNull)
