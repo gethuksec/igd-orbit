@@ -193,6 +193,7 @@ export default function ApprovalCutiPage() {
       )}
 
       <DataTable
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={rows}
         keyExtractor={(r: LeaveRequest) => r.id}

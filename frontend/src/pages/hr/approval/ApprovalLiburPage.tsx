@@ -187,6 +187,7 @@ export default function ApprovalLiburPage() {
       )}
 
       <DataTable
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={rows}
         keyExtractor={(r: LiburRequest) => r.id}

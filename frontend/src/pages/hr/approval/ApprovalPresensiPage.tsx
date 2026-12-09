@@ -109,6 +109,7 @@ export default function ApprovalPresensiPage() {
       )}
 
       <DataTable
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={rows}
         keyExtractor={(r: OvertimeRequest) => r.id}
