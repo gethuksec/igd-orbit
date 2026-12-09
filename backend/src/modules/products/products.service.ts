@@ -2215,7 +2215,7 @@ export class ProductsService {
         },
         orderBy: { name: 'asc' },
       }),
-      this.prisma.warehouse.findMany(),
+      this.prisma.warehouse.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }),
       this.prisma.customerTier.findMany({ where: { isActive: true }, orderBy: { level: 'asc' } }).catch(() => []),
       this.prisma.branch.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
     ]);
@@ -2644,7 +2644,12 @@ export class ProductsService {
     productIds: string[];
   }> {
     const { PRODUCT_STOCK_LABELS: CONFIRM_STOCK_LABELS } = require('../../shared/utils/product-import-template');
-    const warehouses = await this.prisma.warehouse.findMany();
+    // IGDERP-384 follow-up: the template and preview only ever consider ACTIVE
+    // warehouses, so the stock-coverage guard must too. Querying every row
+    // (inactive legacy duplicates included — prod still carries two disabled
+    // JBR-*-BD rows) demanded a stock entry the file could not possibly have,
+    // failing all 4901 rows with "Stok 'Stok IGD Jember SLS - Bad' wajib diisi".
+    const warehouses = await this.prisma.warehouse.findMany({ where: { isActive: true } });
     const warehouseByName = new Map(
       (warehouses as any[]).map((w) => [String(w.name).toLowerCase(), w]),
     );

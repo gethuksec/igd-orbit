@@ -525,6 +525,75 @@ describe('ProductsService — XLSX product import', () => {
       expect(prisma.color.create).toHaveBeenCalledTimes(1);
     });
 
+    it('scopes the stock-coverage guard to ACTIVE warehouses (inactive legacy duplicates cannot block)', async () => {
+      // Regression for the prod 4901-row failure: the template/preview column
+      // set comes from active warehouses only, so an inactive row with a
+      // duplicate name must never make the guard demand a stock entry.
+      const active = [
+        { id: 'wh-0', name: 'Gudang Pusat', isActive: true },
+        { id: 'wh-1', name: 'Gudang Cabang', isActive: true },
+      ];
+      prisma.warehouse.findMany.mockImplementation(async (args: any) =>
+        args?.where?.isActive === true ? active : [...active, { id: 'wh-old', name: 'Gudang Cabang', isActive: false }],
+      );
+
+      const out = await service.confirmProductImport(
+        {
+          fileName: 'template-produk.xlsx',
+          rows: [
+            {
+              rowNumbers: [2],
+              barcode: '310720160009',
+              name: 'Produk Guard',
+              categoryId: 'cat-1',
+              brandId: 'brand-1',
+              unitId: 'unit-1',
+              gradeId: 'grade-1',
+              grade: 'Original',
+              sellingPrice: 50000,
+              costPrice: 30000,
+              stocks: fullStocks(),
+            },
+          ],
+        },
+        'user-1',
+      );
+
+      expect(prisma.warehouse.findMany).toHaveBeenCalledWith({ where: { isActive: true } });
+      expect(out).toMatchObject({ created: 1, failed: 0 });
+    });
+
+    it('still fails the row when a newly added ACTIVE warehouse has no stock entry', async () => {
+      prisma.warehouse.findMany.mockResolvedValue([
+        { id: 'wh-0', name: 'Gudang Pusat', isActive: true },
+        { id: 'wh-1', name: 'Gudang Cabang', isActive: true },
+        { id: 'wh-2', name: 'Gudang Baru', isActive: true },
+      ]);
+
+      const out = await service.confirmProductImport(
+        {
+          fileName: 'template-produk.xlsx',
+          rows: [
+            {
+              rowNumbers: [2],
+              name: 'Produk Guard 2',
+              categoryId: 'cat-1',
+              gradeId: 'grade-1',
+              grade: 'Original',
+              sellingPrice: 50000,
+              costPrice: 30000,
+              stocks: fullStocks(), // covers wh-0/wh-1 only
+            },
+          ],
+        },
+        'user-1',
+      );
+
+      expect(out).toMatchObject({ created: 0, failed: 1 });
+      expect(out.errors[0].error).toMatch(/Stok 'Stok Gudang Baru' wajib diisi angka >= 0/);
+      expect(prisma.product.create).not.toHaveBeenCalled();
+    });
+
     it('fails the row with no writes when a stock entry is missing', async () => {
       const out = await service.confirmProductImport(
         {
