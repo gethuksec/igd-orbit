@@ -208,11 +208,14 @@ export class CustomersService {
     ];
 
     for (const tier of tiers) {
-      await this.prisma.customerTier.upsert({
-        where: { code: tier.code },
-        update: {},
-        create: tier,
+      // dev2-389: upsert-by-code is gone with the partial unique index —
+      // only live tiers count; recreate when only a soft-deleted row remains.
+      const live = await this.prisma.customerTier.findFirst({
+        where: { code: tier.code, deletedAt: null },
       });
+      if (!live) {
+        await this.prisma.customerTier.create({ data: tier });
+      }
     }
   }
 
@@ -221,8 +224,9 @@ export class CustomersService {
    * @returns List of active tiers
    */
   async getActiveTiers() {
+    // dev2-389: hidden forever — exclude soft-deleted tiers.
     return this.prisma.customerTier.findMany({
-      where: { isActive: true },
+      where: { isActive: true, deletedAt: null },
       select: {
         id: true,
         code: true,
@@ -253,8 +257,9 @@ export class CustomersService {
     const stats = await this.getStatistics(customerId);
 
     // Get all active tiers sorted by minPurchaseAmount (descending)
+    // dev2-389: hidden forever — exclude soft-deleted tiers.
     const tiers = await this.prisma.customerTier.findMany({
-      where: { isActive: true },
+      where: { isActive: true, deletedAt: null },
       orderBy: { minPurchaseAmount: 'desc' },
     });
 
@@ -268,9 +273,10 @@ export class CustomersService {
     }
 
     // If no tier found, assign USER tier
+    // dev2-389: never fall back to a soft-deleted tier.
     if (!newTierId) {
-      const userTier = await this.prisma.customerTier.findUnique({
-        where: { code: 'USER' },
+      const userTier = await this.prisma.customerTier.findFirst({
+        where: { code: 'USER', deletedAt: null },
       });
       if (userTier) {
         newTierId = userTier.id;
@@ -358,8 +364,12 @@ export class CustomersService {
       
       if (tierCodes.length > 0) {
         // Find tier IDs by codes
+        // dev2-389: filter never matches soft-deleted tiers.
         const tiers = await this.prisma.customerTier.findMany({
-          where: { code: { in: tierCodes.map((c) => c.toUpperCase()) } },
+          where: {
+            code: { in: tierCodes.map((c) => c.toUpperCase()) },
+            deletedAt: null,
+          },
           select: { id: true },
         });
         const foundTierIds = tiers.map((t) => t.id);
@@ -618,8 +628,9 @@ export class CustomersService {
     // Validate tier if provided - support both tierId and tierCode
     let tierId: string | null = null;
     if (createCustomerDto.tierId) {
-      const tier = await this.prisma.customerTier.findUnique({
-        where: { id: createCustomerDto.tierId },
+      // dev2-389: cannot attach a soft-deleted tier.
+      const tier = await this.prisma.customerTier.findFirst({
+        where: { id: createCustomerDto.tierId, deletedAt: null },
       });
       if (!tier) {
         throw new NotFoundException('Customer tier not found');
@@ -627,8 +638,9 @@ export class CustomersService {
       tierId = createCustomerDto.tierId;
     } else if (createCustomerDto.tierCode) {
       // Support tier code lookup
-      const tier = await this.prisma.customerTier.findUnique({
-        where: { code: createCustomerDto.tierCode.toUpperCase() },
+      // dev2-389: only live tiers are assignable.
+      const tier = await this.prisma.customerTier.findFirst({
+        where: { code: createCustomerDto.tierCode.toUpperCase(), deletedAt: null },
       });
       if (tier) {
         tierId = tier.id;
@@ -841,8 +853,9 @@ export class CustomersService {
     let tierId: string | null | undefined = undefined;
     if (updateCustomerDto.tierId !== undefined) {
       if (updateCustomerDto.tierId) {
-        const tier = await this.prisma.customerTier.findUnique({
-          where: { id: updateCustomerDto.tierId },
+        // dev2-389: cannot attach a soft-deleted tier.
+        const tier = await this.prisma.customerTier.findFirst({
+          where: { id: updateCustomerDto.tierId, deletedAt: null },
         });
         if (!tier) {
           throw new NotFoundException('Customer tier not found');
@@ -855,8 +868,9 @@ export class CustomersService {
       // Support tier code lookup
       const tierCode = updateCustomerDto.tierCode;
       if (tierCode) {
-        const tier = await this.prisma.customerTier.findUnique({
-          where: { code: tierCode.toUpperCase() },
+        // dev2-389: only live tiers are assignable.
+        const tier = await this.prisma.customerTier.findFirst({
+          where: { code: tierCode.toUpperCase(), deletedAt: null },
         });
         if (tier) {
           tierId = tier.id;

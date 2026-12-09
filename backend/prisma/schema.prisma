@@ -980,7 +980,11 @@ model StockCorrection {
 
 model CustomerTier {
   id                 String   @id @default(uuid())
-  code               String   @unique
+  // NOTE dev2-389: code uniqueness is a PARTIAL unique index
+  // (customer_tiers_code_key WHERE deleted_at IS NULL, see migration
+  // 20261209130000) so soft-deleted codes are reusable. Keep the plain
+  // @@index([code]) below; do NOT re-add @unique here.
+  code               String
   name               String
   description        String?
   level              Int      @default(0) // Ordering/priority level
