@@ -383,16 +383,8 @@ export default function POSTransaksi() {
 
   // ── Get today's date in Indonesian format for display ──
 
-  // ── Payment method (T21: only Tunai enabled for now) ──
-  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'transfer' | 'e_wallet' | 'credit_card'>('cash');
-
-  const PAYMENT_LABELS: Record<string, string> = {
-    cash: 'Tunai',
-    transfer: 'Transfer',
-    e_wallet: 'E-Wallet',
-    credit_card: 'Kartu',
-    credit: 'Kredit',
-  };
+  // ── Payment method (IGDERP-388: payment_methods master, surface pos) ──
+  const [paymentMethod, setPaymentMethod] = useState<string>('cash');
 
   // ── IGDERP-239: offline mode (cash-only, outbox queue) ──
   // (isOnline declared near top — search/catalog logic reads it)
@@ -778,6 +770,28 @@ export default function POSTransaksi() {
     networkMode: 'always', // IGDERP-244: run queryFn offline (local catalog fallback)
     queryFn: () => cachedFetch('pos-payment-terms', '/api/v1/pos/payment-terms'),
   });
+
+  // IGDERP-388: Metode Bayar comes from the payment_methods master
+  // (surface pos) — offline cached, Tunai fallback when the list is empty.
+  const { data: paymentMethods = [] } = useQuery({
+    queryKey: ['pos-payment-methods'],
+    networkMode: 'always',
+    queryFn: () => cachedFetch('pos-payment-methods', '/api/v1/pos/payment-methods'),
+  });
+  const PAYMENT_LABELS: Record<string, string> = ((paymentMethods as any[]).length
+    ? (paymentMethods as any[])
+    : [{ code: 'cash', name: 'Tunai' }]
+  ).reduce((acc: Record<string, string>, m: any) => {
+    if (m?.code) acc[m.code] = m.name || m.code;
+    return acc;
+  }, {});
+
+  // IGDERP-388: keep the picker inside the master list — default Tunai.
+  useEffect(() => {
+    const codes = Object.keys(PAYMENT_LABELS);
+    if (codes.length && !codes.includes(paymentMethod)) setPaymentMethod('cash');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paymentMethods]);
 
   // IGDERP-387: terms this role may pick (master role list) — offline cached.
   const { data: allowedTerms = [] } = useQuery({
@@ -1512,8 +1526,8 @@ export default function POSTransaksi() {
                 <span className="font-semibold">{formatCurrency(subTotal)}</span>
               </div>
               <hr className="my-2" />
-              {/* T21: payment method — only Tunai enabled for now */}
-              {/* IGDERP-239: offline forces Tunai (transfer/e-wallet/kartu need online) */}
+              {/* IGDERP-388: options from the payment_methods master (surface pos) */}
+              {/* IGDERP-239: offline forces Tunai (other methods need online) */}
               <div className="flex items-center justify-between gap-2">
                 <Label className="text-xs font-medium text-gray-700 dark:text-gray-300">Metode Bayar</Label>
                 <FormSelect
@@ -1522,8 +1536,8 @@ export default function POSTransaksi() {
                   disabled={isCreditTerm || !isOnline || locked('metode_bayar')}
                   title={!isOnline ? 'Offline: Tunai saja' : undefined}
                 >
-                  {Object.entries(PAYMENT_LABELS).map(([key, label]) => (
-                    <option key={key} value={key} disabled={key !== 'cash'}>{label}</option>
+                  {Object.entries(isCreditTerm ? { ...PAYMENT_LABELS, credit: 'Kredit' } : PAYMENT_LABELS).map(([key, label]) => (
+                    <option key={key} value={key} disabled={key !== 'cash' && !isOnline}>{label}</option>
                   ))}
                 </FormSelect>
               </div>

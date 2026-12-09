@@ -7,6 +7,7 @@ import {
 import { Decimal } from '@prisma/client/runtime/library';
 import { assertNoFreezeOpname } from '../inventory/opname-freeze.guard';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { resolvePaymentMethodOrThrow } from '../payment-methods/payment-methods.service';
 import { placeIntoRacks, rackDefaultCapacity } from '../warehouses/rack-codegen';
 import { CreateSalesReturnDto } from './dto';
 
@@ -57,6 +58,18 @@ export class SalesReturnsService {
 
     const refundAmount = transaction.total;
 
+    // IGDERP-388: cash settlements record the refund method (master code
+    // enabled for SR). Legacy callers may omit it — stored null.
+    let refundMethod: string | null = null;
+    if (dto.settlementType === 'cash' && dto.refundMethod) {
+      const method = await resolvePaymentMethodOrThrow(
+        this.prisma,
+        dto.refundMethod,
+        'sr',
+      );
+      refundMethod = method.code;
+    }
+
     return this.prisma.$transaction(async (tx) => {
       // 1. Create the retur record (snapshots COA pick)
       const retur = await tx.salesReturn.create({
@@ -68,6 +81,7 @@ export class SalesReturnsService {
           processedBy: userId,
           reason: dto.reason,
           settlementType: dto.settlementType,
+          refundMethod,
           coaId: dto.coaId ?? null,
           refundAmount,
         },

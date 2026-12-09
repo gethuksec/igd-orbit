@@ -146,7 +146,14 @@ export default function ReturnsList() {
                     <td className="px-4 py-3 text-sm text-gray-900 dark:text-gray-100 max-w-[200px] truncate" title={r.reason}>
                       {r.reason}
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap">{badge(r.settlementType)}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {badge(r.settlementType)}
+                      {r.refundMethod && (
+                        <div className="text-[11px] text-muted-foreground mt-0.5 capitalize">
+                          via {String(r.refundMethod).replace('-', ' ')}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-600 dark:text-gray-400">
                       {r.coa ? `${r.coa.code} — ${r.coa.name}` : '-'}
                     </td>

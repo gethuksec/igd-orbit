@@ -264,6 +264,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
             { icon: Tag, label: 'Tipe Customer', path: '/customer-types', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
             { icon: Award, label: 'Level', path: '/customer-tiers', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER'] },
             { icon: CreditCard, label: 'Termin', path: '/payment-terms', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
+            { icon: Wallet, label: 'Metode Bayar', path: '/payment-methods', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
           ],
         },
         {

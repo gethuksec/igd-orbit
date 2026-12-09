@@ -66,6 +66,7 @@ const TRAILS: Record<string, Crumb[]> = {
   '/payment-terms/new': [{ label: 'Master Data' }, { label: 'Termin Pembayaran', href: '/payment-terms' }],
   '/payment-terms/:id': [{ label: 'Master Data' }, { label: 'Termin Pembayaran', href: '/payment-terms' }],
   '/payment-terms/:id/edit': [{ label: 'Master Data' }, { label: 'Termin Pembayaran', href: '/payment-terms' }],
+  '/payment-methods': [{ label: 'Master Data' }, { label: 'Metode Pembayaran' }],
   '/service-types': [{ label: 'Master Data' }, { label: 'Layanan' }],
   '/service-types/new': [{ label: 'Master Data' }, { label: 'Layanan', href: '/service-types' }],
   '/service-types/:id': [{ label: 'Master Data' }, { label: 'Layanan', href: '/service-types' }],

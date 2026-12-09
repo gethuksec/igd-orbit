@@ -94,6 +94,7 @@ import ExpeditionDetail from './pages/expeditions/ExpeditionDetail';
 import PaymentTermList from './pages/payment-terms/PaymentTermList';
 import PaymentTermForm from './pages/payment-terms/PaymentTermForm';
 import PaymentTermDetail from './pages/payment-terms/PaymentTermDetail';
+import PaymentMethodList from './pages/payment-methods/PaymentMethodList';
 import CustomerTypeList from './pages/customer-types/CustomerTypeList';
 import CustomerTypeForm from './pages/customer-types/CustomerTypeForm';
 import CustomerTypeDetail from './pages/customer-types/CustomerTypeDetail';
@@ -658,6 +659,9 @@ function App() {
             <Route path="/payment-terms/new" element={<ProtectedRoute><DashboardLayout><PaymentTermForm /></DashboardLayout></ProtectedRoute>} />
             <Route path="/payment-terms/:id" element={<ProtectedRoute><DashboardLayout><PaymentTermDetail /></DashboardLayout></ProtectedRoute>} />
             <Route path="/payment-terms/:id/edit" element={<ProtectedRoute><DashboardLayout><PaymentTermForm /></DashboardLayout></ProtectedRoute>} />
+
+            {/* Master Data - Payment Methods (IGDERP-388: CRUD + POS/SR toggles in-row) */}
+            <Route path="/payment-methods" element={<ProtectedRoute><DashboardLayout><PaymentMethodList /></DashboardLayout></ProtectedRoute>} />
 
             {/* Master Data - Customer Tiers */}
             <Route

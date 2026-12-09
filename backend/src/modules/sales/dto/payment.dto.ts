@@ -1,5 +1,5 @@
 import {
-  IsEnum,
+  IsString,
   IsNumber,
   Min,
   IsObject,
@@ -8,12 +8,11 @@ import {
 
 /**
  * Payment DTO
- * Validates payment data
+ * Method is validated against the payment_methods master in
+ * SalesTransactionsService (IGDERP-388) — accepts legacy aliases.
  */
 export class PaymentDto {
-  @IsEnum(['cash', 'card', 'transfer', 'e-wallet', 'credit', 'deposit'], {
-    message: 'Payment method must be one of: cash, card, transfer, e-wallet, credit, deposit',
-  })
+  @IsString({ message: 'Payment method must be a string' })
   method!: string;
 
   @IsNumber({}, { message: 'Amount must be a number' })

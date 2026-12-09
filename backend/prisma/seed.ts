@@ -344,6 +344,27 @@ async function main() {
   }
   console.log('✅ Payment terms seeded (Tunai system + role access)');
 
+  // 2.4c. IGDERP-388: payment method master seed (canonical codes + surface flags).
+  // Re-seeds never overwrite admin toggles — only missing rows are created and
+  // the cash row is pinned as the immutable system method.
+  console.log('💳 Seeding payment methods (canonical + surface toggles)...');
+  const paymentMethodSeeds = [
+    { code: 'cash', name: 'Tunai', isSystem: true, showInPos: true, showInSr: true, sortOrder: 0 },
+    { code: 'transfer', name: 'Transfer', isSystem: false, showInPos: true, showInSr: true, sortOrder: 1 },
+    { code: 'e-wallet', name: 'E-Wallet', isSystem: false, showInPos: true, showInSr: false, sortOrder: 2 },
+    { code: 'card', name: 'Kartu', isSystem: false, showInPos: true, showInSr: false, sortOrder: 3 },
+    { code: 'credit', name: 'Kredit', isSystem: false, showInPos: false, showInSr: false, sortOrder: 4 },
+    { code: 'deposit', name: 'Deposit', isSystem: false, showInPos: false, showInSr: false, sortOrder: 5 },
+  ];
+  for (const seed of paymentMethodSeeds) {
+    await prisma.paymentMethod.upsert({
+      where: { code: seed.code },
+      update: seed.isSystem ? { isSystem: true } : {},
+      create: { ...seed, isActive: true },
+    });
+  }
+  console.log('✅ Payment methods seeded (canonical + surface toggles)');
+
   // 2.5. Module wildcard keys — D1: legacy junction dropped; wildcards now live in defaultPermissions
   console.log('🔐 Applying module wildcard keys to roles...');
   const moduleWildcards = [

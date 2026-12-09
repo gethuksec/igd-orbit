@@ -332,6 +332,7 @@ export const salesService = {
     transactionId: string;
     reason: string;
     settlementType: 'cash' | 'exchange';
+    refundMethod?: string;
     coaId?: string;
   }): Promise<any> {
     const response = await api.post('/sales-returns', data);

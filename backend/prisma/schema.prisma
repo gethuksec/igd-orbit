@@ -730,6 +730,27 @@ model PaymentTermRole {
   @@map("payment_term_roles")
 }
 
+// IGDERP-388: payment method master — canonical codes with per-surface
+// activation toggles (showInPos gates the PoS Metode Bayar dropdown,
+// showInSr gates the Sales Return refund-method picker). System rows
+// (Tunai cash) are immutable like the Tunai payment term.
+model PaymentMethod {
+  id        String   @id @default(uuid())
+  code      String   @unique
+  name      String
+  isActive  Boolean  @default(true) @map("is_active")
+  isSystem  Boolean  @default(false) @map("is_system")
+  showInPos Boolean  @default(true) @map("show_in_pos")
+  showInSr  Boolean  @default(false) @map("show_in_sr")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  @@index([isActive])
+  @@map("payment_methods")
+}
+
 model Product {
   id                    String    @id @default(uuid())
   barcode               String?   @unique
@@ -1202,6 +1223,7 @@ model SalesReturn {
   processedBy    String   @map("processed_by") // User ID who created the retur
   reason         String   @db.Text // mandatory return reason
   settlementType String   @map("settlement_type") // 'cash', 'exchange' (deposit later via IGDERP-102)
+  refundMethod   String?  @map("refund_method") // IGDERP-388: cash-settlement refund method (payment_methods.code); null for exchange/legacy
   coaId          String?  @map("coa_id") // manual COA pick, snapshot at creation (IGDERP-117 config later)
   refundAmount   Decimal  @map("refund_amount") @db.Decimal(15, 2) // = original invoice total (immutable nominal)
   createdAt      DateTime @default(now()) @map("created_at")

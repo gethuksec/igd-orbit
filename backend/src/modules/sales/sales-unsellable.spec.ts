@@ -20,6 +20,12 @@ describe('SalesTransactionsService — -B unsellable guard (IGDERP-326)', () => 
       branch: { findUnique: jest.fn().mockResolvedValue({ id: 'branch-1' }) },
       warehouse: { findUnique: jest.fn() },
       product: { findMany: jest.fn() },
+      // IGDERP-388: sale create validates the method before warehouse checks.
+      paymentMethod: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValue({ code: 'cash', name: 'Tunai', isActive: true, showInPos: true }),
+      },
       $transaction: jest.fn(),
     };
 

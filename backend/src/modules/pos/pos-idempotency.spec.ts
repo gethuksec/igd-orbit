@@ -56,6 +56,12 @@ describe('PosService.createTransaction idempotency (IGDERP-239)', () => {
       warehouse: { findUnique: jest.fn(), findFirst: jest.fn() },
       product: { findMany: jest.fn() },
       stockOpname: { findFirst: jest.fn().mockResolvedValue(null) },
+      // IGDERP-388: master validation resolves 'cash' before any stock write.
+      paymentMethod: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValue({ code: 'cash', name: 'Tunai', isActive: true, showInPos: true }),
+      },
       $transaction: jest.fn((fn: any) => fn(tx)),
     };
     service = new PosService(prisma);
@@ -120,5 +126,47 @@ describe('PosService.createTransaction idempotency (IGDERP-239)', () => {
     await service.createTransaction(dto({ clientMutationId: undefined }), 'user-1');
 
     expect(prisma.salesTransaction.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('rejects a POS-disabled method quoting the row name (IGDERP-388)', async () => {
+    prisma.salesTransaction.findUnique.mockResolvedValue(null);
+    prisma.paymentMethod.findFirst.mockResolvedValue({
+      code: 'credit',
+      name: 'Kredit',
+      isActive: true,
+      showInPos: false,
+    });
+
+    await expect(
+      service.createTransaction(dto({ payment: { method: 'credit', amount: 100000 } }), 'user-1'),
+    ).rejects.toThrow(`'Kredit'`);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('accepts a legacy alias and stores the canonical code (IGDERP-388)', async () => {
+    prisma.salesTransaction.findUnique.mockResolvedValue(null);
+    prisma.warehouse.findUnique.mockResolvedValue(warehouse);
+    prisma.product.findMany.mockResolvedValue([product]);
+    prisma.paymentMethod.findFirst.mockResolvedValue({
+      code: 'e-wallet',
+      name: 'E-Wallet',
+      isActive: true,
+      showInPos: true,
+    });
+    tx.salesTransaction.create.mockResolvedValue({ id: 'tx-new', transactionNumber: 'TRX-X' });
+    tx.productStock.update.mockResolvedValue({});
+    tx.stockMovement.create.mockResolvedValue({});
+    tx.payment.create.mockResolvedValue({});
+
+    await service.createTransaction(dto({ payment: { method: 'e_wallet', amount: 100000 } }), 'user-1');
+
+    expect(prisma.paymentMethod.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { code: 'e-wallet', deletedAt: null } }),
+    );
+    expect(tx.payment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ paymentMethod: 'e-wallet' }),
+      }),
+    );
   });
 });

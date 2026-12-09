@@ -18,6 +18,13 @@ export class CreateSalesReturnDto {
   })
   settlementType!: 'cash' | 'exchange';
 
+  // IGDERP-388: refund method for cash settlements — a payment_methods code
+  // enabled for SR. Null for exchange settlements and legacy returns.
+  @IsOptional()
+  @IsString({ message: 'Metode refund harus berupa teks' })
+  @MaxLength(32, { message: 'Metode refund maksimal 32 karakter' })
+  refundMethod?: string;
+
   @IsOptional()
   @IsUUID('4', { message: 'coaId must be a valid UUID' })
   coaId?: string;
