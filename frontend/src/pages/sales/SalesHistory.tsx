@@ -246,6 +246,7 @@ export default function SalesHistory() {
 
       <DataTable
         actionsPosition="left"
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={transactions}
         keyExtractor={(t: any) => t.id}

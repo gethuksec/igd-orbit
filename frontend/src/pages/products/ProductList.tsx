@@ -25,7 +25,7 @@ import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatDateTimeId } from "@/lib/utils";
 import { Button } from '../../components/ui/button';
-import { BreadcrumbHeader, StatCard, DataTable, FilterToolbar, ExportButton, datedFilename, StatusDot } from '@/components/shared';
+import { BreadcrumbHeader, StatCard, DataTable, FilterToolbar, ExportButton, datedFilename, StatusDot, RowsPerPageSelect } from '@/components/shared';
 import type { Column } from '@/components/shared';
 
 export default function ProductList() {
@@ -51,6 +51,8 @@ export default function ProductList() {
   const [priceValue, setPriceValue] = useState<string>('');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
+  const [sortBy, setSortBy] = useState<'createdAt' | 'name' | 'price'>('name');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
 
   // Fetch categories for filter
   const { data: categoriesData } = useQuery({
@@ -142,7 +144,7 @@ export default function ProductList() {
   };
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['products', page, limit, searchTerm, selectedStatus, filterParams],
+    queryKey: ['products', page, limit, searchTerm, selectedStatus, filterParams, sortBy, sortOrder],
     queryFn: async () => {
       const response = await api.get('/products', {
         params: {
@@ -150,6 +152,8 @@ export default function ProductList() {
           limit,
           search: searchTerm || undefined,
           ...filterParams,
+          sort: sortBy,
+          order: sortOrder,
           include: 'category,brand,stock',
         },
       });
@@ -173,6 +177,32 @@ export default function ProductList() {
 
   const products = data?.data || [];
   const pagination = data?.meta || { page: 1, limit: 20, total: 0, totalPages: 1 };
+
+  const handleSort = (column: string) => {
+    // 'product' column maps to backend 'name' sort
+    const sortKey = column === 'product' ? 'name' : column;
+    if (sortBy === sortKey) {
+      setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortBy(sortKey as 'createdAt' | 'name' | 'price');
+      setSortOrder(sortKey === 'name' || sortKey === 'price' ? 'asc' : 'desc');
+    }
+    setPage(1);
+  };
+
+  const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
 
   const { data: statistics } = useQuery({
     queryKey: ['products-statistics'],
@@ -242,6 +272,7 @@ export default function ProductList() {
       header: 'Produk',
       stickyLeft: true,
       frozenWidth: 280,
+      sortable: true,
       cell: (product) => (
         <div className="flex items-center gap-4">
           <Link to={`/products/${product.id}`} className="flex-shrink-0 hover:opacity-80 transition-opacity">
@@ -280,6 +311,7 @@ export default function ProductList() {
     {
       key: 'price',
       header: 'Harga',
+      sortable: true,
       cell: (product) => {
         // IGDERP-331: master shows the FULL tier list inline, no tooltip
         // (inverse of inventory — reguler + per-tier member overrides).
@@ -752,6 +784,9 @@ export default function ProductList() {
         emptyIcon={<Package className="w-16 h-16" />}
         actionsPosition="left"
         scrollHeightClass="max-h-[68vh]"
+        sortColumn={sortBy === 'name' ? 'product' : sortBy}
+        sortDirection={sortOrder}
+        onSort={handleSort}
         actions={(product: any) => (
           <div className="flex items-center justify-end gap-2">
             <Link
@@ -784,46 +819,57 @@ export default function ProductList() {
       />
 
       {/* Pagination */}
-      {!isLoading && products.length > 0 && pagination.totalPages > 1 && (
-        <div className="bg-white dark:bg-gray-900 px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between">
-          <div className="text-sm tabular-nums text-gray-700 dark:text-gray-300">
+      {!isLoading && products.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-sm text-gray-700 dark:text-gray-300">
             Menampilkan {products.length} dari{' '}
-            <span className="font-semibold">{pagination.total}</span> produk
+            <span className="font-medium tabular-nums">{pagination.total}</span> produk
             <span className="ml-2 text-gray-500 dark:text-gray-400">
               (Halaman {pagination.page} dari {pagination.totalPages})
             </span>
           </div>
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-2">
-              <label className="text-sm font-medium text-gray-600 dark:text-gray-400 whitespace-nowrap">Per Hal:</label>
-              <select
-                value={limit}
-                onChange={(e) => {
-                  setLimit(parseInt(e.target.value) as 10 | 20 | 50 | 100);
-                  setPage(1);
-                }}
-                className="h-9 rounded-lg border border-input bg-background px-3 py-1.5 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              >
-                <option value={10}>10</option>
-                <option value={20}>20</option>
-                <option value={50}>50</option>
-                <option value={100}>100</option>
-              </select>
-            </div>
-            <button
+          <div className="flex items-center gap-1">
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => setPage(page - 1)}
               disabled={page === 1}
-              className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Sebelumnya
-            </button>
-            <button
+            </Button>
+            {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+              n === '...' ? (
+                <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                  …
+                </span>
+              ) : (
+                <Button
+                  key={n}
+                  variant={n === pagination.page ? 'default' : 'outline'}
+                  size="sm"
+                  className={n === pagination.page ? 'bg-primary text-white' : ''}
+                  onClick={() => setPage(n)}
+                >
+                  {n}
+                </Button>
+              ),
+            )}
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => setPage(page + 1)}
               disabled={page >= pagination.totalPages}
-              className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Selanjutnya
-            </button>
+            </Button>
           </div>
         </div>
       )}
