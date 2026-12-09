@@ -103,6 +103,7 @@ const LEVEL_HEAD_MAP: Record<string, string> = {
   'assistantstore': 'AS',
   as: 'AS',
   'as-srv': 'AS-SRV',
+  'as-se': 'AS-SE', // live prod master (ASSISTANT STORE SALES, rank 5)
   'as-sls': 'AS-SLS',
   'as-sls+srv': 'AS-SLS+SRV',
   sodo: 'SODO',
