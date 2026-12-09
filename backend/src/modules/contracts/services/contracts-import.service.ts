@@ -685,12 +685,22 @@ export class ContractsImportService {
             } as any,
             { deferCaps: true },
           );
-          // Persist the family snapshot on the existing employee as well —
-          // otherwise re-imports of current staff silently drop the column.
-          if (row.preview.familyStatus) {
+          // Persist the snapshots on the existing employee as well —
+          // otherwise re-imports of current staff silently drop the columns.
+          // The detail pages read employee.basicSalary (and education), not
+          // the draft's, so imported GAJI POKOK + PENDIDIKAN must land on
+          // both rows. Assignment refs (position/division/branch) stay on
+          // the contract only — never rewritten from bulk import.
+          const employeeSnapshot: any = {};
+          if (row.preview.familyStatus) employeeSnapshot.familyStatus = row.preview.familyStatus;
+          if (row.preview.basicSalary !== undefined && row.preview.basicSalary !== null) {
+            employeeSnapshot.basicSalary = row.preview.basicSalary;
+          }
+          if (row.preview.education) employeeSnapshot.education = row.preview.education;
+          if (Object.keys(employeeSnapshot).length > 0) {
             await this.prisma.employee.update({
               where: { id: employeeId },
-              data: { familyStatus: row.preview.familyStatus },
+              data: employeeSnapshot,
             });
           }
           created.push({ rowNumber: row.rowNumber, contractNumber: made.contractNumber, nip: row.nip! });

@@ -436,13 +436,34 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
     expect(data.status).toBe('draft');
     expect(data.type).toBe('pkwt');
     expect(data.contractBranches.create).toEqual([{ branchId: 'b-1', isPrimary: true }]);
-    // Family snapshot persisted on the existing employee as well.
+    // Family + salary + education snapshots persisted on the existing
+    // employee as well (detail pages read employee.basicSalary, not the draft's).
     expect(prisma.employee.update).toHaveBeenCalledWith({
       where: { id: 'emp-1' },
-      data: { familyStatus: 'K-0' },
+      data: { familyStatus: 'K-0', basicSalary: 1400000, education: 'SMA' },
     });
     // Caps deferred: a 40-month PKWT draft commits without complaint.
     expect(prisma.contract.count).not.toHaveBeenCalled();
+  });
+
+  it('persists GAJI POKOK on the existing employee when family status is empty', async () => {
+    const { imports, prisma }: any = await boot();
+    stubMasters(prisma);
+    prisma.contract.findUnique.mockResolvedValue(null); // number availability
+    prisma.contract.create.mockImplementation(async ({ data }: any) => ({
+      id: 'c-new',
+      contractNumber: 'CTR-202611-ABCDEF',
+      ...data,
+    }));
+    const noFam = [...CLEAN_ROW];
+    noFam[13] = ''; // STATUS KELUARGA empty -> preview.familyStatus null
+    const res = await imports.commit(await payrollBuffer([noFam]));
+    expect(res.created).toHaveLength(1);
+    // Salary + education snapshots still land on the employee row (detail reads them).
+    expect(prisma.employee.update).toHaveBeenCalledWith({
+      where: { id: 'emp-1' },
+      data: { basicSalary: 1400000, education: 'SMA' },
+    });
   });
 
   it('provisions user + employee + draft for new NIPs with one-time password', async () => {
