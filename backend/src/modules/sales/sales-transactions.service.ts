@@ -1362,11 +1362,18 @@ export class SalesTransactionsService {
       transactionType,
       serviceOrderId,
       branchFilter,
+      sort = 'createdAt',
     } = query;
-    
+
     // Ensure page and limit are numbers (fallback if transform didn't work)
     const pageNum = typeof page === 'string' ? parseInt(page, 10) : page || 1;
     const limitNum = typeof limit === 'string' ? parseInt(limit, 10) : limit || 20;
+
+    // Sort whitelist — only 'transactionNumber' or 'createdAt' (backend truth).
+    // Anything else falls back to createdAt so a bad param can't throw.
+    const order = query.order || 'desc';
+    const orderBy =
+      sort === 'transactionNumber' ? { transactionNumber: order } : { createdAt: order };
     
     const skip = (pageNum - 1) * limitNum;
 
@@ -1399,7 +1406,7 @@ export class SalesTransactionsService {
         where,
         skip,
         take: limitNum,
-        orderBy: { createdAt: 'desc' },
+        orderBy,
         include: {
           branch: {
             select: {

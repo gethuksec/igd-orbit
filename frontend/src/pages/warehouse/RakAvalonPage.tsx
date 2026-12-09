@@ -411,6 +411,7 @@ export default function RakAvalonPage() {
 
         <DataTable
           actionsPosition="left"
+          scrollHeightClass="max-h-[68vh]"
           columns={columns}
           data={avalons}
           keyExtractor={(a) => a.id}
@@ -418,7 +419,7 @@ export default function RakAvalonPage() {
           emptyMessage="Tidak ada avalon ditemukan"
           emptyIcon={<Boxes className="w-16 h-16" />}
           actions={(a) => (
-            <div className="flex items-center justify-end gap-1">
+            <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
                 title="Transfer stok antar avalon"

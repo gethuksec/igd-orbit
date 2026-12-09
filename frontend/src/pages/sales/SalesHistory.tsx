@@ -43,13 +43,15 @@ export default function SalesHistory() {
   const canImport = hasPermission('sales.history.view');
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['sales-transactions', page, limit, searchTerm, filterStatus],
+    queryKey: ['sales-transactions', page, limit, searchTerm, filterStatus, sortBy, sortOrder],
     queryFn: () =>
       salesService.getAll({
         page,
         limit,
         search: searchTerm || undefined,
         status: filterStatus || undefined,
+        sort: sortBy,
+        order: sortOrder,
       }),
   });
 

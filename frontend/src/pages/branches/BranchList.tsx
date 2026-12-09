@@ -12,7 +12,7 @@ import {
   MapPin,
 } from 'lucide-react';
 import { branchesService } from '../../services/branches.service';
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot } from '@/components/shared';
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -49,7 +49,7 @@ export default function BranchList() {
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const limit = 20;
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [branchToDelete, setBranchToDelete] = useState<{ id: string; name: string } | null>(null);
   const [showFormModal, setShowFormModal] = useState(false);
@@ -154,6 +154,20 @@ export default function BranchList() {
   };
 
   const isPending = createMutation.isPending || updateMutation.isPending;
+
+  const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
 
   const columns: Column<any>[] = [
     {
@@ -301,6 +315,7 @@ export default function BranchList() {
 
       <DataTable
         actionsPosition="left"
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={branches}
         keyExtractor={(b: any) => b.id}
@@ -340,27 +355,57 @@ export default function BranchList() {
       />
 
       {/* Pagination */}
-      {pagination.totalPages > 1 && (
-        <div className="bg-white dark:bg-gray-900 px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between">
+      {!isLoading && branches.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
           <div className="text-sm text-gray-700 dark:text-gray-300">
-            Menampilkan {(page - 1) * limit + 1} - {Math.min(page * limit, pagination.total)} dari{' '}
-            {pagination.total} cabang
+            Menampilkan {branches.length} dari{' '}
+            <span className="font-medium tabular-nums">{pagination.total}</span> cabang
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {pagination.page} dari {pagination.totalPages})
+            </span>
           </div>
-          <div className="flex gap-2">
-            <button
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+          <div className="flex items-center gap-1">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page - 1)}
               disabled={page === 1}
-              className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Sebelumnya
-            </button>
-            <button
-              onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
-              disabled={page === pagination.totalPages}
-              className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed"
+            </Button>
+            {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+              n === '...' ? (
+                <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                  …
+                </span>
+              ) : (
+                <Button
+                  key={n}
+                  variant={n === pagination.page ? 'default' : 'outline'}
+                  size="sm"
+                  className={n === pagination.page ? 'bg-primary text-white' : ''}
+                  onClick={() => setPage(n)}
+                >
+                  {n}
+                </Button>
+              ),
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page + 1)}
+              disabled={page >= pagination.totalPages}
             >
               Selanjutnya
-            </button>
+            </Button>
           </div>
         </div>
       )}

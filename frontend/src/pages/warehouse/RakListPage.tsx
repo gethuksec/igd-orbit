@@ -247,6 +247,7 @@ export default function RakListPage() {
 
         <DataTable
           actionsPosition="left"
+          scrollHeightClass="max-h-[68vh]"
           columns={columns}
           data={racks}
           keyExtractor={(r) => r.id}
@@ -255,7 +256,7 @@ export default function RakListPage() {
           emptyIcon={<Boxes className="w-16 h-16" />}
           onRowClick={openAvalons}
           actions={(row) => (
-            <div className="flex items-center justify-end gap-1">
+            <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
                 title="Lihat avalon"

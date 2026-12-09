@@ -124,6 +124,8 @@ export const salesService = {
     search?: string;
     status?: string;
     branchId?: string;
+    sort?: string;
+    order?: 'asc' | 'desc';
   }): Promise<SalesTransactionListResponse> {
     const response = await api.get('/sales/transactions', { params });
     return response.data;

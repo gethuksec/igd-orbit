@@ -202,6 +202,7 @@ export default function ProductGradeList() {
 
       <DataTable
         actionsPosition="left"
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={filtered}
         keyExtractor={(g: any) => g.id}
@@ -209,7 +210,7 @@ export default function ProductGradeList() {
         emptyMessage="Belum ada grade (mis. A, B, ORI, KW)"
         emptyIcon={<Award className="w-16 h-16" />}
         actions={(grade: any) => (
-          <div className="flex items-center justify-end gap-1">
+          <div className="flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={() => openEditModal(grade)}

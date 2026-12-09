@@ -252,6 +252,7 @@ export default function WorkingLocationList() {
 
       <DataTable
         actionsPosition="left"
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={rows}
         keyExtractor={(t: WorkingLocation) => t.id}
@@ -259,7 +260,7 @@ export default function WorkingLocationList() {
         emptyMessage="Tidak ada lokasi ditemukan"
         emptyIcon={<MapPin className="w-16 h-16" />}
         actions={(row: WorkingLocation) => (
-          <div className="flex items-center justify-end gap-1">
+          <div className="flex items-center justify-end gap-2">
             <button type="button" onClick={() => openEditModal(row)} title="Edit" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
               <Edit className="h-4 w-4" />
             </button>
