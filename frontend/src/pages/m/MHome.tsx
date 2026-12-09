@@ -39,11 +39,12 @@ export default function MHome() {
   const mgr = isManagerLike(me);
   const today = todayStr();
 
+  const myEmpId = me?.employee?.id;
   const { data: assignments } = useQuery({
-    queryKey: ['m-my-shift', me?.id, today],
+    queryKey: ['m-my-shift', myEmpId, today],
     queryFn: () =>
-      shiftsService.getAssignments({ employeeId: me?.id, activeOn: today, limit: 5 }),
-    enabled: !!me?.id,
+      shiftsService.getAssignments({ employeeId: myEmpId, activeOn: today, limit: 5 }),
+    enabled: !!myEmpId,
     staleTime: 300_000,
     retry: false,
   });

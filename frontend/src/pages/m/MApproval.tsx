@@ -48,7 +48,7 @@ function titleOf(it: QItem): string {
     const c = it.ref as any;
     return c.employee?.fullName || c.employee?.employeeCode || 'Koreksi Presensi';
   }
-  return it.ref.requester.name || it.ref.requester.employeeCode;
+  return it.ref.requester.name || it.ref.requester.employeeCode || it.ref.summary || '';
 }
 
 function subOf(it: QItem): string {
