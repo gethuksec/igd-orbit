@@ -27,6 +27,19 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
     let requiredRoles: string[] | undefined;
 
+    // Body-parser errors (e.g. PayloadTooLargeError from the JSON limit) are
+    // plain Errors, not HttpExceptions — without this branch they surfaced as
+    // 500 "request entity too large", which reads like a server crash. They
+    // carry their own status (413/400), so honour it and give a useful
+    // message instead of the raw parser text.
+    const bodyParserError = exception as any;
+    const isBodyParserError =
+      !(exception instanceof HttpException) &&
+      !!bodyParserError &&
+      (bodyParserError.type === 'entity.too.large' ||
+        bodyParserError.type === 'entity.parse.failed') &&
+      typeof bodyParserError.status === 'number';
+
     if (exception instanceof HttpException) {
       status = exception.getStatus();
       const exceptionResponse = exception.getResponse();
@@ -41,6 +54,18 @@ export class HttpExceptionFilter implements ExceptionFilter {
         message = (exceptionResponse as any).message || exception.message;
         error = exceptionResponse;
       }
+    } else if (isBodyParserError) {
+      status = bodyParserError.status;
+      message =
+        bodyParserError.type === 'entity.too.large'
+          ? 'Payload terlalu besar — kurangi jumlah baris per kiriman'
+          : 'Body request tidak valid (JSON rusak)';
+      error = bodyParserError.type;
+      this.logger.error(
+        `Body parser rejected payload: ${bodyParserError.type} (limit ${bodyParserError.limit ?? 'n/a'} bytes)`,
+        undefined,
+        `${request.method} ${request.url}`,
+      );
     } else if (exception instanceof Error) {
       message = exception.message;
       error = exception.name;

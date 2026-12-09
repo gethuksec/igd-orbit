@@ -10,6 +10,9 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: ['error', 'warn', 'log', 'debug', 'verbose'],
+    // Body parsers are registered explicitly below so their limits are
+    // deterministic (the default 100kb json limit broke every import batch).
+    bodyParser: false,
   });
 
   // IGDERP-254: no static /uploads serve — private files go through
@@ -30,6 +33,14 @@ async function bootstrap(): Promise<void> {
 
   // Global API prefix
   app.setGlobalPrefix('api/v1');
+
+  // JSON body limit: the default 100kb is far too small for the chunked
+  // import/confirm endpoints (50 product rows ≈ 150–400kb with member
+  // pricing/warranty/stocks objects) — every batch died with
+  // "request entity too large". 10mb covers a 50-row chunk even with long
+  // names; larger files still go through nginx's client_max_body_size.
+  app.useBodyParser('json', { limit: '10mb' });
+  app.useBodyParser('urlencoded', { limit: '10mb', extended: true });
 
   // Global ValidationPipe with transform enabled
   app.useGlobalPipes(
