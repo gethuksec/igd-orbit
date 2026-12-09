@@ -5,7 +5,7 @@ import { ArrowLeft, Check, Download, Loader2, ScrollText, X } from "lucide-react
 import { toast } from "sonner";
 import { warehousesService, type StockCorrection } from "../../services/warehouses.service";
 import { usePermissions } from "../../hooks/usePermissions";
-import { BreadcrumbHeader, DataTable, StatusDot } from "@/components/shared";
+import { BreadcrumbHeader, DataTable, FilterToolbar, StatusDot } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { formatDateTimeId } from "@/lib/utils";
@@ -211,66 +211,31 @@ export default function CorrectionLogPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-3">
-        <div>
-          <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Status</label>
-          <select
-            value={status}
-            onChange={(e) => { setStatus(e.target.value); setPage(1); }}
-            className="px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
-          >
-            {STATUS_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Jenis</label>
-          <select
-            value={kind}
-            onChange={(e) => { setKind(e.target.value); setPage(1); }}
-            className="px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
-          >
-            {KIND_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Gudang</label>
-          <select
-            value={warehouseId}
-            onChange={(e) => { setWarehouseId(e.target.value); setPage(1); }}
-            className="px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm max-w-[220px]"
-          >
-            <option value="">Semua gudang</option>
-            {warehouses.map((w: any) => (
-              <option key={w.id} value={w.id}>{w.name}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Dari</label>
-          <input
-            type="date"
-            value={from}
-            onChange={(e) => { setFrom(e.target.value); setPage(1); }}
-            className="px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
-          />
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Sampai</label>
-          <input
-            type="date"
-            value={to}
-            onChange={(e) => { setTo(e.target.value); setPage(1); }}
-            className="px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
-          />
-        </div>
-        <Button variant="outline" onClick={resetFilters}>
-          Reset
-        </Button>
-      </div>
+      <FilterToolbar
+        searchValue=""
+        onSearchChange={() => undefined}
+        fields={[
+          { key: 'status', label: 'Status', type: 'select', options: STATUS_OPTIONS.filter((o) => o.value) },
+          { key: 'kind', label: 'Jenis', type: 'select', options: KIND_OPTIONS.filter((o) => o.value) },
+          {
+            key: 'warehouseId',
+            label: 'Gudang',
+            type: 'select',
+            options: warehouses.map((w: any) => ({ value: w.id, label: w.name })),
+          },
+          { key: 'createdAt', label: 'Tanggal', type: 'date-range' },
+        ]}
+        values={{ status, kind, warehouseId, createdAtFrom: from, createdAtTo: to }}
+        onFieldChange={(key, v) => {
+          if (key === 'status') setStatus(v);
+          if (key === 'kind') setKind(v);
+          if (key === 'warehouseId') setWarehouseId(v);
+          if (key === 'createdAtFrom') setFrom(v);
+          if (key === 'createdAtTo') setTo(v);
+          setPage(1);
+        }}
+        onReset={resetFilters}
+      />
 
       <DataTable
         columns={columns}

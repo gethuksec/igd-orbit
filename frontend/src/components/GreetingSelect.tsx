@@ -1,4 +1,4 @@
-import { Select } from '@/components/ui/select';
+import { FormSelect } from '@/components/ui/form-select';
 
 export const SAPAAN_OPTIONS = ['Mas', 'Mbak', 'Bapak', 'Ibu', 'Toko'];
 
@@ -14,13 +14,13 @@ interface GreetingSelectProps {
 /** Shared sapaan dropdown (IGDERP-360 values, first letter uppercase). */
 export default function GreetingSelect({ value, onChange }: GreetingSelectProps) {
   return (
-    <Select value={formatSapaan(value)} onChange={(e) => onChange(e.target.value)}>
+    <FormSelect value={formatSapaan(value)} onChange={(e) => onChange(e.target.value)}>
       <option value="">—</option>
       {SAPAAN_OPTIONS.map((s) => (
         <option key={s} value={s}>
           {s}
         </option>
       ))}
-    </Select>
+    </FormSelect>
   );
 }

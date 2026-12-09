@@ -20,6 +20,7 @@ import { suppliersService } from '@/services/suppliers.service';
 import { productsService } from '@/services/products.service';
 import { formatCurrency } from '@/utils/format';
 import { toast } from 'sonner';
+import { FormSelect } from '@/components/ui/form-select';
 
 interface Line {
   productId: string;
@@ -263,8 +264,7 @@ export default function PurchaseReturnForm() {
                 <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
                   Purchase Order / Invoice Supplier *
                 </label>
-                <select
-                  className="w-full h-10 border border-gray-300 dark:border-gray-600 rounded-md px-3 text-sm bg-white dark:bg-gray-900"
+                <FormSelect
                   value={selectedPoId}
                   onChange={(e) => {
                     setSelectedPoId(e.target.value);
@@ -277,7 +277,7 @@ export default function PurchaseReturnForm() {
                       {p.poNumber} — {p.invoiceNumber || 'tanpa invoice'} — {p.supplier?.name || ''}
                     </option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
@@ -312,8 +312,7 @@ export default function PurchaseReturnForm() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Supplier *</label>
-                <select
-                  className="w-full h-10 border border-gray-300 dark:border-gray-600 rounded-md px-3 text-sm bg-white dark:bg-gray-900"
+                <FormSelect
                   value={supplierId}
                   onChange={(e) => setSupplierId(e.target.value)}
                 >
@@ -323,7 +322,7 @@ export default function PurchaseReturnForm() {
                       {s.name} ({s.customerCode})
                     </option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">

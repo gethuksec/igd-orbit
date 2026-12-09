@@ -6,6 +6,7 @@ import { inventoryService } from '../../services/inventory.service';
 import { rolesService } from '@/services/roles.service';
 import { toast } from 'sonner';
 import { api } from '@/services/api';
+import { FormSelect } from '@/components/ui/form-select';
 
 /**
  * IGDERP-236 (OP4): Stock Opname approver — shared card rendered on
@@ -140,17 +141,16 @@ export default function OpnameApproverCard() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Peran approver default (headstore)
               </label>
-              <select
+              <FormSelect
                 value={effectiveRole}
                 onChange={(e) => setRoleDraft(e.target.value)}
-                className="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm outline-none focus:border-primary-500"
               >
                 {roleOptions.map((r) => (
                   <option key={r} value={r}>
                     {r}
                   </option>
                 ))}
-              </select>
+              </FormSelect>
             </div>
             <Button
               size="sm"
@@ -167,13 +167,12 @@ export default function OpnameApproverCard() {
             <div className="flex flex-wrap items-end gap-2">
               <div>
                 <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">Outlet</label>
-                <select
+                <FormSelect
                   value={overrideOutlet}
                   onChange={(e) => {
                     setOverrideOutlet(e.target.value);
                     setOverrideUser('');
                   }}
-                  className="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm outline-none focus:border-primary-500"
                 >
                   <option value="">Pilih outlet</option>
                   {branches.map((b: any) => (
@@ -181,15 +180,14 @@ export default function OpnameApproverCard() {
                       {b.name}
                     </option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
               <div>
                 <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">Approver</label>
-                <select
+                <FormSelect
                   value={overrideUser}
                   onChange={(e) => setOverrideUser(e.target.value)}
                   disabled={!overrideOutlet}
-                  className="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm outline-none focus:border-primary-500 disabled:bg-gray-50 dark:disabled:bg-gray-950 disabled:text-gray-400 dark:disabled:text-gray-500"
                 >
                   <option value="">
                     {overrideOutlet ? 'Pilih pengguna outlet ini' : 'Pilih outlet dulu'}
@@ -203,7 +201,7 @@ export default function OpnameApproverCard() {
                       </option>
                     );
                   })}
-                </select>
+                </FormSelect>
               </div>
               <Button
                 size="sm"

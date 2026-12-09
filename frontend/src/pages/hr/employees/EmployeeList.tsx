@@ -9,6 +9,7 @@ import { api } from '@/services/api';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import IntakeDialog from '@/components/hr/IntakeDialog';
 import { toast } from 'sonner';
+import { FormSelect } from '@/components/ui/form-select';
 
 const emptyForm = {
   fullName: '',
@@ -433,12 +434,11 @@ export default function EmployeeList() {
               {editId && (
                 <div>
                   <label className="block text-sm font-medium mb-1">Status</label>
-                  <select value={form.isActive ? 'true' : 'false'}
-                    onChange={(e) => setForm({ ...form, isActive: e.target.value === 'true' })}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm">
+                  <FormSelect value={form.isActive ? 'true' : 'false'}
+                    onChange={(e) => setForm({ ...form, isActive: e.target.value === 'true' })}>
                     <option value="true">Aktif</option>
                     <option value="false">Tidak Aktif</option>
-                  </select>
+                  </FormSelect>
                 </div>
               )}
             </div>
@@ -453,28 +453,26 @@ export default function EmployeeList() {
               {/* Jabatan (picker, IGDERP-277) */}
               <div>
                 <label className="block text-sm font-medium mb-1">Jabatan</label>
-                <select value={form.positionId}
-                  onChange={(e) => setForm({ ...form, positionId: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm">
+                <FormSelect value={form.positionId}
+                  onChange={(e) => setForm({ ...form, positionId: e.target.value })}>
                   <option value="">Pilih Jabatan (Opsional)</option>
                   {(positions || []).map((p: any) => (
                     <option key={p.id} value={p.id}>
                       {p.name}{p.grade ? ` — G${p.grade.rank}` : ''} (L{p.rank})
                     </option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
               {/* Divisi */}
               <div>
                 <label className="block text-sm font-medium mb-1">Divisi</label>
-                <select value={form.divisionId}
-                  onChange={(e) => setForm({ ...form, divisionId: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm">
+                <FormSelect value={form.divisionId}
+                  onChange={(e) => setForm({ ...form, divisionId: e.target.value })}>
                   <option value="">Pilih Divisi (Opsional)</option>
                   {(divisions || []).map((d: any) => (
                     <option key={d.id} value={d.id}>{d.name}</option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
               {/* Gaji Pokok + below-min warn */}
               <div>
@@ -510,26 +508,24 @@ export default function EmployeeList() {
               {/* Departemen */}
               <div>
                 <label className="block text-sm font-medium mb-1">Departemen</label>
-                <select value={form.departmentId}
-                  onChange={(e) => setForm({ ...form, departmentId: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm">
+                <FormSelect value={form.departmentId}
+                  onChange={(e) => setForm({ ...form, departmentId: e.target.value })}>
                   <option value="">Pilih Departemen</option>
                   {Array.isArray(departments) && departments.map((dept: any) => (
                     <option key={dept.id} value={dept.id}>{dept.name}</option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
               {/* Cabang */}
               <div>
                 <label className="block text-sm font-medium mb-1">Cabang</label>
-                <select value={form.branchId}
-                  onChange={(e) => setForm({ ...form, branchId: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm">
+                <FormSelect value={form.branchId}
+                  onChange={(e) => setForm({ ...form, branchId: e.target.value })}>
                   <option value="">Pilih Cabang (Opsional)</option>
                   {availableBranches?.map((branch: any) => (
                     <option key={branch.id} value={branch.id}>{branch.name}</option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
               {/* Tanggal Masuk */}
               <div>

@@ -9,6 +9,8 @@ import { BreadcrumbHeader } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import WilayahCascade from '@/components/WilayahCascade';
+import { FormSelect } from '@/components/ui/form-select';
 
 export default function BranchForm() {
   const { id } = useParams();
@@ -22,6 +24,7 @@ export default function BranchForm() {
     phone: '',
     email: '',
     address: '',
+    subdistrict: '',
     city: '',
     province: '',
     director: '',
@@ -54,6 +57,7 @@ export default function BranchForm() {
         phone: branch.phone || '',
         email: branch.email || '',
         address: branch.address || '',
+        subdistrict: (branch as any).subdistrict || '',
         city: branch.city || '',
         province: branch.province || '',
         director: branch.director || '',
@@ -183,26 +187,15 @@ export default function BranchForm() {
                 placeholder="Jl. Contoh No. 123"
               />
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Kota</label>
-                <Input
-                  type="text"
-                  value={formData.city}
-                  onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                  placeholder="Jakarta"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Provinsi</label>
-                <Input
-                  type="text"
-                  value={formData.province}
-                  onChange={(e) => setFormData({ ...formData, province: e.target.value })}
-                  placeholder="DKI Jakarta"
-                />
-              </div>
-            </div>
+            <WilayahCascade
+              value={{
+                province: formData.province,
+                city: formData.city,
+                subdistrict: formData.subdistrict,
+              }}
+              onChange={(next) => setFormData({ ...formData, ...next })}
+              required
+            />
           </CardContent>
         </Card>
 
@@ -225,11 +218,10 @@ export default function BranchForm() {
                   Memuat data HS...
                 </div>
               ) : (
-                <select
+                <FormSelect
                   required
                   value={formData.headOfServiceId}
                   onChange={(e) => setFormData({ ...formData, headOfServiceId: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
                 >
                   <option value="">Pilih Head of Service</option>
                   {hsUsers.map((user: any) => (
@@ -237,7 +229,7 @@ export default function BranchForm() {
                       {user.fullName || user.email} {user.phone ? `(${user.phone})` : ''}
                     </option>
                   ))}
-                </select>
+                </FormSelect>
               )}
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                 Pilih user dengan role HS (Head of Store) yang bertanggung jawab untuk cabang ini

@@ -26,7 +26,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select } from '@/components/ui/select';
+import { FormSelect } from '@/components/ui/form-select';
 import { Textarea } from '@/components/ui/textarea';
 import { paymentTermsService } from '../../services/payment-terms.service';
 import { toast } from 'sonner';
@@ -505,20 +505,20 @@ export default function CustomerDetail() {
                   </div>
                   <div>
                     <Label className={labelCls}>Jenis Kelamin</Label>
-                    <Select value={formData.gender} onChange={(e) => setFormData({ ...formData, gender: e.target.value })}>
+                    <FormSelect value={formData.gender} onChange={(e) => setFormData({ ...formData, gender: e.target.value })}>
                       <option value="">—</option>
                       <option value="L">Laki-laki</option>
                       <option value="P">Perempuan</option>
-                    </Select>
+                    </FormSelect>
                   </div>
                   <div>
                     <Label className={labelCls}>Tier</Label>
-                    <Select value={formData.tier} onChange={(e) => setFormData({ ...formData, tier: e.target.value })}>
+                    <FormSelect value={formData.tier} onChange={(e) => setFormData({ ...formData, tier: e.target.value })}>
                       <option value="REGULAR">Regular</option>
                       <option value="SILVER">Silver</option>
                       <option value="GOLD">Gold</option>
                       <option value="PLATINUM">Platinum</option>
-                    </Select>
+                    </FormSelect>
                   </div>
                   <div>
                     <Label className={labelCls}>Telepon <span className="text-red-500">*</span></Label>
@@ -541,13 +541,13 @@ export default function CustomerDetail() {
                   </div>
                   <div>
                     <Label className={labelCls}>Jenis Identitas</Label>
-                    <Select value={formData.idType} onChange={(e) => setFormData({ ...formData, idType: e.target.value })}>
+                    <FormSelect value={formData.idType} onChange={(e) => setFormData({ ...formData, idType: e.target.value })}>
                       <option value="">Pilih Jenis Identitas</option>
                       <option value="KTP">KTP</option>
                       <option value="SIM">SIM</option>
                       <option value="PASSPORT">Passport</option>
                       <option value="KITAS">KITAS</option>
-                    </Select>
+                    </FormSelect>
                   </div>
                   <div className="sm:col-span-2">
                     <Label className={labelCls}>Nomor Identitas</Label>
@@ -615,7 +615,7 @@ export default function CustomerDetail() {
                   </div>
                   <div>
                     <Label className={labelCls}>Termin Pembayaran</Label>
-                    <Select
+                    <FormSelect
                       value={formData.paymentTermId}
                       onChange={(e) => setFormData({ ...formData, paymentTermId: e.target.value })}
                     >
@@ -623,7 +623,7 @@ export default function CustomerDetail() {
                       {termOptions.map((term: any) => (
                         <option key={term.id} value={term.id}>{term.name}</option>
                       ))}
-                    </Select>
+                    </FormSelect>
                   </div>
                 </div>
               </section>

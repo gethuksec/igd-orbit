@@ -5,6 +5,7 @@ import { Save, Loader2, Tag } from 'lucide-react';
 import { api } from '../../services/api';
 import { toast } from 'sonner';
 import { BreadcrumbHeader } from '@/components/shared';
+import { FormSelect } from '@/components/ui/form-select';
 
 export default function CustomerTypeForm() {
   const { id } = useParams();
@@ -119,14 +120,13 @@ export default function CustomerTypeForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Status
               </label>
-              <select
+              <FormSelect
                 value={formData.isActive ? "active" : "inactive"}
                 onChange={(e) => setFormData({ ...formData, isActive: e.target.value === "active" })}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               >
                 <option value="active">Aktif</option>
                 <option value="inactive">Tidak Aktif</option>
-              </select>
+              </FormSelect>
             </div>
           </div>
         </div>

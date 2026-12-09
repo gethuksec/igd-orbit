@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { useBranchFilter, BranchFilterSelect } from '@/components/branch/BranchFilter';
 import { BreadcrumbHeader } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { FormSelect } from '@/components/ui/form-select';
 
 export default function ServiceReturnForm() {
   const [searchParams] = useSearchParams();
@@ -183,13 +184,12 @@ export default function ServiceReturnForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Service Order <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <select
+              <FormSelect
                 value={selectedServiceOrderId}
                 onChange={(e) => {
                   setSelectedServiceOrderId(e.target.value);
                   setFormData((prev) => ({ ...prev, serviceOrderId: e.target.value }));
                 }}
-                className="w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                 required
               >
                 <option value="">Pilih Service Order</option>
@@ -209,7 +209,7 @@ export default function ServiceReturnForm() {
                     Tidak ada service order yang tersedia (semua sudah memiliki retur aktif)
                   </option>
                 )}
-              </select>
+              </FormSelect>
               {availableOrders.length === 0 && deliveredOrders?.data && deliveredOrders.data.length > 0 && (
                 <p className="text-sm text-amber-600 dark:text-amber-400 mt-2">
                   Semua service order yang delivered sudah memiliki retur aktif. Hanya service order dengan retur yang ditolak yang bisa di-retur ulang.

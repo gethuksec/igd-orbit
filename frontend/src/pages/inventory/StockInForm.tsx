@@ -13,7 +13,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select } from '@/components/ui/select';
+import { FormSelect } from '@/components/ui/form-select';
 import {
   Dialog,
   DialogContent,
@@ -250,20 +250,20 @@ export default function StockInForm({
               <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Outlet <span className="text-red-500 dark:text-red-400">*</span>
               </Label>
-              <Select value={outletId} onChange={(e) => setOutletId(e.target.value)} required>
+              <FormSelect value={outletId} onChange={(e) => setOutletId(e.target.value)} required>
                 <option value="">Pilih Outlet</option>
                 {(branches as any[]).map((b: any) => (
                   <option key={b.id} value={b.id}>
                     {b.name} ({b.code})
                   </option>
                 ))}
-              </Select>
+              </FormSelect>
             </div>
             <div>
               <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Gudang Tujuan <span className="text-red-500 dark:text-red-400">*</span>
               </Label>
-              <Select
+              <FormSelect
                 value={warehouseId}
                 onChange={(e) => setWarehouseId(e.target.value)}
                 disabled={!outletId}
@@ -275,18 +275,18 @@ export default function StockInForm({
                     {w.name} ({w.code})
                   </option>
                 ))}
-              </Select>
+              </FormSelect>
             </div>
             <div>
               <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Supplier</Label>
-              <Select value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+              <FormSelect value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
                 <option value={NO_SUPPLIER}>Tanpa Supplier</option>
                 {(suppliers as any[]).map((s: any) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
                   </option>
                 ))}
-              </Select>
+              </FormSelect>
             </div>
             <div>
               <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Tanggal</Label>
@@ -407,7 +407,7 @@ export default function StockInForm({
                         />
                       </td>
                       <td className="px-4 py-3">
-                        <Select
+                        <FormSelect
                           value={line.unitId}
                           onChange={(e) => {
                             const u = (units as any[]).find((x: any) => x.id === e.target.value);
@@ -416,7 +416,6 @@ export default function StockInForm({
                               unitName: u?.name || '',
                             });
                           }}
-                          className="h-9"
                         >
                           <option value="">-</option>
                           {(units as any[]).map((u: any) => (
@@ -424,7 +423,7 @@ export default function StockInForm({
                               {u.name}
                             </option>
                           ))}
-                        </Select>
+                        </FormSelect>
                       </td>
                       <td className="px-4 py-3">
                         <Input
@@ -659,7 +658,7 @@ function AddProductDialog({
             <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               Kategori <span className="text-red-500 dark:text-red-400">*</span>
             </Label>
-            <Select
+            <FormSelect
               value={form.categoryId}
               onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
             >
@@ -668,7 +667,7 @@ function AddProductDialog({
                   {c.name}
                 </option>
               ))}
-            </Select>
+            </FormSelect>
           </div>
           <div>
             <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
@@ -718,7 +717,7 @@ function AddProductDialog({
           </div>
           <div>
             <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Satuan</Label>
-            <Select
+            <FormSelect
               value={form.unitId}
               onChange={(e) => setForm({ ...form, unitId: e.target.value })}
             >
@@ -728,7 +727,7 @@ function AddProductDialog({
                   {u.name}
                 </option>
               ))}
-            </Select>
+            </FormSelect>
           </div>
           <div className="md:col-span-2">
             <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">

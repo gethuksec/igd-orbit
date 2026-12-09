@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { FormSelect } from '@/components/ui/form-select';
 
 type OpnameType = 'FREEZE' | 'OPEN';
 
@@ -190,10 +191,9 @@ export default function StockOpnameStartModal({
         <div className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Gudang <span className="text-red-500 dark:text-red-400">*</span></label>
-            <select
+            <FormSelect
               value={warehouseId}
               onChange={(e) => setWarehouseId(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm outline-none focus:border-primary-500"
             >
               <option value="">Pilih gudang</option>
               {outletWarehouses.length > 0 && (
@@ -214,7 +214,7 @@ export default function StockOpnameStartModal({
                   ))}
                 </optgroup>
               )}
-            </select>
+            </FormSelect>
           </div>
 
           <div>
@@ -259,10 +259,9 @@ export default function StockOpnameStartModal({
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
               Approver <span className="text-red-500 dark:text-red-400">*</span>
             </label>
-            <select
+            <FormSelect
               value={approverId}
               onChange={(e) => setApproverId(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm outline-none focus:border-primary-500"
             >
               <option value="">
                 {defaultApproverName
@@ -276,7 +275,7 @@ export default function StockOpnameStartModal({
                   {u.displayName || u.fullName || u.username}
                 </option>
               ))}
-            </select>
+            </FormSelect>
             {approverMissing && (
               <div className="mt-1.5 rounded-lg bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 px-3 py-2 text-xs text-red-700 dark:text-red-300">
                 Belum ada approver untuk outlet ini. Atur dulu di{' '}

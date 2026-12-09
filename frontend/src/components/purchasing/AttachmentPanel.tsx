@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { FileText, Image as ImageIcon, Trash2, Paperclip, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { purchasingService } from '@/services/purchasing.service';
+import { FormSelect } from '@/components/ui/form-select';
 
 const DOC_TYPES = ['INVOICE', 'DELIVERY_NOTE', 'ORDER_CONFIRM', 'OTHER'];
 const DOC_TYPE_LABEL: Record<string, string> = {
@@ -88,17 +89,16 @@ export default function AttachmentPanel({
       </div>
 
       <div className="flex flex-wrap gap-2 mb-3">
-        <select
+        <FormSelect
           value={docType}
           onChange={(e) => setDocType(e.target.value)}
-          className="px-3 py-2 border-2 border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:ring-2 focus:ring-red-500 focus:border-red-500"
         >
           {DOC_TYPES.map((t) => (
             <option key={t} value={t}>
               {DOC_TYPE_LABEL[t]}
             </option>
           ))}
-        </select>
+        </FormSelect>
         <button
           onClick={() => fileRef.current?.click()}
           disabled={uploadMutation.isPending}

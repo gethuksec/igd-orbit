@@ -22,6 +22,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { FormSelect } from '@/components/ui/form-select';
 
 /**
  * Rak list (IGDERP-345 rev): dedicated Master Data > Product datatable.
@@ -232,17 +233,16 @@ export default function RakListPage() {
           onFieldChange={() => undefined}
           onReset={() => setSearch("")}
         >
-          <select
+          <FormSelect
             value={activeWarehouseId}
             onChange={(e) => setWarehouseId(e.target.value)}
-            className="flex h-10 rounded-md border border-input bg-background px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {centrals.map((w) => (
               <option key={w.id} value={w.id}>
                 {w.name}
               </option>
             ))}
-          </select>
+          </FormSelect>
         </FilterToolbar>
 
         <DataTable

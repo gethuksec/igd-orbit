@@ -6,6 +6,7 @@ import { BreadcrumbHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { FormSelect } from '@/components/ui/form-select';
 
 const DOW_LABELS = ["S", "S", "R", "K", "J", "S", "M"];
 
@@ -342,10 +343,9 @@ export default function AssignShiftPage() {
           <div className="space-y-4">
             <div>
               <label className="block text-sm font-medium mb-1">Shift</label>
-              <select
+              <FormSelect
                 value={popupShift}
                 onChange={(e) => setPopupShift(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm"
               >
                 {(shiftOptions ?? []).map((s) => (
                   <option key={s.id} value={s.id}>
@@ -353,7 +353,7 @@ export default function AssignShiftPage() {
                   </option>
                 ))}
                 <option value="LIBUR">Libur</option>
-              </select>
+              </FormSelect>
             </div>
             <div className="flex gap-2">
               <Button variant="outline" className="flex-1" onClick={() => setPopupDate(null)}>

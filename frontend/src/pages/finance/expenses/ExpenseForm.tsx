@@ -12,6 +12,7 @@ import {
 import { financeService, type ChartOfAccount } from '../../../services/finance.service';
 import { toast } from 'sonner';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
+import { FormSelect } from '@/components/ui/form-select';
 
 export default function ExpenseForm() {
   const { id } = useParams<{ id: string }>();
@@ -270,7 +271,7 @@ export default function ExpenseForm() {
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Metode Pembayaran</label>
-              <select
+              <FormSelect
                 value={formData.payment_method}
                 onChange={(e) =>
                   setFormData({
@@ -278,12 +279,11 @@ export default function ExpenseForm() {
                     payment_method: e.target.value as 'cash' | 'transfer' | 'petty-cash',
                   })
                 }
-                className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               >
                 <option value="cash">Cash</option>
                 <option value="transfer">Transfer</option>
                 <option value="petty-cash">Petty Cash</option>
-              </select>
+              </FormSelect>
             </div>
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">

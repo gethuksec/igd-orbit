@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { api } from '../../services/api';
 import { formatDateTimeId } from '@/lib/utils';
+import { FormSelect } from '@/components/ui/form-select';
 
 interface Props {
   product: { id: string; name?: string; sku?: string } | null;
@@ -117,20 +118,19 @@ export default function ProductActivityModal({ product, open, onClose }: Props) 
         <div className="flex flex-wrap items-end gap-2">
           <div>
             <Label className="text-xs">Tipe</Label>
-            <select
+            <FormSelect
               value={typeFilter}
               onChange={(e) => {
                 setTypeFilter(e.target.value);
                 setPage(1);
               }}
-              className="flex h-9 rounded-md border border-input bg-background px-2 text-sm"
             >
               {TYPE_FILTERS.map((f) => (
                 <option key={f.value} value={f.value}>
                   {f.label}
                 </option>
               ))}
-            </select>
+            </FormSelect>
           </div>
           <div>
             <Label className="text-xs">Dari</Label>
@@ -156,13 +156,12 @@ export default function ProductActivityModal({ product, open, onClose }: Props) 
               className="h-9"
             />
           </div>
-          <select
+          <FormSelect
             value={pageSize}
             onChange={(e) => {
               setPageSize(Number(e.target.value));
               setPage(1);
             }}
-            className="h-9 rounded-md border border-input bg-background px-1 text-xs"
             title="Baris per halaman"
           >
             {PAGE_SIZE_OPTIONS.map((n) => (
@@ -170,7 +169,7 @@ export default function ProductActivityModal({ product, open, onClose }: Props) 
                 {n} / halaman
               </option>
             ))}
-          </select>
+          </FormSelect>
           <span className="ml-auto text-xs text-muted-foreground">{rows.length} aktivitas</span>
         </div>
 

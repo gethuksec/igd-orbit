@@ -12,7 +12,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Select } from '@/components/ui/select';
+import { FormSelect } from '@/components/ui/form-select';
 import { BreadcrumbHeader } from '@/components/shared';
 
 // IGDERP-309: barcode 12-digit (DDMMYYYY + lifetime sequence) dibuat di backend.
@@ -479,7 +479,7 @@ export default function ProductForm() {
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">
                     Kategori <span className="text-red-500 dark:text-red-400">*</span>
                   </Label>
-                  <Select
+                  <FormSelect
                     value={formData.categoryId}
                     onChange={(e) => setFormData({ ...formData, categoryId: e.target.value, subCategoryId: '' })}
                     required
@@ -490,12 +490,12 @@ export default function ProductForm() {
                         {cat.name}
                       </option>
                     ))}
-                  </Select>
+                  </FormSelect>
                 </div>
 
                 <div>
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Sub Kategori</Label>
-                  <Select
+                  <FormSelect
                     value={formData.subCategoryId}
                     onChange={(e) => setFormData({ ...formData, subCategoryId: e.target.value })}
                   >
@@ -507,12 +507,12 @@ export default function ProductForm() {
                           {cat.name}
                         </option>
                       ))}
-                  </Select>
+                  </FormSelect>
                 </div>
 
                 <div>
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Brand</Label>
-                  <Select
+                  <FormSelect
                     value={formData.brandId}
                     onChange={(e) => setFormData({ ...formData, brandId: e.target.value })}
                   >
@@ -522,12 +522,12 @@ export default function ProductForm() {
                         {brand.name}
                       </option>
                     ))}
-                  </Select>
+                  </FormSelect>
                 </div>
 
                 <div>
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Supplier</Label>
-                  <Select
+                  <FormSelect
                     value={formData.supplierId}
                     onChange={(e) => setFormData({ ...formData, supplierId: e.target.value })}
                   >
@@ -537,12 +537,12 @@ export default function ProductForm() {
                         {supplier.name}
                       </option>
                     ))}
-                  </Select>
+                  </FormSelect>
                 </div>
 
                 <div>
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Grade</Label>
-                  <Select
+                  <FormSelect
                     value={formData.gradeId}
                     onChange={(e) => setFormData({ ...formData, gradeId: e.target.value })}
                   >
@@ -554,7 +554,7 @@ export default function ProductForm() {
                         {grade.name}
                       </option>
                     ))}
-                  </Select>
+                  </FormSelect>
                   {grades.length === 0 && (
                     <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                       Belum ada grade — tambahkan di Grade Produk, atau isi lewat import.

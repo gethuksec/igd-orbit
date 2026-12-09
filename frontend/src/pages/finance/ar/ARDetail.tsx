@@ -15,6 +15,7 @@ import {
   type AccountsReceivable,
 } from '../../../services/finance.service';
 import { toast } from 'sonner';
+import { FormSelect } from '@/components/ui/form-select';
 
 export default function ARDetail() {
   const { customerId } = useParams<{ customerId: string }>();
@@ -376,7 +377,7 @@ export default function ARDetail() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                   Metode Pembayaran <span className="text-red-500 dark:text-red-400">*</span>
                 </label>
-                <select
+                <FormSelect
                   value={paymentForm.payment_method}
                   onChange={(e) =>
                     setPaymentForm({
@@ -385,12 +386,11 @@ export default function ARDetail() {
                     })
                   }
                   required
-                  className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 >
                   <option value="cash">Cash</option>
                   <option value="transfer">Transfer</option>
                   <option value="check">Check</option>
-                </select>
+                </FormSelect>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">

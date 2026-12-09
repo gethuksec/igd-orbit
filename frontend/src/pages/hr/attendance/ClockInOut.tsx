@@ -8,6 +8,7 @@ import { formatDateTime } from '@/utils/format';
 import { toast } from 'sonner';
 import { useBranchStore } from '@/stores/branchStore';
 import { api } from '@/services/api';
+import { FormSelect } from '@/components/ui/form-select';
 
 const getCurrentUser = () => {
   try {
@@ -289,11 +290,10 @@ export default function ClockInOut() {
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
                 Cabang <span className="text-red-500">*</span>
               </label>
-              <select
+              <FormSelect
                 value={effectiveBranchId}
                 onChange={(e) => { setBranchId(e.target.value); setSubmitError(null); setOutsideMsg(null); }}
                 required
-                className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg text-base focus:ring-2 focus:ring-blue-500 focus:border-transparent"
               >
                 <option value="">Pilih Cabang</option>
                 {availableBranches.map((b) => (
@@ -304,7 +304,7 @@ export default function ClockInOut() {
                 {employeeBranchId && !availableBranches.some((b) => b.id === employeeBranchId) && (
                   <option value={employeeBranchId}>Cabang saya</option>
                 )}
-              </select>
+              </FormSelect>
             </div>
 
             {/* Selfie */}

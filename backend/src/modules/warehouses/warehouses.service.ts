@@ -98,6 +98,7 @@ export class WarehousesService {
       where.OR = [
         { name: { contains: search, mode: 'insensitive' } },
         { code: { contains: search, mode: 'insensitive' } },
+        { subdistrict: { contains: search, mode: 'insensitive' } },
         { city: { contains: search, mode: 'insensitive' } },
       ];
     }
@@ -290,7 +291,9 @@ export class WarehousesService {
         scope: identity.scope,
         outletId: identity.outletId,
         isMarketplace,
+        subdistrict: dto.subdistrict,
         city: dto.city,
+        province: dto.province,
         address: dto.address,
         phone: dto.phone,
         email: dto.email,
@@ -459,7 +462,9 @@ export class WarehousesService {
     if (dto.name !== undefined) updateData.name = dto.name;
     if (dto.code !== undefined) updateData.code = dto.code;
     if (dto.isMarketplace !== undefined) updateData.isMarketplace = dto.isMarketplace === true;
+    if (dto.subdistrict !== undefined) updateData.subdistrict = dto.subdistrict;
     if (dto.city !== undefined) updateData.city = dto.city;
+    if (dto.province !== undefined) updateData.province = dto.province;
     if (dto.address !== undefined) updateData.address = dto.address;
     if (dto.phone !== undefined) updateData.phone = dto.phone;
     if (dto.email !== undefined) updateData.email = dto.email;

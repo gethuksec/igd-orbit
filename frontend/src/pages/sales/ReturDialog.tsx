@@ -11,7 +11,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Select } from '@/components/ui/select';
+import { FormSelect } from '@/components/ui/form-select';
 import { salesService } from '@/services/sales.service';
 import { financeService } from '@/services/finance.service';
 
@@ -133,7 +133,7 @@ export default function ReturDialog({
             {/* Penyelesaian */}
             <div className="grid gap-2">
               <Label>Penyelesaian</Label>
-              <Select
+              <FormSelect
                 value={settlementType}
                 onValueChange={(v) => setSettlementType(v as 'cash' | 'exchange')}
               >
@@ -142,13 +142,13 @@ export default function ReturDialog({
                 <option value="deposit" disabled>
                   Deposit customer
                 </option>
-              </Select>
+              </FormSelect>
             </div>
 
             {/* Akun COA */}
             <div className="grid gap-2">
               <Label>Akun (COA)</Label>
-              <Select value={coaId} onValueChange={setCoaId}>
+              <FormSelect value={coaId} onValueChange={setCoaId}>
                 <option value="">
                   — Pilih akun (opsional) —
                 </option>
@@ -159,7 +159,7 @@ export default function ReturDialog({
                       {c.code} — {c.name}
                     </option>
                   ))}
-              </Select>
+              </FormSelect>
             </div>
           </div>
         </div>

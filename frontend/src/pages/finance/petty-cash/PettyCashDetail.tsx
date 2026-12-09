@@ -19,6 +19,7 @@ import {
   type PettyCashTransaction,
 } from '../../../services/finance.service';
 import { toast } from 'sonner';
+import { FormSelect } from '@/components/ui/form-select';
 
 export default function PettyCashDetail() {
   const { id } = useParams<{ id: string }>();
@@ -402,7 +403,7 @@ export default function PettyCashDetail() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                   Tipe <span className="text-red-500 dark:text-red-400">*</span>
                 </label>
-                <select
+                <FormSelect
                   value={transactionForm.transaction_type}
                   onChange={(e) =>
                     setTransactionForm({
@@ -411,11 +412,10 @@ export default function PettyCashDetail() {
                     })
                   }
                   required
-                  className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 >
                   <option value="expense">Expense</option>
                   <option value="replenishment">Replenishment</option>
-                </select>
+                </FormSelect>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">

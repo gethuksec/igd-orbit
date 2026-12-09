@@ -7,6 +7,7 @@ import { api } from '@/services/api';
 import { toast } from 'sonner';
 import { useBranchStore } from '@/stores/branchStore';
 import { formatDateForInput } from '@/utils/format';
+import { FormSelect } from '@/components/ui/form-select';
 
 export default function EmployeeEditForm() {
   const { id } = useParams<{ id: string }>();
@@ -241,14 +242,13 @@ export default function EmployeeEditForm() {
 
             <div>
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Status</label>
-              <select
+              <FormSelect
                 value={formData.isActive ? 'true' : 'false'}
                 onChange={(e) => setFormData({ ...formData, isActive: e.target.value === 'true' })}
-                className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               >
                 <option value="true">Aktif</option>
                 <option value="false">Tidak Aktif</option>
-              </select>
+              </FormSelect>
             </div>
           </div>
         </div>
@@ -289,10 +289,9 @@ export default function EmployeeEditForm() {
                 <Building2 className="w-4 h-4" />
                 Cabang
               </label>
-              <select
+              <FormSelect
                 value={formData.branchId}
                 onChange={(e) => setFormData({ ...formData, branchId: e.target.value })}
-                className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               >
                 <option value="">Pilih Cabang (Opsional)</option>
                 {availableBranches?.map((branch: any) => (
@@ -300,15 +299,14 @@ export default function EmployeeEditForm() {
                     {branch.name}
                   </option>
                 ))}
-              </select>
+              </FormSelect>
             </div>
 
             <div>
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Departemen</label>
-              <select
+              <FormSelect
                 value={formData.departmentId}
                 onChange={(e) => setFormData({ ...formData, departmentId: e.target.value })}
-                className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               >
                 <option value="">Pilih Departemen</option>
                 {departments?.map((dept: any) => (
@@ -316,15 +314,14 @@ export default function EmployeeEditForm() {
                     {dept.name}
                   </option>
                 ))}
-              </select>
+              </FormSelect>
             </div>
 
             <div>
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Jabatan</label>
-              <select
+              <FormSelect
                 value={formData.positionId}
                 onChange={(e) => setFormData({ ...formData, positionId: e.target.value })}
-                className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               >
                 <option value="">Pilih Jabatan (Opsional)</option>
                 {(positions || []).map((p: any) => {
@@ -339,7 +336,7 @@ export default function EmployeeEditForm() {
                     </option>
                   );
                 })}
-              </select>
+              </FormSelect>
               {belowMin && (
                 <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
                   Di bawah min. jabatan ({selectedPosition.name}: Rp {minSalary!.toLocaleString('id-ID')}) — bisa disimpan, tapi cek lagi.
@@ -349,10 +346,9 @@ export default function EmployeeEditForm() {
 
             <div>
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Divisi</label>
-              <select
+              <FormSelect
                 value={formData.divisionId}
                 onChange={(e) => setFormData({ ...formData, divisionId: e.target.value })}
-                className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               >
                 <option value="">Pilih Divisi (Opsional)</option>
                 {(divisions || []).map((d: any) => (
@@ -360,7 +356,7 @@ export default function EmployeeEditForm() {
                     {d.name}
                   </option>
                 ))}
-              </select>
+              </FormSelect>
             </div>
 
             <div>
@@ -378,15 +374,14 @@ export default function EmployeeEditForm() {
 
             <div>
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Tipe Karyawan</label>
-              <select
+              <FormSelect
                 value={formData.employmentType}
                 onChange={(e) => setFormData({ ...formData, employmentType: e.target.value as 'PKWT' | 'PKWTT' | '' })}
-                className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               >
                 <option value="">Pilih Tipe</option>
                 <option value="PKWT">PKWT (Kontrak)</option>
                 <option value="PKWTT">PKWTT (Tetap)</option>
-              </select>
+              </FormSelect>
             </div>
 
             {formData.employmentType === 'PKWT' && (

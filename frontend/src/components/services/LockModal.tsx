@@ -3,7 +3,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select } from '@/components/ui/select';
+import { FormSelect } from '@/components/ui/form-select';
 import PatternPad from './PatternPad';
 
 export type LockType = 'none' | 'password' | 'pin' | 'pattern';
@@ -94,20 +94,19 @@ export default function LockModal({ open, onOpenChange, initialType = 'none', in
         <div className="space-y-3">
           <div>
             <Label>Jenis kunci</Label>
-            <Select
+            <FormSelect
               value={lockType}
               onValueChange={(v) => {
                 setLockType(v as LockType);
                 setError('');
-              }}
-              className="mt-1"
+              }} className="mt-1"
             >
               {(Object.keys(LOCK_TYPE_LABELS) as LockType[]).map((t) => (
                 <option key={t} value={t}>
                   {LOCK_TYPE_LABELS[t]}
                 </option>
               ))}
-            </Select>
+            </FormSelect>
           </div>
           {lockType === 'password' && (
             <div>

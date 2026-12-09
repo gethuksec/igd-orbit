@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { usePermissions } from '@/hooks/usePermissions';
 import { mandatoryRulesService } from '@/services/mandatory-rules.service';
+import { FormSelect } from '@/components/ui/form-select';
 
 // IGDERP-334: legacy required set (pre-capability behavior — SUPERADMIN,
 // unconfigured roles, or offline without cached caps keep today's checks).
@@ -1061,17 +1062,16 @@ export default function POSTransaksi() {
                 <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">
                   {required('outlet') && (<span className="text-red-500 dark:text-red-400">*</span>)} Outlet Penjual
                 </Label>
-                <select
+                <FormSelect
                   value={form.outletPenjual}
                   onChange={(e) => handleOutletChange(e.target.value)}
                   disabled={locked('outlet')}
-                  className="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-md px-2 text-sm focus:ring-2 focus:ring-primary focus:border-primary bg-white dark:bg-gray-900"
                 >
                   <option value="">Please select</option>
                   {branches.map((b: any) => (
                     <option key={b.id} value={b.id}>{b.name}</option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
 
               {/* Termin */}
@@ -1080,11 +1080,10 @@ export default function POSTransaksi() {
                   {required('termin') && (<span className="text-red-500 dark:text-red-400">*</span>)} Termin
                 </Label>
                 <div className="flex items-center gap-1">
-                  <select
+                  <FormSelect wrapperClassName="flex-1"
                     value={form.termin}
                     onChange={(e) => setForm((prev) => ({ ...prev, termin: e.target.value }))}
                     disabled={locked('termin') || termLocked || termOptions.length <= 1}
-                    className="flex-1 h-9 border border-gray-300 dark:border-gray-600 rounded-md px-2 text-sm focus:ring-2 focus:ring-primary focus:border-primary bg-white dark:bg-gray-900"
                   >
                     {/* IGDERP-349: keep Tunai selectable even when the master
                         list lacks it, without duplicating once it exists. */}
@@ -1102,7 +1101,7 @@ export default function POSTransaksi() {
                         <option key={t.id} value={t.name}>{t.name}</option>
                       ))
                     )}
-                  </select>
+                  </FormSelect>
                   <Info className="w-4 h-4 text-gray-400 dark:text-gray-500 shrink-0 cursor-help" />
                 </div>
               </div>
@@ -1124,17 +1123,16 @@ export default function POSTransaksi() {
                   {required('sales') && (<span className="text-red-500 dark:text-red-400">*</span>)} Sales
                 </Label>
                 <div className="flex items-center gap-1">
-                  <select
+                  <FormSelect wrapperClassName="flex-1"
                     value={form.sales}
                     onChange={(e) => setForm((prev) => ({ ...prev, sales: e.target.value }))}
                     disabled={locked('sales')}
-                    className="flex-1 h-9 border border-gray-300 dark:border-gray-600 rounded-md px-2 text-sm focus:ring-2 focus:ring-primary focus:border-primary bg-white dark:bg-gray-900"
                   >
                     <option value="">Please select</option>
                     {salesPersons.map((sp: any) => (
                       <option key={sp.id} value={sp.id}>{sp.fullName}</option>
                     ))}
-                  </select>
+                  </FormSelect>
                   <Info className="w-4 h-4 text-gray-400 dark:text-gray-500 shrink-0 cursor-help" />
                 </div>
               </div>
@@ -1144,17 +1142,16 @@ export default function POSTransaksi() {
                 <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">
                   {required('tipe_pelanggan') && (<span className="text-red-500 dark:text-red-400">*</span>)} Tipe Customer
                 </Label>
-                <select
+                <FormSelect
                   value={form.tipeCustomer}
                   onChange={(e) => setForm((prev) => ({ ...prev, tipeCustomer: e.target.value }))}
                   disabled={locked('tipe_pelanggan')}
-                  className="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-md px-2 text-sm focus:ring-2 focus:ring-primary focus:border-primary bg-white dark:bg-gray-900"
                 >
                   <option value="">Please select</option>
                   {customerTypes.map((st: any) => (
                     <option key={st.id} value={st.name}>{st.name}</option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
             </div>
 
@@ -1165,10 +1162,9 @@ export default function POSTransaksi() {
                 <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">
                   {required('gudang') && (<span className="text-red-500 dark:text-red-400">*</span>)} Gudang
                 </Label>
-                <select
+                <FormSelect
                   value={form.gudang}
                   onChange={(e) => setForm((prev) => ({ ...prev, gudang: e.target.value }))}
-                  className="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-md px-2 text-sm focus:ring-2 focus:ring-primary focus:border-primary bg-white dark:bg-gray-900"
                   disabled={!form.outletPenjual || locked('gudang')}
                 >
                   <option value="">{form.outletPenjual ? 'Pilih Gudang' : 'Tentukan Outlet Penjual'}</option>
@@ -1177,7 +1173,7 @@ export default function POSTransaksi() {
                       {w.name}{w.hasActiveOpname ? ` · opname ${w.activeOpnameNumber || 'berjalan'}` : ''}
                     </option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
 
               {/* Tanggal Faktur */}
@@ -1520,17 +1516,16 @@ export default function POSTransaksi() {
               {/* IGDERP-239: offline forces Tunai (transfer/e-wallet/kartu need online) */}
               <div className="flex items-center justify-between gap-2">
                 <Label className="text-xs font-medium text-gray-700 dark:text-gray-300">Metode Bayar</Label>
-                <select
+                <FormSelect
                   value={isCreditTerm ? 'credit' : paymentMethod}
                   onChange={(e) => setPaymentMethod(e.target.value as any)}
                   disabled={isCreditTerm || !isOnline || locked('metode_bayar')}
                   title={!isOnline ? 'Offline: Tunai saja' : undefined}
-                  className="h-8 border border-gray-300 dark:border-gray-600 rounded-md px-2 text-sm focus:ring-2 focus:ring-primary focus:border-primary bg-white dark:bg-gray-900 disabled:bg-gray-100 dark:disabled:bg-gray-800"
                 >
                   {Object.entries(PAYMENT_LABELS).map(([key, label]) => (
                     <option key={key} value={key} disabled={key !== 'cash'}>{label}</option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
               {!isOnline && (
                 <p className="text-[11px] text-yellow-700 dark:text-yellow-300">Offline: pembayaran Tunai saja — opsi lain aktif lagi saat online.</p>

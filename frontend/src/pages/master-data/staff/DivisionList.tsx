@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
+import { FormSelect } from '@/components/ui/form-select';
 
 type StatusFilter = "all" | "active" | "inactive";
 
@@ -392,10 +393,9 @@ export default function DivisionList() {
             </div>
             <div>
               <label className="block text-sm font-medium mb-1">Departemen</label>
-              <select
+              <FormSelect
                 value={formData.departmentId}
                 onChange={(e) => setFormData({ ...formData, departmentId: e.target.value })}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm"
                 required
               >
                 <option value="">— Pilih departemen —</option>
@@ -404,7 +404,7 @@ export default function DivisionList() {
                     {d.name}
                   </option>
                 ))}
-              </select>
+              </FormSelect>
               <p className="text-xs text-muted-foreground mt-1">
                 Struktur bisa diubah kapan saja — pindahkan divisi antar departemen lewat kolom ini.
               </p>

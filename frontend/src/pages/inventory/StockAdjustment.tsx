@@ -15,6 +15,7 @@ import { productsService } from '../../services/products.service';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
 import { toast } from 'sonner';
 import { api } from '@/services/api';
+import { FormSelect } from '@/components/ui/form-select';
 
 export default function StockAdjustment() {
   const navigate = useNavigate();
@@ -185,10 +186,9 @@ export default function StockAdjustment() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Cabang <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <select
+              <FormSelect
                 value={formData.branchId}
                 onChange={(e) => setFormData({ ...formData, branchId: e.target.value })}
-                className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 required
               >
                 <option value="">Pilih Cabang</option>
@@ -197,7 +197,7 @@ export default function StockAdjustment() {
                     {branch.name} ({branch.code})
                   </option>
                 ))}
-              </select>
+              </FormSelect>
             </div>
           </div>
         </div>
@@ -213,7 +213,7 @@ export default function StockAdjustment() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Tipe Penyesuaian <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <select
+              <FormSelect
                 value={formData.type}
                 onChange={(e) =>
                   setFormData({
@@ -221,7 +221,6 @@ export default function StockAdjustment() {
                     type: e.target.value as 'IN' | 'OUT' | 'DAMAGE' | 'FOUND' | 'CORRECTION',
                   })
                 }
-                className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 required
               >
                 <option value="IN">Stok Masuk (IN)</option>
@@ -229,7 +228,7 @@ export default function StockAdjustment() {
                 <option value="DAMAGE">Rusak (DAMAGE)</option>
                 <option value="FOUND">Ditemukan (FOUND)</option>
                 <option value="CORRECTION">Koreksi (CORRECTION)</option>
-              </select>
+              </FormSelect>
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">

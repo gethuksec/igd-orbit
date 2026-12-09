@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import wilayahJatim from '@/data/wilayah-jatim.json';
-import { Input } from '@/components/ui/input';
+import SearchableSelect, { type SearchOption } from '@/components/shared/SearchableSelect';
 import { wilayahService, type DistrictSearchHit } from '../services/wilayah.service';
 
 export interface WilayahRow {
@@ -38,9 +38,14 @@ interface KecamatanSearchProps {
 }
 
 /**
- * Kecamatan search-dropdown (IGDERP-361).
- * Type a few letters, pick from the list showing kecamatan + kabupaten.
- * Cannot add new data — blur with no exact match reverts. Luar-Jember
+ * Kecamatan picker (IGDERP-361) — now a thin adapter over the shared
+ * `SearchableSelect` (dropdown standard, 2026-12), so it carries the same
+ * trigger geometry and chevron as every other dropdown and search happens
+ * inside the popover instead of in a bespoke inline list.
+ *
+ * Static scopes (jember / jatim) filter the bundled Jawa Timur list; `nasional`
+ * searches the DB-backed wilayah API through `onSearch`. The value always
+ * comes from a picked row — free text never lands in the field. Luar-Jember
  * path is the Lain-lain sentinel.
  */
 export default function KecamatanSearch({
@@ -48,163 +53,82 @@ export default function KecamatanSearch({
   onChange,
   scope = 'jatim',
   onPick,
-  placeholder = 'Ketik kecamatan…',
+  placeholder = 'Pilih kecamatan',
   required,
   className,
 }: KecamatanSearchProps) {
-  const [q, setQ] = useState(value || '');
-  const [open, setOpen] = useState(false);
-  const [hits, setHits] = useState<DistrictSearchHit[]>([]);
-  const wrapRef = useRef<HTMLDivElement>(null);
   const isNasional = scope === 'nasional';
 
-  useEffect(() => {
-    setQ(value || '');
-  }, [value]);
+  // name -> original hit, so a picked national row can sync kabupaten/provinsi
+  const hitsByName = useRef(new Map<string, DistrictSearchHit>());
 
-  // nasional: debounced DB search (server requires 2+ chars)
-  useEffect(() => {
-    if (!isNasional) return;
-    const t = q.trim();
-    if (t.length < 2) {
-      setHits([]);
-      return;
-    }
-    const h = setTimeout(() => {
-      wilayahService.searchDistricts(t).then(setHits).catch(() => setHits([]));
-    }, 250);
-    return () => clearTimeout(h);
-  }, [q, isNasional]);
-
-  const options = useMemo(() => {
+  const staticOptions = useMemo<SearchOption[]>(() => {
+    if (isNasional) return [];
     const base =
-      scope === 'jember'
-        ? ROWS.filter((r) => r.kabupaten === 'Kabupaten Jember')
-        : ROWS;
-    const t = q.trim().toLowerCase();
-    const lain = { kode: '', kecamatan: LAIN_LAIN, kabupaten: '', provinsi: '' } as WilayahRow;
-    if (!t) return [lain, ...base.slice(0, 50)];
-    const hits = base.filter((r) => r.kecamatan.toLowerCase().includes(t));
-    const list = hits.slice(0, 50);
-    if (LAIN_LAIN.toLowerCase().includes(t) && !list.some((r) => r.kecamatan === LAIN_LAIN)) {
-      list.unshift(lain);
+      scope === 'jember' ? ROWS.filter((r) => r.kabupaten === 'Kabupaten Jember') : ROWS;
+    const options: SearchOption[] = [
+      { value: LAIN_LAIN, label: LAIN_LAIN },
+      ...base.map((r) => ({
+        value: r.kecamatan,
+        label: r.kecamatan,
+        sub: scope === 'jatim' ? shortKab(r.kabupaten) : undefined,
+      })),
+    ];
+    // keep a stored-but-unknown value visible instead of silently blanking it
+    if (value && !options.some((o) => o.value === value)) {
+      options.unshift({ value, label: value });
     }
-    return list;
-  }, [q, scope]);
+    return options;
+  }, [isNasional, scope, value]);
 
-  const commitNasional = (hit: DistrictSearchHit) => {
-    onChange(hit.name);
-    onPick?.({ kecamatan: hit.name, kabupaten: hit.regencyName, provinsi: hit.provinceName });
-    setQ(hit.name);
-    setOpen(false);
-  };
+  const search = useCallback(async (q: string): Promise<SearchOption[]> => {
+    const hits = await wilayahService.searchDistricts(q);
+    const map = new Map<string, DistrictSearchHit>();
+    hits.forEach((h) => map.set(h.name, h));
+    hitsByName.current = map;
+    return hits.map((h) => ({
+      value: h.name,
+      label: h.name,
+      sub: shortKab(h.regencyName),
+    }));
+  }, []);
 
-  const commit = (v: string) => {
+  const handleChange = (v: string) => {
+    if (isNasional) {
+      const hit = hitsByName.current.get(v);
+      if (hit) {
+        onPick?.({
+          kecamatan: hit.name,
+          kabupaten: hit.regencyName,
+          provinsi: hit.provinceName,
+        });
+      }
+    }
     onChange(v);
-    setQ(v);
-    setOpen(false);
-  };
-
-  const onBlur = () => {
-    // Delay to let option click land first.
-    setTimeout(() => {
-      setOpen(false);
-      const t = q.trim().toLowerCase();
-      if (!t) {
-        if (value) commit('');
-        return;
-      }
-      if (isNasional) {
-        // cannot add new data — revert unless typed text matches a hit
-        const exact = hits.find((h) => h.name.toLowerCase() === t);
-        if (exact) {
-          if (value !== exact.name) commitNasional(exact);
-          else setQ(value);
-        } else {
-          setQ(value || '');
-        }
-        return;
-      }
-      const base =
-        scope === 'jember'
-          ? ROWS.filter((r) => r.kabupaten === 'Kabupaten Jember')
-          : ROWS;
-      if (t === LAIN_LAIN.toLowerCase()) {
-        if (value !== LAIN_LAIN) commit(LAIN_LAIN);
-        else setQ(value);
-        return;
-      }
-      const exact = base.find((r) => r.kecamatan.toLowerCase() === t);
-      if (exact) {
-        if (value !== exact.kecamatan) commit(exact.kecamatan);
-        else setQ(value);
-      } else {
-        setQ(value || ''); // cannot add new data — revert
-      }
-    }, 150);
   };
 
   return (
-    <div ref={wrapRef} className="relative">
-      <Input
-        type="text"
-        value={q}
-        onChange={(e) => {
-          setQ(e.target.value);
-          setOpen(true);
-        }}
-        onFocus={() => setOpen(true)}
-        onBlur={onBlur}
+    <div className="relative">
+      <SearchableSelect
+        value={value}
+        onChange={handleChange}
+        options={isNasional ? [] : staticOptions}
+        onSearch={isNasional ? search : undefined}
         placeholder={placeholder}
-        required={required}
-        autoComplete="off"
+        searchPlaceholder="Cari kecamatan…"
+        emptyText="Kecamatan tidak ditemukan"
         className={className}
       />
-      {open && isNasional && hits.length > 0 && (
-        <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-auto rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg">
-          {hits.map((h) => (
-            <button
-              key={h.code}
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => commitNasional(h)}
-              className="block w-full px-4 py-2.5 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-800 border-b border-gray-100 dark:border-gray-800 last:border-0"
-            >
-              <span>
-                {h.name}{' '}
-                <span className="text-gray-500 dark:text-gray-400">
-                  ({shortKab(h.regencyName)})
-                </span>
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-      {open && !isNasional && options.length > 0 && (
-        <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-auto rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg">
-          {options.map((r) => (
-            <button
-              key={r.kode || r.kecamatan}
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => commit(r.kecamatan)}
-              className="block w-full px-4 py-2.5 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-800 border-b border-gray-100 dark:border-gray-800 last:border-0"
-            >
-              {r.kecamatan === LAIN_LAIN ? (
-                <span className="font-medium">{LAIN_LAIN}</span>
-              ) : scope === 'jatim' ? (
-                <span>
-                  {r.kecamatan}{' '}
-                  <span className="text-gray-500 dark:text-gray-400">
-                    ({shortKab(r.kabupaten)})
-                  </span>
-                </span>
-              ) : (
-                <span>{r.kecamatan}</span>
-              )}
-            </button>
-          ))}
-        </div>
+      {/* keeps native form validation working now that there is no visible <input> */}
+      {required && (
+        <input
+          tabIndex={-1}
+          required
+          value={value}
+          onChange={() => undefined}
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-0 left-3 h-px w-px opacity-0"
+        />
       )}
     </div>
   );

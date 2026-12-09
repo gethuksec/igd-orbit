@@ -13,10 +13,10 @@ import {
 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Select } from '@/components/ui/select';
+import { FormSelect } from '@/components/ui/form-select';
 import { Button } from '@/components/ui/button';
 import { BreadcrumbHeader } from '@/components/shared';
-import KecamatanSearch from '@/components/KecamatanSearch';
+import WilayahCascade from '@/components/WilayahCascade';
 import { suppliersService } from '../../services/suppliers.service';
 import { paymentTermsService } from '../../services/payment-terms.service';
 import { toast } from 'sonner';
@@ -240,7 +240,7 @@ export default function SupplierForm() {
                   <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">
                     Termin Pembayaran
                   </label>
-                  <Select
+                  <FormSelect
                     value={formData.paymentTermId}
                     onChange={(e) => setFormData({ ...formData, paymentTermId: e.target.value })}
                   >
@@ -248,7 +248,7 @@ export default function SupplierForm() {
                     {termOptions.map((term: any) => (
                       <option key={term.id} value={term.id}>{term.name}</option>
                     ))}
-                  </Select>
+                  </FormSelect>
                 </div>
 
                 <div>
@@ -325,43 +325,17 @@ export default function SupplierForm() {
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kecamatan</label>
-                  <KecamatanSearch
-                    value={formData.subdistrict}
-                    onChange={(v) => setFormData({ ...formData, subdistrict: v })}
-                    scope="jatim"
-                    placeholder="Ketik kecamatan…"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kota</label>
-                  <Input
-                    type="text"
-                    value={formData.city}
-                    onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                    placeholder="Masukkan kota"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Provinsi</label>
-                  <Input
-                    type="text"
-                    value={formData.province}
-                    onChange={(e) => setFormData({ ...formData, province: e.target.value })}
-                    placeholder="Masukkan provinsi"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Kode Pos</label>
-                  <Input
-                    type="text"
-                    value={formData.postalCode}
-                    onChange={(e) => setFormData({ ...formData, postalCode: e.target.value })}
-                    placeholder="Masukkan kode pos"
+                <div className="lg:col-span-2">
+                  <WilayahCascade
+                    value={{
+                      province: formData.province,
+                      city: formData.city,
+                      subdistrict: formData.subdistrict,
+                    }}
+                    onChange={(next) => setFormData({ ...formData, ...next })}
+                    required
+                    postalCode={formData.postalCode}
+                    onPostalCodeChange={(v) => setFormData({ ...formData, postalCode: v })}
                   />
                 </div>
 
@@ -384,7 +358,7 @@ export default function SupplierForm() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div>
                   <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Jenis Identitas</label>
-                  <Select
+                  <FormSelect
                     value={formData.idType}
                     onChange={(e) => setFormData({ ...formData, idType: e.target.value })}
                   >
@@ -393,7 +367,7 @@ export default function SupplierForm() {
                     <option value="SIM">SIM</option>
                     <option value="PASSPORT">Passport</option>
                     <option value="KITAS">KITAS</option>
-                  </Select>
+                  </FormSelect>
                 </div>
 
                 <div>
@@ -418,14 +392,14 @@ export default function SupplierForm() {
 
                 <div>
                   <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Jenis Identitas Pajak</label>
-                  <Select
+                  <FormSelect
                     value={formData.taxIdType}
                     onChange={(e) => setFormData({ ...formData, taxIdType: e.target.value })}
                   >
                     <option value="">Pilih Jenis Identitas Pajak</option>
                     <option value="NPWP">NPWP</option>
                     <option value="KTP">KTP</option>
-                  </Select>
+                  </FormSelect>
                 </div>
 
                 <div>

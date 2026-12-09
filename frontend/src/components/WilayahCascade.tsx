@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
-import SearchableSelect from '@/components/hr/SearchableSelect';
+import SearchableSelect from '@/components/shared/SearchableSelect';
 import { wilayahService } from '../services/wilayah.service';
 
 export interface WilayahValue {

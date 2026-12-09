@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBranchStore } from '@/stores/branchStore';
+import { FormSelect } from '@/components/ui/form-select';
 
 interface UseBranchFilterOptions {
   /**
@@ -74,13 +75,11 @@ export function BranchFilterSelect({
   return (
     <div className="flex items-center gap-2 text-sm">
       {label && <span className="text-muted-foreground whitespace-nowrap">{label}:</span>}
-      <select
+      <FormSelect
+        selectSize="sm"
+        wrapperClassName={className || 'w-auto min-w-[9rem]'}
         value={value || ''}
         onChange={(e) => onChange(e.target.value)}
-        className={
-          'h-9 border border-input rounded-lg px-3 text-sm bg-background focus:ring-2 focus:ring-primary-500 ' +
-          className
-        }
       >
         {allowAll && <option value="">Semua Cabang</option>}
         {availableBranches.map((branch) => (
@@ -88,7 +87,7 @@ export function BranchFilterSelect({
             {branch.name}
           </option>
         ))}
-      </select>
+      </FormSelect>
     </div>
   );
 }

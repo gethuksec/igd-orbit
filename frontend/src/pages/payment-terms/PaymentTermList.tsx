@@ -8,7 +8,7 @@ import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPe
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import SearchableSelect from "@/components/hr/SearchableSelect";
+import SearchableSelect from "@/components/shared/SearchableSelect";
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
 

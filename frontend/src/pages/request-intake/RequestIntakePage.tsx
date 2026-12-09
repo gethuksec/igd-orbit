@@ -14,6 +14,7 @@ import {
   type IntakeProduct,
 } from '@/services/stock-requests.service';
 import KecamatanSearch from '@/components/KecamatanSearch';
+import { FormSelect } from '@/components/ui/form-select';
 
 interface RowState {
   key: string;
@@ -220,7 +221,7 @@ function ItemRow({
 
         <div>
           <Label className="text-[13.5px] font-semibold">Kategori</Label>
-          <select
+          <FormSelect
             className={`${selectCls} mt-1`}
             value={row.categoryId}
             onChange={(e) => {
@@ -232,7 +233,7 @@ function ItemRow({
             {categories.map((c) => (
               <option key={c.id} value={c.id}>{c.name}</option>
             ))}
-          </select>
+          </FormSelect>
         </div>
 
         <div>
@@ -469,12 +470,12 @@ export default function RequestIntakePage() {
               <h2 className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400 font-bold">Requester</h2>
               <div>
                 <Label className="text-[13.5px] font-semibold">Nama <span className="text-red-600 dark:text-red-400">*</span></Label>
-                <select className={`${selectCls} mt-1`} value={staffName} onChange={(e) => setStaffName(e.target.value)}>
+                <FormSelect className={`${selectCls} mt-1`} value={staffName} onChange={(e) => setStaffName(e.target.value)}>
                   <option value="">— Pilih nama —</option>
                   {staff.map((s) => (
                     <option key={s.id} value={s.name}>{s.name}</option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
             </CardContent>
           </Card>
@@ -664,7 +665,7 @@ export default function RequestIntakePage() {
                   value={quickKec}
                   onChange={setQuickKec}
                   scope="jember"
-                  placeholder="Ketik kecamatan…"
+                  placeholder="Pilih kecamatan"
                   className={`${selectCls} mt-1`}
                 />
               </div>

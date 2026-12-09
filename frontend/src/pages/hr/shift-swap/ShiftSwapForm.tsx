@@ -7,6 +7,7 @@ import { hrService } from '@/services/hr.service';
 import { shiftsService, type Shift } from '@/services/shifts.service';
 import { api } from '@/services/api';
 import { toast } from 'sonner';
+import { FormSelect } from '@/components/ui/form-select';
 
 export default function ShiftSwapForm() {
   const navigate = useNavigate();
@@ -67,7 +68,7 @@ export default function ShiftSwapForm() {
         </div>
         <div>
           <label className="block text-sm font-semibold mb-2">Tukar dengan <span className="text-red-500">*</span></label>
-          <select value={form.target_employee_id} onChange={(e) => setForm({ ...form, target_employee_id: e.target.value })} className={input}>
+          <FormSelect value={form.target_employee_id} onChange={(e) => setForm({ ...form, target_employee_id: e.target.value })}>
             <option value="">Pilih karyawan...</option>
             {employees
               .filter((u: any) => u.employee?.id)
@@ -76,28 +77,28 @@ export default function ShiftSwapForm() {
                   {u.employee.user?.fullName || u.fullName || u.employee.employeeCode} ({u.employee.employeeCode})
                 </option>
               ))}
-          </select>
+          </FormSelect>
           {errors.target_employee_id && <p className="mt-1 text-sm text-red-600">{errors.target_employee_id}</p>}
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-semibold mb-2">Shift saya <span className="text-red-500">*</span></label>
-            <select value={form.from_shift_id} onChange={(e) => setForm({ ...form, from_shift_id: e.target.value })} className={input}>
+            <FormSelect value={form.from_shift_id} onChange={(e) => setForm({ ...form, from_shift_id: e.target.value })}>
               <option value="">Pilih shift...</option>
               {shifts.map((s) => (
                 <option key={s.id} value={s.id}>{s.name} ({s.clockIn}-{s.clockOut})</option>
               ))}
-            </select>
+            </FormSelect>
             {errors.from_shift_id && <p className="mt-1 text-sm text-red-600">{errors.from_shift_id}</p>}
           </div>
           <div>
             <label className="block text-sm font-semibold mb-2">Shift tujuan <span className="text-red-500">*</span></label>
-            <select value={form.to_shift_id} onChange={(e) => setForm({ ...form, to_shift_id: e.target.value })} className={input}>
+            <FormSelect value={form.to_shift_id} onChange={(e) => setForm({ ...form, to_shift_id: e.target.value })}>
               <option value="">Pilih shift...</option>
               {shifts.map((s) => (
                 <option key={s.id} value={s.id}>{s.name} ({s.clockIn}-{s.clockOut})</option>
               ))}
-            </select>
+            </FormSelect>
             {errors.to_shift_id && <p className="mt-1 text-sm text-red-600">{errors.to_shift_id}</p>}
           </div>
         </div>

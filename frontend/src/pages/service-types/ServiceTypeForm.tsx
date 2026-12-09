@@ -6,6 +6,7 @@ import { BreadcrumbHeader } from '@/components/shared';
 import { serviceTypesService } from '../../services/service-types.service';
 import { api } from '../../services/api';
 import { toast } from 'sonner';
+import { FormSelect } from '@/components/ui/form-select';
 
 export default function ServiceTypeForm() {
   const { id } = useParams();
@@ -334,14 +335,13 @@ export default function ServiceTypeForm() {
 
             <div>
               <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Status</label>
-              <select
+              <FormSelect
                 value={formData.isActive ? 'active' : 'inactive'}
                 onChange={(e) => setFormData({ ...formData, isActive: e.target.value === 'active' })}
-                className="w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all bg-white dark:bg-gray-900"
               >
                 <option value="active">Aktif</option>
                 <option value="inactive">Tidak Aktif</option>
-              </select>
+              </FormSelect>
             </div>
           </div>
         </div>

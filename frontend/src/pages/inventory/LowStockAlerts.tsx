@@ -9,7 +9,7 @@ import {
   Download,
   CheckCircle,
 } from 'lucide-react';
-import { BreadcrumbHeader, StatCard } from '@/components/shared';
+import { BreadcrumbHeader, StatCard, FilterToolbar } from '@/components/shared';
 import { inventoryService } from '../../services/inventory.service';
 import { api } from '@/services/api';
 
@@ -97,24 +97,26 @@ export default function LowStockAlerts() {
       )}
 
       {/* Branch Filter */}
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-4">
-        <div className="flex items-center gap-4">
-          <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Filter Cabang:</label>
-          <select
-            value={selectedBranch}
-            onChange={(e) => setSelectedBranch(e.target.value)}
-            className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-          >
-            <option value="ALL">Semua Cabang</option>
-            {branches?.map((branch: any) => (
-              <option key={branch.id} value={branch.id}>
-                {branch.name} ({branch.code})
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
+      <FilterToolbar
+        searchValue=""
+        onSearchChange={() => undefined}
+        fields={[
+          {
+            key: 'branchId',
+            label: 'Cabang',
+            type: 'select',
+            options: (branches || []).map((branch: any) => ({
+              value: branch.id,
+              label: `${branch.name} (${branch.code})`,
+            })),
+          },
+        ]}
+        values={{ branchId: selectedBranch === 'ALL' ? '' : selectedBranch }}
+        onFieldChange={(key, v) => {
+          if (key === 'branchId') setSelectedBranch(v || 'ALL');
+        }}
+        onReset={() => setSelectedBranch('ALL')}
+      />
       {/* Alerts by Branch */}
       {isLoading ? (
         <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-16 text-center">

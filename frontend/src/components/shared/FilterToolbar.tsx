@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { BranchFilterSelect } from '@/components/branch/BranchFilter';
 import { useBranchStore } from '@/stores/branchStore';
 import { cn } from '@/lib/utils';
+import { FormSelect } from '@/components/ui/form-select';
 
 /**
  * Filter toolbar — schema-driven shared component (IGDERP-110).
@@ -431,10 +432,10 @@ export function FilterToolbar({
               <div key={field.key}>
                 <Label className="mb-1.5 block text-xs font-medium">{field.label}</Label>
                 {field.type === 'select' && (
-                  <select
+                  <FormSelect
+                    selectSize="sm"
                     value={draft[field.key] ?? ''}
                     onChange={(e) => setDraft((d) => ({ ...d, [field.key]: e.target.value }))}
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <option value="">Semua {field.label}</option>
                     {field.options.map((opt) => (
@@ -442,7 +443,7 @@ export function FilterToolbar({
                         {opt.label}
                       </option>
                     ))}
-                  </select>
+                  </FormSelect>
                 )}
                 {field.type === 'date-range' && (
                   <div className="flex items-center gap-2">
@@ -508,16 +509,16 @@ export function FilterToolbar({
                 )}
                 {field.type === 'number-compare' && (
                   <div className="flex gap-2">
-                    <select
+                    <FormSelect
+                    selectSize="sm"
                       value={draft[`${field.key}Op`] ?? values[`${field.key}Op`] ?? 'eq'}
                       onChange={(e) => setDraft((d) => ({ ...d, [`${field.key}Op`]: e.target.value }))}
-                      className="h-9 w-20 shrink-0 rounded-md border border-input bg-background px-2 py-1 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       aria-label={`Operator ${field.label}`}
                     >
                       <option value="eq">=</option>
                       <option value="gt">&gt;</option>
                       <option value="lt">&lt;</option>
-                    </select>
+                    </FormSelect>
                     <Input
                       type="number"
                       min={0}
@@ -530,16 +531,16 @@ export function FilterToolbar({
                 )}
                 {field.type === 'age' && (
                   <div className="flex gap-2">
-                    <select
+                    <FormSelect
+                    selectSize="sm"
                       value={draft[`${field.key}Op`] ?? values[`${field.key}Op`] ?? 'gt'}
                       onChange={(e) => setDraft((d) => ({ ...d, [`${field.key}Op`]: e.target.value }))}
-                      className="h-9 w-20 shrink-0 rounded-md border border-input bg-background px-2 py-1 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       aria-label={`Operator ${field.label}`}
                     >
                       <option value="gt">&gt;</option>
                       <option value="lt">&lt;</option>
                       <option value="eq">=</option>
-                    </select>
+                    </FormSelect>
                     <Input
                       type="number"
                       min={0}
@@ -548,16 +549,16 @@ export function FilterToolbar({
                       placeholder="0"
                       className="h-9"
                     />
-                    <select
+                    <FormSelect
+                    selectSize="sm"
                       value={draft[`${field.key}Unit`] ?? values[`${field.key}Unit`] ?? 'days'}
                       onChange={(e) => setDraft((d) => ({ ...d, [`${field.key}Unit`]: e.target.value }))}
-                      className="h-9 shrink-0 rounded-md border border-input bg-background px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       aria-label={`Satuan ${field.label}`}
                     >
                       <option value="days">hari</option>
                       <option value="months">bulan</option>
                       <option value="years">tahun</option>
-                    </select>
+                    </FormSelect>
                   </div>
                 )}
               </div>

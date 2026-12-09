@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/services/api";
 import { contractsService, type Contract } from "@/services/contracts.service";
 import { workingLocationsService } from "@/services/working-locations.service";
-import SearchableSelect from "@/components/hr/SearchableSelect";
+import SearchableSelect from "@/components/shared/SearchableSelect";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";

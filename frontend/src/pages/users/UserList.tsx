@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Eye, Edit, Trash2, Users, Mail, Phone, Shield, CheckCircle, XCircle, RefreshCw, Loader2 } from 'lucide-react';
 import { usersService, type User } from '../../services/users.service';
 import { toast } from 'sonner';
-import { BreadcrumbHeader, StatCard, SearchFilter, DataTable, StatusDot, RowsPerPageSelect } from '@/components/shared';
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -274,26 +274,32 @@ export default function UserList() {
       </div>
 
       {/* Search & Filter */}
-      <SearchFilter
+      <FilterToolbar
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder="Cari nama, email, atau telepon..."
-        filters={[
+        fields={[
           {
             key: 'status',
             label: 'Status',
-            value: statusFilter,
-            onChange: (v) => {
-              setStatusFilter(v as StatusFilter);
-              setPage(1);
-            },
+            type: 'select',
             options: [
-              { value: 'all', label: 'Semua' },
               { value: 'active', label: 'Aktif' },
               { value: 'banned', label: 'Dibanned' },
             ],
           },
         ]}
+        values={{ status: statusFilter === 'all' ? '' : statusFilter }}
+        onFieldChange={(key, v) => {
+          if (key === 'status') {
+            setStatusFilter((v || 'all') as StatusFilter);
+            setPage(1);
+          }
+        }}
+        onReset={() => {
+          setStatusFilter('all');
+          setPage(1);
+        }}
       />
 
       {/* User Table */}

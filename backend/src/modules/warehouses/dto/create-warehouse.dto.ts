@@ -34,9 +34,17 @@ export class CreateWarehouseDto {
   @IsOptional()
   outletId?: string | null; // Required for OUTLET scope, null for SYSTEM scope
 
+  @IsString({ message: 'Subdistrict must be a string' })
+  @IsOptional()
+  subdistrict?: string;
+
   @IsString({ message: 'City must be a string' })
   @IsOptional()
   city?: string;
+
+  @IsString({ message: 'Province must be a string' })
+  @IsOptional()
+  province?: string;
 
   @IsString({ message: 'Address must be a string' })
   @IsOptional()

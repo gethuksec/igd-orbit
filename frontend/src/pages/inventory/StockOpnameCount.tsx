@@ -26,6 +26,7 @@ import {
 import { inventoryService } from '../../services/inventory.service';
 import { productsService } from '../../services/products.service';
 import { toast } from 'sonner';
+import { FormSelect } from '@/components/ui/form-select';
 type Condition = 'good' | 'damaged' | 'expired';
 
 type ResolvedProduct = {
@@ -985,17 +986,16 @@ export default function StockOpnameCount() {
                       />
                     </td>
                     <td className="px-4 py-2.5">
-                      <select
+                      <FormSelect
                         value={conditions[item.id] || item.condition || 'good'}
                         onChange={(e) =>
                           setConditions({ ...conditions, [item.id]: e.target.value as Condition })
                         }
-                        className="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-1.5 py-1 text-xs"
                       >
                         <option value="good">Baik</option>
                         <option value="damaged">Rusak</option>
                         <option value="expired">Kadaluarsa</option>
-                      </select>
+                      </FormSelect>
                     </td>
                     <td className="px-4 py-2.5 text-center">
                       <div className="flex items-center justify-center gap-1.5">

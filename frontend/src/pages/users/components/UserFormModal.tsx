@@ -7,6 +7,7 @@ import { publicService } from '../../../services/public.service';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
 import { labelForPermission } from '../../../utils/permissionLabels';
+import { FormSelect } from '@/components/ui/form-select';
 
 interface PenugasanRow {
   key: string;
@@ -284,14 +285,13 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
             )}
             <div>
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Status</label>
-              <select
+              <FormSelect
                 value={basic.isActive ? 'active' : 'inactive'}
                 onChange={(e) => setBasic({ ...basic, isActive: e.target.value === 'active' })}
-                className="w-full px-3 py-2 border-2 border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-primary-500 bg-white dark:bg-gray-900 text-sm"
               >
                 <option value="active">Aktif</option>
                 <option value="inactive">Non-Aktif</option>
-              </select>
+              </FormSelect>
             </div>
             <div className="flex items-center gap-2 pt-5">
               <input
@@ -342,14 +342,13 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
                   <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-3 items-end">
                     <div>
                       <label className="block text-[11px] font-semibold text-gray-500 dark:text-gray-400 mb-1">Role</label>
-                      <select
+                      <FormSelect
                         value={row.roleId}
                         onChange={(e) => {
                           updateRow(row.key, { roleId: e.target.value, denied: [], granted: [] });
                           setExpandedDeny(null);
                         }}
                         disabled={superAdminRow}
-                        className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-sm disabled:bg-gray-100 dark:disabled:bg-gray-800 disabled:text-gray-500 dark:disabled:text-gray-400"
                       >
                         <option value="">Pilih role...</option>
                         {rolesData?.data.map((r) => (
@@ -357,15 +356,14 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
                             {r.name} ({r.code})
                           </option>
                         ))}
-                      </select>
+                      </FormSelect>
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-gray-500 dark:text-gray-400 mb-1">Outlet</label>
-                      <select
+                      <FormSelect
                         value={row.branchId}
                         onChange={(e) => updateRow(row.key, { branchId: e.target.value })}
                         disabled={superAdminRow}
-                        className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-sm disabled:bg-gray-100 dark:disabled:bg-gray-800 disabled:text-gray-500 dark:disabled:text-gray-400"
                       >
                         <option value="">Pilih outlet...</option>
                         {branches?.map((b: any) => (
@@ -373,7 +371,7 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
                             {b.name} ({b.code})
                           </option>
                         ))}
-                      </select>
+                      </FormSelect>
                     </div>
                     <div className="flex items-center gap-1">
                       {superAdminRow && (

@@ -5,6 +5,7 @@ import { Loader2, Save, Lock, KeyRound } from 'lucide-react';
 import { rolesService, type Role } from '../../../services/roles.service';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
+import { FormSelect } from '@/components/ui/form-select';
 
 interface RoleFormModalProps {
   open: boolean;
@@ -143,12 +144,11 @@ export function RoleFormModal({ open, role, onClose }: RoleFormModalProps) {
             <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
               Level Hierarki <span className="text-red-500 dark:text-red-400">*</span>
             </label>
-            <select
+            <FormSelect
               value={formData.level}
               onChange={(e) => setFormData({ ...formData, level: parseInt(e.target.value) })}
               required
               disabled={isSuperAdminRole}
-              className="w-full px-3 py-2 border-2 border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-all bg-white dark:bg-gray-900 text-sm disabled:bg-gray-100 dark:disabled:bg-gray-800 disabled:text-gray-500 dark:disabled:text-gray-400 disabled:cursor-not-allowed"
             >
               <option value={0}>0 - SUPERADMIN</option>
               <option value={1}>1 - OWNER</option>
@@ -157,21 +157,20 @@ export function RoleFormModal({ open, role, onClose }: RoleFormModalProps) {
               <option value={4}>4 - HS (Head of Store)</option>
               <option value={5}>5 - AR (Assistant Region)</option>
               <option value={6}>6 - Entry Level (CS, TC, SODO, ASA, SMO, AS, CR)</option>
-            </select>
+            </FormSelect>
           </div>
 
           {isEdit && (
             <div>
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Status</label>
-              <select
+              <FormSelect
                 value={formData.isActive ? 'active' : 'inactive'}
                 onChange={(e) => setFormData({ ...formData, isActive: e.target.value === 'active' })}
                 disabled={isSuperAdminRole}
-                className="w-full px-3 py-2 border-2 border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-all bg-white dark:bg-gray-900 text-sm disabled:bg-gray-100 dark:disabled:bg-gray-800 disabled:text-gray-500 dark:disabled:text-gray-400 disabled:cursor-not-allowed"
               >
                 <option value="active">Aktif</option>
                 <option value="inactive">Non-Aktif</option>
-              </select>
+              </FormSelect>
             </div>
           )}
         </div>

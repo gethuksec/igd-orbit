@@ -32,9 +32,8 @@ import { unitsService } from '@/services/units.service';
 import { paymentTermsService } from '@/services/payment-terms.service';
 import { toast } from 'sonner';
 import { formatCurrency } from '@/utils/format';
+import { FormSelect } from '@/components/ui/form-select';
 
-const SELECT_CLS =
-  'h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
 
 /** Local (WIB-safe) today as YYYY-MM-DD — toISOString() would shift before 07:00. */
 const todayLocal = () => {
@@ -481,12 +480,11 @@ export default function PurchaseOrderForm() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="md:col-span-2">
                 <Label className="block mb-2">Supplier *</Label>
-                <select
+                <FormSelect
                   value={formData.supplier_id}
                   onChange={(e) => setFormData({ ...formData, supplier_id: e.target.value })}
                   required
                   disabled={loadingSuppliers}
-                  className={SELECT_CLS}
                 >
                   <option value="">
                     {loadingSuppliers ? 'Memuat supplier...' : 'Pilih Supplier'}
@@ -496,7 +494,7 @@ export default function PurchaseOrderForm() {
                       {s.name} ({s.customerCode || s.code || s.id.slice(0, 8)})
                     </option>
                   ))}
-                </select>
+                </FormSelect>
                 {!loadingSuppliers && suppliers.length === 0 && (
                   <p className="text-sm text-muted-foreground mt-1">Tidak ada supplier. <Link to="/suppliers/new" className="text-primary hover:underline">Buat supplier baru</Link></p>
                 )}
@@ -544,7 +542,7 @@ export default function PurchaseOrderForm() {
 
               <div>
                 <Label className="block mb-2">Payment Type *</Label>
-                <select
+                <FormSelect
                   value={formData.payment_type}
                   onChange={(e) => {
                     const value = e.target.value;
@@ -555,17 +553,16 @@ export default function PurchaseOrderForm() {
                       payment_term_days: '',
                     }));
                   }}
-                  className={SELECT_CLS}
                 >
                   <option value="Tunai">Tunai</option>
                   <option value="Termin">Termin</option>
-                </select>
+                </FormSelect>
               </div>
 
               {formData.payment_type === 'Termin' && (
                 <div>
                   <Label className="block mb-2">Payment Terms *</Label>
-                  <select
+                  <FormSelect
                     value={formData.payment_terms}
                     onChange={(e) => {
                       const name = e.target.value;
@@ -576,13 +573,12 @@ export default function PurchaseOrderForm() {
                         payment_term_days: term ? String(term.days) : '',
                       }));
                     }}
-                    className={SELECT_CLS}
                   >
                     <option value="">Pilih Payment Terms</option>
                     {termOptions.map((t: any) => (
                       <option key={t.id} value={t.name}>{t.name}</option>
                     ))}
-                  </select>
+                  </FormSelect>
                   {dueDateDisplay && (
                     <p className="text-xs text-muted-foreground mt-1">
                       Jatuh tempo: <span className="font-medium text-foreground">{dueDateDisplay}</span>
@@ -944,10 +940,9 @@ export default function PurchaseOrderForm() {
               <Label className="block text-sm font-medium mb-2">
                 Kategori <span className="text-red-500 dark:text-red-400">*</span>
               </Label>
-              <select
+              <FormSelect
                 value={qaForm.categoryId}
                 onChange={(e) => setQaForm({ ...qaForm, categoryId: e.target.value })}
-                className={SELECT_CLS}
               >
                 <option value="">Pilih Kategori</option>
                 {categories.map((c: any) => (
@@ -955,7 +950,7 @@ export default function PurchaseOrderForm() {
                     {c.name}
                   </option>
                 ))}
-              </select>
+              </FormSelect>
             </div>
             <div>
               <Label className="block text-sm font-medium mb-2">
@@ -980,10 +975,9 @@ export default function PurchaseOrderForm() {
             </div>
             <div>
               <Label className="block text-sm font-medium mb-2">Satuan</Label>
-              <select
+              <FormSelect
                 value={qaForm.unitId}
                 onChange={(e) => setQaForm({ ...qaForm, unitId: e.target.value })}
-                className={SELECT_CLS}
               >
                 <option value="">-</option>
                 {units.map((u: any) => (
@@ -991,7 +985,7 @@ export default function PurchaseOrderForm() {
                     {u.name}
                   </option>
                 ))}
-              </select>
+              </FormSelect>
             </div>
           </div>
           <div className="flex items-center justify-end gap-3 mt-2">

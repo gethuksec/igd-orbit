@@ -35,6 +35,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { FormSelect } from '@/components/ui/form-select';
 
 /**
  * Avalon list page (IGDERP-345 rev): opened from a Rak row (/racks/:warehouseId/:id).
@@ -517,10 +518,9 @@ export default function RakAvalonPage() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Produk
               </label>
-              <select
+              <FormSelect
                 value={transferProduct}
                 onChange={(e) => setTransferProduct(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
               >
                 <option value="">— Pilih produk —</option>
                 {transferItems.map((it: { productId: string; productName: string; quantity: number }) => (
@@ -528,7 +528,7 @@ export default function RakAvalonPage() {
                     {it.productName} ({it.quantity} pcs)
                   </option>
                 ))}
-              </select>
+              </FormSelect>
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
@@ -546,10 +546,9 @@ export default function RakAvalonPage() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Avalon tujuan (kategori+grade sama)
               </label>
-              <select
+              <FormSelect
                 value={transferDest}
                 onChange={(e) => setTransferDest(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
               >
                 <option value="">— Pilih avalon —</option>
                 {destOptions.map((d) => (
@@ -558,7 +557,7 @@ export default function RakAvalonPage() {
                   </option>
                 ))}
                 <option value="__new__">＋ Buat avalon baru</option>
-              </select>
+              </FormSelect>
             </div>
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setTransferAvalon(null)}>
@@ -632,10 +631,9 @@ export default function RakAvalonPage() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Produk
               </label>
-              <select
+              <FormSelect
                 value={correctProduct}
                 onChange={(e) => setCorrectProduct(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
               >
                 <option value="">— Pilih produk —</option>
                 {correctItems.map((it: { productId: string; productName: string; quantity: number }) => (
@@ -643,21 +641,20 @@ export default function RakAvalonPage() {
                     {it.productName} ({it.quantity} pcs)
                   </option>
                 ))}
-              </select>
+              </FormSelect>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Jenis
                 </label>
-                <select
+                <FormSelect
                   value={correctKind}
                   onChange={(e) => setCorrectKind(e.target.value as "MISCOUNT" | "DAMAGE_FOUND")}
-                  className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
                 >
                   <option value="MISCOUNT">Salah hitung (betulkan)</option>
                   <option value="DAMAGE_FOUND">Rusak ditemukan (ke bad stock)</option>
-                </select>
+                </FormSelect>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
@@ -676,17 +673,16 @@ export default function RakAvalonPage() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Alasan <span className="text-red-500">*</span>
               </label>
-              <select
+              <FormSelect
                 value={correctReason}
                 onChange={(e) => setCorrectReason(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
               >
                 {CORRECTION_REASONS.map((r) => (
                   <option key={r} value={r}>
                     {r}
                   </option>
                 ))}
-              </select>
+              </FormSelect>
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
