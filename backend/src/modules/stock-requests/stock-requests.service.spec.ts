@@ -452,7 +452,7 @@ describe('StockRequestsService', () => {
   });
 
   describe('quickAddIntakeCustomer', () => {
-    it('creates a retail master row on valid input', async () => {
+    it('creates a master row on valid input', async () => {
       mockBranchOk();
       prisma.customer.findUnique.mockResolvedValue(null); // code free
       prisma.customer.create.mockImplementation(async ({ data }: any) => ({ id: 'c9', ...data }));
@@ -464,7 +464,7 @@ describe('StockRequestsService', () => {
       expect(res.id).toBe('c9');
       expect(prisma.customer.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ customerType: 'retail', name: 'Ibu Rina' }),
+          data: expect.objectContaining({ name: 'Ibu Rina' }),
         }),
       );
     });

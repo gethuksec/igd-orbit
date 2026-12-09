@@ -3,7 +3,7 @@ import { PrismaService } from '../../shared/services/prisma.service';
 import { CustomersService } from './customers.service';
 
 /**
- * Customer XLSX import specs (mocked Prisma), 22-col template (IGDERP-360 sapaan):
+ * Customer XLSX import specs (mocked Prisma), 21-col template (IGDERP-360 sapaan):
  * preview is read-only, confirm routes through create()/update().
  */
 const ExcelJS = require('exceljs');
@@ -21,7 +21,6 @@ const HEADERS = [
   'PROFESI',
   'AGAMA',
   'LEVEL',
-  'JENIS PELANGGAN',
   'JENIS IDENTITAS',
   'NOMOR IDENTITAS',
   'NAMA IDENTITAS',
@@ -36,13 +35,13 @@ const HEADERS = [
 // Column indexes for readable row building.
 const C = {
   code: 0, greeting: 1, name: 2, phone: 3, address: 4, kelurahan: 5, kecamatan: 6,
-  city: 7, province: 8, occupation: 9, religion: 10, level: 11, type: 12,
-  idType: 13, idNumber: 14, idName: 15, taxId: 16, taxName: 17,
-  dob: 18, gender: 19, plafon: 20, notes: 21,
+  city: 7, province: 8, occupation: 9, religion: 10, level: 11,
+  idType: 12, idNumber: 13, idName: 14, taxId: 15, taxName: 16,
+  dob: 17, gender: 18, plafon: 19, notes: 20,
 } as const;
 
 function R(o: Partial<Record<keyof typeof C, string>>): string[] {
-  const a = new Array(22).fill('');
+  const a = new Array(21).fill('');
   for (const [k, v] of Object.entries(o)) a[(C as any)[k]] = v;
   return a;
 }
@@ -66,7 +65,6 @@ describe('CustomersService customer XLSX import', () => {
       update: jest.Mock;
     };
     customerTier: { findUnique: jest.Mock };
-    customerType: { findMany: jest.Mock };
   };
 
   beforeEach(async () => {
@@ -79,8 +77,6 @@ describe('CustomersService customer XLSX import', () => {
         update: jest.fn(),
       },
       customerTier: { findUnique: jest.fn() },
-      // IGDERP-382: empty master → resolver falls back to the legacy triple
-      customerType: { findMany: jest.fn().mockResolvedValue([]) },
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -112,7 +108,6 @@ describe('CustomersService customer XLSX import', () => {
     prisma.customer.update.mockImplementation(async ({ data }: any) => ({
       id,
       customerCode: 'CUST-X',
-      customerType: 'retail',
       name: 'Updated',
       email: null,
       phone: data.phone ?? phone,
@@ -127,10 +122,10 @@ describe('CustomersService customer XLSX import', () => {
   }
 
   describe('previewCustomerImport (read-only)', () => {
-    it('flags valid 22-col rows and performs no writes', async () => {
+    it('flags valid 21-col rows and performs no writes', async () => {
       prisma.customer.findMany.mockResolvedValue([]);
       const buf = await toBuffer([
-        R({ code: 'C-1', name: 'Budi', phone: '081234567890', address: 'Jl. A', kelurahan: 'Kepatihan', kecamatan: 'Kaliwates', occupation: 'Wiraswasta', religion: 'Islam', level: 'SILVER', type: 'retail', idType: 'KTP', idNumber: '3509010101900001', idName: 'BUDI SANTOSO', dob: '15/01/1990', gender: 'L', plafon: '1500000', notes: 'x' }),
+        R({ code: 'C-1', name: 'Budi', phone: '081234567890', address: 'Jl. A', kelurahan: 'Kepatihan', kecamatan: 'Kaliwates', occupation: 'Wiraswasta', religion: 'Islam', level: 'SILVER', idType: 'KTP', idNumber: '3509010101900001', idName: 'BUDI SANTOSO', dob: '15/01/1990', gender: 'L', plafon: '1500000', notes: 'x' }),
       ]);
       const res = await service.previewCustomerImport(buf);
       expect(res.validCount).toBe(1);
@@ -148,7 +143,6 @@ describe('CustomersService customer XLSX import', () => {
         level: 'SILVER',
         dateOfBirth: '1990-01-15',
         gender: 'L',
-        customerType: 'retail',
         idType: 'KTP',
         idNumber: '3509010101900001',
         idName: 'BUDI SANTOSO',
@@ -176,37 +170,19 @@ describe('CustomersService customer XLSX import', () => {
       expect(res.validCount).toBe(3);
     });
 
-    it('reports phone/date/gender/type errors per row', async () => {
+    it('reports phone/date/gender errors per row', async () => {
       prisma.customer.findMany.mockResolvedValue([]);
       const buf = await toBuffer([
         R({ name: 'Bad Phone', phone: '123' }),
         R({ name: 'Bad Date', phone: '081234567890', dob: '31/02/2020' }),
         R({ name: 'Bad Gender', phone: '081234567891', gender: 'X' }),
-        R({ name: 'Bad Type', phone: '081234567892', type: 'gold' }),
       ]);
       const res = await service.previewCustomerImport(buf);
       expect(res.validCount).toBe(0);
-      expect(res.errorCount).toBe(4);
+      expect(res.errorCount).toBe(3);
       expect(res.rows[0].errors.join(' ')).toMatch(/Kontak/);
       expect(res.rows[1].errors.join(' ')).toMatch(/Tanggal Lahir/);
       expect(res.rows[2].errors.join(' ')).toMatch(/Jenis Kelamin/);
-      expect(res.rows[3].errors.join(' ')).toMatch(/Jenis Pelanggan/);
-    });
-
-    it('defaults empty type to retail and accepts case-insensitive types', async () => {
-      prisma.customer.findMany.mockResolvedValue([]);
-      const buf = await toBuffer([
-        R({ name: 'A', phone: '081234567890' }),
-        R({ name: 'B', phone: '081234567891', type: 'WHOLESALE' }),
-        R({ name: 'C', phone: '081234567892', type: 'Corporate' }),
-      ]);
-      const res = await service.previewCustomerImport(buf);
-      expect(res.rows.map((r) => r.customerType)).toEqual([
-        'retail',
-        'wholesale',
-        'corporate',
-      ]);
-      expect(res.errorCount).toBe(0);
     });
 
     it('validates kecamatan: Jember canonical, Jatim nasional accepted, unknown rejected (IGDERP-361)', async () => {
@@ -334,7 +310,6 @@ describe('CustomersService customer XLSX import', () => {
               rowNumbers: [2],
               name: 'Budi',
               phone: '081234567890',
-              customerType: 'retail',
               kelurahan: 'Kepatihan',
               subdistrict: 'Kaliwates',
               occupation: 'Wiraswasta',
@@ -381,7 +356,6 @@ describe('CustomersService customer XLSX import', () => {
               rowNumbers: [2],
               name: 'Budi',
               phone: '081234567890',
-              customerType: 'retail',
               city: 'Banyuwangi',
               province: 'Jawa Timur',
             },
@@ -414,7 +388,6 @@ describe('CustomersService customer XLSX import', () => {
               rowNumbers: [2],
               name: 'Budi Baru',
               phone: '081234567890',
-              customerType: 'retail',
             },
           ],
         },
@@ -443,7 +416,6 @@ describe('CustomersService customer XLSX import', () => {
               rowNumbers: [2],
               name: 'Budi Baru',
               phone: '081234567890',
-              customerType: 'retail',
             },
           ],
         },
@@ -472,7 +444,6 @@ describe('CustomersService customer XLSX import', () => {
               customerCode: 'C-9',
               name: 'Via Kode',
               phone: '081234567890',
-              customerType: 'wholesale',
             },
           ],
         },
@@ -494,7 +465,6 @@ describe('CustomersService customer XLSX import', () => {
               rowNumbers: [2],
               name: 'Ok',
               phone: '081234567890',
-              customerType: 'retail',
             },
             { rowNumbers: [3], name: 'Bad', phone: 'not-a-phone' },
           ],
@@ -520,7 +490,6 @@ describe('CustomersService customer XLSX import', () => {
               rowNumbers: [2],
               name: 'Budi Baru',
               phone: '081234567890',
-              customerType: 'retail',
             },
           ],
         },
@@ -551,7 +520,6 @@ describe('CustomersService customer XLSX import', () => {
               rowNumbers: [2],
               name: 'Budi Baru',
               phone: '081234567890',
-              customerType: 'retail',
             },
           ],
         },

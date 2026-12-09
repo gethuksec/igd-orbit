@@ -26,7 +26,6 @@ export default function CustomerForm() {
   const isEdit = !!id;
 
   const [formData, setFormData] = useState({
-    customerType: 'retail',
     greeting: '',
     name: '',
     phone: '',
@@ -67,7 +66,6 @@ export default function CustomerForm() {
   useEffect(() => {
     if (customer) {
       setFormData({
-        customerType: customer.customerType || 'retail',
         greeting: (customer as any).greeting || '',
         name: customer.name || '',
         phone: customer.phone || '',
@@ -107,7 +105,6 @@ export default function CustomerForm() {
   const mutation = useMutation({
     mutationFn: async (data: any) => {
       const submitData: any = {
-        customerType: data.customerType,
         greeting: data.greeting || undefined,
         name: data.name,
         phone: data.phone,
@@ -223,19 +220,6 @@ export default function CustomerForm() {
                     required
                     placeholder="Masukkan nama pelanggan"
                   />
-                </div>
-
-                <div>
-                  <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Jenis Pelanggan <span className="text-red-500 dark:text-red-400">*</span></Label>
-                  <Select
-                    value={formData.customerType}
-                    onChange={(e) => setFormData({ ...formData, customerType: e.target.value })}
-                    required
-                  >
-                    <option value="retail">Retail</option>
-                    <option value="wholesale">Wholesale</option>
-                    <option value="corporate">Corporate</option>
-                  </Select>
                 </div>
 
                 <div>

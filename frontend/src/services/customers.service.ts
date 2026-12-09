@@ -8,7 +8,6 @@ export interface Customer {
   phone: string;
   email?: string;
   address?: string;
-  customerType: string;
   tier: {
     id: string;
     code: string;
@@ -59,7 +58,6 @@ export interface CustomerImportPreviewRow {
   religion?: string;
   tierCode?: string;
   level?: string;
-  customerType: string;
   idType?: string;
   idNumber?: string;
   idName?: string;
@@ -102,7 +100,6 @@ export const customersService = {
     limit?: number;
     search?: string;
     tier?: string;
-    type?: string;
     status?: string;
     sort?: string;
     order?: 'asc' | 'desc';
@@ -122,11 +119,6 @@ export const customersService = {
       if (params?.tier && params.tier !== 'ALL') {
         // Use bracket notation for nested query params
         apiParams['filter[tier]'] = [params.tier];
-      }
-      
-      // Customer type filter (retail/wholesale/corporate) — single value (app-wide convention)
-      if (params?.type) {
-        apiParams['filter[type]'] = params.type;
       }
       
       // Status filter (active = not deleted, inactive = soft-deleted)
@@ -270,7 +262,6 @@ export const customersService = {
       religion?: string;
       tierCode?: string;
       level?: string;
-      customerType?: string;
       idType?: string;
       idNumber?: string;
       idName?: string;
