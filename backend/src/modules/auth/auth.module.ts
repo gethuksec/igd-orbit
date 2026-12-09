@@ -20,7 +20,7 @@ import { RedisModule } from '../../shared/modules/redis.module';
       useFactory: async (configService: ConfigService) => ({
         secret: configService.get<string>('jwt.secret') || 'your-secret-key',
         signOptions: {
-          expiresIn: configService.get<string>('jwt.expiresIn') || '1h',
+          expiresIn: configService.get<string>('jwt.expiresIn') || '7d',
         },
       }),
       inject: [ConfigService],
