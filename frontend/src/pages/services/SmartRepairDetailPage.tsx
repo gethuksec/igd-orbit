@@ -38,6 +38,9 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
+// IGDERP-387: termin at the SR payment step
+import { paymentTermsService } from '../../services/payment-terms.service';
+import { mandatoryRulesService } from '../../services/mandatory-rules.service';
 import { BreadcrumbHeader } from '@/components/shared';
 import TagCombobox from '@/components/services/TagCombobox';
 import PatternPad from '@/components/services/PatternPad';
@@ -126,12 +129,38 @@ export default function SmartRepairDetailPage() {
   const [bayarMethod, setBayarMethod] = useState('cash');
   const [bayarRef, setBayarRef] = useState('');
   const [bayarPickedUp, setBayarPickedUp] = useState('');
+  const [bayarTermId, setBayarTermId] = useState('');
 
   const { data: order, isLoading } = useQuery({
     queryKey: ['service-order', id],
     queryFn: () => serviceOrdersService.getById(id!),
     enabled: !!id,
   });
+
+  // IGDERP-387: termin options for the payment step (role-gated at the master).
+  const { data: allowedTerms = [] } = useQuery({
+    queryKey: ['sr-allowed-terms'],
+    queryFn: () => paymentTermsService.getAllowed(),
+  });
+  const { data: serviceCaps } = useQuery({
+    queryKey: ['sr-capabilities'],
+    queryFn: () => mandatoryRulesService.resolve('service'),
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
+  });
+  const serviceEnforced = !!serviceCaps && !serviceCaps.legacy && serviceCaps.configured;
+  const serviceTermLocked = serviceEnforced && !serviceCaps?.caps?.termin_non_tunai;
+  const srTermOptions = serviceTermLocked
+    ? (allowedTerms as any[]).filter((t) => t.isSystem)
+    : (allowedTerms as any[]);
+  const selectedSrTerm: any =
+    srTermOptions.find((t) => t.id === bayarTermId) ??
+    srTermOptions.find((t) => t.isSystem) ??
+    null;
+  const srCredit = !!selectedSrTerm && !selectedSrTerm.isSystem && Number(selectedSrTerm.days || 0) > 0;
+  const srDueDate = srCredit
+    ? new Date(Date.now() + Number(selectedSrTerm.days) * 86400000).toISOString().slice(0, 10)
+    : '';
 
   // IGDERP-185: open viewer + fetch decrypted credential (audit line appears in timeline)
   const openLockViewer = () => {
@@ -320,7 +349,7 @@ export default function SmartRepairDetailPage() {
   });
 
   const paymentMutation = useMutation({
-    mutationFn: (payload: { paymentMethod: 'cash' | 'transfer' | 'qris'; amount: number; reference?: string; pickedUpBy?: string }) =>
+    mutationFn: (payload: { paymentMethod: 'cash' | 'transfer' | 'qris' | 'credit'; amount: number; reference?: string; pickedUpBy?: string; paymentTermId?: string }) =>
       serviceOrdersService.processPayment(id!, payload),
     onSuccess: async () => {
       toast.success('Pembayaran tercatat');
@@ -1617,9 +1646,31 @@ export default function SmartRepairDetailPage() {
             <div className="rounded-md border bg-muted p-2 text-sm">
               Total {formatCurrency(totalFee)} · Sudah masuk {formatCurrency(paidSoFar)} · <b>Sisa {formatCurrency(sisaBayar)}</b>
             </div>
-            <div><Label>Nominal (Rp)</Label><Input inputMode="numeric" value={bayarAmount ? Number(bayarAmount).toLocaleString('id-ID') : ''} onChange={(e) => setBayarAmount(e.target.value.replace(/\D/g, ''))} className="mt-1" /></div>
-            <div><Label>Metode</Label><div className="mt-1 grid grid-cols-3 gap-2">{([['cash', 'Tunai'], ['transfer', 'Transfer'], ['qris', 'QRIS']] as const).map(([v, l]) => (<button key={v} type="button" onClick={() => setBayarMethod(v)} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${bayarMethod === v ? 'border-primary bg-primary-50 dark:bg-primary-950 text-primary-700 dark:text-primary-300' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400'}`}>{l}</button>))}</div></div>
-            <div><Label>Referensi (opsional)</Label><Input value={bayarRef} onChange={(e) => setBayarRef(e.target.value)} placeholder="No. referensi transfer…" className="mt-1" /></div>
+            <div>
+              <Label>Termin</Label>
+              <Select
+                value={selectedSrTerm?.id ?? ''}
+                onChange={(e) => setBayarTermId(e.target.value)}
+                className="mt-1"
+                disabled={srTermOptions.length <= 1}
+              >
+                {srTermOptions.length === 0 && <option value="">Tunai</option>}
+                {srTermOptions.map((term: any) => (
+                  <option key={term.id} value={term.id}>{term.name}</option>
+                ))}
+              </Select>
+            </div>
+            {srCredit ? (
+              <div className="rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 p-2 text-sm">
+                Kredit — jatuh tempo <b>{srDueDate}</b>. Nilai masuk piutang, tidak ada pembayaran tunai sekarang.
+              </div>
+            ) : (
+              <>
+                <div><Label>Nominal (Rp)</Label><Input inputMode="numeric" value={bayarAmount ? Number(bayarAmount).toLocaleString('id-ID') : ''} onChange={(e) => setBayarAmount(e.target.value.replace(/\D/g, ''))} className="mt-1" /></div>
+                <div><Label>Metode</Label><div className="mt-1 grid grid-cols-3 gap-2">{([['cash', 'Tunai'], ['transfer', 'Transfer'], ['qris', 'QRIS']] as const).map(([v, l]) => (<button key={v} type="button" onClick={() => setBayarMethod(v)} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${bayarMethod === v ? 'border-primary bg-primary-50 dark:bg-primary-950 text-primary-700 dark:text-primary-300' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400'}`}>{l}</button>))}</div></div>
+                <div><Label>Referensi (opsional)</Label><Input value={bayarRef} onChange={(e) => setBayarRef(e.target.value)} placeholder="No. referensi transfer…" className="mt-1" /></div>
+              </>
+            )}
             {(order as any)?.status === 'ready' && (
               <div>
                 <Label>Nama pengambil <span className="text-red-500 dark:text-red-400">*</span></Label>
@@ -1631,8 +1682,26 @@ export default function SmartRepairDetailPage() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpenBayar(false)}>Batal</Button>
             <Button
-              disabled={!Number(bayarAmount) || Number(bayarAmount) <= 0 || paymentMutation.isPending}
+              disabled={
+                paymentMutation.isPending ||
+                (srCredit
+                  ? (order as any)?.status === 'ready' && !bayarPickedUp.trim()
+                  : !Number(bayarAmount) || Number(bayarAmount) <= 0)
+              }
               onClick={() => {
+                if (srCredit) {
+                  if ((order as any)?.status === 'ready' && !bayarPickedUp.trim()) {
+                    toast.error('Nama pengambil wajib diisi saat serah terima');
+                    return;
+                  }
+                  paymentMutation.mutate({
+                    paymentMethod: 'credit' as any,
+                    amount: 0,
+                    paymentTermId: selectedSrTerm.id,
+                    pickedUpBy: bayarPickedUp.trim() || undefined,
+                  });
+                  return;
+                }
                 const amount = Number(bayarAmount);
                 if (amount > sisaBayar) { toast.error(`Maksimal sisa pembayaran ${formatCurrency(sisaBayar)}`); return; }
                 if ((order as any)?.status === 'ready' && amount >= sisaBayar && !bayarPickedUp.trim()) {

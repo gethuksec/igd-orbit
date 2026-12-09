@@ -390,6 +390,7 @@ export default function POSTransaksi() {
     transfer: 'Transfer',
     e_wallet: 'E-Wallet',
     credit_card: 'Kartu',
+    credit: 'Kredit',
   };
 
   // ── IGDERP-239: offline mode (cash-only, outbox queue) ──
@@ -543,7 +544,7 @@ export default function POSTransaksi() {
         unitPrice: r.price || 0,
         discountAmount: r.discount || 0,
       }));
-    const termId = resolveTermId();
+    const termId = selectedTerm?.id ?? resolveTermId();
     const typeId = customerTypes.find((st: any) => st.name === form.tipeCustomer)?.id || undefined;
     const total = items.reduce((s, i) => s + i.quantity * i.unitPrice - i.discountAmount, 0);
     const payload: any = {
@@ -555,16 +556,16 @@ export default function POSTransaksi() {
       salesPersonId: form.sales || undefined,
       warehouseId: form.gudang || undefined,
       customerTypeId: typeId,
-      // IGDERP-334: capability-enforced dates
+      // IGDERP-334: capability-enforced dates (IGDERP-387: due = invoice + term days)
       invoiceDate: form.tanggalFaktur || undefined,
-      dueDate: form.tanggalJatuhTempo || undefined,
+      dueDate: computedDueDate || undefined,
       taxPercentage: 0, // T21: tax disabled by decision — charge what's shown
       items,
       internalNotes: form.keterangan || undefined,
       receiptNotes: form.keteranganStruk || undefined,
       status,
     };
-    if (status === 'completed' && total > 0) {
+    if (status === 'completed' && total > 0 && !isCreditTerm) {
       payload.payment = { method: paymentMethod, amount: total };
     }
     return payload;
@@ -643,7 +644,7 @@ export default function POSTransaksi() {
     if (!need('gudang', form.gudang, 'Gudang')) return;
     if (!need('termin', form.termin, 'Termin')) return;
     if (!need('tanggal_faktur', form.tanggalFaktur, 'Tanggal Faktur')) return;
-    if (!need('tanggal_jatuh_tempo', form.tanggalJatuhTempo, 'Tanggal Jatuh Tempo')) return;
+    if (isCreditTerm && !need('tanggal_jatuh_tempo', computedDueDate, 'Tanggal Jatuh Tempo')) return;
     const items = rows.filter((r) => r.productId);
     if (required('daftar_barang') && items.length === 0) { toast.error('Minimal satu barang wajib diisi'); return; }
     if (required('jumlah') && items.some((r) => (r.quantity || 0) < 1)) { toast.error('Jumlah wajib diisi (minimal 1)'); return; }
@@ -651,7 +652,7 @@ export default function POSTransaksi() {
 
     // IGDERP-349: fail fast when termin is required but unresolvable —
     // never POST a payload the backend must 400 (was: silent undefined).
-    if (required('termin') && !resolveTermId()) {
+    if (required('termin') && !selectedTerm && !resolveTermId()) {
       toast.error('Termin tidak ditemukan di master — tambah Termin Tunai di Master Data dulu');
       return;
     }
@@ -777,6 +778,30 @@ export default function POSTransaksi() {
     queryFn: () => cachedFetch('pos-payment-terms', '/api/v1/pos/payment-terms'),
   });
 
+  // IGDERP-387: terms this role may pick (master role list) — offline cached.
+  const { data: allowedTerms = [] } = useQuery({
+    queryKey: ['pos-allowed-terms'],
+    networkMode: 'always',
+    queryFn: () => cachedFetch('pos-allowed-terms', '/api/v1/payment-terms/allowed'),
+  });
+  // Configured role with the switch OFF is locked to Tunai regardless of list.
+  const termLocked = enforced && !caps.termin_non_tunai;
+  const termOptions: any[] = termLocked
+    ? (allowedTerms as any[]).filter((t) => t.isSystem)
+    : (allowedTerms as any[]);
+  const selectedTerm: any =
+    termOptions.find((t) => t.name === form.termin) ?? null;
+  const isCreditTerm =
+    !!selectedTerm && !selectedTerm.isSystem && Number(selectedTerm.days || 0) > 0;
+  const computedDueDate = (() => {
+    if (!isCreditTerm || !form.tanggalFaktur) return '';
+    const base = new Date(form.tanggalFaktur);
+    if (Number.isNaN(base.getTime())) return '';
+    return new Date(base.getTime() + Number(selectedTerm.days) * 86400000)
+      .toISOString()
+      .slice(0, 10);
+  })();
+
   const { data: customerTypes = [] } = useQuery({
     queryKey: ['pos-customer-types'],
     networkMode: 'always', // IGDERP-244: run queryFn offline (local catalog fallback)
@@ -850,6 +875,17 @@ export default function POSTransaksi() {
       setForm((prev) => ({ ...prev, gudang: warehouses[0].id }));
     }
   }, [warehouses, form.gudang]);
+
+  // IGDERP-387: keep Termin inside the allowed list; Tunai is always the fallback.
+  useEffect(() => {
+    if (!allowedTerms.length) return;
+    setForm((prev) => {
+      if (termOptions.some((t) => t.name === prev.termin)) return prev;
+      const fallback = termOptions.find((t) => t.isSystem) ?? termOptions[0];
+      return fallback ? { ...prev, termin: fallback.name, tanggalJatuhTempo: '' } : prev;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allowedTerms.length, termLocked]);
 
   // IGDERP-334: lock OFF-capability fields at their defaults once the set arrives.
   useEffect(() => {
@@ -1046,17 +1082,25 @@ export default function POSTransaksi() {
                   <select
                     value={form.termin}
                     onChange={(e) => setForm((prev) => ({ ...prev, termin: e.target.value }))}
-                    disabled={locked('termin')}
+                    disabled={locked('termin') || termLocked || termOptions.length <= 1}
                     className="flex-1 h-9 border border-gray-300 dark:border-gray-600 rounded-md px-2 text-sm focus:ring-2 focus:ring-primary focus:border-primary bg-white dark:bg-gray-900"
                   >
                     {/* IGDERP-349: keep Tunai selectable even when the master
                         list lacks it, without duplicating once it exists. */}
-                    {!(paymentTerms as any[]).some((pt) => String(pt.name || '').trim().toLowerCase() === 'tunai') && (
-                      <option value="Tunai">Tunai</option>
+                    {termOptions.length === 0 ? (
+                      <>
+                        {!(paymentTerms as any[]).some((pt) => String(pt.name || '').trim().toLowerCase() === 'tunai') && (
+                          <option value="Tunai">Tunai</option>
+                        )}
+                        {(paymentTerms as any[]).map((pt: any) => (
+                          <option key={pt.id} value={pt.name}>{pt.name}</option>
+                        ))}
+                      </>
+                    ) : (
+                      termOptions.map((t: any) => (
+                        <option key={t.id} value={t.name}>{t.name}</option>
+                      ))
                     )}
-                    {paymentTerms.map((pt: any) => (
-                      <option key={pt.id} value={pt.name}>{pt.name}</option>
-                    ))}
                   </select>
                   <Info className="w-4 h-4 text-gray-400 dark:text-gray-500 shrink-0 cursor-help" />
                 </div>
@@ -1067,9 +1111,8 @@ export default function POSTransaksi() {
                 <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">Tanggal Jatuh Tempo</Label>
                 <Input
                   type="date"
-                  value={form.tanggalJatuhTempo}
-                  onChange={(e) => setForm((prev) => ({ ...prev, tanggalJatuhTempo: e.target.value }))}
-                  disabled={locked('tanggal_jatuh_tempo')}
+                  value={computedDueDate}
+                  disabled
                   className="h-9 text-sm"
                 />
               </div>
@@ -1183,7 +1226,16 @@ export default function POSTransaksi() {
                         type="button"
                         className="w-full text-left px-3 py-2 text-sm hover:bg-primary-50 dark:hover:bg-primary-950 border-b border-gray-100 dark:border-gray-800 last:border-0"
                         onClick={() => {
-                          setForm((prev) => ({ ...prev, pelanggan: c.name || c.fullName, pelangganId: c.id }));
+                          // IGDERP-387: apply the customer's term when this role may pick it.
+                          const chosenTerm = (allowedTerms as any[]).find(
+                            (t) => t.id === c.paymentTermId && termOptions.some((o) => o.id === t.id),
+                          );
+                          setForm((prev) => ({
+                            ...prev,
+                            pelanggan: c.name || c.fullName,
+                            pelangganId: c.id,
+                            ...(chosenTerm ? { termin: chosenTerm.name } : {}),
+                          }));
                           setCustomerSearch(c.name || c.fullName);
                           setShowCustomerResults(false);
                         }}
@@ -1468,9 +1520,9 @@ export default function POSTransaksi() {
               <div className="flex items-center justify-between gap-2">
                 <Label className="text-xs font-medium text-gray-700 dark:text-gray-300">Metode Bayar</Label>
                 <select
-                  value={paymentMethod}
+                  value={isCreditTerm ? 'credit' : paymentMethod}
                   onChange={(e) => setPaymentMethod(e.target.value as any)}
-                  disabled={!isOnline || locked('metode_bayar')}
+                  disabled={isCreditTerm || !isOnline || locked('metode_bayar')}
                   title={!isOnline ? 'Offline: Tunai saja' : undefined}
                   className="h-8 border border-gray-300 dark:border-gray-600 rounded-md px-2 text-sm focus:ring-2 focus:ring-primary focus:border-primary bg-white dark:bg-gray-900 disabled:bg-gray-100 dark:disabled:bg-gray-800"
                 >

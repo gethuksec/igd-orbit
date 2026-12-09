@@ -7,6 +7,7 @@ export enum PaymentMethod {
   E_WALLET = 'e_wallet',
   CREDIT_CARD = 'credit_card',
   DEBIT_CARD = 'debit_card',
+  CREDIT = 'credit', // IGDERP-387: termin non-Tunai (no cash received)
 }
 
 export class ProcessPaymentDto {
@@ -28,5 +29,10 @@ export class ProcessPaymentDto {
   @IsString()
   @IsOptional()
   pickedUpBy?: string; // Nama pengambil — diteruskan ke auto-done saat pembayaran melunasi
+
+  /** IGDERP-387: term id; non-Tunai records an AR invoice instead of a payment. */
+  @IsString()
+  @IsOptional()
+  paymentTermId?: string;
 }
 

@@ -3,6 +3,7 @@ import {
   IsNotEmpty,
   IsString,
   IsInt,
+  IsArray,
   Min,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -28,4 +29,13 @@ export class CreatePaymentTermDto {
 
   @IsOptional()
   isActive?: boolean; // Defaults to true on creation
+
+  /**
+   * IGDERP-387: role ids allowed to pick this term at transaction entry.
+   * Replaced wholesale on update; ignored for system terms (always all roles).
+   */
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  allowedRoleIds?: string[];
 }

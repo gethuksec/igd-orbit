@@ -232,11 +232,23 @@ export class SalesTransactionsService {
     }
 
     // IGDERP-334: capability gate — configured roles only (zero rows = legacy).
+    let resolved: { caps: Record<string, boolean>; configured: boolean } | null = null;
     if (!roleCodes.includes('SUPERADMIN') && this.mandatoryRules) {
-      const resolved = await this.mandatoryRules.resolveForRequest(roleCodes, 'pos');
+      resolved = await this.mandatoryRules.resolveForRequest(roleCodes, 'pos');
       if (resolved.configured) {
         this.mandatoryRules.assertPosCapabilities(createDto, resolved.caps, { completed: true });
       }
+    }
+
+    // IGDERP-387: term gate — same rule as the PoS sale path.
+    const term = this.mandatoryRules
+      ? await this.mandatoryRules.assertTermChoice(createDto.paymentTermId, roleCodes, {
+          caps: resolved?.caps,
+          configured: !!resolved?.configured,
+        })
+      : null;
+    if (term && !term.isSystem && createDto.payment?.method !== 'credit') {
+      throw new BadRequestException('Termin non-Tunai wajib memakai metode pembayaran kredit');
     }
 
     // Validate customer if provided
@@ -383,6 +395,15 @@ export class SalesTransactionsService {
     // Generate transaction number with user initials (import may override with No Faktur)
     const transactionNumber = opts?.transactionNumberOverride || await this.generateTransactionNumber(userId);
 
+    // IGDERP-387: due date derived from the term (Tunai carries none).
+    const invoiceDate = createDto.invoiceDate ? new Date(createDto.invoiceDate) : new Date();
+    const derivedDueDate =
+      term && !term.isSystem
+        ? new Date(invoiceDate.getTime() + term.days * 86400000)
+        : createDto.dueDate
+          ? new Date(createDto.dueDate)
+          : null;
+
     // Start database transaction
     return await this.prisma.$transaction(async (tx) => {
       // Create sales transaction
@@ -403,7 +424,7 @@ export class SalesTransactionsService {
           salesPersonId: createDto.salesPersonId || null,
           customerTypeId: createDto.customerTypeId || null,
           invoiceDate: createDto.invoiceDate ? new Date(createDto.invoiceDate) : null,
-          dueDate: createDto.dueDate ? new Date(createDto.dueDate) : null,
+          dueDate: derivedDueDate,
           status: 'completed', // All transactions are completed once created (pending is for held transactions)
           subtotal: calculation.subtotal,
           discountAmount: calculation.discount,
@@ -411,7 +432,10 @@ export class SalesTransactionsService {
           taxAmount: calculation.tax,
           taxPercentage: createDto.taxPercentage || 11,
           total: calculation.total,
-          paymentStatus: createDto.payment.method === 'credit' ? 'pending' : 'paid',
+          paymentStatus:
+            (term && !term.isSystem) || createDto.payment.method === 'credit'
+              ? 'pending'
+              : 'paid',
           receiptNotes: createDto.receiptNotes || null,
           internalNotes: createDto.internalNotes || null,
         },
@@ -672,6 +696,9 @@ export class SalesTransactionsService {
     userId: string;
     serviceNumber?: string | null;
     parts: any[];
+    paymentTermId?: string | null; // IGDERP-387
+    paymentTermDays?: number | null;
+    dueDate?: Date | null;
   }) {
     const { serviceOrderId, branchId, warehouseId, customerId, userId, serviceNumber, parts } = args;
     const transactionNumber = await this.generateTransactionNumber(userId);
@@ -710,6 +737,9 @@ export class SalesTransactionsService {
         taxPercentage: new Decimal(0),
         total: subtotal,
         paymentStatus: 'pending',
+        // IGDERP-387: credit term carried from the SR order (Tunai = null).
+        paymentTermId: args.paymentTermId ?? null,
+        dueDate: args.dueDate ?? null,
         receiptNotes: `No Service — Smart Repair (${serviceNumber || serviceOrderId})`,
         internalNotes: `Auto-generated from service order ${serviceNumber || serviceOrderId} at Done (IGDERP-138)`,
         items: { create: items as any },

@@ -291,7 +291,7 @@ async function main() {
   const crRole = roleByCode.get('CR');
   if (crRole) {
     const posFields = [
-      'outlet', 'gudang', 'termin', 'tanggal_faktur', 'tanggal_jatuh_tempo',
+      'outlet', 'gudang', 'termin', 'termin_non_tunai', 'tanggal_faktur', 'tanggal_jatuh_tempo',
       'pelanggan', 'transfer_outlet', 'pengiriman', 'sales', 'tipe_pelanggan',
       'daftar_barang', 'jumlah', 'harga', 'diskon', 'info_bahan', 'isi_excel',
       'tambah_baris', 'catatan_internal', 'catatan_struk', 'metode_bayar',
@@ -299,6 +299,7 @@ async function main() {
       'faktur_manual', 'duplikasi', 'draf', 'tukar_tambah',
     ];
     const offDefaults = new Set([
+      'termin_non_tunai',
       'tanggal_jatuh_tempo',
       'transfer_outlet', 'pengiriman', 'info_bahan', 'simpan_cetak',
       'faktur_manual', 'duplikasi', 'tukar_tambah',
@@ -312,6 +313,36 @@ async function main() {
       });
     }
   }
+
+  // 2.4b. IGDERP-387: Tunai system term + default term role matrix.
+  // Tunai is immutable (no edit/delete/deactivate) and implicitly allowed to
+  // every role. Non-Tunai terms default to AS-SE / AS-SRV / HS.
+  console.log('💳 Seeding payment terms (Tunai + role access)...');
+  await prisma.paymentTerm.upsert({
+    where: { code: 'TUNAI' },
+    update: { isSystem: true },
+    create: { code: 'TUNAI', name: 'Tunai', days: 0, isActive: true, isSystem: true },
+  });
+  const termAccessRoles = ['AS-SE', 'AS-SRV', 'HS']
+    .map((code) => roleByCode.get(code))
+    .filter(Boolean) as Array<{ id: string }>;
+  const otherTerms = await prisma.paymentTerm.findMany({
+    where: { code: { not: 'TUNAI' }, deletedAt: null },
+    select: { id: true },
+  });
+  for (const termRow of otherTerms) {
+    // Never resurrect an access list an admin deliberately cleared.
+    const existingAccess = await prisma.paymentTermRole.count({
+      where: { paymentTermId: termRow.id },
+    });
+    if (existingAccess > 0) continue;
+    for (const role of termAccessRoles) {
+      await prisma.paymentTermRole.create({
+        data: { paymentTermId: termRow.id, roleId: role.id },
+      });
+    }
+  }
+  console.log('✅ Payment terms seeded (Tunai system + role access)');
 
   // 2.5. Module wildcard keys — D1: legacy junction dropped; wildcards now live in defaultPermissions
   console.log('🔐 Applying module wildcard keys to roles...');

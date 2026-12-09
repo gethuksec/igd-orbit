@@ -173,11 +173,12 @@ export const serviceOrdersService = {
   },
 
   async processPayment(id: string, payload: {
-    paymentMethod: 'cash' | 'transfer' | 'qris' | 'e_wallet' | 'credit_card' | 'debit_card';
+    paymentMethod: 'cash' | 'transfer' | 'qris' | 'e_wallet' | 'credit_card' | 'debit_card' | 'credit';
     amount: number;
     reference?: string;
     notes?: string;
     pickedUpBy?: string;
+    paymentTermId?: string;
   }) {
     const response = await api.post(`/service-orders/${id}/payment`, payload);
     return response.data.data || response.data;

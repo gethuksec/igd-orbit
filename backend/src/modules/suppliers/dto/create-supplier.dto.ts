@@ -25,6 +25,11 @@ export class CreateSupplierDto {
   @IsNotEmpty({ message: 'Supplier name is required' })
   name!: string;
 
+  /** IGDERP-387: termin pembayaran supplier (master payment_terms). */
+  @IsString({ message: 'Payment term ID must be a string' })
+  @IsOptional()
+  paymentTermId?: string;
+
   @IsString({ message: 'Contact person must be a string' })
   @IsOptional()
   contactPerson?: string;

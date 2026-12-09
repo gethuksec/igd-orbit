@@ -44,7 +44,7 @@ describe('MandatoryRules enforcement (IGDERP-334)', () => {
   });
 
   it('unknown menu resolves to not-configured', async () => {
-    const res = await service.resolveForRequest(['CR'], 'service');
+    const res = await service.resolveForRequest(['CR'], 'nope');
     expect(res.configured).toBe(false);
     expect(Object.values(res.caps)).toEqual([]);
   });
@@ -68,7 +68,7 @@ describe('MandatoryRules enforcement (IGDERP-334)', () => {
     expect(res.configured).toBe(true);
     expect(res.caps.pelanggan).toBe(true);
     expect(res.caps.diskon).toBe(false);
-    expect(Object.keys(res.caps)).toHaveLength(28);
+    expect(Object.keys(res.caps)).toHaveLength(29);
   });
 
   it('ON + missing field → 400 naming the field', () => {

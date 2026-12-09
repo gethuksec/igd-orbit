@@ -6,6 +6,8 @@ export interface PaymentTerm {
   name: string;
   days: number;
   isActive: boolean;
+  isSystem?: boolean;
+  allowedRoles?: Array<{ id: string; code: string; name: string }>;
   createdAt: string;
   updatedAt: string;
 }
@@ -50,6 +52,21 @@ export const paymentTermsService = {
       return response.data.data || response.data;
     } catch (error: any) {
       throw error;
+    }
+  },
+
+  /**
+   * IGDERP-387: terms the signed-in role may pick at transaction entry
+   * (system Tunai + terms whose role list contains one of the user's roles).
+   */
+  async getAllowed(): Promise<
+    Array<{ id: string; code: string; name: string; days: number; isSystem: boolean }>
+  > {
+    try {
+      const response = await api.get("/payment-terms/allowed");
+      return response.data.data || response.data || [];
+    } catch (error: any) {
+      return [];
     }
   },
 

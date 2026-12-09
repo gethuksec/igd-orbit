@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { paymentTermsService } from '../../services/payment-terms.service';
 import { toast } from 'sonner';
 
 type DetailTab = 'profil' | 'riwayat' | 'deposit';
@@ -88,6 +89,13 @@ export default function CustomerDetail() {
     retry: 1,
   });
 
+  // IGDERP-387: termin master options for the edit form.
+  const { data: paymentTermsResp } = useQuery({
+    queryKey: ['payment-terms', 'customer-detail'],
+    queryFn: () => paymentTermsService.getAll({ limit: 100, status: 'active' }),
+  });
+  const termOptions: any[] = (paymentTermsResp as any)?.data || [];
+
   // ── Profil edit state (only used in edit mode; read-only otherwise) ──
   const [formData, setFormData] = useState({
     greeting: '',
@@ -106,6 +114,7 @@ export default function CustomerDetail() {
     creditLimit: 0,
     creditLimitNoteCount: 0,
     paymentTermDays: 0,
+    paymentTermId: '',
   });
 
   useEffect(() => {
@@ -132,6 +141,7 @@ export default function CustomerDetail() {
       creditLimit: c.creditLimit || 0,
       creditLimitNoteCount: c.creditLimitNoteCount || 0,
       paymentTermDays: c.paymentTermDays || 0,
+      paymentTermId: c.paymentTermId || '',
     });
   }, [customer]);
 
@@ -156,6 +166,7 @@ export default function CustomerDetail() {
         creditLimit: formData.creditLimit || 0,
         creditLimitNoteCount: formData.creditLimitNoteCount || 0,
         paymentTermDays: formData.paymentTermDays || 0,
+        paymentTermId: formData.paymentTermId || '',
       };
       if (formData.tier) payload.tierCode = formData.tier;
       return customersService.update(id!, payload);
@@ -603,14 +614,16 @@ export default function CustomerDetail() {
                     />
                   </div>
                   <div>
-                    <Label className={labelCls}>Payment Term (Hari)</Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      value={formData.paymentTermDays}
-                      onChange={(e) => setFormData({ ...formData, paymentTermDays: parseInt(e.target.value) || 0 })}
-                      className="font-mono tabular-nums"
-                    />
+                    <Label className={labelCls}>Termin Pembayaran</Label>
+                    <Select
+                      value={formData.paymentTermId}
+                      onChange={(e) => setFormData({ ...formData, paymentTermId: e.target.value })}
+                    >
+                      <option value="">Tanpa termin</option>
+                      {termOptions.map((term: any) => (
+                        <option key={term.id} value={term.id}>{term.name}</option>
+                      ))}
+                    </Select>
                   </div>
                 </div>
               </section>
@@ -674,7 +687,7 @@ export default function CustomerDetail() {
                 <dl className="grid grid-cols-1 sm:grid-cols-3 gap-6">
                   <Field label="Plafon Nilai (Credit Limit)" value={formatIDR(c.creditLimit)} mono />
                   <Field label="Plafon Jumlah Nota" value={c.creditLimitNoteCount ?? '—'} mono />
-                  <Field label="Payment Term (Hari)" value={c.paymentTermDays ?? '—'} mono />
+                  <Field label="Termin Pembayaran" value={c.paymentTerm?.name ?? (c.paymentTermDays ?? '—')} />
                 </dl>
               </section>
             </>

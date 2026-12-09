@@ -280,7 +280,7 @@ export class ServiceOrdersController {
     @Body() dto: ProcessPaymentDto,
     @Request() req: any,
   ) {
-    return this.serviceOrdersService.processPayment(id, dto, req.user.id);
+    return this.serviceOrdersService.processPayment(id, dto, req.user.id, req.user?.roles ?? []);
   }
 
   // IGDERP-171: void mistaken payment — caller must hold the SERVICE_PAYMENT_VOID

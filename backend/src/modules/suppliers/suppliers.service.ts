@@ -200,6 +200,9 @@ export class SuppliersService {
   async findById(id: string) {
     const supplier = await this.prisma.supplier.findUnique({
       where: { id },
+      include: {
+        paymentTerm: { select: { id: true, name: true, days: true } },
+      },
     });
 
     if (!supplier || supplier.deletedAt) {
@@ -254,6 +257,17 @@ export class SuppliersService {
       throw new ConflictException('Phone number already exists');
     }
 
+    // IGDERP-387: resolve the term so the days snapshot stays in sync.
+    const paymentTerm = createSupplierDto.paymentTermId
+      ? await this.prisma.paymentTerm.findFirst({
+          where: { id: createSupplierDto.paymentTermId, deletedAt: null },
+          select: { id: true, days: true },
+        })
+      : null;
+    if (createSupplierDto.paymentTermId && !paymentTerm) {
+      throw new BadRequestException('Termin tidak ditemukan');
+    }
+
     const supplier = await this.prisma.supplier.create({
       data: {
         supplierCode,
@@ -276,6 +290,8 @@ export class SuppliersService {
         taxAddress: createSupplierDto.taxAddress,
         idTKU: createSupplierDto.idTKU,
         taxTransactionDetail: createSupplierDto.taxTransactionDetail,
+        paymentTermId: paymentTerm?.id ?? null,
+        paymentTermDays: paymentTerm?.days ?? null,
         notes: createSupplierDto.notes,
         isActive: createSupplierDto.isActive ?? true,
       },
@@ -328,9 +344,27 @@ export class SuppliersService {
       }
     }
 
+    // IGDERP-387: replace/clear the term together with its days snapshot.
+    let termUpdate: { paymentTermId: string | null; paymentTermDays: number | null } | undefined;
+    if (updateSupplierDto.paymentTermId !== undefined) {
+      if (!updateSupplierDto.paymentTermId) {
+        termUpdate = { paymentTermId: null, paymentTermDays: null };
+      } else {
+        const term = await this.prisma.paymentTerm.findFirst({
+          where: { id: updateSupplierDto.paymentTermId, deletedAt: null },
+          select: { id: true, days: true },
+        });
+        if (!term) {
+          throw new BadRequestException('Termin tidak ditemukan');
+        }
+        termUpdate = { paymentTermId: term.id, paymentTermDays: term.days };
+      }
+    }
+
     const updated = await this.prisma.supplier.update({
       where: { id },
       data: {
+        ...(termUpdate ?? {}),
         ...(updateSupplierDto.name !== undefined && { name: updateSupplierDto.name }),
         ...(updateSupplierDto.contactPerson !== undefined && { contactPerson: updateSupplierDto.contactPerson }),
         ...(updateSupplierDto.phone !== undefined && { phone: updateSupplierDto.phone }),

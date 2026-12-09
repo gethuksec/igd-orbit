@@ -1,13 +1,14 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import {Plus, Eye, Edit, Trash2, Save, Loader2, CreditCard} from "lucide-react";
+import {Plus, Eye, Edit, Trash2, Save, Loader2, CreditCard, Lock} from "lucide-react";
 import { paymentTermsService } from "../../services/payment-terms.service";
 import { api } from "../../services/api";
 import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import SearchableSelect from "@/components/hr/SearchableSelect";
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
 
@@ -23,7 +24,7 @@ export default function PaymentTermList() {
   // Modal state
   const [formModalOpen, setFormModalOpen] = useState(false);
   const [editingPaymentTerm, setEditingPaymentTerm] = useState<any>(null);
-  const [formData, setFormData] = useState({ name: "", days: 0, isActive: true });
+  const [formData, setFormData] = useState({ name: "", days: 0, isActive: true, allowedRoleIds: [] as string[] });
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [paymentTermToDelete, setPaymentTermToDelete] = useState<{ id: string; name: string } | null>(null);
 
@@ -37,6 +38,19 @@ export default function PaymentTermList() {
         status: statusFilter === "all" ? "all" : statusFilter === "active" ? "active" : "inactive",
       }),
   });
+
+  // IGDERP-387: role options for the Akses Role picker.
+  const { data: rolesResp } = useQuery({
+    queryKey: ["roles", "termin-access"],
+    queryFn: () => api.get("/roles", { params: { limit: 100 } }),
+  });
+  const roleOptions: { value: string; label: string; sub?: string }[] = (
+    (rolesResp as any)?.data?.data ?? (rolesResp as any)?.data ?? []
+  ).map((role: any) => ({
+    value: role.id,
+    label: role.code,
+    sub: role.name,
+  }));
 
   useEffect(() => {
     const debounce = setTimeout(() => {
@@ -70,7 +84,7 @@ export default function PaymentTermList() {
       toast.success(editingPaymentTerm ? "Termin berhasil diupdate" : "Termin berhasil ditambahkan");
       setFormModalOpen(false);
       setEditingPaymentTerm(null);
-      setFormData({ name: "", days: 0, isActive: true });
+      setFormData({ name: "", days: 0, isActive: true, allowedRoleIds: [] });
     },
     onError: (error: any) => {
       toast.error(error.response?.data?.message || "Terjadi kesalahan");
@@ -79,7 +93,7 @@ export default function PaymentTermList() {
 
   const openCreateModal = () => {
     setEditingPaymentTerm(null);
-    setFormData({ name: "", days: 0, isActive: true });
+    setFormData({ name: "", days: 0, isActive: true, allowedRoleIds: [] });
     setFormModalOpen(true);
   };
 
@@ -89,6 +103,7 @@ export default function PaymentTermList() {
       name: paymentTerm.name || "",
       days: paymentTerm.days ?? 0,
       isActive: paymentTerm.isActive ?? true,
+      allowedRoleIds: (paymentTerm.allowedRoles ?? []).map((r: any) => r.id),
     });
     setFormModalOpen(true);
   };
@@ -130,8 +145,13 @@ export default function PaymentTermList() {
             <CreditCard className="h-5 w-5" />
           </div>
           <div>
-            <div className="text-[15px] font-medium text-foreground">
+            <div className="flex items-center gap-2 text-[15px] font-medium text-foreground">
               {paymentTerm.name}
+              {paymentTerm.isSystem && (
+                <span className="inline-flex items-center rounded-md border bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                  Sistem
+                </span>
+              )}
             </div>
             <div className="text-xs text-muted-foreground mt-1 font-mono">
               {paymentTerm.code || "-"}
@@ -152,6 +172,29 @@ export default function PaymentTermList() {
           {getDaysLabel(paymentTerm.days)}
         </span>
       ),
+    },
+    {
+      key: "allowedRoles",
+      header: "Akses Role",
+      cell: (paymentTerm: any) =>
+        paymentTerm.isSystem ? (
+          <span className="inline-flex items-center rounded-md border bg-muted px-2 py-1 text-[11px] font-semibold text-muted-foreground">
+            Semua role
+          </span>
+        ) : paymentTerm.allowedRoles?.length ? (
+          <div className="flex flex-wrap gap-1">
+            {paymentTerm.allowedRoles.map((role: any) => (
+              <span
+                key={role.id}
+                className="inline-flex items-center rounded-md border bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground"
+              >
+                {role.code}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <span className="text-xs text-muted-foreground">—</span>
+        ),
     },
     {
       key: "isActive",
@@ -255,25 +298,36 @@ export default function PaymentTermList() {
             >
               <Eye className="h-4 w-4" />
             </Link>
-            <button
-              type="button"
-              onClick={() => openEditModal(paymentTerm)}
-              title="Edit"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Edit className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              title="Hapus"
-              onClick={() => {
-                setPaymentTermToDelete({ id: paymentTerm.id, name: paymentTerm.name });
-                setDeleteModalOpen(true);
-              }}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
+            {paymentTerm.isSystem ? (
+              <span
+                title="Termin sistem tidak dapat diubah"
+                className="inline-flex h-8 w-8 items-center justify-center text-muted-foreground"
+              >
+                <Lock className="h-4 w-4" />
+              </span>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openEditModal(paymentTerm)}
+                  title="Edit"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Edit className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  title="Hapus"
+                  onClick={() => {
+                    setPaymentTermToDelete({ id: paymentTerm.id, name: paymentTerm.name });
+                    setDeleteModalOpen(true);
+                  }}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </>
+            )}
           </div>
         )}
       />
@@ -321,7 +375,7 @@ export default function PaymentTermList() {
       <Dialog
         open={formModalOpen}
         onOpenChange={(open) => {
-          if (!open) { setFormModalOpen(false); setEditingPaymentTerm(null); setFormData({ name: "", days: 0, isActive: true }); }
+          if (!open) { setFormModalOpen(false); setEditingPaymentTerm(null); setFormData({ name: "", days: 0, isActive: true, allowedRoleIds: [] }); }
         }}
       >
         <DialogContent className="sm:max-w-md">
@@ -329,6 +383,12 @@ export default function PaymentTermList() {
             <DialogTitle>{editingPaymentTerm ? "Edit Termin Pembayaran" : "Tambah Termin Pembayaran"}</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleFormSubmit} className="space-y-4">
+            {editingPaymentTerm?.isSystem && (
+              <div className="flex items-center gap-2 rounded-lg border bg-muted px-3 py-2 text-xs text-muted-foreground">
+                <Lock className="h-4 w-4 shrink-0" />
+                Termin sistem tidak dapat diubah maupun dinonaktifkan.
+              </div>
+            )}
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Nama Termin <span className="text-red-500 dark:text-red-400">*</span>
@@ -337,7 +397,8 @@ export default function PaymentTermList() {
                 type="text" required
                 value={formData.name}
                 onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                disabled={!!editingPaymentTerm?.isSystem}
+                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent disabled:bg-muted disabled:text-muted-foreground"
                 placeholder="Contoh: Cash, 30 Hari, 60 Hari"
               />
             </div>
@@ -349,7 +410,8 @@ export default function PaymentTermList() {
                 type="number" required min={0}
                 value={formData.days}
                 onChange={(e) => setFormData(prev => ({ ...prev, days: parseInt(e.target.value) || 0 }))}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                disabled={!!editingPaymentTerm?.isSystem}
+                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent disabled:bg-muted disabled:text-muted-foreground"
                 placeholder="0 = Cash / COD"
               />
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
@@ -357,28 +419,54 @@ export default function PaymentTermList() {
               </p>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Status</label>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                Status
+              </label>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setFormData(prev => ({ ...prev, isActive: !prev.isActive }))}
-                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${formData.isActive ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'}`}
+                  disabled={!!editingPaymentTerm?.isSystem}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors disabled:opacity-50 ${formData.isActive ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'}`}
                 >
                   <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${formData.isActive ? 'translate-x-6' : 'translate-x-1'}`} />
                 </button>
                 <span className="text-sm text-gray-600 dark:text-gray-400">{formData.isActive ? 'Aktif' : 'Tidak Aktif'}</span>
               </div>
             </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                Akses Role
+              </label>
+              {editingPaymentTerm?.isSystem ? (
+                <div className="w-full rounded-lg border bg-muted px-3 py-2 text-sm text-muted-foreground">
+                  Semua role
+                </div>
+              ) : (
+                <SearchableSelect
+                  multiple
+                  options={roleOptions}
+                  value={formData.allowedRoleIds}
+                  onChange={(value) => setFormData(prev => ({ ...prev, allowedRoleIds: value }))}
+                  placeholder="Pilih role…"
+                  searchPlaceholder="Cari role…"
+                  emptyText="Role tidak ditemukan"
+                />
+              )}
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                Role yang boleh memilih termin ini saat transaksi.
+              </p>
+            </div>
             <div className="flex gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => { setFormModalOpen(false); setEditingPaymentTerm(null); setFormData({ name: "", days: 0, isActive: true }); }}
+                onClick={() => { setFormModalOpen(false); setEditingPaymentTerm(null); setFormData({ name: "", days: 0, isActive: true, allowedRoleIds: [] }); }}
                 className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 font-medium transition-colors"
                 disabled={saveMutation.isPending}
               >Batal</button>
               <button
                 type="submit"
-                disabled={saveMutation.isPending}
+                disabled={saveMutation.isPending || !!editingPaymentTerm?.isSystem}
                 className="flex-1 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 {saveMutation.isPending ? (

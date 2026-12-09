@@ -100,4 +100,9 @@ export class UpdateSupplierDto {
   @IsString({ message: 'Notes must be a string' })
   @IsOptional()
   notes?: string;
+
+  /** IGDERP-387: termin pembayaran supplier; empty string clears it. */
+  @IsString({ message: 'Payment term ID must be a string' })
+  @IsOptional()
+  paymentTermId?: string;
 }

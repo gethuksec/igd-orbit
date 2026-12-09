@@ -155,6 +155,11 @@ export class CreateCustomerDto {
   @IsOptional()
   paymentTermDays?: number;
 
+  /** IGDERP-387: termin pelanggan (master payment_terms); days follow the term. */
+  @IsString({ message: 'Payment term ID must be a string' })
+  @IsOptional()
+  paymentTermId?: string;
+
   @IsUUID('4', { message: 'Preferred branch ID must be a valid UUID' })
   @IsOptional()
   preferredBranchId?: string;
