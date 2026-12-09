@@ -18,6 +18,7 @@ import { CustomersService } from '../customers/customers.service';
 import { CustomerDepositsService } from './customer-deposits.service';
 import { JournalEntriesService } from '../finance/services/journal-entries.service';
 import { MandatoryRulesService } from '../mandatory-rules/mandatory-rules.service';
+import { resolvePaymentMethodOrThrow } from '../payment-methods/payment-methods.service';
 import { randomBytes } from 'crypto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { buildSalesReceiptHtml } from './receipt-html';
@@ -218,6 +219,18 @@ export class SalesTransactionsService {
     // Validate items not empty
     if (!createDto.items || createDto.items.length === 0) {
       throw new BadRequestException('Transaction must have at least one item');
+    }
+
+    // IGDERP-388: payment method comes from the payment_methods master —
+    // legacy aliases accepted, canonical code stored. The POS surface gate
+    // applies to pos-type sales; order/pre-order accept any active row.
+    if (createDto.payment) {
+      const method = await resolvePaymentMethodOrThrow(
+        this.prisma,
+        createDto.payment.method,
+        createDto.transactionType === 'pos' ? 'pos' : null,
+      );
+      createDto.payment.method = method.code;
     }
 
     // IGDERP-239: idempotent replay — offline outbox retries with the same

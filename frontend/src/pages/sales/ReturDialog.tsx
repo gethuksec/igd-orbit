@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select } from '@/components/ui/select';
 import { salesService } from '@/services/sales.service';
+import { paymentMethodsService } from '@/services/payment-methods.service';
 import { financeService } from '@/services/finance.service';
 
 interface ReturDialogProps {
@@ -25,7 +26,7 @@ interface ReturDialogProps {
 /**
  * Retur Penjualan popup — full-invoice return.
  * Fields: Alasan (required) · Penyelesaian (Tunai / Tukar Barang; Deposit belum tersedia)
- * · Akun COA (opsional).
+ * · Metode Refund (IGDERP-388: master surface sr, Tunai only) · Akun COA (opsional).
  */
 export default function ReturDialog({
   open,
@@ -36,6 +37,7 @@ export default function ReturDialog({
   const queryClient = useQueryClient();
   const [reason, setReason] = useState('');
   const [settlementType, setSettlementType] = useState<'cash' | 'exchange'>('cash');
+  const [refundMethod, setRefundMethod] = useState('');
   const [coaId, setCoaId] = useState('');
 
   const { data: coas } = useQuery({
@@ -44,11 +46,19 @@ export default function ReturDialog({
     enabled: open,
   });
 
+  // IGDERP-388: refund-method picker for cash settlements (master, surface sr).
+  const { data: refundMethods = [] } = useQuery({
+    queryKey: ['payment-methods', 'sr'],
+    queryFn: () => paymentMethodsService.getActive('sr'),
+    enabled: open,
+  });
+
   // Reset per open
   useEffect(() => {
     if (open) {
       setReason('');
       setSettlementType('cash');
+      setRefundMethod('');
       setCoaId('');
     }
   }, [open]);
@@ -59,6 +69,7 @@ export default function ReturDialog({
         transactionId: transaction?.id,
         reason,
         settlementType,
+        refundMethod: settlementType === 'cash' ? refundMethod || undefined : undefined,
         coaId: coaId || undefined,
       }),
     onSuccess: () => {
@@ -162,6 +173,23 @@ export default function ReturDialog({
               </Select>
             </div>
           </div>
+
+          {/* IGDERP-388: refund method — cash settlements only */}
+          {settlementType === 'cash' && (
+            <div className="grid gap-2">
+              <Label>Metode Refund</Label>
+              <Select value={refundMethod} onValueChange={setRefundMethod}>
+                <option value="">
+                  — Pilih metode (opsional) —
+                </option>
+                {(refundMethods as any[]).map((m: any) => (
+                  <option key={m.code} value={m.code}>
+                    {m.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
         </div>
 
         <div className="flex justify-end gap-2 pt-2">

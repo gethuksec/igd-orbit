@@ -1,5 +1,4 @@
 import {
-  IsEnum,
   IsUUID,
   IsOptional,
   IsArray,
@@ -32,9 +31,9 @@ export class PosTransactionItemDto {
 }
 
 export class PosPaymentDto {
-  @IsEnum(['cash', 'card', 'transfer', 'e-wallet', 'credit', 'deposit'], {
-    message: 'Invalid payment method',
-  })
+  // IGDERP-388: validated against the payment_methods master in
+  // PosService (surface 'pos') — accepts legacy aliases, stores canonical.
+  @IsString({ message: 'Invalid payment method' })
   method!: string;
 
   @IsNumber({}, { message: 'Amount must be a number' })

@@ -55,6 +55,12 @@ describe('PosService.createTransaction OPEN movement capture (IGDERP-235)', () =
       warehouse: { findUnique: jest.fn(), findFirst: jest.fn() },
       product: { findMany: jest.fn() },
       stockOpname: { findFirst: jest.fn().mockResolvedValue(null) },
+      // IGDERP-388: master validation resolves 'cash' before any stock write.
+      paymentMethod: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValue({ code: 'cash', name: 'Tunai', isActive: true, showInPos: true }),
+      },
       $transaction: jest.fn((fn: any) => fn(tx)),
     };
     service = new PosService(prisma);

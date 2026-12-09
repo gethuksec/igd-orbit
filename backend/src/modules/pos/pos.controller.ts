@@ -66,6 +66,12 @@ export class PosController {
     return this.posService.listPaymentTerms();
   }
 
+  // IGDERP-388: POS Metode Bayar dropdown (cached for offline PoS).
+  @Get('payment-methods')
+  async listPaymentMethods() {
+    return this.posService.listPaymentMethods();
+  }
+
   @Get('customer-types')
   async listCustomerTypes() {
     return this.posService.listCustomerTypes();

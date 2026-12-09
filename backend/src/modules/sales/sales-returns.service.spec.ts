@@ -96,6 +96,8 @@ describe('SalesReturnsService', () => {
     prisma = {
       user: { findUnique: jest.fn() },
       salesTransaction: { findUnique: jest.fn() },
+      // IGDERP-388: cash-refund method validation against the master.
+      paymentMethod: { findFirst: jest.fn() },
       salesReturn: {
         create: jest.fn(),
         findUniqueOrThrow: jest.fn(),
@@ -226,6 +228,67 @@ describe('SalesReturnsService', () => {
       await expect(service.create(dto, 'user-sa')).rejects.toThrow(
         BadRequestException,
       );
+    });
+
+    it('stores the canonical refund method for cash settlements (IGDERP-388)', async () => {
+      prisma.user.findUnique.mockResolvedValue(superadminUser);
+      prisma.salesTransaction.findUnique.mockResolvedValue(completedTransaction);
+      prisma.paymentMethod.findFirst.mockResolvedValue({
+        code: 'transfer',
+        name: 'Transfer',
+        isActive: true,
+        showInSr: true,
+      });
+      const tx = txMock();
+      prisma.$transaction.mockImplementation((cb: any) => cb(tx));
+
+      await service.create(
+        { ...dto, settlementType: 'cash', refundMethod: 'Transfer' },
+        'user-sa',
+      );
+
+      expect(prisma.paymentMethod.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { code: 'transfer', deletedAt: null } }),
+      );
+      expect(tx.salesReturn.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          settlementType: 'cash',
+          refundMethod: 'transfer',
+        }),
+      });
+    });
+
+    it('rejects an SR-disabled refund method quoting it (IGDERP-388)', async () => {
+      prisma.user.findUnique.mockResolvedValue(superadminUser);
+      prisma.salesTransaction.findUnique.mockResolvedValue(completedTransaction);
+      prisma.paymentMethod.findFirst.mockResolvedValue({
+        code: 'e-wallet',
+        name: 'E-Wallet',
+        isActive: true,
+        showInSr: false,
+      });
+
+      await expect(
+        service.create(
+          { ...dto, settlementType: 'cash', refundMethod: 'e-wallet' },
+          'user-sa',
+        ),
+      ).rejects.toThrow(`'E-Wallet'`);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('leaves refundMethod null for legacy cash returns without one (IGDERP-388)', async () => {
+      prisma.user.findUnique.mockResolvedValue(superadminUser);
+      prisma.salesTransaction.findUnique.mockResolvedValue(completedTransaction);
+      const tx = txMock();
+      prisma.$transaction.mockImplementation((cb: any) => cb(tx));
+
+      await service.create(dto, 'user-sa');
+
+      expect(prisma.paymentMethod.findFirst).not.toHaveBeenCalled();
+      expect(tx.salesReturn.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ refundMethod: null }),
+      });
     });
   });
 

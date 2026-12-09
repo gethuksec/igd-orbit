@@ -11,6 +11,7 @@ import type { OpenMovementEntry } from '../inventory/opname-movement.recorder';
 import { CreatePosTransactionDto } from './dto/create-pos-transaction.dto';
 import { randomBytes } from 'crypto';
 import { MandatoryRulesService } from '../mandatory-rules/mandatory-rules.service';
+import { resolvePaymentMethodOrThrow } from '../payment-methods/payment-methods.service';
 
 @Injectable()
 export class PosService {
@@ -58,6 +59,17 @@ export class PosService {
       : null;
     if (term && !term.isSystem && dto.payment) {
       throw new BadRequestException('Termin non-Tunai tidak boleh disertai pembayaran');
+    }
+
+    // IGDERP-388: metode bayar comes from the payment_methods master
+    // (surface 'pos') — legacy aliases accepted, canonical code stored.
+    if (dto.payment) {
+      const method = await resolvePaymentMethodOrThrow(
+        this.prisma,
+        dto.payment.method,
+        'pos',
+      );
+      dto.payment.method = method.code;
     }
 
     // Resolve the outlet-owned GOOD warehouse. Legacy callers may still send
@@ -394,6 +406,15 @@ export class PosService {
       where: { isActive: true },
       select: { id: true, name: true, days: true, code: true },
       orderBy: { name: 'asc' },
+    });
+  }
+
+  // IGDERP-388: POS Metode Bayar dropdown — live master rows enabled for POS.
+  async listPaymentMethods() {
+    return this.prisma.paymentMethod.findMany({
+      where: { isActive: true, deletedAt: null, showInPos: true },
+      select: { id: true, code: true, name: true },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
     });
   }
 

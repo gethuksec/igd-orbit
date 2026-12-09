@@ -39,6 +39,7 @@ import { RolesModule } from './modules/roles/roles.module';
 import { MandatoryRulesModule } from './modules/mandatory-rules/mandatory-rules.module';
 import { CustomerTiersModule } from './modules/customer-tiers/customer-tiers.module';
 import { PaymentTermsModule } from './modules/payment-terms/payment-terms.module';
+import { PaymentMethodsModule } from './modules/payment-methods/payment-methods.module';
 import { ServiceCheckpointsModule } from './modules/service-checkpoints/service-checkpoints.module';
 import { DeviceTypesModule } from './modules/device-types/device-types.module';
 import { PosModule } from './modules/pos/pos.module';
@@ -93,6 +94,7 @@ import { FileAccessModule } from './modules/file-access/file-access.module';
     MandatoryRulesModule,
     CustomerTiersModule,
     PaymentTermsModule,
+    PaymentMethodsModule,
     ServiceCheckpointsModule,
     DeviceTypesModule,
     PosModule,
