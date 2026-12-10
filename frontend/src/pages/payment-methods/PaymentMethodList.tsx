@@ -2,16 +2,14 @@ import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, Edit, Trash2, Save, Loader2, Wallet, Lock } from "lucide-react";
 import { paymentMethodsService } from "../../services/payment-methods.service";
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot } from "@/components/shared";
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
 
-type StatusFilter = "all" | "active" | "inactive";
-
-const EMPTY_FORM = { code: "", name: "", showInPos: true, showInSr: false, isActive: true };
+const EMPTY_FORM = { code: "", name: "", showInPos: true, showInSr: false };
 
 function Toggle({
   checked,
@@ -46,7 +44,6 @@ export default function PaymentMethodList() {
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState("");
   const [page, setPage] = useState(1);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const limit = 20;
 
   // Modal state
@@ -57,13 +54,12 @@ export default function PaymentMethodList() {
   const [methodToDelete, setMethodToDelete] = useState<{ id: string; name: string } | null>(null);
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["payment-methods", page, searchTerm, statusFilter],
+    queryKey: ["payment-methods", page, searchTerm],
     queryFn: () =>
       paymentMethodsService.getAll({
         page,
         limit,
         search: searchTerm || undefined,
-        status: statusFilter === "all" ? "all" : statusFilter === "active" ? "active" : "inactive",
       }),
   });
 
@@ -74,10 +70,6 @@ export default function PaymentMethodList() {
     }, 500);
     return () => clearTimeout(debounce);
   }, [searchTerm, refetch]);
-
-  useEffect(() => {
-    setPage(1);
-  }, [statusFilter]);
 
   const paymentMethods = data?.data || [];
   const pagination = data?.meta || {
@@ -108,18 +100,6 @@ export default function PaymentMethodList() {
     },
   });
 
-  const toggleMutation = useMutation({
-    mutationFn: ({ id, patch }: { id: string; patch: any }) =>
-      paymentMethodsService.update(id, patch),
-    onSuccess: () => {
-      invalidate();
-    },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || "Gagal mengubah toggle");
-      invalidate();
-    },
-  });
-
   const deleteMutation = useMutation({
     mutationFn: (id: string) => paymentMethodsService.delete(id),
     onSuccess: () => {
@@ -146,7 +126,6 @@ export default function PaymentMethodList() {
       name: method.name || "",
       showInPos: method.showInPos ?? true,
       showInSr: method.showInSr ?? false,
-      isActive: method.isActive ?? true,
     });
     setFormModalOpen(true);
   };
@@ -157,15 +136,13 @@ export default function PaymentMethodList() {
       name: formData.name,
       showInPos: formData.showInPos,
       showInSr: formData.showInSr,
-      isActive: formData.isActive,
     };
     if (!editingMethod && formData.code.trim()) payload.code = formData.code.trim().toLowerCase();
     saveMutation.mutate(payload);
   };
 
-  const activeCount = paymentMethods.filter((e: any) => e.isActive).length;
-  const posCount = paymentMethods.filter((e: any) => e.isActive && e.showInPos).length;
-  const srCount = paymentMethods.filter((e: any) => e.isActive && e.showInSr).length;
+  const posCount = paymentMethods.filter((e: any) => e.showInPos).length;
+  const srCount = paymentMethods.filter((e: any) => e.showInSr).length;
 
   const columns: Column<any>[] = [
     {
@@ -191,43 +168,6 @@ export default function PaymentMethodList() {
             </div>
           </div>
         </div>
-      ),
-    },
-    {
-      key: "showInPos",
-      header: "POS",
-      cell: (method: any) =>
-        method.isSystem ? (
-          <span className="text-xs font-semibold text-green-700 dark:text-green-300">Selalu on</span>
-        ) : (
-          <Toggle
-            checked={!!method.showInPos}
-            title={method.showInPos ? "Matikan untuk POS" : "Nyalakan untuk POS"}
-            onChange={(next) => toggleMutation.mutate({ id: method.id, patch: { showInPos: next } })}
-          />
-        ),
-    },
-    {
-      key: "showInSr",
-      header: "Retur",
-      cell: (method: any) =>
-        method.isSystem ? (
-          <span className="text-xs font-semibold text-green-700 dark:text-green-300">Selalu on</span>
-        ) : (
-          <Toggle
-            checked={!!method.showInSr}
-            title={method.showInSr ? "Matikan untuk retur" : "Nyalakan untuk retur"}
-            onChange={(next) => toggleMutation.mutate({ id: method.id, patch: { showInSr: next } })}
-          />
-        ),
-    },
-    {
-      key: "isActive",
-      header: "Status",
-      cell: (method) => (
-        <StatusDot tone={method.isActive ? "ok" : "off"}>
-          {method.isActive ? "Aktif" : "Tidak Aktif"}
-        </StatusDot>
       ),
     },
     {
@@ -258,18 +198,12 @@ export default function PaymentMethodList() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <StatCard
           icon={<Wallet className="h-5 w-5" />}
           label="Total Metode"
           value={isLoading ? "-" : pagination.total}
           subtitle="Semua metode terdaftar"
-        />
-        <StatCard
-          icon={<Wallet className="h-5 w-5" />}
-          label="Aktif"
-          value={isLoading ? "-" : activeCount}
-          subtitle="Metode pada halaman ini"
         />
         <StatCard
           icon={<Wallet className="h-5 w-5" />}
@@ -289,28 +223,10 @@ export default function PaymentMethodList() {
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder="Cari nama / kode metode..."
-        fields={[
-          {
-            key: "status",
-            label: "Status",
-            type: "select",
-            options: [
-              { value: "active", label: "Aktif" },
-              { value: "inactive", label: "Tidak Aktif" },
-            ],
-          },
-        ]}
-        values={{ status: statusFilter === "all" ? "" : statusFilter }}
-        onFieldChange={(key, v) => {
-          if (key === "status") {
-            setStatusFilter((v || "all") as StatusFilter);
-            setPage(1);
-          }
-        }}
-        onReset={() => {
-          setStatusFilter("all");
-          setPage(1);
-        }}
+        fields={[]}
+        values={{}}
+        onFieldChange={() => {}}
+        onReset={() => setPage(1)}
       />
 
       <DataTable
@@ -455,15 +371,6 @@ export default function PaymentMethodList() {
                   <Toggle checked={formData.showInSr} disabled={!!editingMethod?.isSystem} onChange={(next) => setFormData(prev => ({ ...prev, showInSr: next }))} />
                   <span className="text-sm text-gray-600 dark:text-gray-400">{formData.showInSr ? "On" : "Off"}</span>
                 </div>
-              </div>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Status
-              </label>
-              <div className="flex items-center gap-2">
-                <Toggle checked={formData.isActive} disabled={!!editingMethod?.isSystem} onChange={(next) => setFormData(prev => ({ ...prev, isActive: next }))} />
-                <span className="text-sm text-gray-600 dark:text-gray-400">{formData.isActive ? "Aktif" : "Tidak Aktif"}</span>
               </div>
             </div>
             <div className="flex gap-3 pt-2">
