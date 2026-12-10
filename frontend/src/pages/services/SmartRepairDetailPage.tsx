@@ -40,6 +40,7 @@ import { Input } from '@/components/ui/input';
 import { FormSelect } from '@/components/ui/form-select';
 // IGDERP-387: termin at the SR payment step
 import { paymentTermsService } from '../../services/payment-terms.service';
+import { paymentMethodsService } from '../../services/payment-methods.service';
 import { BreadcrumbHeader } from '@/components/shared';
 import TagCombobox from '@/components/services/TagCombobox';
 import PatternPad from '@/components/services/PatternPad';
@@ -151,6 +152,20 @@ export default function SmartRepairDetailPage() {
   const srDueDate = srCredit
     ? new Date(Date.now() + Number(selectedSrTerm.days) * 86400000).toISOString().slice(0, 10)
     : '';
+
+  // IGDERP-388d: payment options come from the payment_methods master
+  // (surface service) — Tunai fallback when the list is empty.
+  const { data: srPayMethods = [] } = useQuery({
+    queryKey: ['sr-payment-methods'],
+    queryFn: () => paymentMethodsService.getActive('service'),
+  });
+  const srMethodOptions: Array<{ code: string; name: string }> =
+    (srPayMethods as any[]).length
+      ? (srPayMethods as any[])
+      : [{ code: 'cash', name: 'Tunai' }];
+  const srMethod = srMethodOptions.some((m) => m.code === bayarMethod)
+    ? bayarMethod
+    : srMethodOptions[0].code;
 
   // IGDERP-185: open viewer + fetch decrypted credential (audit line appears in timeline)
   const openLockViewer = () => {
@@ -339,7 +354,7 @@ export default function SmartRepairDetailPage() {
   });
 
   const paymentMutation = useMutation({
-    mutationFn: (payload: { paymentMethod: 'cash' | 'transfer' | 'qris' | 'credit'; amount: number; reference?: string; pickedUpBy?: string; paymentTermId?: string }) =>
+    mutationFn: (payload: { paymentMethod: string; amount: number; reference?: string; pickedUpBy?: string; paymentTermId?: string }) =>
       serviceOrdersService.processPayment(id!, payload),
     onSuccess: async () => {
       toast.success('Pembayaran tercatat');
@@ -1654,7 +1669,7 @@ export default function SmartRepairDetailPage() {
             ) : (
               <>
                 <div><Label>Nominal (Rp)</Label><Input inputMode="numeric" value={bayarAmount ? Number(bayarAmount).toLocaleString('id-ID') : ''} onChange={(e) => setBayarAmount(e.target.value.replace(/\D/g, ''))} className="mt-1" /></div>
-                <div><Label>Metode</Label><div className="mt-1 grid grid-cols-3 gap-2">{([['cash', 'Tunai'], ['transfer', 'Transfer'], ['qris', 'QRIS']] as const).map(([v, l]) => (<button key={v} type="button" onClick={() => setBayarMethod(v)} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${bayarMethod === v ? 'border-primary bg-primary-50 dark:bg-primary-950 text-primary-700 dark:text-primary-300' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400'}`}>{l}</button>))}</div></div>
+                <div><Label>Metode</Label><div className="mt-1 grid grid-cols-3 gap-2">{srMethodOptions.map(({ code: v, name: l }) => (<button key={v} type="button" onClick={() => setBayarMethod(v)} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${srMethod === v ? 'border-primary bg-primary-50 dark:bg-primary-950 text-primary-700 dark:text-primary-300' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400'}`}>{l}</button>))}</div></div>
                 <div><Label>Referensi (opsional)</Label><Input value={bayarRef} onChange={(e) => setBayarRef(e.target.value)} placeholder="No. referensi transfer…" className="mt-1" /></div>
               </>
             )}
@@ -1695,7 +1710,7 @@ export default function SmartRepairDetailPage() {
                   toast.error('Nama pengambil wajib diisi saat serah terima');
                   return;
                 }
-                paymentMutation.mutate({ paymentMethod: bayarMethod as any, amount, reference: bayarRef.trim() || undefined, pickedUpBy: bayarPickedUp.trim() || undefined });
+                paymentMutation.mutate({ paymentMethod: srMethod as any, amount, reference: bayarRef.trim() || undefined, pickedUpBy: bayarPickedUp.trim() || undefined });
               }}
             >
               Simpan Pembayaran

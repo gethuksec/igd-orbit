@@ -204,6 +204,12 @@ describe('ServiceOrdersService detail round — internalNotes, removeLayanan', (
           invoiceNumber: 'INV-1', paymentStatus: 'partial', paidAt: null, internalNotes: null,
         }),
       },
+      paymentMethod: {
+        findFirst: jest.fn().mockResolvedValue({
+          code: 'cash', name: 'Tunai', isActive: true,
+          showInPos: true, showInSr: true, showInService: true,
+        }),
+      },
       $transaction: jest.fn((callback: (client: typeof tx) => unknown) => callback(tx)),
     };
     const service = new ServiceOrdersService(prisma as any, {} as any, {} as any);

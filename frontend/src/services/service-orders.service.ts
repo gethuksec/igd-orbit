@@ -173,7 +173,7 @@ export const serviceOrdersService = {
   },
 
   async processPayment(id: string, payload: {
-    paymentMethod: 'cash' | 'transfer' | 'qris' | 'e_wallet' | 'credit_card' | 'debit_card' | 'credit';
+    paymentMethod: string;
     amount: number;
     reference?: string;
     notes?: string;

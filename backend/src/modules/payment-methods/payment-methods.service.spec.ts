@@ -127,6 +127,25 @@ describe('PaymentMethodsService (IGDERP-388)', () => {
       ).rejects.toThrow(`'E-Wallet'`);
     });
 
+    it('resolves service-enabled rows for surface service', async () => {
+      prisma.paymentMethod.findFirst.mockResolvedValue(
+        row({ showInService: true }),
+      );
+      const out = await resolvePaymentMethodOrThrow(
+        prisma as any,
+        'qris',
+        'service',
+      );
+      expect(out.code).toBe('e-wallet');
+    });
+
+    it('rejects service-disabled rows', async () => {
+      prisma.paymentMethod.findFirst.mockResolvedValue(row());
+      await expect(
+        resolvePaymentMethodOrThrow(prisma as any, 'e-wallet', 'service'),
+      ).rejects.toThrow('nonaktif untuk service');
+    });
+
     it('falls back to the legacy set when the master table is missing', async () => {
       const err: any = new Error('relation "payment_methods" does not exist');
       prisma.paymentMethod.findFirst.mockRejectedValue(err);
@@ -195,6 +214,15 @@ describe('PaymentMethodsService (IGDERP-388)', () => {
       expect(prisma.paymentMethod.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({ showInSr: true }),
+        }),
+      );
+    });
+
+    it("surface='service' filters showInService", async () => {
+      await service.activeFor('service');
+      expect(prisma.paymentMethod.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ showInService: true }),
         }),
       );
     });

@@ -8,6 +8,7 @@ export interface PaymentMethod {
   isSystem?: boolean;
   showInPos: boolean;
   showInSr: boolean;
+  showInService: boolean;
   sortOrder: number;
   createdAt: string;
   updatedAt: string;
@@ -58,10 +59,11 @@ export const paymentMethodsService = {
 
   /**
    * IGDERP-388: live methods for a transaction-entry surface
-   * (pos -> POS Metode Bayar dropdown, sr -> Retur refund-method picker).
+   * (pos -> POS Metode Bayar dropdown, sr -> Retur refund-method picker,
+   * service -> Smart Repair Terima Pembayaran dialog).
    */
   async getActive(
-    surface?: "pos" | "sr" | "all",
+    surface?: "pos" | "sr" | "service" | "all",
   ): Promise<Array<{ id: string; code: string; name: string }>> {
     try {
       const response = await api.get("/payment-methods/active", {

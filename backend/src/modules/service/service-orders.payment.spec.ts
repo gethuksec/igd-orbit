@@ -42,6 +42,18 @@ describe('ServiceOrdersService payment auto-done + void (IGDERP-171)', () => {
       serviceOrder: { findUnique: jest.fn(), update: jest.fn() },
       serviceStatusHistory: { create: jest.fn() },
       serviceType: { findUnique: jest.fn() },
+      paymentMethod: {
+        findFirst: jest.fn((args: any) =>
+          Promise.resolve({
+            code: args?.where?.code ?? 'cash',
+            name: args?.where?.code ?? 'cash',
+            isActive: true,
+            showInPos: true,
+            showInSr: true,
+            showInService: true,
+          }),
+        ),
+      },
       $transaction: jest.fn((fn: any) => fn(tx)),
     };
     service = new ServiceOrdersService(prisma, journalMock as any, salesMock as any, approvalMock as any);

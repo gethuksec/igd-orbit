@@ -349,12 +349,12 @@ async function main() {
   // the cash row is pinned as the immutable system method.
   console.log('💳 Seeding payment methods (canonical + surface toggles)...');
   const paymentMethodSeeds = [
-    { code: 'cash', name: 'Tunai', isSystem: true, showInPos: true, showInSr: true, sortOrder: 0 },
-    { code: 'transfer', name: 'Transfer', isSystem: false, showInPos: true, showInSr: true, sortOrder: 1 },
-    { code: 'e-wallet', name: 'E-Wallet', isSystem: false, showInPos: true, showInSr: false, sortOrder: 2 },
-    { code: 'card', name: 'Kartu', isSystem: false, showInPos: true, showInSr: false, sortOrder: 3 },
-    { code: 'credit', name: 'Kredit', isSystem: false, showInPos: false, showInSr: false, sortOrder: 4 },
-    { code: 'deposit', name: 'Deposit', isSystem: false, showInPos: false, showInSr: false, sortOrder: 5 },
+    { code: 'cash', name: 'Tunai', isSystem: true, showInPos: true, showInSr: true, showInService: true, sortOrder: 0 },
+    { code: 'transfer', name: 'Transfer', isSystem: false, showInPos: true, showInSr: true, showInService: true, sortOrder: 1 },
+    { code: 'e-wallet', name: 'E-Wallet', isSystem: false, showInPos: true, showInSr: false, showInService: true, sortOrder: 2 },
+    { code: 'card', name: 'Kartu', isSystem: false, showInPos: true, showInSr: false, showInService: false, sortOrder: 3 },
+    { code: 'credit', name: 'Kredit', isSystem: false, showInPos: false, showInSr: false, showInService: false, sortOrder: 4 },
+    { code: 'deposit', name: 'Deposit', isSystem: false, showInPos: false, showInSr: false, showInService: false, sortOrder: 5 },
   ];
   for (const seed of paymentMethodSeeds) {
     await prisma.paymentMethod.upsert({

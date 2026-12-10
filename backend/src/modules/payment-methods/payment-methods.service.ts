@@ -24,9 +24,10 @@ export interface PaymentMethodTable {
 
 /**
  * Validate a raw method code against the `payment_methods` master.
- * Shared by POS (surface 'pos'), Sales (surface null = any active row) and
- * Sales Return refunds (surface 'sr'). Unknown / inactive / surface-disabled
- * codes fail fast quoting the offender. Returns the canonical master row.
+ * Shared by POS (surface 'pos'), Sales (surface null = any active row),
+ * Sales Return refunds (surface 'sr') and service payments (surface
+ * 'service'). Unknown / inactive / surface-disabled codes fail fast quoting
+ * the offender. Returns the canonical master row.
  *
  * Pre-migration tolerance: when the `payment_methods` table does not exist
  * yet (code deployed before the migration ran), validation degrades to the
@@ -57,7 +58,7 @@ export async function resolvePaymentMethodOrThrow(
           `Metode pembayaran '${original || code}' tidak dikenal atau nonaktif`,
         );
       }
-      row = { code, name: code, isActive: true, showInPos: true, showInSr: true };
+      row = { code, name: code, isActive: true, showInPos: true, showInSr: true, showInService: true };
     } else {
       throw e;
     }
@@ -75,6 +76,11 @@ export async function resolvePaymentMethodOrThrow(
   if (surface === 'sr' && !row.showInSr) {
     throw new BadRequestException(
       `Metode '${row.name}' nonaktif untuk retur`,
+    );
+  }
+  if (surface === 'service' && !row.showInService) {
+    throw new BadRequestException(
+      `Metode '${row.name}' nonaktif untuk service`,
     );
   }
   return row;
@@ -155,8 +161,9 @@ export class PaymentMethodsService {
 
   /**
    * Live methods for a transaction-entry surface.
-   * surface 'pos' -> showInPos rows; 'sr' -> showInSr rows; 'all'/omitted ->
-   * every active row. Ordered for dropdowns (sortOrder, then name).
+   * surface 'pos' -> showInPos rows; 'sr' -> showInSr rows;
+   * 'service' -> showInService rows; 'all'/omitted -> every active row.
+   * Ordered for dropdowns (sortOrder, then name).
    */
   async activeFor(surface?: string) {
     const where: Prisma.PaymentMethodWhereInput = {
@@ -165,6 +172,7 @@ export class PaymentMethodsService {
     };
     if (surface === 'pos') where.showInPos = true;
     else if (surface === 'sr') where.showInSr = true;
+    else if (surface === 'service') where.showInService = true;
     return this.prisma.paymentMethod.findMany({
       where,
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -219,6 +227,7 @@ export class PaymentMethodsService {
         isActive: createDto.isActive ?? true,
         showInPos: createDto.showInPos ?? true,
         showInSr: createDto.showInSr ?? false,
+        showInService: createDto.showInService ?? false,
         sortOrder: createDto.sortOrder ?? 0,
       },
     });
@@ -271,6 +280,8 @@ export class PaymentMethodsService {
       updateData.showInPos = updateDto.showInPos;
     if (updateDto.showInSr !== undefined)
       updateData.showInSr = updateDto.showInSr;
+    if (updateDto.showInService !== undefined)
+      updateData.showInService = updateDto.showInService;
     if (updateDto.isActive !== undefined)
       updateData.isActive = updateDto.isActive;
     if (updateDto.sortOrder !== undefined)
