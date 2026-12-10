@@ -1067,7 +1067,7 @@ export default function POSTransaksi() {
                   onChange={(e) => handleOutletChange(e.target.value)}
                   disabled={locked('outlet')}
                 >
-                  <option value="">Please select</option>
+                  <option value="">Pilih outlet</option>
                   {branches.map((b: any) => (
                     <option key={b.id} value={b.id}>{b.name}</option>
                   ))}
@@ -1128,7 +1128,7 @@ export default function POSTransaksi() {
                     onChange={(e) => setForm((prev) => ({ ...prev, sales: e.target.value }))}
                     disabled={locked('sales')}
                   >
-                    <option value="">Please select</option>
+                    <option value="">Pilih sales</option>
                     {salesPersons.map((sp: any) => (
                       <option key={sp.id} value={sp.id}>{sp.fullName}</option>
                     ))}
@@ -1147,7 +1147,7 @@ export default function POSTransaksi() {
                   onChange={(e) => setForm((prev) => ({ ...prev, tipeCustomer: e.target.value }))}
                   disabled={locked('tipe_pelanggan')}
                 >
-                  <option value="">Please select</option>
+                  <option value="">Pilih tipe customer</option>
                   {customerTypes.map((st: any) => (
                     <option key={st.id} value={st.name}>{st.name}</option>
                   ))}
