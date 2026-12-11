@@ -16,6 +16,9 @@ function mockPrisma(tierRow: any = null) {
       delete: jest.fn(),
       count: jest.fn().mockResolvedValue(0),
     },
+    productTierPrice: {
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
   } as any;
 }
 
@@ -66,13 +69,24 @@ describe('CustomerTiersService true soft delete (dev2-389)', () => {
       code: 'TIER-GOLD',
       name: 'Gold',
       level: 1,
-      discountPercentage: 10,
       creditLimit: 1000000,
     } as any);
     expect(prisma.customerTier.findFirst).toHaveBeenCalledWith({
       where: { code: 'TIER-GOLD', deletedAt: null },
     });
     expect(prisma.customerTier.create).toHaveBeenCalled();
+  });
+
+  it('delete() prunes pivot price rows for the tier', async () => {
+    const prisma = mockPrisma({
+      id: 't1',
+      code: 'TIER-X',
+      deletedAt: null,
+      _count: { customers: 0 },
+    });
+    const svc = new CustomerTiersService(prisma);
+    await svc.delete('t1');
+    expect(prisma.productTierPrice.deleteMany).toHaveBeenCalledWith({ where: { tierId: 't1' } });
   });
 
   it('findAll/findById never return soft-deleted tiers', async () => {

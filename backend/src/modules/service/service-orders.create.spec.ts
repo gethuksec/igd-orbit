@@ -80,7 +80,7 @@ describe('ServiceOrdersService.create — Smart Repair v9 payload', () => {
         },
         product: {
           findMany: jest.fn().mockResolvedValue([
-            { id: 'prod-1', costPrice: new Decimal(100000), warrantyByTier: { gold: 60, silver: 45 } },
+            { id: 'prod-1', costPrice: new Decimal(100000), tierPrices: [{ warrantyDays: 60, tier: { code: 'GOLD' } }, { warrantyDays: 45, tier: { code: 'SILVER' } }] },
           ]),
         },
         warehouse: { findUnique: jest.fn().mockResolvedValue({ id: 'wh-1', isActive: true, type: 'GOOD', scope: 'OUTLET', outletId: 'br-1' }) },

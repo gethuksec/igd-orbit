@@ -27,11 +27,9 @@ interface Tier {
   id: string;
   code: string;
   name: string;
-  discountPercentage: number;
+  level?: number | null;
+  isActive?: boolean;
 }
-
-const memberPrice = (selling: number, discount: number) =>
-  Math.round(selling * (1 - (discount || 0) / 100));
 
 // Mirrors backend StockService.EXPORT_COLUMNS (IGDERP-106)
 const EXPORT_COLUMNS: { key: string; label: string }[] = [
@@ -73,24 +71,24 @@ function TierPriceCell({
     const stored = memberPricing?.[t.id];
     if (typeof stored === 'number' && stored > 0) return stored;
     if (stored && typeof stored.price === 'number' && stored.price > 0) return stored.price;
-    if (stored && typeof stored.discount === 'number')
-      return memberPrice(regular, Number(stored.discount));
-    return memberPrice(regular, Number(t.discountPercentage));
+    return regular;
   };
   const warrantyOf = (t: Tier) => {
-    const d = (warrantyByTier as any)?.[String(t.code || t.name || '').toLowerCase()];
+    const d = (warrantyByTier as any)?.[t.id];
     return d != null && d !== '' ? d : 30;
   };
-  const silver = tiers.find((t) => String(t.code).toUpperCase() === 'SILVER') ?? tiers[0];
-  const rest = tiers.filter((t) => t !== silver);
+  // Rank-1 tier inline; the rest live in the tooltip (rank = level asc).
+  const ranked = [...tiers].sort((a, b) => (Number(a.level ?? 0) || 0) - (Number(b.level ?? 0) || 0));
+  const rank1 = ranked[1] ?? ranked[0];
+  const rest = ranked.filter((t) => t !== rank1);
   return (
     <div className="group/tip relative w-fit ml-auto text-right">
       <div className="text-sm font-semibold text-foreground">{formatCurrency(regular)}</div>
-      {silver && (
+      {rank1 && (
         <div className="text-[11px] leading-5 text-muted-foreground flex items-center justify-end gap-1.5">
-          <span>{silver.name}</span>
-          <span className="font-semibold text-red-600 dark:text-red-400 font-mono" data-testid={`tier-price-${silver.id}`}>
-            {formatCurrency(tierValue(silver))}
+          <span>{rank1.name}</span>
+          <span className="font-semibold text-red-600 dark:text-red-400 font-mono" data-testid={`tier-price-${rank1.id}`}>
+            {formatCurrency(tierValue(rank1))}
           </span>
         </div>
       )}
@@ -114,7 +112,7 @@ function TierPriceCell({
           <div className="text-[11px] leading-5 text-muted-foreground flex items-center justify-end gap-1.5 border-t border-gray-100 dark:border-gray-800 mt-1 pt-1" data-testid="tier-warranty-line">
             <span>Garansi</span>
             <span className="font-semibold text-foreground font-mono">
-              {[silver, ...rest].filter(Boolean).map((t) => `${t!.name} ${warrantyOf(t!)}h`).join(' · ')}
+              {[rank1, ...rest].filter(Boolean).map((t) => `${t!.name} ${warrantyOf(t!)}h`).join(' · ')}
             </span>
           </div>
         </div>
@@ -234,7 +232,7 @@ export default function StockList() {
 
   const stocks = data?.data || [];
   const pagination = data?.meta || { page: 1, limit: 20, total: 0, totalPages: 1 };
-  const tiers: Tier[] = (data?.meta?.tiers || []).filter((t: Tier) => Number(t.discountPercentage) > 0);
+  const tiers: Tier[] = (data?.meta?.tiers || []).filter((t: Tier) => t.isActive !== false);
 
   const lowStockCount = stocks.filter((s: any) => (s.quantityAvailable || 0) < (s.minStock || 0)).length;
   const totalValue = stocks.reduce(

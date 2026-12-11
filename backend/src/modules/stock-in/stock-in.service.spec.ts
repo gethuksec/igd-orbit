@@ -460,7 +460,7 @@ describe('StockInService', () => {
 
     it('searchProducts converts decimals and includes pricing defaults', async () => {
       prisma.product.findMany.mockResolvedValue([
-        { ...product, memberPricing: { 'tier-1': 11000 } },
+        { ...product, tierPrices: [{ tierId: 'tier-1', price: 11000, tier: { code: 'SILVER' } }] },
       ]);
       const results = await service.searchProducts('iphone');
       expect(prisma.product.findMany).toHaveBeenCalledWith(
@@ -474,7 +474,7 @@ describe('StockInService', () => {
       );
       expect(results[0].sellingPrice).toBe(12000);
       expect(results[0].minSellingPrice).toBe(10000);
-      expect(results[0].memberPricing).toEqual({ 'tier-1': 11000 });
+      expect(results[0].memberPricing).toEqual({ 'tier-1': { price: 11000 } });
     });
 
     it('getTiers returns active tiers ordered by level', async () => {

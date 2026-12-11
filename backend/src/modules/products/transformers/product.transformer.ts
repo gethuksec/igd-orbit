@@ -5,6 +5,10 @@ import { Decimal } from '@prisma/client/runtime/library';
  * Product with relations type
  */
 type ProductWithRelations = Product & {
+  // Pivot rework: service attaches API-compat maps onto the row before
+  // transform (memberPricing {tierId: {price}}, warrantyByTier {tierId: days}).
+  memberPricing?: Record<string, any> | null;
+  warrantyByTier?: Record<string, any> | null;
   category?: Category;
   subCategory?: { id: string; code: string; name: string } | null;
   brand?: Brand | null;

@@ -12,7 +12,6 @@ export interface Customer {
     id: string;
     code: string;
     name: string;
-    discountPercentage: number;
   } | null;
   creditLimit: number;
   creditUsed: number;

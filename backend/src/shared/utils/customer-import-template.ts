@@ -385,8 +385,8 @@ export const KECAMATAN_JEMBER: string[] = (() => {
 })();
 
 export const MASTER_LEVELS: Array<{ level: string; tier: string }> = [
-  { level: 'USER', tier: 'REGULAR' },
-  { level: 'REGULAR', tier: 'REGULAR' },
+  { level: 'USER', tier: 'USER' },
+  { level: 'REGULAR', tier: 'USER' },
   { level: 'SILVER', tier: 'SILVER' },
   { level: 'GOLD', tier: 'GOLD' },
   { level: 'PLATINUM', tier: 'PLATINUM' },

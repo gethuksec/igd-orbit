@@ -28,7 +28,7 @@ const ExcelJS = require('exceljs');
 const { buildProductImportHeaders } = require('../../shared/utils/product-import-template');
 
 const MASTERS = {
-  tiers: ['REGULAR', 'SILVER', 'GOLD', 'PLATINUM'],
+  tiers: ['USER', 'SILVER', 'GOLD', 'PLATINUM'],
   branches: ['Cabang A'],
   warehouses: ['Gudang Pusat', 'Gudang Cabang'],
 };
@@ -59,10 +59,10 @@ function fullRow(over: Record<string, any> = {}): any[] {
     'SN(1)/Bahan(2)': '2',
     'Harga Modal': 100000,
     Supplier: 'Supplier Y',
-    'Harga REGULAR': 1,
-    'Harga SILVER': 2,
-    'Harga GOLD': 3,
-    'Harga PLATINUM': 5,
+    'Harga USER': 150000,
+    'Harga SILVER': 145000,
+    'Harga GOLD': 140000,
+    'Harga PLATINUM': 135000,
     'Harga Cabang A': 0,
     'Stok Gudang Pusat': 0,
     'Stok Gudang Cabang': 0,
@@ -92,7 +92,7 @@ describe('ProductsService — XLSX product import', () => {
     ]);
     prisma.supplier.findMany.mockResolvedValue([{ id: 'sup-1', name: 'Supplier Y' }]);
     prisma.customerTier.findMany.mockResolvedValue(
-      MASTERS.tiers.map((t, i) => ({ code: t, name: t, level: i })),
+      MASTERS.tiers.map((t, i) => ({ id: `tier-${t.toLowerCase()}`, code: t, name: t, level: i })),
     );
     prisma.branch.findMany.mockResolvedValue(MASTERS.branches.map((b) => ({ name: b })));
     prisma.category.findUnique.mockResolvedValue({ id: 'cat-1', name: 'Spare Part' });
@@ -132,6 +132,8 @@ describe('ProductsService — XLSX product import', () => {
       warehouse: { findMany: jest.fn() },
       supplier: { findMany: jest.fn() },
       productStock: { upsert: jest.fn() },
+      productTierPrice: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      $transaction: jest.fn(async (ops: any[]) => Promise.all(ops)),
       stockOpname: { findFirst: jest.fn().mockResolvedValue(null) },
       $queryRaw: jest.fn().mockResolvedValue([{ next: 7 }]),
     };
@@ -234,10 +236,10 @@ describe('ProductsService — XLSX product import', () => {
         action: 'create',
       });
       expect(r.memberPricing).toEqual({
-        regular: { price: 1 },
-        silver: { price: 2 },
-        gold: { price: 3 },
-        platinum: { price: 5 },
+        'tier-user': { price: 150000 },
+        'tier-silver': { price: 145000 },
+        'tier-gold': { price: 140000 },
+        'tier-platinum': { price: 135000 },
       });
       expect(r.stocks).toHaveLength(2);
       expect(r.stocks).toEqual(
@@ -359,10 +361,10 @@ describe('ProductsService — XLSX product import', () => {
     });
 
     it('resolves v3 Masa Garansi per tier, rejects non-numeric days (IGDERP-359)', async () => {
-      const good = await xlsx(HEADERS, [fullRow({ 'Masa Garansi REGULAR': 30, 'Masa Garansi SILVER': '60' })]);
+      const good = await xlsx(HEADERS, [fullRow({ 'Masa Garansi USER': 30, 'Masa Garansi SILVER': '60' })]);
       const res = await service.previewProductImport(good);
       expect(res.errorCount).toBe(0);
-      expect(res.rows[0].warrantyByTier).toMatchObject({ regular: 30, silver: 60 });
+      expect(res.rows[0].warrantyByTier).toMatchObject({ 'tier-user': 30, 'tier-silver': 60 });
 
       const bad = await xlsx(HEADERS, [fullRow({ 'Masa Garansi GOLD': 'abc', 'Masa Garansi PLATINUM': -5 })]);
       const res2 = await service.previewProductImport(bad);
@@ -390,22 +392,32 @@ describe('ProductsService — XLSX product import', () => {
       expect(out.rows[0].errors.join(' | ')).toMatch(/Tier 'gold' tidak dikenal/);
     });
 
-    it('names the failing Harga column (not Diskon) on non-numeric tier cells', async () => {
-      const buf = await xlsx(HEADERS, [fullRow({ 'Harga REGULAR': 'abc' })]);
+    it('rejects an ascending tier ladder (rankN+1 must not exceed rankN)', async () => {
+      const buf = await xlsx(
+        HEADERS,
+        [fullRow({ 'Harga USER': 100, 'Harga SILVER': 120, 'Harga GOLD': 110, 'Harga PLATINUM': 105 })],
+      );
       const out = await service.previewProductImport(buf);
       expect(out.validCount).toBe(0);
-      expect(out.rows[0].errors).toContain('Harga REGULAR harus berupa angka');
+      expect(out.rows[0].errors).toContain('Harga SILVER (120) tidak boleh lebih besar dari Harga USER (100)');
+    });
+
+    it('names the failing Harga column (not Diskon) on non-numeric tier cells', async () => {
+      const buf = await xlsx(HEADERS, [fullRow({ 'Harga USER': 'abc' })]);
+      const out = await service.previewProductImport(buf);
+      expect(out.validCount).toBe(0);
+      expect(out.rows[0].errors).toContain('Harga USER harus berupa angka');
       expect(out.rows[0].errors.join(' | ')).not.toMatch(/Diskon/);
     });
 
     it('ignores an emptied column for a deleted tier', async () => {
       prisma.customerTier.findMany.mockResolvedValue(
-        MASTERS.tiers.filter((t) => t !== 'GOLD').map((t, i) => ({ code: t, name: t, level: i })),
+        MASTERS.tiers.filter((t) => t !== 'GOLD').map((t, i) => ({ id: `tier-${t.toLowerCase()}`, code: t, name: t, level: i })),
       );
       const buf = await xlsx(HEADERS, [fullRow({ 'Harga GOLD': '' })]);
       const out = await service.previewProductImport(buf);
       expect(out.errorCount).toBe(0);
-      expect(out.rows[0].memberPricing).not.toHaveProperty('gold');
+      expect(out.rows[0].memberPricing).not.toHaveProperty('tier-gold');
     });
   });
 
@@ -435,8 +447,8 @@ describe('ProductsService — XLSX product import', () => {
               costPrice: 100000,
               isService: false,
               trackSerial: false,
-              memberPricing: { platinum: { price: 5 } },
-              warrantyByTier: { regular: 30, silver: 60 }, // IGDERP-359
+              memberPricing: { 'tier-platinum': { price: 5 } },
+              warrantyByTier: { 'tier-user': 30, 'tier-silver': 60 }, // IGDERP-359, tier-id keyed
               stocks: fullStocks({ 'wh-0': 10 }),
             },
           ],
@@ -448,7 +460,16 @@ describe('ProductsService — XLSX product import', () => {
       expect(prisma.product.create).toHaveBeenCalledTimes(1);
       const data = prisma.product.create.mock.calls[0][0].data;
       expect(data).toMatchObject({ name: 'Produk A', grade: 'Original', gradeId: 'grade-1', categoryId: 'cat-1' });
-      expect(data.warrantyByTier).toMatchObject({ regular: 30, silver: 60 }); // IGDERP-359
+      // Pivot rework: warranty lands on product_tier_prices, not the product row.
+      expect(data).not.toHaveProperty('warrantyByTier');
+      expect(data).not.toHaveProperty('memberPricing');
+      expect(prisma.productTierPrice.createMany).toHaveBeenCalledWith({
+        data: expect.arrayContaining([
+          expect.objectContaining({ productId: 'prod-new', tierId: 'tier-platinum', price: 5 }),
+          expect.objectContaining({ productId: 'prod-new', tierId: 'tier-user', price: 150000, warrantyDays: 30 }),
+          expect.objectContaining({ productId: 'prod-new', tierId: 'tier-silver', warrantyDays: 60 }),
+        ]),
+      });
       expect(data.sku).toMatch(/^PROD-/); // auto-generated SKU
       expect(prisma.productStock.upsert).toHaveBeenCalledTimes(1);
       expect(prisma.productStock.upsert).toHaveBeenCalledWith({

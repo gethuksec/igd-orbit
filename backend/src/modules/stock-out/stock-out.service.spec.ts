@@ -516,7 +516,7 @@ describe('StockOutService', () => {
 
     it('searchProducts attaches availableQuantity per warehouse', async () => {
       prisma.product.findMany.mockResolvedValue([
-        { ...product, memberPricing: { 'tier-1': 11000 } },
+        { ...product, tierPrices: [{ tierId: 'tier-1', price: 11000, tier: { code: 'SILVER' } }] },
       ]);
       prisma.productStock.findMany.mockResolvedValue([
         { productId: 'prod-1', quantityAvailable: new Decimal(7) },

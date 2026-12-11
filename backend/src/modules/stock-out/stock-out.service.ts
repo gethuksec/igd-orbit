@@ -459,7 +459,7 @@ export class StockOutService {
         barcode: true,
         sellingPrice: true,
         minSellingPrice: true,
-        memberPricing: true,
+        tierPrices: { include: { tier: { select: { id: true, code: true } } } },
         unitId: true,
         unit: { select: { id: true, name: true } },
       },
@@ -481,12 +481,22 @@ export class StockOutService {
       );
     }
 
-    return products.map((p) => ({
-      ...p,
-      sellingPrice: Number(p.sellingPrice),
-      minSellingPrice: p.minSellingPrice !== null ? Number(p.minSellingPrice) : null,
-      availableQuantity: stockMap.get(p.id) ?? 0,
-    }));
+    return products.map((p) => {
+      // Pivot rework: API-compat memberPricing map ({tierId: {price}}).
+      const memberPricing: Record<string, { price: number }> = {};
+      for (const r of (p as any).tierPrices ?? []) {
+        const pv = Number(r.price);
+        if (r.tierId && Number.isFinite(pv) && pv > 0) memberPricing[String(r.tierId)] = { price: pv };
+      }
+      const { tierPrices, ...rest } = p as any;
+      return {
+        ...rest,
+        memberPricing,
+        sellingPrice: Number(p.sellingPrice),
+        minSellingPrice: p.minSellingPrice !== null ? Number(p.minSellingPrice) : null,
+        availableQuantity: stockMap.get(p.id) ?? 0,
+      };
+    });
   }
 
   // ═══════════════════════════════════════════════════════════

@@ -138,7 +138,7 @@ export class CustomerTiersService {
    * @returns Created customer tier
    */
   async create(createCustomerTierDto: CreateCustomerTierDto) {
-    const { discountPercentage, creditLimit, minPurchaseAmount, ...rest } =
+    const { creditLimit, minPurchaseAmount, ...rest } =
       createCustomerTierDto;
 
     // Generate code if not provided
@@ -160,7 +160,6 @@ export class CustomerTiersService {
       data: {
         ...rest,
         code,
-        discountPercentage: parseFloat(discountPercentage.toString()),
         creditLimit: creditLimit !== undefined ? parseFloat(creditLimit.toString()) : 0,
         minPurchaseAmount: minPurchaseAmount
           ? parseFloat(minPurchaseAmount.toString())
@@ -194,15 +193,12 @@ export class CustomerTiersService {
       throw new NotFoundException("Customer tier not found");
     }
 
-    const { discountPercentage, creditLimit, minPurchaseAmount, ...rest } =
+    const { creditLimit, minPurchaseAmount, ...rest } =
       updateCustomerTierDto;
 
     // Prepare update data
     const updateData: any = { ...rest };
 
-    if (discountPercentage !== undefined) {
-      updateData.discountPercentage = parseFloat(discountPercentage.toString());
-    }
     if (creditLimit !== undefined) {
       updateData.creditLimit = parseFloat(creditLimit.toString());
     }
@@ -235,6 +231,12 @@ export class CustomerTiersService {
         },
       },
     });
+
+    // Pivot rework: deactivation drops the tier from template/list/form — prune
+    // its price rows in the same flow so no stale keys linger on products.
+    if (existing.isActive && updateData.isActive === false) {
+      await this.prisma.productTierPrice.deleteMany({ where: { tierId: id } });
+    }
 
     return updated;
   }
@@ -274,6 +276,8 @@ export class CustomerTiersService {
       where: { id },
       data: { isActive: false, deletedAt: new Date() },
     });
+    // Pivot rework: prune price rows so no stale tier keys linger on products.
+    await this.prisma.productTierPrice.deleteMany({ where: { tierId: id } });
   }
 
   /**

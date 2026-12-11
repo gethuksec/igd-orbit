@@ -233,56 +233,58 @@ export default function ProductForm() {
     }
   }, [product]);
 
-  // IGDERP-311: harga per tipe pelanggan. Tier diurut murah→mahal? tidak —
-  // diurut dari termahal (diskon terkecil): REGULAR/USER teratas, lalu
-  // SILVER, GOLD, PLATINUM. Harga User = Harga Jual, Silver = Harga Minimum,
-  // tier di bawahnya selisih Rp1.000. Nilai ketikan manual tidak ditimpa.
+  // Pivot rework: rank = level asc. rank0 mirrors to Harga Reguler,
+  // rank1 mirrors to Harga Minimum (both read-only); the tier table is the
+  // single price input. Lower tiers cascade prev − Rp1.000 until typed.
   const touchedTiers = useRef<Set<string>>(new Set());
   const sortedTiers = useMemo(() => {
     if (!customerTiers || !Array.isArray(customerTiers)) return [];
     return [...customerTiers]
       .filter((t: any) => t.isActive !== false)
-      .sort((a: any, b: any) => (Number(a.discountPercentage) || 0) - (Number(b.discountPercentage) || 0));
+      .sort((a: any, b: any) => (Number(a.level ?? 0) || 0) - (Number(b.level ?? 0) || 0));
   }, [customerTiers]);
-  const regularTier = sortedTiers.find((t: any) => t.code === 'REGULAR') || sortedTiers[0];
-  const silverTier = sortedTiers.find((t: any) => t.code === 'SILVER') || sortedTiers[1];
+  const rank0Tier = sortedTiers[0];
+  const rank1Tier = sortedTiers[1];
 
+  // Mirror effect: the tier table drives the two read-only price fields.
+  // rank0 → Harga Reguler, rank1 (fallback rank0) → Harga Minimum. Lower
+  // tiers cascade prev − Rp1.000 until manually typed (never overwritten).
   useEffect(() => {
     if (!sortedTiers.length) return;
-    if (formData.sellingPrice <= 0 && formData.minSellingPrice <= 0) return;
-    const ordered = [
-      regularTier,
-      silverTier,
-      ...sortedTiers.filter((t: any) => t.id !== regularTier?.id && t.id !== silverTier?.id),
-    ].filter(Boolean);
+    const ordered = [rank0Tier, rank1Tier, ...sortedTiers.filter((t: any) => t.id !== rank0Tier?.id && t.id !== rank1Tier?.id)].filter(Boolean);
+    const base0 = Number(formData.memberPricing?.[rank0Tier?.id]) || 0;
+    const base1 = Number(formData.memberPricing?.[rank1Tier?.id]) || 0;
     const expected: Record<string, number> = {};
     ordered.forEach((tier: any, i: number) => {
-      if (tier.id === regularTier?.id) {
-        expected[tier.id] = formData.sellingPrice;
-      } else if (tier.id === silverTier?.id) {
-        expected[tier.id] = formData.minSellingPrice;
-      } else {
-        const prevPrice = expected[ordered[i - 1].id] || 0;
-        expected[tier.id] = prevPrice > 1000 ? prevPrice - 1000 : 0;
-      }
+      if (i < 2) return; // rank0/rank1 are typed directly
+      const prevPrice = expected[ordered[i - 1].id] ?? Number(formData.memberPricing?.[ordered[i - 1].id]) ?? 0;
+      expected[tier.id] = prevPrice > 1000 ? prevPrice - 1000 : 0;
     });
     setFormData((prev) => {
-      const next = { ...prev.memberPricing };
+      const nextPricing = { ...prev.memberPricing };
       let changed = false;
-      for (const tier of ordered) {
+      for (const tier of ordered.slice(2)) {
         const exp = expected[tier.id] || 0;
         if (exp <= 0) continue;
-        const isAuto = tier.id === regularTier?.id || tier.id === silverTier?.id;
-        if (isAuto || !touchedTiers.current.has(tier.id)) {
-          if (next[tier.id] !== exp) {
-            next[tier.id] = exp;
-            changed = true;
-          }
+        if (!touchedTiers.current.has(tier.id) && nextPricing[tier.id] !== exp) {
+          nextPricing[tier.id] = exp;
+          changed = true;
         }
       }
-      return changed ? { ...prev, memberPricing: next } : prev;
+      const next = { ...prev, memberPricing: nextPricing };
+      const mirror0 = base0 > 0 ? base0 : prev.sellingPrice;
+      if (prev.sellingPrice !== mirror0) {
+        next.sellingPrice = mirror0;
+        changed = true;
+      }
+      const mirror1 = base1 > 0 ? base1 : base0 > 0 ? base0 : prev.minSellingPrice;
+      if (prev.minSellingPrice !== mirror1) {
+        next.minSellingPrice = mirror1;
+        changed = true;
+      }
+      return changed ? next : prev;
     });
-  }, [formData.sellingPrice, formData.minSellingPrice, sortedTiers, regularTier, silverTier]);
+  }, [formData.memberPricing, sortedTiers, rank0Tier, rank1Tier]);
 
   const mutation = useMutation({
     mutationFn: (data: any) => {
@@ -304,11 +306,9 @@ export default function ProductForm() {
     e.preventDefault();
     // IGDERP-309: barcode kosong = backend generate 12 digit (DDMMYYYY + no urut lifetime)
     const barcode = formData.barcode.trim() || undefined;
-    // IGDERP-311: pastikan harga auto (User = Harga Jual, Silver = Harga
-    // Minimum) ikut tersimpan walau effect cascade belum sempat jalan.
+    // Tier table is the single price input (pivot rework); mirrors are
+    // derived live by the effect above and by the backend on save.
     const memberPricing: Record<string, any> = { ...formData.memberPricing };
-    if (regularTier && formData.sellingPrice > 0) memberPricing[regularTier.id] = formData.sellingPrice;
-    if (silverTier && formData.minSellingPrice > 0) memberPricing[silverTier.id] = formData.minSellingPrice;
     const cleanedPricing: Record<string, any> = {};
     for (const [k, v] of Object.entries(memberPricing)) {
       if (typeof v === 'number' ? v > 0 : v != null) cleanedPricing[k] = v;
@@ -593,29 +593,33 @@ export default function ProductForm() {
 
                 <div>
                   <Label htmlFor="sellingPrice" className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">
-                    Harga Jual <span className="text-red-500 dark:text-red-400">*</span>
+                    Harga Reguler <span className="text-red-500 dark:text-red-400">*</span>
                   </Label>
                   <Input
                     id="sellingPrice"
                     type="number"
                     value={formData.sellingPrice}
-                    onChange={(e) => setFormData({ ...formData, sellingPrice: parseFloat(e.target.value) || 0 })}
+                    readOnly
+                    title={`Sama dengan harga tier ${rank0Tier?.name ?? 'USER'} (rank 0) — ubah lewat tabel Harga per Tipe Pelanggan di bawah`}
                     required
                     min="0"
                     step="1000"
+                    className="bg-muted"
                   />
                 </div>
 
                 <div>
-                  <Label htmlFor="minSellingPrice" className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Harga Jual Minimum <span className="text-red-500 dark:text-red-400">*</span></Label>
+                  <Label htmlFor="minSellingPrice" className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Harga Minimum <span className="text-red-500 dark:text-red-400">*</span></Label>
                   <Input
                     id="minSellingPrice"
                     type="number"
                     value={formData.minSellingPrice}
-                    onChange={(e) => setFormData({ ...formData, minSellingPrice: parseFloat(e.target.value) || 0 })}
+                    readOnly
+                    title={`Sama dengan harga tier ${rank1Tier?.name ?? 'SILVER'} (rank 1) — ubah lewat tabel Harga per Tipe Pelanggan di bawah`}
                     required
                     min="0"
                     step="1000"
+                    className="bg-muted"
                   />
                 </div>
               </div>
@@ -698,20 +702,15 @@ export default function ProductForm() {
               <div className="mt-6 pt-6 border-t border-gray-200 dark:border-gray-700">
                 <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100">Harga per Tipe Pelanggan</h3>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-4">
-                  User mengikuti Harga Jual, Silver mengikuti Harga Minimum, tier di bawahnya selisih Rp1.000 otomatis. Ketikan manual tidak ditimpa otomatis.
+                  Rank 0 mengikuti Harga Reguler, rank 1 mengikuti Harga Minimum, tier di bawahnya selisih Rp1.000 otomatis. Ketikan manual tidak ditimpa otomatis.
                 </p>
                 {sortedTiers.length === 0 ? (
                   <p className="text-xs text-gray-400 dark:text-gray-500">Memuat tipe pelanggan…</p>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     {sortedTiers.map((tier: any) => {
-                      const isAuto = tier.id === regularTier?.id || tier.id === silverTier?.id;
-                      const autoFrom =
-                        tier.id === regularTier?.id
-                          ? 'Harga Jual'
-                          : tier.id === silverTier?.id
-                            ? 'Harga Minimum'
-                            : 'tier di atas − Rp1.000';
+                      const isAuto = tier.id !== rank0Tier?.id && tier.id !== rank1Tier?.id;
+                      const autoFrom = 'tier di atas − Rp1.000';
                       return (
                         <div key={tier.id}>
                           <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">

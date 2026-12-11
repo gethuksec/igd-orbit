@@ -72,6 +72,7 @@ export class StockService {
             include: {
               category: true,
               brand: true,
+              tierPrices: { select: { tierId: true, price: true } },
             },
           },
           branch: true,
@@ -84,7 +85,7 @@ export class StockService {
       this.prisma.customerTier.findMany({
         where: { isActive: true },
         orderBy: { level: 'asc' },
-        select: { id: true, code: true, name: true, discountPercentage: true },
+        select: { id: true, code: true, name: true, level: true, isActive: true },
       }),
     ]);
 
@@ -148,9 +149,8 @@ export class StockService {
         page,
         limit,
         totalPages: Math.ceil(total / limit),
-        tiers: tiers.map((t: any) => ({
+        tiers: (tiers as any[]).map((t) => ({
           ...t,
-          discountPercentage: Number(t.discountPercentage),
         })),
       },
     };
@@ -515,12 +515,15 @@ export class StockService {
     reorderPoint: { header: 'Reorder Point', pick: (r) => (r.reorderPoint ?? '') as string },
     regularPrice: { header: 'Harga Reguler', pick: (r) => String(r.product?.sellingPrice ?? 0) },
     memberPrice: {
-      header: 'Harga Member (Gold 10%)',
+      header: 'Harga Member (rank 1)',
       pick: (r, tiers) => {
         const base = Number(r.product?.sellingPrice ?? 0);
-        const gold = tiers.find((t: any) => t.code === 'GOLD') ?? tiers.find((t: any) => Number(t.discountPercentage) > 0);
-        if (!gold) return String(base);
-        return String(Math.round(base * (1 - Number(gold.discountPercentage) / 100)));
+        // Rank-1 tier price from the row's pivot rows; fallback = base price.
+        const ranked = [...(tiers ?? [])].sort((a: any, b: any) => Number(a.level ?? 0) - Number(b.level ?? 0));
+        const rank1 = ranked[1] ?? ranked[0];
+        const row = ((r.product as any)?.tierPrices ?? []).find((tp: any) => String(tp.tierId ?? tp.tier?.id) === String(rank1?.id));
+        const pv = row ? Number(row.price) : NaN;
+        return String(Number.isFinite(pv) && pv > 0 ? Math.round(pv) : base);
       },
     },
     ageDays: { header: 'Umur Stok (hari)', pick: (r) => (r.ageDays ?? '') as string },

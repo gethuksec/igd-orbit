@@ -5,7 +5,6 @@ import {
   IsNumber,
   IsBoolean,
   Min,
-  Max,
 } from "class-validator";
 import { Type } from "class-transformer";
 
@@ -31,12 +30,6 @@ export class CreateCustomerTierDto {
   @IsOptional()
   @Type(() => Number)
   level?: number;
-
-  @IsNumber({}, { message: "Discount percentage must be a number" })
-  @Min(0, { message: "Discount percentage must be at least 0" })
-  @Max(100, { message: "Discount percentage must be at most 100" })
-  @Type(() => Number)
-  discountPercentage!: number;
 
   @IsNumber({}, { message: "Credit limit must be a number" })
   @Min(0, { message: "Credit limit must be at least 0" })

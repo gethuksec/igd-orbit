@@ -13,6 +13,14 @@ import { assertNoFreezeOpname } from '../inventory/opname-freeze.guard';
 import { rackDefaultCapacity, reconcileImportPlacement } from '../warehouses/rack-codegen';
 import { randomBytes } from 'crypto';
 import { generateMasterCode } from '../../common/master-code.util';
+import {
+  rankTiers,
+  toTierPriceMap,
+  normalizeTierPrices,
+  ladderErrors,
+  deriveMirrors,
+  type RankedTier,
+} from '../../shared/utils/tier-pricing';
 
 type CompareOp = 'gt' | 'lt' | 'eq';
 
@@ -531,6 +539,11 @@ export class ProductsService {
       orderBy = { name: order };
     }
 
+    // Pivot rework: tier ladder is served on every list row — always include.
+    includeObj.tierPrices = {
+      include: { tier: { select: { id: true, code: true, name: true, level: true } } },
+    };
+
     let products, total;
     try {
       [products, total] = await Promise.all([
@@ -550,6 +563,10 @@ export class ProductsService {
 
     try {
       const annotations = await this.buildListAnnotations(products.map((p: any) => p.id));
+      for (const p of products as any[]) {
+        p.memberPricing = this.tierPriceMapOf(p);
+        p.warrantyByTier = this.warrantyMapOf(p);
+      }
       return {
         data: ProductTransformer.transformMany(products, include.includes('stock'), annotations),
         meta: {
@@ -837,12 +854,15 @@ export class ProductsService {
               },
             }
           : false,
+        tierPrices: { include: { tier: { select: { id: true, code: true, name: true, level: true } } } },
       },
     });
 
     if (!product) {
       throw new NotFoundException('Product not found');
     }
+    (product as any).memberPricing = this.tierPriceMapOf(product);
+    (product as any).warrantyByTier = this.warrantyMapOf(product);
 
     return ProductTransformer.transform(product, includeStock);
   }
@@ -947,6 +967,83 @@ export class ProductsService {
   }
 
   /**
+   * Pivot rework: single place that turns tier-price input into validated
+   * pivot rows. Accepts tier ids or codes (legacy), numbers or {price}
+   * objects; {discount} shapes and unknown tiers are errors, never stored.
+   * Empty/zero/blank values are skipped (sparse rows = fallback sellingPrice).
+   * memberPricing field name is kept for API compat (now tier-id keyed).
+   */
+  private async resolveTierPriceWrite(
+    memberPricingInput: Record<string, any> | null | undefined,
+    warrantyInput: Record<string, any> | null | undefined,
+    fallbackSellingPrice = 0,
+  ): Promise<{ rows: Array<{ tierId: string; price: number; warrantyDays?: number }>; prices: Record<string, number>; ranked: RankedTier[] }> {
+    const combined: Record<string, any> = {};
+    for (const [k, v] of Object.entries(memberPricingInput ?? {})) {
+      combined[k] = typeof v === 'object' && v !== null ? { ...v } : { price: v };
+    }
+    for (const [k, v] of Object.entries(warrantyInput ?? {})) {
+      if (v === '' || v === null || v === undefined) continue;
+      const cur = combined[k];
+      // Warranty-only tier: materialize with the selling-price snapshot
+      // (same rule as the pivot backfill — behavior-identical to fallback).
+      if (typeof cur === 'object' && cur !== null) {
+        if (cur.price === undefined) cur.price = fallbackSellingPrice;
+        cur.warrantyDays = v;
+      } else combined[k] = { price: cur ?? fallbackSellingPrice, warrantyDays: v };
+    }
+    const liveTiers = await this.prisma.customerTier.findMany({
+      where: { isActive: true, deletedAt: null },
+      orderBy: { level: 'asc' },
+    });
+    const ranked = rankTiers(liveTiers as any[]);
+    const { rows, errors } = normalizeTierPrices(combined, ranked);
+    if (errors.length) throw new BadRequestException(errors.join('; '));
+    const prices = Object.fromEntries(rows.map((r) => [r.tierId, r.price]));
+    const ladder = ladderErrors(prices, ranked);
+    if (ladder.length) throw new BadRequestException(ladder.join('; '));
+    return { rows, prices, ranked };
+  }
+
+  private async replaceTierPrices(
+    productId: string,
+    rows: Array<{ tierId: string; price: number; warrantyDays?: number }>,
+  ): Promise<void> {
+    await this.prisma.$transaction([
+      this.prisma.productTierPrice.deleteMany({ where: { productId } }),
+      ...(rows.length
+        ? [
+            this.prisma.productTierPrice.createMany({
+              data: rows.map((r) => ({
+                productId,
+                tierId: r.tierId,
+                price: r.price,
+                warrantyDays: r.warrantyDays ?? null,
+              })),
+            }),
+          ]
+        : []),
+    ]);
+  }
+
+  /** API-compat memberPricing map ({tierId: {price}}) sourced from pivot rows. */
+  private tierPriceMapOf(product: any): Record<string, { price: number }> {
+    return toTierPriceMap(
+      (product?.tierPrices ?? []).map((r: any) => ({ tierId: r.tierId ?? r.tier?.id, price: Number(r.price) })),
+    );
+  }
+
+  /** API-compat warranty map ({tierId: days}) sourced from pivot rows. */
+  private warrantyMapOf(product: any): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const r of product?.tierPrices ?? []) {
+      const id = r.tierId ?? r.tier?.id;
+      if (id && r.warrantyDays !== null && r.warrantyDays !== undefined) out[String(id)] = Number(r.warrantyDays);
+    }
+    return out;
+  }
+
+  /**
    * Create new product
    * @param createProductDto - Product creation data
    * @param _userId - User ID who created this product (for audit trail)
@@ -1006,16 +1103,32 @@ export class ProductsService {
       );
     }
 
+    // Pivot rework: tier prices are the single price source. When tier input
+    // is present it is validated + normalized, and sellingPrice /
+    // minSellingPrice are derived mirrors (rank0 / rank1, fallback chain) —
+    // caller-sent mirror values are ignored in that case.
+    const hasTierInput =
+      (createProductDto.memberPricing && typeof createProductDto.memberPricing === 'object' && Object.keys(createProductDto.memberPricing).length > 0) ||
+      ((createProductDto as any).warrantyByTier && typeof (createProductDto as any).warrantyByTier === 'object' && Object.keys((createProductDto as any).warrantyByTier).length > 0);
+    let tierWrite: { rows: Array<{ tierId: string; price: number; warrantyDays?: number }>; prices: Record<string, number>; ranked: RankedTier[] } | null = null;
+    let sellingPrice = createProductDto.sellingPrice;
+    let minSellingPrice: any = createProductDto.minSellingPrice ?? null;
+    if (hasTierInput) {
+      tierWrite = await this.resolveTierPriceWrite(
+        createProductDto.memberPricing,
+        (createProductDto as any).warrantyByTier,
+        Number(createProductDto.sellingPrice),
+      );
+      const mirrors = deriveMirrors(tierWrite.prices, tierWrite.ranked, Number(createProductDto.sellingPrice));
+      sellingPrice = mirrors.sellingPrice;
+      minSellingPrice = mirrors.minSellingPrice;
+    }
+
     // IGDERP-195 (PROD-003 data check): minimum price above selling price is
     // invalid data — reject instead of storing it
-    if (
-      createProductDto.minSellingPrice !== undefined &&
-      createProductDto.minSellingPrice !== null &&
-      Number(createProductDto.minSellingPrice) > 0 &&
-      Number(createProductDto.minSellingPrice) > Number(createProductDto.sellingPrice)
-    ) {
+    if (minSellingPrice !== undefined && minSellingPrice !== null && Number(minSellingPrice) > 0 && Number(minSellingPrice) > Number(sellingPrice)) {
       throw new BadRequestException(
-        `Harga jual minimum (${createProductDto.minSellingPrice}) tidak boleh lebih besar dari harga jual (${createProductDto.sellingPrice})`,
+        `Harga jual minimum (${minSellingPrice}) tidak boleh lebih besar dari harga jual (${sellingPrice})`,
       );
     }
 
@@ -1031,8 +1144,8 @@ export class ProductsService {
       brandId: createProductDto.brandId || null,
       supplierId: createProductDto.supplierId || null,
       costPrice: createProductDto.costPrice,
-      sellingPrice: createProductDto.sellingPrice,
-      minSellingPrice: createProductDto.minSellingPrice ? new Prisma.Decimal(createProductDto.minSellingPrice) : null,
+      sellingPrice,
+      minSellingPrice: minSellingPrice ? new Prisma.Decimal(minSellingPrice) : null,
       unitId: createProductDto.unitId,
       sizeId: createProductDto.sizeId || null,
       colorId: createProductDto.colorId || null,
@@ -1049,8 +1162,6 @@ export class ProductsService {
       expiryReturnLimitDays: createProductDto.expiryReturnLimitDays || null,
       grade: gradeName ?? (createProductDto as any).grade ?? null,
       gradeId: gradeId,
-      memberPricing: createProductDto.memberPricing || null,
-      warrantyByTier: (createProductDto as any).warrantyByTier || null, // IGDERP-359
       images: createProductDto.images || null,
     };
 
@@ -1062,8 +1173,18 @@ export class ProductsService {
         brand: true,
         productStocks: true,
         productGrade: { select: { id: true, code: true, name: true } },
+        tierPrices: { include: { tier: { select: { id: true, code: true, name: true, level: true } } } },
       },
     });
+    if (tierWrite) {
+      await this.replaceTierPrices(product.id, tierWrite.rows);
+      (product as any).tierPrices = tierWrite.rows.map((r) => ({ tierId: r.tierId, price: r.price, warrantyDays: r.warrantyDays ?? null }));
+      (product as any).memberPricing = this.tierPriceMapOf(product);
+      (product as any).warrantyByTier = this.warrantyMapOf(product);
+      return ProductTransformer.transform(product);
+    }
+    (product as any).memberPricing = this.tierPriceMapOf(product);
+    (product as any).warrantyByTier = this.warrantyMapOf(product);
 
     return ProductTransformer.transform(product);
   }
@@ -1201,11 +1322,24 @@ export class ProductsService {
     if (updateProductDto.trackBatch !== undefined) {
       updateData.trackBatch = updateProductDto.trackBatch;
     }
-    if (updateProductDto.memberPricing !== undefined) {
-      updateData.memberPricing = updateProductDto.memberPricing || null;
-    }
-    if ((updateProductDto as any).warrantyByTier !== undefined) {
-      updateData.warrantyByTier = (updateProductDto as any).warrantyByTier || null; // IGDERP-359
+    // Pivot rework: tier input present (even empty) replaces the pivot rows and
+    // re-derives the mirrors. Absent tier input leaves prices untouched.
+    const hasTierInput =
+      updateProductDto.memberPricing !== undefined || (updateProductDto as any).warrantyByTier !== undefined;
+    let tierWrite: { rows: Array<{ tierId: string; price: number; warrantyDays?: number }>; prices: Record<string, number>; ranked: RankedTier[] } | null = null;
+    if (hasTierInput) {
+      tierWrite = await this.resolveTierPriceWrite(
+        updateProductDto.memberPricing ?? null,
+        (updateProductDto as any).warrantyByTier ?? null,
+        updateProductDto.sellingPrice !== undefined ? Number(updateProductDto.sellingPrice) : Number(product.sellingPrice),
+      );
+      const mirrors = deriveMirrors(
+        tierWrite.prices,
+        tierWrite.ranked,
+        updateProductDto.sellingPrice !== undefined ? Number(updateProductDto.sellingPrice) : Number(product.sellingPrice),
+      );
+      updateData.sellingPrice = mirrors.sellingPrice;
+      updateData.minSellingPrice = new Prisma.Decimal(mirrors.minSellingPrice);
     }
     if (updateProductDto.images !== undefined) {
       updateData.images = updateProductDto.images || null;
@@ -1259,6 +1393,7 @@ export class ProductsService {
         category: true,
         brand: true,
         productGrade: { select: { id: true, code: true, name: true } },
+        tierPrices: { include: { tier: { select: { id: true, code: true, name: true, level: true } } } },
         productStocks: {
           include: {
             warehouse: {
@@ -1283,6 +1418,15 @@ export class ProductsService {
       },
     });
 
+    if (tierWrite) {
+      await this.replaceTierPrices(id, tierWrite.rows);
+      (updatedProduct as any).tierPrices = tierWrite.rows.map((r) => ({ tierId: r.tierId, price: r.price, warrantyDays: r.warrantyDays ?? null }));
+      (updatedProduct as any).memberPricing = this.tierPriceMapOf(updatedProduct);
+      (updatedProduct as any).warrantyByTier = this.warrantyMapOf(updatedProduct);
+      return ProductTransformer.transform(updatedProduct, true);
+    }
+    (updatedProduct as any).memberPricing = this.tierPriceMapOf(updatedProduct);
+    (updatedProduct as any).warrantyByTier = this.warrantyMapOf(updatedProduct);
     return ProductTransformer.transform(updatedProduct, true);
   }
 
@@ -1317,6 +1461,7 @@ export class ProductsService {
       include: {
         category: true,
         brand: true,
+        tierPrices: true,
       },
     });
 
@@ -1341,13 +1486,11 @@ export class ProductsService {
       isActive: true,
       trackSerial: originalProduct.trackSerial,
       trackBatch: originalProduct.trackBatch,
-      memberPricing: originalProduct.memberPricing,
       images: originalProduct.images,
     };
 
     // Copy optional fields
-    // Note: size, color, weightGrams, isService, discountPercentage are not in Prisma Product schema
-    // These fields might be stored in memberPricing JSON or calculated from category
+    // Note: size, color, weightGrams, isService are not all in Prisma Product schema
     // They are kept in DTO for future use but not saved to Product table directly
 
     // Create duplicated product
@@ -1357,8 +1500,22 @@ export class ProductsService {
         category: true,
         brand: true,
         productStocks: true,
+        tierPrices: { include: { tier: { select: { id: true, code: true, name: true, level: true } } } },
       },
     });
+    const sourceRows = (originalProduct as any).tierPrices ?? [];
+    if (sourceRows.length) {
+      const copied = sourceRows.map((r: any) => ({ tierId: r.tierId, price: Number(r.price), warrantyDays: r.warrantyDays ?? undefined }));
+      await this.replaceTierPrices(duplicatedProduct.id, copied);
+      (duplicatedProduct as any).tierPrices = copied.map(
+        (r: { tierId: string; price: number; warrantyDays?: number }) => ({ ...r, warrantyDays: r.warrantyDays ?? null }),
+      );
+      (duplicatedProduct as any).memberPricing = this.tierPriceMapOf(duplicatedProduct);
+      (duplicatedProduct as any).warrantyByTier = this.warrantyMapOf(duplicatedProduct);
+      return ProductTransformer.transform(duplicatedProduct);
+    }
+    (duplicatedProduct as any).memberPricing = this.tierPriceMapOf(duplicatedProduct);
+    (duplicatedProduct as any).warrantyByTier = this.warrantyMapOf(duplicatedProduct);
 
     return ProductTransformer.transform(duplicatedProduct);
   }
@@ -1719,6 +1876,7 @@ export class ProductsService {
             name: true,
           },
         },
+        tierPrices: { include: { tier: { select: { id: true, code: true } } } },
         productStocks: {
           include: {
             warehouse: {
@@ -1815,12 +1973,21 @@ export class ProductsService {
     // const branches = await this.prisma.branch.findMany();
 
     for (const product of data) {
-      // Get member pricing (absolute per-tier Harga; legacy rows stored {discount}).
-      const memberPricing = (product.memberPricing as any) || {};
-      const tierPrice = (k: string) => (memberPricing[k]?.price ?? memberPricing[k]?.discount) || '';
+      // Pivot rework: tier prices + warranty from product_tier_prices.
+      // No quantity-break pricing in the pivot (no writer ever produced qty
+      // rows) — Qty columns export blank, same as rows that never had them.
+      const tierRows = (product as any).tierPrices ?? [];
+      const priceByCode = new Map<string, number>(
+        tierRows.map((r: any) => [String(r.tier?.code ?? '').toUpperCase(), Number(r.price)] as [string, number]),
+      );
+      const tierPrice = (code: string) => {
+        const v = priceByCode.get(code.toUpperCase());
+        return v !== undefined && Number.isFinite(v) && v > 0 ? String(v) : '';
+      };
       const platinum = tierPrice('platinum');
       const gold = tierPrice('gold');
       const silver = tierPrice('silver');
+      const user = tierPrice('user');
 
       // Get stock per branch
       const branchStocks: Record<string, number> = {};
@@ -1829,18 +1996,10 @@ export class ProductsService {
         branchStocks[branchName] = stock.quantityAvailable.toNumber() - stock.quantityReserved.toNumber();
       });
 
-      // Get quantity pricing (from memberPricing)
+      // No quantity-break pricing in the pivot — export blank.
       const qtyPricing: Record<number, { qty: string; price: string }> = {};
       for (let i = 1; i <= 10; i++) {
-        const qtyKey = `qty${i}`;
-        if (memberPricing[qtyKey]) {
-          qtyPricing[i] = {
-            qty: memberPricing[qtyKey].qty || '',
-            price: memberPricing[qtyKey].price || '',
-          };
-        } else {
-          qtyPricing[i] = { qty: '', price: '' };
-        }
+        qtyPricing[i] = { qty: '', price: '' };
       }
 
       // Calculate effective price (selling price - discount)
@@ -1887,7 +2046,7 @@ export class ProductsService {
         platinum ? String(platinum) : '',
         gold ? String(gold) : '',
         silver ? String(silver) : '',
-        '', // User (not in schema)
+        user ? String(user) : '',
         qtyPricing[1].qty, qtyPricing[1].price,
         qtyPricing[2].qty, qtyPricing[2].price,
         qtyPricing[3].qty, qtyPricing[3].price,
@@ -2206,6 +2365,7 @@ export class ProductsService {
           color: { select: { id: true, name: true } },
         productGrade: { select: { id: true, code: true, name: true } },
           supplier: { select: { id: true, name: true } },
+          tierPrices: { include: { tier: { select: { id: true, code: true } } } },
           productStocks: {
             include: {
               warehouse: { select: { id: true, name: true } },
@@ -2234,8 +2394,16 @@ export class ProductsService {
       return Number.isFinite(n) ? n : 0;
     };
     const rows = (products as any[]).map((p) => {
-      const mp = (p.memberPricing as any) || {};
-      const wb = (p.warrantyByTier as any) || {}; // IGDERP-359
+      // Pivot rework: tier cells sourced from product_tier_prices.
+      const priceByCode = new Map<string, number>();
+      const warrantyByCode = new Map<string, number>();
+      for (const r of (p.tierPrices ?? []) as any[]) {
+        const code = String(r.tier?.code ?? '').toLowerCase();
+        if (!code) continue;
+        const pv = Number(r.price);
+        if (Number.isFinite(pv) && pv > 0) priceByCode.set(code, pv);
+        if (r.warrantyDays !== null && r.warrantyDays !== undefined) warrantyByCode.set(code, Number(r.warrantyDays));
+      }
       const stockByWarehouseId = new Map(
         (p.productStocks || []).map((s: any) => [s.warehouseId, num(s.quantityAvailable)]),
       );
@@ -2260,9 +2428,9 @@ export class ProductsService {
         'Harga Modal': num(p.costPrice),
         Supplier: p.supplier?.name || '',
       };
-      for (const t of masters.tiers) rec[`Harga ${t}`] = mp?.[String(t).toLowerCase()]?.price ?? mp?.[String(t).toLowerCase()]?.discount ?? 0;
+      for (const t of masters.tiers) rec[`Harga ${t}`] = priceByCode.get(String(t).toLowerCase()) ?? 0;
       for (const b of masters.branches) rec[`Harga ${b}`] = branchPriceByBranch.get(String(b).toLowerCase()) ?? 0;
-      for (const t of masters.tiers) rec[`Masa Garansi ${t}`] = wb?.[String(t).toLowerCase()] ?? 30;
+      for (const t of masters.tiers) rec[`Masa Garansi ${t}`] = warrantyByCode.get(String(t).toLowerCase()) ?? 30;
       for (const w of masters.warehouses) {
         const wh = warehouseByName.get(String(w).toLowerCase());
         rec[`Stok ${w}`] = wh ? (stockByWarehouseId.get((wh as any).id) ?? 0) : '';
@@ -2456,53 +2624,65 @@ export class ProductsService {
         }
       }
 
-      // Per-tier selling prices (absolute Harga, numeric or empty — NOT a
-      // discount %). Legacy raws plus dynamic `Harga {TIER}` cells
-      // (tierPricesRaw) for live tier codes. A filled tier column whose
-      // tier no longer exists (deleted after download) is a row error —
-      // re-download the template.
-      const liveTierCodes = new Set((liveTiers as any[]).map((t) => String(t.code).toLowerCase()));
-      const memberPricing: Record<string, { price: number }> = {};
-      const tierEntries: Array<[any, string]> = [
-        [raw.platinumRaw, 'platinum'],
-        [raw.goldRaw, 'gold'],
-        [raw.silverRaw, 'silver'],
-        [raw.userRaw, 'user'],
-        [raw.regularRaw, 'regular'],
-      ];
-      for (const [k, v] of Object.entries(raw.tierPricesRaw ?? {})) {
-        if (!tierEntries.some(([, t]) => t === k)) tierEntries.push([v, k]);
+      // Per-tier selling prices (pivot rework): base `Harga Reguler` is the
+      // rank0 input (D5); tier columns (SILVER+ / customs, plus legacy
+      // Harga REGULAR → USER) resolve to tier ids. memberPricing stays on
+      // the row keyed by tier id (API compat); confirm writes the pivot.
+      // A filled tier column whose tier no longer exists is a row error.
+      const ranked = rankTiers(liveTiers as any[]);
+      const tierByCode = new Map(ranked.map((t) => [String(t.code).toLowerCase(), t]));
+      const tierCells: Record<string, any> = {};
+      for (const [code, v] of Object.entries(raw.tierPricesRaw ?? {})) {
+        const c = String(code).toLowerCase() === 'regular' ? 'user' : String(code).toLowerCase();
+        if (tierCells[c] === undefined) tierCells[c] = v;
       }
-      for (const [rawKey, tier] of tierEntries) {
-        const isEmpty = rawKey === '' || rawKey === null || rawKey === undefined;
-        if (!isEmpty && !liveTierCodes.has(String(tier).toLowerCase())) {
-          errors.push(`Tier '${tier}' tidak dikenal — tier mungkin sudah dihapus, unduh template terbaru dari menu Import`);
-          continue;
-        }
-        const n = parseProductImportNumber(rawKey);
-        if (n !== null) memberPricing[tier] = { price: n };
-        else if (!isEmpty) {
-          errors.push(`Harga ${String(tier).toUpperCase()} harus berupa angka`);
+      for (const [code, v] of [
+        ['platinum', raw.platinumRaw],
+        ['gold', raw.goldRaw],
+        ['silver', raw.silverRaw],
+        ['user', raw.userRaw],
+      ] as Array<[string, any]>) {
+        if ((tierCells[code] === undefined || tierCells[code] === '') && v !== '' && v !== null && v !== undefined) {
+          tierCells[code] = v;
         }
       }
+      const tierInput: Record<string, any> = {};
+      for (const [code, v] of Object.entries(tierCells)) {
+        const c = String(code).toLowerCase() === 'regular' ? 'user' : String(code).toLowerCase();
+        const t = tierByCode.get(c);
+        tierInput[t ? t.id : code] = v;
+      }
+      const { rows: tierRows, errors: tierErrs } = normalizeTierPrices(tierInput, ranked);
+      errors.push(...tierErrs);
+      // Rank0 defaults to the base Harga Reguler (explicit tier cell wins).
+      if (ranked[0] && sellingPrice !== null && !tierRows.some((r) => r.tierId === ranked[0].id)) {
+        tierRows.push({ tierId: ranked[0].id, price: sellingPrice });
+      }
+      const memberPricing = toTierPriceMap(tierRows);
+      errors.push(
+        ...ladderErrors(Object.fromEntries(tierRows.map((r) => [r.tierId, r.price])), ranked),
+      );
 
       // Per-tier warranty days (IGDERP-359 v3, optional, integer days >= 0).
       // Blank = no value (30d fallback at transaction). Deleted-tier fill = error.
       const warrantyByTier: Record<string, number> = {};
       for (const [tier, rawDays] of Object.entries(raw.warrantyDaysRaw ?? {})) {
-        const t = String(tier).toLowerCase();
+        const code = String(tier).toLowerCase() === 'regular' ? 'user' : String(tier).toLowerCase();
+        const t = tierByCode.get(code);
         const empty = rawDays === '' || rawDays === null || rawDays === undefined;
-        if (!empty && !liveTierCodes.has(t)) {
-          errors.push(`Tier '${tier}' tidak dikenal — tier mungkin sudah dihapus, unduh template terbaru dari menu Import`);
+        if (!t) {
+          if (!empty) {
+            errors.push(`Tier '${tier}' tidak dikenal — tier mungkin sudah dihapus, unduh template terbaru dari menu Import`);
+          }
           continue;
         }
         if (empty) continue;
         const n = parseProductImportNumber(rawDays);
         if (n === null || !Number.isInteger(n) || n < 0) {
-          errors.push(`Masa Garansi ${tier} harus berupa hari >= 0`);
+          errors.push(`Masa Garansi ${code.toUpperCase()} harus berupa hari >= 0`);
           continue;
         }
-        warrantyByTier[t] = n;
+        warrantyByTier[t.id] = n;
       }
 
       // Unknown `Harga {X}` guard: a priced column matching neither a live

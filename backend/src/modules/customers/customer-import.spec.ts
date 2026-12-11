@@ -223,7 +223,7 @@ describe('CustomersService customer XLSX import', () => {
       expect(res.rows[3].errors).toEqual([]);
     });
 
-    it('maps USER level to REGULAR and rejects unknown levels', async () => {
+    it('maps USER level to USER and rejects unknown levels', async () => {
       prisma.customer.findMany.mockResolvedValue([]);
       const buf = await toBuffer([
         R({ name: 'A', phone: '081234567890', level: 'USER' }),
@@ -231,7 +231,7 @@ describe('CustomersService customer XLSX import', () => {
         R({ name: 'C', phone: '081234567892', level: 'VIP' }),
       ]);
       const res = await service.previewCustomerImport(buf);
-      expect(res.rows[0].tierCode).toBe('REGULAR');
+      expect(res.rows[0].tierCode).toBe('USER');
       expect(res.rows[1].tierCode).toBe('SILVER');
       expect(res.rows[2].errors.join(' ')).toMatch(/Level/);
     });

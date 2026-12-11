@@ -53,7 +53,7 @@ export default function CustomerForm() {
     creditLimitNoteCount: 0,
     paymentTermDays: 0,
     paymentTermId: '',
-    tier: 'REGULAR', // Will be converted to tierId
+    tier: 'USER', // Will be converted to tierId
     notes: '',
   });
 
@@ -106,7 +106,7 @@ export default function CustomerForm() {
         tier:
           typeof customer.tier === 'object' && customer.tier !== null
             ? customer.tier.code
-            : customer.tier || 'REGULAR',
+            : customer.tier || 'USER',
         notes: (customer as any).notes || '',
       });
     }
@@ -260,7 +260,7 @@ export default function CustomerForm() {
                       value={formData.tier}
                       onChange={(e) => setFormData({ ...formData, tier: e.target.value })}
                     >
-                      <option value="REGULAR">Regular</option>
+                      <option value="USER">User</option>
                       <option value="SILVER">Silver</option>
                       <option value="GOLD">Gold</option>
                       <option value="PLATINUM">Platinum</option>

@@ -5,7 +5,6 @@ export interface CustomerTier {
   code: string;
   name: string;
   description?: string;
-  discountPercentage: number;
   level: number;
   isActive: boolean;
   createdAt: string;
