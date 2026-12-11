@@ -35,6 +35,10 @@ export class CreatePaymentMethodDto {
 
   @IsBoolean()
   @IsOptional()
+  showInService?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
   isActive?: boolean;
 
   @Type(() => Number)

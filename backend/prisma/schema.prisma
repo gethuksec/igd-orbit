@@ -752,6 +752,7 @@ model PaymentMethod {
   isSystem  Boolean  @default(false) @map("is_system")
   showInPos Boolean  @default(true) @map("show_in_pos")
   showInSr  Boolean  @default(false) @map("show_in_sr")
+  showInService Boolean @default(false) @map("show_in_service")
   sortOrder Int      @default(0) @map("sort_order")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

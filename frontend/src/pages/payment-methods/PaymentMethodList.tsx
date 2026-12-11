@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
 
-const EMPTY_FORM = { code: "", name: "", showInPos: true, showInSr: false };
+const EMPTY_FORM = { code: "", name: "", showInPos: true, showInSr: false, showInService: false };
 
 function Toggle({
   checked,
@@ -126,6 +126,7 @@ export default function PaymentMethodList() {
       name: method.name || "",
       showInPos: method.showInPos ?? true,
       showInSr: method.showInSr ?? false,
+      showInService: method.showInService ?? false,
     });
     setFormModalOpen(true);
   };
@@ -136,6 +137,7 @@ export default function PaymentMethodList() {
       name: formData.name,
       showInPos: formData.showInPos,
       showInSr: formData.showInSr,
+      showInService: formData.showInService,
     };
     if (!editingMethod && formData.code.trim()) payload.code = formData.code.trim().toLowerCase();
     saveMutation.mutate(payload);
@@ -143,6 +145,7 @@ export default function PaymentMethodList() {
 
   const posCount = paymentMethods.filter((e: any) => e.showInPos).length;
   const srCount = paymentMethods.filter((e: any) => e.showInSr).length;
+  const svcCount = paymentMethods.filter((e: any) => e.showInService).length;
 
   const columns: Column<any>[] = [
     {
@@ -183,7 +186,7 @@ export default function PaymentMethodList() {
 
   return (
     <div className="w-full space-y-3">
-      <BreadcrumbHeader title="Manajemen Metode Pembayaran" subtitle="Kelola metode bayar + toggle tampil di POS dan Retur">
+      <BreadcrumbHeader title="Manajemen Metode Pembayaran" subtitle="Kelola metode bayar + toggle tampil di POS, Retur, dan Service">
         <Button onClick={openCreateModal} className="flex items-center gap-2 bg-white dark:bg-gray-900 text-primary-600 dark:text-primary-400 border border-gray-200 dark:border-gray-700 hover:bg-primary-50 dark:hover:bg-primary-950">
           <Plus className="w-5 h-5" />
           <span>Tambah Metode</span>
@@ -198,7 +201,7 @@ export default function PaymentMethodList() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
         <StatCard
           icon={<Wallet className="h-5 w-5" />}
           label="Total Metode"
@@ -216,6 +219,12 @@ export default function PaymentMethodList() {
           label="Aktif di Retur"
           value={isLoading ? "-" : srCount}
           subtitle="Pilihan refund Tunai"
+        />
+        <StatCard
+          icon={<Wallet className="h-5 w-5" />}
+          label="Aktif di Service"
+          value={isLoading ? "-" : svcCount}
+          subtitle="Terima Pembayaran"
         />
       </div>
 
@@ -370,6 +379,13 @@ export default function PaymentMethodList() {
                 <div className="flex items-center gap-2">
                   <Toggle checked={formData.showInSr} disabled={!!editingMethod?.isSystem} onChange={(next) => setFormData(prev => ({ ...prev, showInSr: next }))} />
                   <span className="text-sm text-gray-600 dark:text-gray-400">{formData.showInSr ? "On" : "Off"}</span>
+                </div>
+              </div>
+              <div className="rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2">
+                <div className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Service</div>
+                <div className="flex items-center gap-2">
+                  <Toggle checked={formData.showInService} disabled={!!editingMethod?.isSystem} onChange={(next) => setFormData(prev => ({ ...prev, showInService: next }))} />
+                  <span className="text-sm text-gray-600 dark:text-gray-400">{formData.showInService ? "On" : "Off"}</span>
                 </div>
               </div>
             </div>

@@ -33,6 +33,7 @@ import { VoidPaymentDto } from './dto/void-payment.dto';
 import { JournalEntriesService } from '../finance/services/journal-entries.service';
 import { buildPerWordSearch } from '../../shared/services/search.utils';
 import { MandatoryRulesService } from '../mandatory-rules/mandatory-rules.service';
+import { resolvePaymentMethodOrThrow } from '../payment-methods/payment-methods.service';
 
 // IGDERP-136 fix round: DD MMM YYYY HH:mm WIB (server UTC → +7 eksplisit)
 const ID_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -2023,6 +2024,15 @@ export class ServiceOrdersService {
       throw new BadRequestException('Payment amount must be greater than 0');
     }
 
+    // IGDERP-388d: method comes from the payment_methods master (surface
+    // 'service'). Legacy spellings (qris/e_wallet/credit_card/debit_card)
+    // normalize to canonical codes; unknown/disabled codes 400 here.
+    const method = await resolvePaymentMethodOrThrow(
+      this.prisma,
+      dto.paymentMethod,
+      'service',
+    );
+
     // IGDERP-136 detail round: pelunasan bertahap — DP intake dihitung (downPayment akumulatif)
     const paidBefore = Number(serviceOrder.downPayment || 0);
     const remaining = totalPrice - paidBefore;
@@ -2052,11 +2062,11 @@ export class ServiceOrdersService {
           invoiceNumber,
           downPayment: new Decimal(cumulative),
           paymentStatus,
-          paymentMethod: dto.paymentMethod,
+          paymentMethod: method.code,
           paidAt: paymentStatus === 'paid' ? new Date() : serviceOrder.paidAt,
           internalNotes: serviceOrder.internalNotes
-            ? `${serviceOrder.internalNotes}\n\nPayment: ${dto.amount.toLocaleString('id-ID', { style: 'currency', currency: 'IDR' })} via ${dto.paymentMethod}${dto.reference ? ` (Ref: ${dto.reference})` : ''}${dto.notes ? `\nNotes: ${dto.notes}` : ''}`
-            : `Payment: ${dto.amount.toLocaleString('id-ID', { style: 'currency', currency: 'IDR' })} via ${dto.paymentMethod}${dto.reference ? ` (Ref: ${dto.reference})` : ''}${dto.notes ? `\nNotes: ${dto.notes}` : ''}`,
+            ? `${serviceOrder.internalNotes}\n\nPayment: ${dto.amount.toLocaleString('id-ID', { style: 'currency', currency: 'IDR' })} via ${method.code}${dto.reference ? ` (Ref: ${dto.reference})` : ''}${dto.notes ? `\nNotes: ${dto.notes}` : ''}`
+            : `Payment: ${dto.amount.toLocaleString('id-ID', { style: 'currency', currency: 'IDR' })} via ${method.code}${dto.reference ? ` (Ref: ${dto.reference})` : ''}${dto.notes ? `\nNotes: ${dto.notes}` : ''}`,
         },
         include: {
           branch: true,
@@ -2076,7 +2086,7 @@ export class ServiceOrdersService {
             serviceOrderId,
             serviceOrder.branchId,
             dto.amount,
-            dto.paymentMethod,
+            method.code,
             userId,
           );
         } catch (error) {
@@ -2096,7 +2106,7 @@ export class ServiceOrdersService {
             serviceOrderId,
             {
               status: 'done',
-              notes: `Terima pembayaran lunas via ${dto.paymentMethod}`,
+              notes: `Terima pembayaran lunas via ${method.code}`,
               pickedUpBy: dto.pickedUpBy,
             },
             userId,
@@ -2110,7 +2120,7 @@ export class ServiceOrdersService {
         try {
           await this.salesTransactionsService.markPaidForServiceOrder(
             serviceOrderId,
-            dto.paymentMethod,
+            method.code,
             userId,
           );
         } catch (e: any) {

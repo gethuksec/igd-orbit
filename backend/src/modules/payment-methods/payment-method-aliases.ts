@@ -22,7 +22,7 @@ export const PAYMENT_METHOD_CODES = [
 
 export type PaymentMethodCode = (typeof PAYMENT_METHOD_CODES)[number];
 
-export type PaymentMethodSurface = 'pos' | 'sr';
+export type PaymentMethodSurface = 'pos' | 'sr' | 'service';
 
 /** Separator-stripped legacy spellings -> canonical code. */
 const ALIAS_BY_FLAT: Record<string, string> = {

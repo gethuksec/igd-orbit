@@ -50,8 +50,8 @@ export class PaymentMethodsController {
 
   /**
    * Live methods for a transaction-entry surface.
-   * GET /api/v1/payment-methods/active?surface=pos|sr|all — any
-   * authenticated user (cashiers need it for the POS/SR pickers).
+   * GET /api/v1/payment-methods/active?surface=pos|sr|service|all — any
+   * authenticated user (cashiers need it for the POS/SR/service pickers).
    * Declared before :id so the static route wins.
    */
   @Get('active')
