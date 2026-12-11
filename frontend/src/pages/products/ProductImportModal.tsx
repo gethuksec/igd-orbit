@@ -79,7 +79,19 @@ export default function ProductImportModal({
       setStep(2);
     },
     onError: (e: any) => {
-      toast.error(e.response?.data?.message || 'File tidak valid — periksa format .xlsx');
+      // A gateway timeout (nginx 504) / bad gateway returns HTML, so
+      // `data.message` is undefined — reporting "File tidak valid" there sent
+      // users hunting for a corrupt workbook when the server was just slow.
+      const status = e?.response?.status;
+      const msg = typeof e?.response?.data?.message === 'string' ? e.response.data.message : null;
+      if (msg) toast.error(msg);
+      else if (status === 504 || status === 502)
+        toast.error(
+          'Validasi melebihi batas waktu server. Coba lagi — bila file sangat besar, bagi menjadi beberapa bagian.',
+        );
+      else if (!e?.response)
+        toast.error('Tidak dapat menghubungi server — periksa koneksi lalu coba lagi.');
+      else toast.error('File tidak valid — periksa format .xlsx');
     },
   });
 
