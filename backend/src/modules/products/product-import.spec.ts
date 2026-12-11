@@ -102,7 +102,7 @@ describe('ProductsService — XLSX product import', () => {
 
   beforeEach(async () => {
     prisma = {
-      product: { findUnique: jest.fn(), findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
+      product: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]), create: jest.fn(), update: jest.fn() },
       category: { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn() },
       brand: { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn() },
       productGrade: {
@@ -171,6 +171,44 @@ describe('ProductsService — XLSX product import', () => {
   });
 
   describe('previewProductImport', () => {
+    it('looks up existing products in ONE bulk query, never per row (504 regression)', async () => {
+      const rows = Array.from({ length: 60 }, (_, i) =>
+        fullRow({ Barcode: `31072016${String(i).padStart(4, '0')}`, Item: `Produk Bulk ${i}` }),
+      );
+      const buf = await xlsx(HEADERS, rows);
+      const out = await service.previewProductImport(buf);
+      expect(out.rows.length).toBe(60);
+      // one findMany for identity, zero per-row findFirst
+      expect(prisma.product.findMany).toHaveBeenCalledTimes(1);
+      expect(prisma.product.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('marks a row as update when the prefetched barcode/name already exists', async () => {
+      prisma.product.findMany.mockResolvedValue([
+        { barcode: '310720160001', name: 'Produk A' },
+        { barcode: null, name: 'Produk Lain' },
+      ]);
+      const buf = await xlsx(HEADERS, [
+        fullRow({}), // barcode exists -> update
+        fullRow({ Barcode: '999', Item: 'Produk Lain' }), // name match -> update
+        fullRow({ Barcode: '998', Item: 'Produk Baru Sekali' }), // create
+      ]);
+      const out = await service.previewProductImport(buf);
+      expect(out.rows.map((r: any) => r.action)).toEqual(['update', 'update', 'create']);
+    });
+
+    it("treats '-' placeholders in optional columns as empty (template's own example syntax)", async () => {
+      // The generated template/export writes '-' for "no value" in Ukuran etc.
+      const buf = await xlsx(HEADERS, [
+        fullRow({ Ukuran: '-', Merek: '-', Warna: '-' }),
+      ]);
+      const out = await service.previewProductImport(buf);
+      expect(out.errorCount).toBe(0);
+      expect(out.rows[0].sizeId).toBeUndefined();
+      expect(out.rows[0].brandName).toBeUndefined();
+      expect(out.rows[0].colorName).toBeUndefined();
+    });
+
     it('resolves ids/names/prices/memberPricing/stocks and stays read-only', async () => {
       const buf = await xlsx(HEADERS, [fullRow({ 'Stok Gudang Pusat': 10 })]);
       const out = await service.previewProductImport(buf);

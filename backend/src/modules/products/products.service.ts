@@ -2339,6 +2339,19 @@ export class ProductsService {
     const warehouseMap = byName(warehouses);
     const supplierMap = byName(suppliers);
 
+    // Bulk identity prefetch: ONE query for the whole file instead of two
+    // findFirst calls per row (4896 rows ≈ 9.8k queries ≈ >100s → nginx 504).
+    const existingProducts = await this.prisma.product.findMany({
+      where: { deletedAt: null },
+      select: { barcode: true, name: true },
+    });
+    const existingByBarcode = new Set<string>();
+    const existingByName = new Set<string>();
+    for (const p of existingProducts as any[]) {
+      if (p?.barcode) existingByBarcode.add(String(p.barcode));
+      if (p?.name) existingByName.add(String(p.name).trim().toLowerCase());
+    }
+
     const rows: any[] = [];
     for (const raw of rawRows) {
       const errors: string[] = [];
@@ -2567,19 +2580,14 @@ export class ProductsService {
         stocks.push({ warehouseId: wh.id, warehouseName: wh.name, quantity: qty });
       }
 
-      // Identity check (read-only): barcode first, then name insensitive
+      // Identity check (read-only): barcode first, then name insensitive.
+      // Prefetched maps — the previous per-row findFirst pair cost ~20ms/row,
+      // so a 4900-row preview ran >100s and nginx cut it at its 60s
+      // proxy_read_timeout (surfacing as a bogus "File tidak valid" toast).
       let action: 'create' | 'update' = 'create';
-      if (raw.barcode) {
-        const byBarcode = await this.prisma.product.findFirst({
-          where: { barcode: raw.barcode, deletedAt: null },
-        });
-        if (byBarcode) action = 'update';
-      }
-      if (action === 'create' && name) {
-        const byNameMatch = await this.prisma.product.findFirst({
-          where: { name: { equals: name, mode: 'insensitive' }, deletedAt: null },
-        });
-        if (byNameMatch) action = 'update';
+      if (raw.barcode && existingByBarcode.has(raw.barcode)) action = 'update';
+      if (action === 'create' && name && existingByName.has(name.trim().toLowerCase())) {
+        action = 'update';
       }
 
       rows.push({

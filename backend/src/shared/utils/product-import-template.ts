@@ -328,6 +328,16 @@ export async function parseProductImportBuffer(buffer: Buffer): Promise<RawProdu
     };
     const name = get('name');
     const barcode = get('barcode');
+    // The generated template's example rows (and the XLSX exporter) write '-'
+    // for an empty optional cell, so '-'-in-Optional columns must mean "none",
+    // not "a size/brand literally named -". Without this the template taught
+    // users to produce files the importer rejected with
+    // "Ukuran '-' tidak ditemukan" on every row.
+    const PLACEHOLDERS = new Set(['-', '--', '–', '—', 'n/a', 'na', 'null', 'tidak ada']);
+    const opt = (key: string): string => {
+      const v = get(key);
+      return PLACEHOLDERS.has(v.trim().toLowerCase()) ? '' : v;
+    };
     if (!name && !barcode) {
       // skip fully blank rows (all mapped cells empty)
       let any = false;
@@ -366,21 +376,21 @@ export async function parseProductImportBuffer(buffer: Buffer): Promise<RawProdu
     };
     rows.push({
       rowNumber,
-      barcode: barcode || undefined,
+      barcode: opt('barcode') || undefined,
       name: name || undefined,
-      printedName: get('printedName') || undefined,
+      printedName: opt('printedName') || undefined,
       unit: get('unit') || undefined,
       category: get('category') || undefined,
       grade: get('grade') || undefined,
-      brand: get('brand') || undefined,
-      size: get('size') || undefined,
-      color: get('color') || undefined,
+      brand: opt('brand') || undefined,
+      size: opt('size') || undefined,
+      color: opt('color') || undefined,
       sellingPriceRaw: get('sellingPrice'),
       memberT1Raw: get('memberT1'),
       isServiceRaw: get('isService'),
       trackSerialRaw: get('trackSerial'),
       costPriceRaw: get('costPrice'),
-      supplier: get('supplier') || undefined,
+      supplier: opt('supplier') || undefined,
       platinumRaw: tierRaw('platinum'),
       goldRaw: tierRaw('gold'),
       silverRaw: tierRaw('silver'),
