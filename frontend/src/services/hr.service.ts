@@ -495,7 +495,7 @@ export const hrService = {
    * Approve overtime
    */
   async approveOvertime(overtimeId: string) {
-    const response = await api.post('/attendance/overtime/approve', null, {
+    const response = await api.post('/attendance/overtime/approve', {}, {
       params: { id: overtimeId },
     });
     return response.data.data || response.data;
@@ -516,7 +516,7 @@ export const hrService = {
    * Approve overtime — step 2 / final (CHR)
    */
   async approveOvertimeHr(overtimeId: string) {
-    const response = await api.post('/attendance/overtime/approve-hr', null, {
+    const response = await api.post('/attendance/overtime/approve-hr', {}, {
       params: { id: overtimeId },
     });
     return response.data.data || response.data;
@@ -596,7 +596,7 @@ export const hrService = {
    * Approve leave — step 2 / final (CHR)
    */
   async approveLeaveHr(leaveId: string) {
-    const response = await api.post('/leave/approve-hr', null, {
+    const response = await api.post('/leave/approve-hr', {}, {
       params: { id: leaveId },
     });
     return response.data.data || response.data;
@@ -778,7 +778,7 @@ export const hrService = {
    * Approve shift swap — step 1 (HS/SPV)
    */
   async approveShiftSwap(id: string) {
-    const response = await api.post('/shift-swap/approve', null, { params: { id } });
+    const response = await api.post('/shift-swap/approve', {}, { params: { id } });
     return response.data.data || response.data;
   },
 
@@ -786,7 +786,7 @@ export const hrService = {
    * Approve shift swap — step 2 / final (CHR)
    */
   async approveShiftSwapHr(id: string) {
-    const response = await api.post('/shift-swap/approve-hr', null, { params: { id } });
+    const response = await api.post('/shift-swap/approve-hr', {}, { params: { id } });
     return response.data.data || response.data;
   },
 
@@ -802,7 +802,7 @@ export const hrService = {
    * Cancel own shift swap request
    */
   async cancelShiftSwap(id: string) {
-    const response = await api.post('/shift-swap/cancel', null, { params: { id } });
+    const response = await api.post('/shift-swap/cancel', {}, { params: { id } });
     return response.data.data || response.data;
   },
 

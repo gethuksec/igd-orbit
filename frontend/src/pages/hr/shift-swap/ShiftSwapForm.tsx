@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { BreadcrumbHeader } from '@/components/shared';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Save, Loader2 } from 'lucide-react';
 import { hrService } from '@/services/hr.service';
@@ -11,6 +11,7 @@ import { FormSelect } from '@/components/ui/form-select';
 
 export default function ShiftSwapForm() {
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const [form, setForm] = useState({ target_employee_id: '', date: '', from_shift_id: '', to_shift_id: '', reason: '' });
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -35,7 +36,9 @@ export default function ShiftSwapForm() {
     onSuccess: () => {
       toast.success('Pengajuan tukar shift terkirim');
       queryClient.invalidateQueries({ queryKey: ['shift-swaps'] });
-      navigate('/hr/shift-swap');
+      // IGDERP-391: same page also mounts in the PWA at /m/shift/new — keep
+      // the post-submit hop inside the shell that opened the form.
+      navigate(location.pathname.startsWith('/m') ? '/m/request' : '/hr/shift-swap');
     },
     onError: (error: any) => {
       toast.error(error.response?.data?.message || 'Gagal mengajukan');

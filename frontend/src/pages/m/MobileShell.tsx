@@ -53,19 +53,30 @@ export function useMe() {
   });
 }
 
+// IGDERP-391: role codes are position-title codes (AS-SE, SPV-HRD, SPV-MKT…).
+// Exact matching treated every hyphenated manager title as staff — the queue
+// showed up but the tab landed on the empty notification centre. Match the
+// line-manager families by prefix.
+const MANAGER_ROLES = ['HS', 'MU', 'MM', 'MO', 'MS', 'MGR', 'CHR', 'CFO', 'CSO', 'OWNER', 'SUPERADMIN'];
+const MANAGER_ROLE_PREFIXES = ['SPV', 'AS-'];
+
 export function isManagerLike(me?: MeUser | null): boolean {
   const branchRoles = (me?.userBranches ?? []).map((b) => (b.role?.name ?? '').toUpperCase());
   const topRoles = ((me as any)?.roles ?? []).map((r: string) => String(r).toUpperCase());
-  return [...branchRoles, ...topRoles].some((r) => ['HS', 'SPV', 'CHR', 'OWNER', 'SUPERADMIN'].includes(r));
+  return [...branchRoles, ...topRoles].some(
+    (r) => MANAGER_ROLES.includes(r) || MANAGER_ROLE_PREFIXES.some((p) => r.startsWith(p)),
+  );
 }
 
 // IGDERP-373: Stitch 5-tab nav (Indonesian labels, active = enterprise red).
-// Approval tab lands on the manager queue, or the notification center for staff.
+// IGDERP-391: the Approval tab always lands on the real queue — it used to
+// redirect staff to /m/inbox (an empty notification centre) even when the
+// server had already handed them approvable items.
 const TABS = [
   { to: '/m', label: 'Beranda', icon: Home, end: true },
   { to: '/m/employee', label: 'Karyawan', icon: Users, end: false },
   { to: '/m/request', label: 'Pengajuan', icon: ClipboardList, end: false },
-  { to: '/m/approvals', label: 'Approval', icon: Inbox, end: false, badge: true, staffTo: '/m/inbox' },
+  { to: '/m/approvals', label: 'Approval', icon: Inbox, end: false, badge: true },
   { to: '/m/profile', label: 'Profil', icon: User, end: false },
 ];
 
@@ -73,16 +84,16 @@ const TABS = [
  *  (enterprise-red beranda banner vs white title headers, per Stitch). */
 export default function MobileShell() {
   const { data: me, isLoading } = useMe();
-  const mgr = isManagerLike(me);
   const navigate = useNavigate();
   const location = useLocation();
   const isLogin = location.pathname.startsWith('/m/login');
 
-  // Stitch badge: pending approval count for managers only.
+  // Stitch badge: the server's awaitingDecision already counts only items the
+  // caller may decide (IGDERP-391), so the badge no longer needs a role guess.
   const { data: approvals } = useQuery({
     queryKey: ['m-shell-approvals'],
     queryFn: () => hrService.getPendingApprovals(),
-    enabled: !isLogin && mgr,
+    enabled: !isLogin,
     staleTime: 60_000,
     retry: false,
   });
@@ -114,10 +125,10 @@ export default function MobileShell() {
           <Outlet />
         </main>
         <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white border-t border-ess-line flex px-1 pt-2 pb-5 z-20">
-          {TABS.map(({ to, label, icon: Icon, end, badge, staffTo }: any) => (
+          {TABS.map(({ to, label, icon: Icon, end, badge }: any) => (
             <NavLink
               key={to}
-              to={!mgr && staffTo ? staffTo : to}
+              to={to}
               end={end}
               className="flex-1 flex flex-col items-center gap-0.5 py-1 relative"
             >
@@ -125,7 +136,7 @@ export default function MobileShell() {
                 <>
                   <span className="relative">
                     <Icon className={`w-6 h-6 ${isActive ? 'text-ess-primary' : 'text-gray-400'}`} />
-                    {!!badge && mgr && pendingCount > 0 && (
+                    {!!badge && pendingCount > 0 && (
                       <span className="absolute -top-1.5 -right-2 min-w-[18px] h-[18px] px-1 rounded-full bg-ess-primary text-white text-[10px] font-bold flex items-center justify-center">
                         {pendingCount > 9 ? '9+' : pendingCount}
                       </span>

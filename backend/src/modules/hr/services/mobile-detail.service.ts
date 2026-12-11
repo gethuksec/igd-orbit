@@ -22,8 +22,23 @@ export const MOBILE_REQUEST_KINDS: MobileRequestKind[] = [
   'gr',
 ];
 
-const MANAGERIAL_ROLES = ['OWNER', 'CFO', 'CHR', 'HS', 'SPV', 'SUPERADMIN'];
+// Role codes are position-title codes carried via UserBranch (JWT roles).
+// Exact matches alone missed every hyphenated title (AS-SE, SPV-HRD, SPV-MKT
+// …), which locked the N+1 approver and the HR finalizer out of the detail of
+// their own queue items (IGDERP-391) — so SPV*/AS-* match by prefix.
+const ADMIN_ROLES = ['SUPERADMIN', 'OWNER'];
+const HR_FINAL_ROLES = ['CHR', 'SPV-HRD', 'HR'];
+const LINE_ROLES = ['MU', 'MM', 'MO', 'MS', 'MGR', 'HS', 'CFO', 'CSO', 'CHR'];
+const LINE_ROLE_PREFIXES = ['SPV', 'AS-'];
 const PO_APPROVER_ROLES = ['CSO', 'CFO', 'OWNER', 'SUPERADMIN'];
+
+export interface MobileDetailAccess {
+  owner: boolean;
+  admin: boolean;
+  line: boolean;
+  hrFinal: boolean;
+  n1: boolean;
+}
 
 export interface MobileDetailRow {
   label: string;
@@ -46,9 +61,6 @@ export interface MobileTimelineStep {
 export class MobileDetailService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private mgr(roles: string[] = []) {
-    return roles.some((r) => MANAGERIAL_ROLES.includes(String(r).toUpperCase()));
-  }
   private poApprover(roles: string[] = []) {
     return roles.some((r) => PO_APPROVER_ROLES.includes(String(r).toUpperCase()));
   }
@@ -123,10 +135,59 @@ export class MobileDetailService {
     }
   }
 
-  private gate(ownerUserId: string | undefined, callerId: string, callerRoles: string[]) {
-    if (ownerUserId && ownerUserId === callerId) return;
-    if (this.mgr(callerRoles)) return;
-    throw new ForbiddenException('Tidak berhak melihat detail ini');
+  /**
+   * Direct-atasan (N+1) check mirroring n1-approver.assertN1Approver: the
+   * caller must hold the requester's parent position, in the same branch
+   * scope (null branch on either side = company-wide title).
+   */
+  private async isN1(requesterEmployeeId: string | undefined, callerId: string): Promise<boolean> {
+    if (!requesterEmployeeId) return false;
+    const requester = await (this.prisma as any).employee.findUnique({
+      where: { id: requesterEmployeeId },
+      select: { branchId: true, position: { select: { parentPositionId: true } } },
+    });
+    const parentId = requester?.position?.parentPositionId ?? null;
+    if (!parentId) return false;
+    const caller = await (this.prisma as any).employee.findUnique({
+      where: { userId: callerId },
+      select: { positionId: true, branchId: true, isActive: true },
+    });
+    if (!caller || caller.isActive === false || caller.positionId !== parentId) return false;
+    const reqBranch = requester.branchId ?? null;
+    const callerBranch = caller.branchId ?? null;
+    if (reqBranch === null || callerBranch === null || callerBranch === reqBranch) return true;
+    const rows: Array<{ branchId: string }> =
+      (await (this.prisma as any).userBranch.findMany({
+        where: { userId: callerId },
+        select: { branchId: true },
+      })) ?? [];
+    return rows.some((r) => r.branchId === reqBranch);
+  }
+
+  /**
+   * Visibility for one request. Allowed: the requester, an admin, a
+   * line-manager title (exact, or SPV-…/AS-… prefix), the HR finalizer, or
+   * requester's direct N+1. Anything else 403s (IGDERP-391).
+   */
+  private async access(args: {
+    requesterUserId?: string | null;
+    requesterEmployeeId?: string | null;
+    callerId: string;
+    callerRoles?: string[];
+  }): Promise<MobileDetailAccess> {
+    const roles = (args.callerRoles ?? []).map((r) => String(r).toUpperCase());
+    const admin = roles.some((r) => ADMIN_ROLES.includes(r));
+    const hrFinal = roles.some((r) => HR_FINAL_ROLES.includes(r));
+    const line = roles.some(
+      (r) => LINE_ROLES.includes(r) || LINE_ROLE_PREFIXES.some((p) => r.startsWith(p)),
+    );
+    const owner = !!args.requesterUserId && args.requesterUserId === args.callerId;
+    const n1 =
+      !owner && !admin ? await this.isN1(args.requesterEmployeeId ?? undefined, args.callerId) : false;
+    if (!owner && !admin && !line && !hrFinal && !n1) {
+      throw new ForbiddenException('Tidak berhak melihat detail ini');
+    }
+    return { owner, admin, line, hrFinal, n1 };
   }
 
   private wrap(args: {
@@ -143,9 +204,8 @@ export class MobileDetailService {
     timeline: MobileTimelineStep[];
     ownerUserId?: string;
     callerId: string;
-    callerRoles: string[];
     cancellable: string[];
-    approveRoles?: 'mgr' | 'po';
+    canApprove?: boolean;
   }) {
     const st = String(args.status || 'pending').toLowerCase();
     const isPending = ['pending', 'manager_approved', 'received', 'inspected', 'submitted'].some((k) =>
@@ -154,8 +214,8 @@ export class MobileDetailService {
     const decided = ['approve', 'disetujui', 'reject', 'ditolak', 'cancel', 'batal'].some((k) =>
       st.includes(k),
     );
-    const canManage =
-      args.approveRoles === 'po' ? this.poApprover(args.callerRoles) : this.mgr(args.callerRoles);
+    const canDecide =
+      !!args.canApprove && isPending && (!args.ownerUserId || args.ownerUserId !== args.callerId);
     return {
       kind: args.kind,
       id: args.id,
@@ -170,8 +230,8 @@ export class MobileDetailService {
       attachment: args.attachment,
       timeline: args.timeline,
       actions: {
-        canApprove: canManage && isPending,
-        canReject: canManage && isPending,
+        canApprove: canDecide,
+        canReject: canDecide,
         canCancel:
           !!args.ownerUserId && args.ownerUserId === args.callerId && args.cancellable.some((k) => st.includes(k)),
       },
@@ -184,7 +244,12 @@ export class MobileDetailService {
       include: { employee: { include: { position: true, division: true } }, leaveType: true },
     });
     if (!r) throw new NotFoundException('Pengajuan cuti tidak ditemukan');
-    this.gate(r.requestedBy, callerId, roles);
+    const access = await this.access({
+      requesterUserId: r.requestedBy,
+      requesterEmployeeId: r.employeeId,
+      callerId,
+      callerRoles: roles,
+    });
     const emp = r.employee ?? {};
     const type = r.leaveType?.name || 'Cuti';
     const timeline: MobileTimelineStep[] = [
@@ -205,6 +270,8 @@ export class MobileDetailService {
     if (st.toLowerCase().includes('cancel') || st.toLowerCase().includes('batal')) {
       timeline.push({ state: 'bad', title: 'Dibatalkan', at: this.iso(r.cancelledAt) });
     }
+    const step2 = st.toLowerCase().includes('manager_approved');
+    const canApprove = step2 ? access.hrFinal || access.admin : access.n1 || access.admin;
     return this.wrap({
       kind: 'cuti', id, ref: this.shortRef(id), title: type,
       sub: `${this.fdate(r.startDate)} – ${this.fdate(r.endDate)}`,
@@ -221,8 +288,8 @@ export class MobileDetailService {
       attachment: r.attachmentUrl
         ? { name: String(r.attachmentUrl).split('/').pop() || 'Lampiran', url: String(r.attachmentUrl) }
         : undefined,
-      timeline, ownerUserId: r.requestedBy, callerId, callerRoles: roles,
-      cancellable: ['pending'],
+      timeline, ownerUserId: r.requestedBy, callerId,
+      cancellable: ['pending'], canApprove,
     });
   }
 
@@ -232,7 +299,12 @@ export class MobileDetailService {
       include: { employee: { include: { position: true, division: true } } },
     });
     if (!r) throw new NotFoundException('Pengajuan lembur tidak ditemukan');
-    this.gate(r.requestedBy, callerId, roles);
+    const access = await this.access({
+      requesterUserId: r.requestedBy,
+      requesterEmployeeId: r.employeeId,
+      callerId,
+      callerRoles: roles,
+    });
     const emp = r.employee ?? {};
     const st = String(r.status || '');
     const low = st.toLowerCase();
@@ -250,6 +322,8 @@ export class MobileDetailService {
     if (low.includes('reject') || low.includes('tolak')) {
       timeline.push({ state: 'bad', title: 'Ditolak', actor: r.rejectionReason ?? undefined, at: this.iso(r.rejectedAt) });
     }
+    const step2 = low.includes('manager_approved');
+    const canApprove = step2 ? access.hrFinal || access.admin : access.n1 || access.admin;
     return this.wrap({
       kind: 'lembur', id, ref: this.shortRef(id), title: 'Lembur',
       sub: `${this.fdate(r.date)} · ${r.hours ?? '-'} jam`,
@@ -263,7 +337,7 @@ export class MobileDetailService {
         ...(r.estimatedAmount ? [{ label: 'Estimasi', value: `Rp ${Number(r.estimatedAmount).toLocaleString('id-ID')}` }] : []),
         ...(r.reason ? [{ label: 'Keterangan', value: String(r.reason) }] : []),
       ],
-      timeline, ownerUserId: r.requestedBy, callerId, callerRoles: roles,
+      timeline, ownerUserId: r.requestedBy, callerId, canApprove,
       cancellable: [],
     });
   }
@@ -279,7 +353,12 @@ export class MobileDetailService {
       },
     });
     if (!r) throw new NotFoundException('Pengajuan tukar shift tidak ditemukan');
-    this.gate(r.requestedBy, callerId, roles);
+    const access = await this.access({
+      requesterUserId: r.requestedBy,
+      requesterEmployeeId: r.employeeId,
+      callerId,
+      callerRoles: roles,
+    });
     const emp = r.employee ?? {};
     const st = String(r.status || '');
     const low = st.toLowerCase();
@@ -301,6 +380,8 @@ export class MobileDetailService {
     if (low.includes('cancel') || low.includes('batal')) {
       timeline.push({ state: 'bad', title: 'Dibatalkan', at: this.iso(r.cancelledAt) });
     }
+    const step2 = low.includes('manager_approved');
+    const canApprove = step2 ? access.hrFinal || access.admin : access.n1 || access.admin;
     return this.wrap({
       kind: 'shift', id, ref: this.shortRef(id), title: 'Tukar Shift',
       sub: `${this.fdate(r.date)} · dengan ${this.empName(r.targetEmployee)}`,
@@ -315,8 +396,8 @@ export class MobileDetailService {
         { label: 'Rekan Pengganti', value: this.empName(r.targetEmployee) },
         ...(r.reason ? [{ label: 'Keterangan', value: String(r.reason) }] : []),
       ],
-      timeline, ownerUserId: r.requestedBy, callerId, callerRoles: roles,
-      cancellable: ['pending'],
+      timeline, ownerUserId: r.requestedBy, callerId,
+      cancellable: ['pending'], canApprove,
     });
   }
 
@@ -326,7 +407,12 @@ export class MobileDetailService {
       include: { employee: { include: { position: true, division: true } } },
     });
     if (!r) throw new NotFoundException('Pengajuan libur tidak ditemukan');
-    this.gate(r.requestedBy, callerId, roles);
+    const access = await this.access({
+      requesterUserId: r.requestedBy,
+      requesterEmployeeId: r.employeeId,
+      callerId,
+      callerRoles: roles,
+    });
     const emp = r.employee ?? {};
     const st = String(r.status || '');
     const low = st.toLowerCase();
@@ -341,6 +427,10 @@ export class MobileDetailService {
     } else {
       timeline.push({ state: 'wait', title: 'Menunggu Persetujuan Atasan' });
     }
+    const canApprove =
+      atasan === 'approved' || low.includes('approv') || low.includes('disetujui')
+        ? access.hrFinal || access.admin
+        : access.n1 || access.admin;
     return this.wrap({
       kind: 'libur', id, ref: this.shortRef(id), title: 'Libur',
       sub: `${this.fdate(r.date)} · ${r.targetPeriod ?? ''}`.trim(),
@@ -353,7 +443,7 @@ export class MobileDetailService {
         ...(r.targetPeriod ? [{ label: 'Periode', value: String(r.targetPeriod) }] : []),
         { label: 'Jenis', value: r.kind === 'advance' ? 'Libur dimuka' : 'Libur berjalan' },
       ],
-      timeline, ownerUserId: r.requestedBy, callerId, callerRoles: roles,
+      timeline, ownerUserId: r.requestedBy, callerId, canApprove,
       cancellable: ['pending'],
     });
   }
@@ -364,7 +454,12 @@ export class MobileDetailService {
       include: { employee: { include: { position: true, division: true } }, attendance: true },
     });
     if (!r) throw new NotFoundException('Koreksi presensi tidak ditemukan');
-    this.gate(r.requestedBy, callerId, roles);
+    const access = await this.access({
+      requesterUserId: r.requestedBy,
+      requesterEmployeeId: r.employeeId,
+      callerId,
+      callerRoles: roles,
+    });
     const emp = r.employee ?? {};
     const st = String(r.status || '');
     const low = st.toLowerCase();
@@ -378,6 +473,7 @@ export class MobileDetailService {
     } else {
       timeline.push({ state: 'wait', title: 'Menunggu Persetujuan Atasan' });
     }
+    const canApprove = access.line || access.admin;
     return this.wrap({
       kind: 'presensi', id, ref: this.shortRef(id), title: 'Koreksi Presensi',
       sub: this.fdate(r.date),
@@ -392,7 +488,7 @@ export class MobileDetailService {
         ...(r.reason ? [{ label: 'Keterangan', value: String(r.reason) }] : []),
       ],
       attachment: r.photoUrl ? { name: 'Foto pendukung', url: String(r.photoUrl) } : undefined,
-      timeline, ownerUserId: r.requestedBy, callerId, callerRoles: roles,
+      timeline, ownerUserId: r.requestedBy, callerId, canApprove,
       cancellable: [],
     });
   }
@@ -403,7 +499,12 @@ export class MobileDetailService {
       include: { employee: { include: { position: true, division: true } } } as any,
     } as any) as any;
     if (!r) throw new NotFoundException('Data presensi tidak ditemukan');
-    this.gate(r.employee?.userId, callerId, roles);
+    const access = await this.access({
+      requesterUserId: r.employee?.userId,
+      requesterEmployeeId: r.employeeId,
+      callerId,
+      callerRoles: roles,
+    });
     const emp = r.employee ?? {};
     const ap = String(r.approvalStatus || 'none').toLowerCase();
     const timeline: MobileTimelineStep[] = [];
@@ -412,6 +513,7 @@ export class MobileDetailService {
     if (ap === 'pending') timeline.push({ state: 'wait', title: 'Menunggu Persetujuan (Luar Lokasi)' });
     else if (ap === 'approved') timeline.push({ state: 'done', title: 'Disetujui', at: this.iso(r.approvedAt) });
     else if (ap === 'rejected') timeline.push({ state: 'bad', title: 'Ditolak', at: this.iso(r.approvedAt) });
+    const canApprove = access.line || access.admin;
     return this.wrap({
       kind: 'attendance', id, ref: this.shortRef(id), title: 'Presensi',
       sub: `${this.fdate(r.date)} · ${this.ftime(r.clockIn)}–${this.ftime(r.clockOut)}`,
@@ -427,7 +529,7 @@ export class MobileDetailService {
         ...(r.receiptNotes ? [{ label: 'Keterangan', value: String(r.receiptNotes) }] : []),
       ],
       attachment: r.clockInPhotoUrl ? { name: 'Foto selfie', url: String(r.clockInPhotoUrl) } : undefined,
-      timeline, ownerUserId: r.employee?.userId, callerId, callerRoles: roles,
+      timeline, ownerUserId: r.employee?.userId, callerId, canApprove,
       cancellable: [],
     });
   }
@@ -438,7 +540,12 @@ export class MobileDetailService {
       include: { supplier: true, items: { include: { product: true } } },
     });
     if (!r) throw new NotFoundException('Purchase order tidak ditemukan');
-    this.gate((r as any).createdBy ?? (r as any).requestedBy, callerId, roles);
+    const access = await this.access({
+      requesterUserId: (r as any).createdBy ?? (r as any).requestedBy,
+      callerId,
+      callerRoles: roles,
+    });
+    const canApprove = this.poApprover(roles) || access.admin;
     const st = String(r.status || 'pending');
     const low = st.toLowerCase();
     const timeline: MobileTimelineStep[] = [
@@ -465,8 +572,8 @@ export class MobileDetailService {
           value: `${it.quantity ?? '-'} × Rp ${Number(it.unitPrice ?? 0).toLocaleString('id-ID')}`,
         })),
       ],
-      timeline, callerId, callerRoles: roles,
-      cancellable: [], approveRoles: 'po',
+      timeline, callerId, canApprove,
+      cancellable: [],
     });
   }
 
@@ -476,7 +583,11 @@ export class MobileDetailService {
       include: { purchaseOrder: true, items: true },
     });
     if (!r) throw new NotFoundException('Good receipt tidak ditemukan');
-    this.gate((r as any).createdBy, callerId, roles);
+    const access = await this.access({
+      requesterUserId: (r as any).createdBy,
+      callerId,
+      callerRoles: roles,
+    });
     const st = String(r.status || 'received');
     const low = st.toLowerCase();
     const timeline: MobileTimelineStep[] = [
@@ -486,6 +597,7 @@ export class MobileDetailService {
     if (low.includes('approv')) timeline.push({ state: 'done', title: 'Disetujui', at: this.iso(r.updatedAt) });
     else if (low.includes('reject') || low.includes('tolak')) timeline.push({ state: 'bad', title: 'Ditolak', at: this.iso(r.updatedAt) });
     else timeline.push({ state: 'wait', title: 'Menunggu Persetujuan' });
+    const canApprove = access.line || access.admin;
     const items = (r.items ?? []) as any[];
     return this.wrap({
       kind: 'gr', id, ref: r.grNumber || this.shortRef(id), title: 'Good Receipt',
@@ -500,7 +612,7 @@ export class MobileDetailService {
         { label: 'Tanggal Terima', value: this.fdate(r.receiptDate) },
         { label: 'Jumlah Item', value: String(items.length) },
       ],
-      timeline, ownerUserId: (r as any).createdBy, callerId, callerRoles: roles,
+      timeline, ownerUserId: (r as any).createdBy, callerId, canApprove,
       cancellable: ['received', 'inspected'],
     });
   }
