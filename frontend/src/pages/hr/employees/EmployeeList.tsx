@@ -276,6 +276,7 @@ export default function EmployeeList() {
                 <thead className="bg-gray-50 dark:bg-gray-950 border-b border-gray-200 dark:border-gray-700">
                   <tr>
                     <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">Karyawan</th>
+                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">NIP</th>
                     <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">Posisi</th>
                     <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">Cabang</th>
                     <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">Tanggal masuk</th>
@@ -298,6 +299,20 @@ export default function EmployeeList() {
                             {user.phone && <div className="text-xs text-gray-500 dark:text-gray-400">{user.phone}</div>}
                           </div>
                         </Link>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        {/* NIP: payroll identity mirrored into nik (IGDERP-298); internal
+                            EMP-xxxx accounts show the code muted instead. */}
+                        {user.employee?.nik ? (
+                          <span className="font-mono text-sm font-semibold text-gray-900 dark:text-gray-100">{user.employee.nik}</span>
+                        ) : user.employee?.employeeCode ? (
+                          <div>
+                            <span className="text-sm text-gray-400 dark:text-gray-500">-</span>
+                            <div className="font-mono text-[11px] text-gray-500 dark:text-gray-400">{user.employee.employeeCode}</div>
+                          </div>
+                        ) : (
+                          <span className="text-sm text-gray-400 dark:text-gray-500">-</span>
+                        )}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="flex items-center gap-2">
