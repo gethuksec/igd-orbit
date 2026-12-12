@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { BreadcrumbHeader } from '@/components/shared';
-import { useNavigate, Link } from 'react-router-dom';
+import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Save, Paperclip, Loader2 } from 'lucide-react';
 import { hrService } from '@/services/hr.service';
@@ -10,6 +10,7 @@ import { FormSelect } from '@/components/ui/form-select';
 
 export default function LeaveRequestForm() {
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
 
   // IGDERP-308: self-service lookup — no HR role required (junior-safe).
@@ -47,7 +48,10 @@ export default function LeaveRequestForm() {
     onSuccess: () => {
       toast.success('Permohonan cuti berhasil diajukan');
       queryClient.invalidateQueries({ queryKey: ['leave-requests'] });
-      navigate('/hr/leave');
+      // IGDERP-391: this page also serves the PWA at /m/cuti/new. The old
+      // hard redirect to /hr/leave (unmounted) fell through the catch-all to
+      // the public landing page — stay inside the shell we were opened in.
+      navigate(location.pathname.startsWith('/m') ? '/m/request' : '/hr/leave');
     },
     onError: (error: any) => {
       toast.error(error.response?.data?.message || 'Gagal mengajukan cuti');
