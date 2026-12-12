@@ -34,10 +34,12 @@ describe('ProductsService — XLSX product export (round-trip)', () => {
   let prisma: any;
 
   const MASTERS = {
-    tiers: ['REGULAR', 'SILVER', 'GOLD', 'PLATINUM'],
+    tiers: ['USER', 'SILVER', 'GOLD', 'PLATINUM'],
     branches: ['Cabang A'],
     warehouses: ['Gudang Pusat', 'Gudang Cabang'],
   };
+
+  const tierId = (code: string) => `tier-${code.toLowerCase()}`;
 
   const productRow = {
     id: 'prod-1',
@@ -55,12 +57,13 @@ describe('ProductsService — XLSX product export (round-trip)', () => {
     isService: false,
     trackSerial: false,
     supplier: { id: 'sup-1', name: 'Supplier Y' },
-    memberPricing: {
-      platinum: { price: 5 },
-      gold: { price: 3 },
-      silver: { price: 2 },
-      regular: { price: 1 },
-    },
+    // Pivot rework: per-tier prices come from product_tier_prices.
+    tierPrices: [
+      { tierId: tierId('PLATINUM'), price: 70, tier: { code: 'PLATINUM' } },
+      { tierId: tierId('GOLD'), price: 80, tier: { code: 'GOLD' } },
+      { tierId: tierId('SILVER'), price: 90, tier: { code: 'SILVER' } },
+      { tierId: tierId('USER'), price: 100, tier: { code: 'USER' } },
+    ],
     productStocks: [{ warehouseId: 'wh-0', quantityAvailable: 10 }],
   };
 
@@ -87,7 +90,7 @@ describe('ProductsService — XLSX product export (round-trip)', () => {
     prisma.product.findMany.mockResolvedValue([productRow]);
     prisma.warehouse.findMany.mockResolvedValue(warehouses);
     prisma.customerTier.findMany.mockResolvedValue(
-      MASTERS.tiers.map((t) => ({ code: t, name: t })),
+      MASTERS.tiers.map((t, i) => ({ id: tierId(t), code: t, name: t, level: i })),
     );
     prisma.branch.findMany.mockResolvedValue(
       MASTERS.branches.map((b) => ({ name: b })),
@@ -137,10 +140,10 @@ describe('ProductsService — XLSX product export (round-trip)', () => {
     expect(byHeader.get('SN(1)/Bahan(2)')).toBe('2');
     expect(byHeader.get('Harga Modal')).toBe(100000);
     expect(byHeader.get('Supplier')).toBe('Supplier Y');
-    expect(byHeader.get('Harga PLATINUM')).toBe(5);
-    expect(byHeader.get('Harga GOLD')).toBe(3);
-    expect(byHeader.get('Harga SILVER')).toBe(2);
-    expect(byHeader.get('Harga REGULAR')).toBe(1);
+    expect(byHeader.get('Harga PLATINUM')).toBe(70);
+    expect(byHeader.get('Harga GOLD')).toBe(80);
+    expect(byHeader.get('Harga SILVER')).toBe(90);
+    expect(byHeader.get('Harga USER')).toBe(100);
     expect(byHeader.get('Stok Gudang Pusat')).toBe(10); // warehouse exists + stock row
     expect(byHeader.get('Stok Gudang Cabang')).toBe(0); // warehouse exists, no stock row
   });
@@ -162,9 +165,9 @@ describe('ProductsService — XLSX product export (round-trip)', () => {
     expect(out.rows[0]).toMatchObject({ name: 'Produk A', sellingPrice: 150000, costPrice: 100000 });
   });
 
-  it('still exports legacy {discount}-shaped rows (existing DB compat)', async () => {
+  it('exports 0 for tiers with no pivot row (fallback = sellingPrice)', async () => {
     prisma.product.findMany.mockResolvedValue([
-      { ...productRow, memberPricing: { platinum: { discount: 5 }, gold: { discount: 3 } } },
+      { ...productRow, tierPrices: [{ tierId: tierId('USER'), price: 150000, tier: { code: 'USER' } }] },
     ]);
     const buf = await service.exportProductsToXlsx();
     const wb = new ExcelJS.Workbook();
@@ -172,7 +175,8 @@ describe('ProductsService — XLSX product export (round-trip)', () => {
     const values = (wb.getWorksheet('Data')!.getRow(2).values as any[]).slice(1);
     const headers = (wb.getWorksheet('Data')!.getRow(1).values as any[]).slice(1);
     const byHeader = new Map(headers.map((h: string, i: number) => [h, values[i]]));
-    expect(byHeader.get('Harga PLATINUM')).toBe(5);
-    expect(byHeader.get('Harga GOLD')).toBe(3);
+    expect(byHeader.get('Harga USER')).toBe(150000);
+    expect(byHeader.get('Harga PLATINUM')).toBe(0);
+    expect(byHeader.get('Harga GOLD')).toBe(0);
   });
 });

@@ -214,14 +214,10 @@ export default function ProductDetail() {
     staleTime: 300000,
   });
 
+  // Pivot rework: rank = level asc. Fallback = sellingPrice (no % math).
   const activeTiers = useMemo(() => {
-    const list = (tiersData?.data || []).filter(
-      (t: any) => t.isActive !== false && Number(t.discountPercentage) > 0,
-    );
-    // Stitch order: highest discount first (Lead … Platinum)
-    return [...list].sort(
-      (a: any, b: any) => Number(b.discountPercentage) - Number(a.discountPercentage),
-    );
+    const list = (tiersData?.data || []).filter((t: any) => t.isActive !== false);
+    return [...list].sort((a: any, b: any) => (Number(a.level ?? 0) || 0) - (Number(b.level ?? 0) || 0));
   }, [tiersData]);
 
   // ── init form from product ──
@@ -236,12 +232,9 @@ export default function ProductDetail() {
       let price = 0;
       if (typeof stored === 'number' && stored > 0) price = stored;
       else if (stored && typeof stored.price === 'number' && stored.price > 0) price = stored.price;
-      else if (stored && typeof stored.discount === 'number')
-        price = Math.round(selling * (1 - Number(stored.discount) / 100));
-      else price = Math.round(selling * (1 - Number(t.discountPercentage) / 100));
+      else price = selling;
       tierPrice[t.id] = price > 0 ? formatNum(price) : '';
-      const key = String(t.code || t.name || '').toLowerCase();
-      const w = p?.warrantyByTier?.[key];
+      const w = p?.warrantyByTier?.[t.id];
       tierWarranty[t.id] = w != null && w !== '' ? String(w) : '';
     }
     const next: DetailForm = {
@@ -280,6 +273,19 @@ export default function ProductDetail() {
     setSaveError(null);
   };
 
+  // Pivot rework: the two price fields mirror the tier table (read-only).
+  // rank0 → Harga Reguler, rank1 (fallback rank0) → Harga Minimum.
+  useEffect(() => {
+    if (!formReady || !activeTiers.length) return;
+    const v0 = parseNum(form.tierPrice[activeTiers[0]?.id] || '');
+    const v1 = parseNum(form.tierPrice[activeTiers[1]?.id] || '');
+    const m0 = v0 > 0 ? formatNum(v0) : form.sellingPrice;
+    const m1 = v1 > 0 ? formatNum(v1) : v0 > 0 ? formatNum(v0) : form.minSellingPrice;
+    if (m0 !== form.sellingPrice || m1 !== form.minSellingPrice) {
+      setForm((prev) => ({ ...prev, sellingPrice: m0, minSellingPrice: m1 }));
+    }
+  });
+
   const mutation = useMutation({
     mutationFn: (data: any) => productsService.update(id!, data),
     onSuccess: () => {
@@ -304,7 +310,7 @@ export default function ProductDetail() {
     const sell = parseNum(form.sellingPrice);
     const min = parseNum(form.minSellingPrice);
     if (!cost || !sell || !min) {
-      setSaveError('Harga Beli, Harga Jual, dan Harga Jual Minimum wajib diisi');
+      setSaveError('Harga Beli, Harga Reguler, dan Harga Minimum wajib diisi');
       return;
     }
     if (min > sell) {
@@ -638,12 +644,12 @@ export default function ProductDetail() {
                 <input type="text" inputMode="numeric" value={form.costPrice} onChange={(e) => set({ costPrice: formatNum(e.target.value) })} className={`${inputCls} font-mono tabular-nums`} />
               </label>
               <label className="flex flex-col gap-1.5">
-                <span className={labelCls}>Harga Jual <span className="text-primary-500">*</span></span>
-                <input type="text" inputMode="numeric" value={form.sellingPrice} onChange={(e) => set({ sellingPrice: formatNum(e.target.value) })} className={`${inputCls} font-mono tabular-nums`} />
+                <span className={labelCls}>Harga Reguler <span className="text-primary-500">*</span></span>
+                <input type="text" inputMode="numeric" value={form.sellingPrice} readOnly title="Sama dengan harga tier rank 0 — ubah lewat tabel Harga & Garansi per Tier di bawah" className={`${inputCls} font-mono tabular-nums bg-muted`} />
               </label>
               <label className="flex flex-col gap-1.5">
-                <span className={labelCls}>Harga Jual Minimum <span className="text-primary-500">*</span></span>
-                <input type="text" inputMode="numeric" value={form.minSellingPrice} onChange={(e) => set({ minSellingPrice: formatNum(e.target.value) })} className={`${inputCls} font-mono tabular-nums`} />
+                <span className={labelCls}>Harga Minimum <span className="text-primary-500">*</span></span>
+                <input type="text" inputMode="numeric" value={form.minSellingPrice} readOnly title="Sama dengan harga tier rank 1 — ubah lewat tabel Harga & Garansi per Tier di bawah" className={`${inputCls} font-mono tabular-nums bg-muted`} />
               </label>
             </div>
           </section>
@@ -661,7 +667,7 @@ export default function ProductDetail() {
                 <thead>
                   <tr className="bg-gray-50 dark:bg-gray-950">
                     <th className="h-11 px-4 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400">Tier</th>
-                    <th className="h-11 px-4 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400 text-center">Harga Jual (Rp)</th>
+                    <th className="h-11 px-4 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400 text-center">Harga Tier (Rp)</th>
                     <th className="h-11 px-4 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400 text-center">Garansi (Hari)</th>
                   </tr>
                 </thead>
@@ -670,9 +676,6 @@ export default function ProductDetail() {
                     <tr key={t.id} className="hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
                       <td className="px-4 py-3 text-sm font-medium text-gray-900 dark:text-gray-100 whitespace-nowrap">
                         {t.name}
-                        <span className="ml-1 text-[11px] text-gray-400 dark:text-gray-500">
-                          ({Number(t.discountPercentage)}%)
-                        </span>
                       </td>
                       <td className="px-4 py-3 text-center">
                         <input

@@ -15,7 +15,6 @@ import {
   MergeCustomersDto,
 } from './dto';
 import { Prisma } from '@prisma/client';
-import { Decimal } from '@prisma/client/runtime/library';
 import { randomBytes } from 'crypto';
 import {
   buildCustomerImportTemplate as buildCustomerImportTemplateWorkbook,
@@ -39,7 +38,7 @@ function canonicalKecamatan(raw: string): string | null {
 }
 
 /**
- * LEVEL -> tier code. USER maps to REGULAR (locked decision).
+ * LEVEL -> tier code. USER is the base rank (level 0); legacy REGULAR spells USER.
  * Returns tier code, null when blank, or undefined when unknown (caller errors).
  */
 function resolveImportTierCode(raw: string): string | null | undefined {
@@ -168,58 +167,6 @@ export class CustomersService {
   }
 
   /**
-   * Seed customer tiers
-   * Creates default tiers if they don't exist
-   */
-  async seedCustomerTiers(): Promise<void> {
-    const tiers = [
-      {
-        code: 'PLATINUM',
-        name: 'Platinum',
-        description: 'Highest tier with maximum benefits',
-        discountPercentage: new Decimal('15.00'),
-        creditLimit: new Decimal('10000000'),
-        minPurchaseAmount: new Decimal('50000000'),
-      },
-      {
-        code: 'GOLD',
-        name: 'Gold',
-        description: 'Premium tier with good benefits',
-        discountPercentage: new Decimal('10.00'),
-        creditLimit: new Decimal('5000000'),
-        minPurchaseAmount: new Decimal('20000000'),
-      },
-      {
-        code: 'SILVER',
-        name: 'Silver',
-        description: 'Standard tier with basic benefits',
-        discountPercentage: new Decimal('5.00'),
-        creditLimit: new Decimal('2000000'),
-        minPurchaseAmount: new Decimal('5000000'),
-      },
-      {
-        code: 'USER',
-        name: 'Regular User',
-        description: 'Default tier for new customers',
-        discountPercentage: new Decimal('0.00'),
-        creditLimit: new Decimal('0'),
-        minPurchaseAmount: null,
-      },
-    ];
-
-    for (const tier of tiers) {
-      // dev2-389: upsert-by-code is gone with the partial unique index —
-      // only live tiers count; recreate when only a soft-deleted row remains.
-      const live = await this.prisma.customerTier.findFirst({
-        where: { code: tier.code, deletedAt: null },
-      });
-      if (!live) {
-        await this.prisma.customerTier.create({ data: tier });
-      }
-    }
-  }
-
-  /**
    * Get all active customer tiers
    * @returns List of active tiers
    */
@@ -232,7 +179,6 @@ export class CustomersService {
         code: true,
         name: true,
         description: true,
-        discountPercentage: true,
         minPurchaseAmount: true,
       },
       orderBy: { name: 'asc' },
@@ -358,16 +304,21 @@ export class CustomersService {
 
     // Tier filter - support both tier IDs and tier codes
     if (filterTier && filterTier.length > 0) {
-      // Check if filterTier contains tier codes (REGULAR, GOLD, etc) or IDs
-      const tierCodes = filterTier.filter((t) => ['REGULAR', 'SILVER', 'GOLD', 'PLATINUM', 'USER'].includes(t.toUpperCase()));
-      const tierIds = filterTier.filter((t) => !['REGULAR', 'SILVER', 'GOLD', 'PLATINUM', 'USER'].includes(t.toUpperCase()));
-      
+      // Check if filterTier contains tier codes (USER, GOLD, etc) or IDs.
+      // Legacy REGULAR spells USER.
+      const normCode = (t: string) => {
+        const c = t.toUpperCase();
+        return c === 'REGULAR' ? 'USER' : c;
+      };
+      const tierCodes = filterTier.filter((t) => ['USER', 'REGULAR', 'SILVER', 'GOLD', 'PLATINUM'].includes(t.toUpperCase()));
+      const tierIds = filterTier.filter((t) => !['USER', 'REGULAR', 'SILVER', 'GOLD', 'PLATINUM'].includes(t.toUpperCase()));
+
       if (tierCodes.length > 0) {
         // Find tier IDs by codes
         // dev2-389: filter never matches soft-deleted tiers.
         const tiers = await this.prisma.customerTier.findMany({
           where: {
-            code: { in: tierCodes.map((c) => c.toUpperCase()) },
+            code: { in: tierCodes.map((c) => normCode(c)) },
             deletedAt: null,
           },
           select: { id: true },
@@ -446,9 +397,6 @@ export class CustomersService {
                   id: customer.tier.id,
                   code: customer.tier.code,
                   name: customer.tier.name,
-                  discountPercentage: customer.tier.discountPercentage
-                    ? customer.tier.discountPercentage.toNumber()
-                    : 0,
                 }
               : null,
             creditLimit: customer.creditLimit ? customer.creditLimit.toNumber() : 0,
@@ -539,9 +487,6 @@ export class CustomersService {
             id: customer.tier.id,
             code: customer.tier.code,
             name: customer.tier.name,
-            discountPercentage: customer.tier.discountPercentage
-              ? customer.tier.discountPercentage.toNumber()
-              : 0,
             creditLimit: customer.tier.creditLimit
               ? customer.tier.creditLimit.toNumber()
               : 0,
@@ -1136,7 +1081,7 @@ export class CustomersService {
     ).length;
 
     const regularSilverCount = customersWithTiers.filter(
-      (c) => c.tier && (c.tier.code === 'REGULAR' || c.tier.code === 'SILVER'),
+      (c) => c.tier && (c.tier.code === 'USER' || c.tier.code === 'SILVER'),
     ).length;
 
     return {
@@ -1977,7 +1922,7 @@ export class CustomersService {
         }
       }
 
-      // LEVEL -> tier code (USER maps to REGULAR). Blank = no tier change.
+      // LEVEL -> tier code (USER is base rank; legacy REGULAR spells USER). Blank = no tier change.
       let tierCode: string | undefined;
       let level: string | undefined;
       if (r.levelRaw) {
@@ -2157,12 +2102,12 @@ export class CustomersService {
         let tierCode: string | undefined;
         if (row.tierCode) {
           const t = row.tierCode.trim().toUpperCase();
-          if (!['REGULAR', 'SILVER', 'GOLD', 'PLATINUM'].includes(t)) {
+          if (!['USER', 'REGULAR', 'SILVER', 'GOLD', 'PLATINUM'].includes(t)) {
             throw new BadRequestException(
               'Level harus salah satu: USER, REGULAR, SILVER, GOLD, PLATINUM',
             );
           }
-          tierCode = t;
+          tierCode = t === 'REGULAR' ? 'USER' : t;
         } else if (row.level) {
           const resolved = resolveImportTierCode(row.level);
           if (resolved === undefined) {

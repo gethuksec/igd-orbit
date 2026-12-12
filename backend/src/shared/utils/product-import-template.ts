@@ -44,11 +44,9 @@ export interface ProductImportMasters {
 }
 
 const DEFAULT_MASTERS: Required<ProductImportMasters> = {
-  // No REGULAR tier — regular customers pay sellingPrice with no tier row.
-  // Existing DBs that still carry an active REGULAR row keep working: the
-  // template/ preview are live-tier-driven, so Harga REGULAR still appears
-  // and validates there (back-compat), it just ships on no fresh template.
-  tiers: ['SILVER', 'GOLD', 'PLATINUM'],
+  // USER is the base rank (level 0); rank = level asc. Regular customers
+  // are tiered (R2): USER is their tier row.
+  tiers: ['USER', 'SILVER', 'GOLD', 'PLATINUM'],
   branches: ['IGD Jember Pusat', 'IGD Jember Kalisat', 'IGD Jember iSaid'],
   warehouses: ['Gudang Pusat', 'Gudang Cabang Jember'],
   categories: ['Elektronik', 'Handphone', 'Laptop', 'Sparepart', 'Accessories'],
@@ -171,8 +169,7 @@ export const PRODUCT_IMPORT_COLUMNS: ProductImportColumnDef[] = [
   { key: 'platinum', label: 'Platinum', aliases: ['platinum', 'hargaplatinum'], required: false },
   { key: 'gold', label: 'Gold', aliases: ['gold', 'hargagold'], required: false },
   { key: 'silver', label: 'Silver', aliases: ['silver', 'hargasilver'], required: false },
-  { key: 'user', label: 'User', aliases: ['user', 'hargauser'], required: false },
-  { key: 'regular', label: 'Regular', aliases: ['regular', 'hargaregular'], required: false },
+  { key: 'user', label: 'User', aliases: ['user', 'hargauser', 'regular', 'hargaregular'], required: false },
 ];
 
 const norm = (v: any) =>
@@ -204,7 +201,6 @@ export interface RawProductImportRow {
   goldRaw: any;
   silverRaw: any;
   userRaw: any;
-  regularRaw: any;
   /** Tier price cells keyed by tier code (lowercase), from `Harga {TIER}` cols. */
   tierPricesRaw: Record<string, any>;
   /** Warranty-day cells keyed by tier code (lowercase), from `Masa Garansi {TIER}` cols (IGDERP-359 v3). */
@@ -246,9 +242,10 @@ export async function parseProductImportBuffer(buffer: Buffer): Promise<RawProdu
     // A known tier name always resolves as tier — a repeat is a duplicate,
     // never silently a branch price column.
     if (h.startsWith('harga')) {
-      const tier = h.slice('harga'.length);
+      // Legacy 'regular' spells the USER tier (pre-pivot templates).
+      const tier = h.slice('harga'.length) === 'regular' ? 'user' : h.slice('harga'.length);
       const tierDef = PRODUCT_IMPORT_COLUMNS.find(
-        (c) => ['platinum', 'gold', 'silver', 'user', 'regular'].includes(c.key) && c.aliases.includes(tier),
+        (c) => ['platinum', 'gold', 'silver', 'user'].includes(c.key) && c.aliases.includes(tier),
       );
       if (tierDef) {
         if (![...colToTier.values()].includes(tierDef.key) && ![...colToKey.values()].includes(tierDef.key)) {
@@ -271,9 +268,10 @@ export async function parseProductImportBuffer(buffer: Buffer): Promise<RawProdu
     {
       const g = h.startsWith('masa') ? h.slice('masa'.length) : h;
       if (g.startsWith('garansi')) {
-        const tier = g.slice('garansi'.length);
+        // Legacy 'regular' spells the USER tier (pre-pivot templates).
+        const tier = g.slice('garansi'.length) === 'regular' ? 'user' : g.slice('garansi'.length);
         const tierDef = PRODUCT_IMPORT_COLUMNS.find(
-          (c) => ['platinum', 'gold', 'silver', 'user', 'regular'].includes(c.key) && c.aliases.includes(tier),
+          (c) => ['platinum', 'gold', 'silver', 'user'].includes(c.key) && c.aliases.includes(tier),
         );
         if (tierDef) {
           if (![...colToWarranty.values()].includes(tierDef.key)) {
@@ -367,8 +365,8 @@ export async function parseProductImportBuffer(buffer: Buffer): Promise<RawProdu
       branchPricesRaw[String(label)] =
         v === null || v === undefined ? '' : (typeof v === 'string' ? v.trim() : v);
     }
-    // Legacy tier raws stay populated (platinum/gold/silver/user/regular)
-    // either from their own column or from the matching dynamic Harga cell.
+    // Legacy tier raws stay populated (platinum/gold/silver/user — 'regular'
+    // spells USER) either from their own column or the matching dynamic cell.
     const tierRaw = (k: string) => {
       const direct = get(k);
       if (direct !== '') return direct;
@@ -395,7 +393,6 @@ export async function parseProductImportBuffer(buffer: Buffer): Promise<RawProdu
       goldRaw: tierRaw('gold'),
       silverRaw: tierRaw('silver'),
       userRaw: tierRaw('user'),
-      regularRaw: tierRaw('regular'),
       tierPricesRaw,
       warrantyDaysRaw,
       branchPricesRaw,

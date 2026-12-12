@@ -320,6 +320,7 @@ export class SalesTransactionsService {
         productStocks: {
           where: { warehouseId: warehouse.id },
         },
+        tierPrices: { select: { tierId: true, price: true } },
       },
     });
 
@@ -468,15 +469,13 @@ export class SalesTransactionsService {
       for (const itemDto of createDto.items) {
         const product = products.find((p) => p.id === itemDto.productId)!;
 
-        // Apply tier pricing if customer has a tier
+        // Apply tier pricing if customer has a tier (pivot: product_tier_prices).
         let effectiveUnitPrice = itemDto.unitPrice;
         if (customerTierId) {
-          const memberPricing = (product.memberPricing as Record<string, any>) || {};
-          // memberPricing is keyed by tierId (UUID), each value is the tier price
-          if (memberPricing[customerTierId] !== undefined) {
-            const tierPrice = memberPricing[customerTierId];
-            // Support both direct number and { price: number } format
-            effectiveUnitPrice = typeof tierPrice === 'number' ? tierPrice : (tierPrice.price ?? tierPrice);
+          const tierRow = ((product as any).tierPrices ?? []).find((r: any) => String(r.tierId) === String(customerTierId));
+          if (tierRow !== undefined) {
+            const tierPrice = Number(tierRow.price);
+            if (Number.isFinite(tierPrice) && tierPrice > 0) effectiveUnitPrice = tierPrice;
           }
         }
 

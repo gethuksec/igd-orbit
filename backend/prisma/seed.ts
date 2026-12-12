@@ -698,16 +698,18 @@ async function main() {
 
   // 7. Products — removed 2026-12-02 (master catalog managed elsewhere, not seeded).
 
-  // 9. Create Customer Tiers (no REGULAR tier — regular customers pay
-  // sellingPrice with no tier row; existing DBs keep their REGULAR row).
+  // 9. Create Customer Tiers — USER is the base rank (level 0); rank = level
+  // asc. Regular customers are tiered (R2): USER is their tier row.
   // NOTE (IGDERP-389): code is no longer @unique (partial unique index with
   // WHERE deleted_at IS NULL), so upsert-by-code does not compile — seed via
-  // findFirst + create, same create-if-missing semantics (update was a no-op).
+  // findFirst + create, same create-if-missing semantics; canonical levels
+  // are enforced on re-seed (C1).
   console.log('👥 Creating customer tiers...');
   for (const t of [
-    { code: 'SILVER', name: 'Silver', description: 'Pelanggan silver', discountPercentage: 5, creditLimit: 5000000 },
-    { code: 'GOLD', name: 'Gold', description: 'Pelanggan gold', discountPercentage: 10, creditLimit: 10000000 },
-    { code: 'PLATINUM', name: 'Platinum', description: 'Pelanggan platinum', discountPercentage: 15, creditLimit: 20000000 },
+    { code: 'USER', name: 'User', description: 'Pelanggan biasa', level: 0, creditLimit: 0 },
+    { code: 'SILVER', name: 'Silver', description: 'Pelanggan silver', level: 1, creditLimit: 5000000 },
+    { code: 'GOLD', name: 'Gold', description: 'Pelanggan gold', level: 2, creditLimit: 10000000 },
+    { code: 'PLATINUM', name: 'Platinum', description: 'Pelanggan platinum', level: 3, creditLimit: 20000000 },
   ]) {
     const existing = await prisma.customerTier.findFirst({
       where: { code: t.code, deletedAt: null },
@@ -715,6 +717,11 @@ async function main() {
     if (!existing) {
       await prisma.customerTier.create({
         data: { ...t, isActive: true },
+      });
+    } else if (existing.level !== t.level) {
+      await prisma.customerTier.update({
+        where: { id: existing.id },
+        data: { level: t.level },
       });
     }
   }

@@ -791,8 +791,6 @@ model Product {
   expiryReturnLimitDays Int?      @map("expiry_return_limit_days") // Batas Retur Kadaluarsa (hari)
   grade                 String?   // Grade (free text, from xlsx import template; kept in sync with ProductGrade.name)
   gradeId               String?   @map("grade_id") // Global grade (ProductGrade, IGDERP-333)
-  memberPricing         Json?     @map("member_pricing") // JSONB: {"platinum": {"discount": 10}, "gold": {"discount": 5}, ...}
-  warrantyByTier        Json?     @map("warranty_by_tier") // IGDERP-359: garansi hari per tier {"regular": 30, "silver": 60}; fallback 30d
   images                Json? // JSONB array: ["url1", "url2", ...]
   description           String?   @db.Text
   createdAt             DateTime  @default(now()) @map("created_at")
@@ -825,6 +823,7 @@ model Product {
   labelPrintJobs     LabelPrintJob[]        @relation("LabelPrintJobProduct")
   rackStocks         RackStock[] // IGDERP-324: placement rows in auto-created racks
   stockCorrections   StockCorrection[] // IGDERP-339: per-avalon corrections
+  tierPrices         ProductTierPrice[] // per-tier absolute prices (pivot; replaces member_pricing JSON)
 
   @@index([barcode])
   @@index([sku])
@@ -835,6 +834,28 @@ model Product {
   @@index([isActive])
   @@index([deletedAt])
   @@map("products")
+}
+
+// Per-tier absolute selling prices (+ optional warranty days). One row per
+// (product, tier); no row = fallback to sellingPrice. Tier deletes are
+// RESTRICTed while price rows exist — deactivate instead; the tier delete
+// flow prunes rows first.
+model ProductTierPrice {
+  id            String   @id @default(uuid())
+  productId     String   @map("product_id")
+  tierId        String   @map("tier_id")
+  price         Decimal  @map("price") @db.Decimal(15, 2)
+  warrantyDays  Int?     @map("warranty_days")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  product Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  tier    CustomerTier @relation(fields: [tierId], references: [id], onDelete: Restrict)
+
+  @@unique([productId, tierId])
+  @@index([tierId])
+  @@map("product_tier_prices")
 }
 
 model ProductStock {
@@ -1012,8 +1033,7 @@ model CustomerTier {
   code               String
   name               String
   description        String?
-  level              Int      @default(0) // Ordering/priority level
-  discountPercentage Decimal  @map("discount_percentage") @db.Decimal(5, 2) // e.g., 15.00 for 15%
+  level              Int      @default(0) // Ordering/priority level = price rank (0 = base/USER)
   creditLimit        Decimal  @map("credit_limit") @db.Decimal(15, 2)
   minPurchaseAmount  Decimal? @map("min_purchase_amount") @db.Decimal(15, 2) // Minimum purchase to qualify
   isActive           Boolean  @default(true) @map("is_active")
@@ -1023,6 +1043,7 @@ model CustomerTier {
 
   // Relations
   customers Customer[]
+  tierPrices ProductTierPrice[] // products priced for this tier
 
   @@index([code])
   @@index([isActive])

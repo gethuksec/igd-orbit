@@ -16,7 +16,6 @@ type StatusFilter = "all" | "active" | "inactive";
 interface FormData {
   name: string;
   description: string;
-  discountPercentage: string;
   level: string;
   isActive: boolean;
 }
@@ -24,7 +23,6 @@ interface FormData {
 const defaultForm: FormData = {
   name: "",
   description: "",
-  discountPercentage: "0",
   level: "0",
   isActive: true,
 };
@@ -106,7 +104,6 @@ export default function CustomerTierList() {
     setForm({
       name: tier.name,
       description: tier.description || "",
-      discountPercentage: String(tier.discountPercentage),
       level: String(tier.level),
       isActive: tier.isActive,
     });
@@ -126,9 +123,6 @@ export default function CustomerTierList() {
   const pagination = data?.meta || { page: 1, limit: 20, total: 0, totalPages: 1 };
 
   const activeCount = tiers.filter((t: CustomerTier) => t.isActive).length;
-  const avgDiscount = tiers.length
-    ? Math.round((tiers.reduce((sum: number, t: CustomerTier) => sum + Number(t.discountPercentage), 0) / tiers.length) * 10) / 10
-    : 0;
 
   const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
     if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
@@ -173,13 +167,6 @@ export default function CustomerTierList() {
       ),
     },
     {
-      key: "discountPercentage",
-      header: "Diskon",
-      cell: (tier) => (
-        <div className="text-sm font-medium tabular-nums text-foreground">{tier.discountPercentage}%</div>
-      ),
-    },
-    {
       key: "isActive",
       header: "Status",
       cell: (tier) => (
@@ -219,7 +206,7 @@ export default function CustomerTierList() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <StatCard
           icon={<Medal className="h-5 w-5" />}
           label="Total Tier Pelanggan"
@@ -228,14 +215,9 @@ export default function CustomerTierList() {
         />
         <StatCard
           icon={<Medal className="h-5 w-5" />}
-          label="Rata-rata Diskon"
-          value={isLoading ? "-" : `${avgDiscount}%`}
-          subtitle="Dari semua tier"
-        />
-        <StatCard
-          icon={<Medal className="h-5 w-5" />}
           label="Tier Aktif"
           value={isLoading ? "-" : activeCount}
+          subtitle="Aktif di template & transaksi"
         />
       </div>
 
@@ -405,17 +387,6 @@ export default function CustomerTierList() {
                 min={0}
                 value={form.level}
                 onChange={(e) => setForm({ ...form, level: e.target.value })}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">Diskon (%)</label>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={form.discountPercentage}
-                onChange={(e) => setForm({ ...form, discountPercentage: e.target.value })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500"
               />
             </div>

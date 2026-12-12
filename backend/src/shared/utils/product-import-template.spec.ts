@@ -22,7 +22,7 @@ async function toBuffer(headers: string[], rows: any[][]): Promise<Buffer> {
 }
 
 const MASTERS = {
-  tiers: ['REGULAR', 'SILVER', 'GOLD', 'PLATINUM'],
+  tiers: ['USER', 'SILVER', 'GOLD', 'PLATINUM'],
   branches: ['IGD Jember Pusat', 'IGD Jember Kalisat'],
   warehouses: ['Gudang Pusat', 'Gudang Cabang Jember'],
   categories: ['Sparepart', 'Accessories'],
@@ -49,11 +49,12 @@ describe('parseProductImportNumber', () => {
 });
 
 describe('fixated template contract', () => {
-  it('ships no REGULAR tier on fresh defaults (regulars pay sellingPrice)', async () => {
+  it('ships USER as the base tier (rank 0 — regulars are tiered)', async () => {
     const masters = resolveProductImportMasters({});
-    expect(masters.tiers).toEqual(['SILVER', 'GOLD', 'PLATINUM']);
+    expect(masters.tiers).toEqual(['USER', 'SILVER', 'GOLD', 'PLATINUM']);
     const headers = buildProductImportHeaders({});
     expect(headers).not.toContain('Harga REGULAR');
+    expect(headers).toContain('Harga USER');
     expect(headers).toContain('Harga SILVER');
   });
   it('keeps aliases unique across column defs (first match wins)', () => {
@@ -85,10 +86,10 @@ describe('fixated template contract', () => {
       'Harga Modal',
       'Supplier',
     ]);
-    expect(headers).toContain('Harga REGULAR');
+    expect(headers).toContain('Harga USER');
     expect(headers).toContain('Harga PLATINUM');
     expect(headers).toContain('Harga IGD Jember Pusat');
-    expect(headers).toContain('Masa Garansi REGULAR'); // IGDERP-359 v3
+    expect(headers).toContain('Masa Garansi USER'); // IGDERP-359 v3
     expect(headers).toContain('Masa Garansi SILVER');
     expect(headers).toContain('Stok Gudang Pusat');
     expect(headers).not.toContain('Harga Member T1');
@@ -157,35 +158,41 @@ describe('fixated template contract', () => {
   });
 
   it('parses dynamic Harga {TIER} + Stok {Warehouse} columns', async () => {
-    const headers = buildProductImportHeaders(MASTERS);
+    // Legacy-shaped masters (no USER tier) + legacy Harga REGULAR → USER.
+    const headers = buildProductImportHeaders({ ...MASTERS, tiers: ['SILVER', 'GOLD', 'PLATINUM'] });
     const row = Array(headers.length).fill('');
     row[0] = 'B-001';
     row[1] = 'Produk A';
     row[9] = 150000;
     row[13] = 100000;
-    row[headers.indexOf('Harga REGULAR')] = 5;
     row[headers.indexOf('Stok Gudang Pusat')] = 10;
+    // Legacy pre-pivot header spells USER.
+    headers.push('Harga REGULAR');
+    row.push(5);
     const buf = await toBuffer(headers, [row]);
     const rows = await parseProductImportBuffer(buf);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ barcode: 'B-001', name: 'Produk A' });
-    expect(rows[0].regularRaw).toBe('5');
+    expect(rows[0].userRaw).toBe('5');
     expect(rows[0].stocksRaw['Stok Gudang Pusat']).toBe(10);
   });
 
   it('parses v3 Masa Garansi {TIER} columns (IGDERP-359)', async () => {
-    const headers = buildProductImportHeaders(MASTERS);
+    // Legacy-shaped masters (no USER tier) + legacy Masa Garansi REGULAR → USER.
+    const headers = buildProductImportHeaders({ ...MASTERS, tiers: ['SILVER', 'GOLD', 'PLATINUM'] });
     const row = Array(headers.length).fill('');
     row[0] = 'B-001';
     row[1] = 'Produk A';
     row[9] = 150000;
     row[13] = 100000;
-    row[headers.indexOf('Masa Garansi REGULAR')] = 30;
+    // Legacy pre-pivot warranty header spells USER.
+    headers.push('Masa Garansi REGULAR');
+    row.push(30);
     row[headers.indexOf('Masa Garansi SILVER')] = '60';
     const buf = await toBuffer(headers, [row]);
     const rows = await parseProductImportBuffer(buf);
     expect(rows).toHaveLength(1);
-    expect(rows[0].warrantyDaysRaw).toMatchObject({ regular: 30, silver: '60' });
+    expect(rows[0].warrantyDaysRaw).toMatchObject({ user: 30, silver: '60' });
   });
 
   it('rejects unknown Masa Garansi tier suffix', async () => {

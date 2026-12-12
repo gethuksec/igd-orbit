@@ -313,16 +313,14 @@ export default function ProductList() {
       header: 'Harga',
       sortable: true,
       cell: (product) => {
-        // IGDERP-331: master shows the FULL tier list inline, no tooltip
-        // (inverse of inventory — reguler + per-tier member overrides).
+        // IGDERP-331: master shows the FULL tier list inline, no tooltip.
+        // Pivot rework: API memberPricing is pivot-sourced; fallback = base.
         const tiers = (tiersData?.data || []).filter((t: any) => t.isActive !== false);
         const tierValue = (t: any): number => {
           const stored = product?.memberPricing?.[t.id];
           if (typeof stored === 'number' && stored > 0) return stored;
           if (stored && typeof stored.price === 'number' && stored.price > 0) return stored.price;
-          if (stored && typeof stored.discount === 'number')
-            return Math.round((product?.sellingPrice || 0) * (1 - stored.discount / 100));
-          return Math.round((product?.sellingPrice || 0) * (1 - Number(t.discountPercentage || 0) / 100));
+          return product?.sellingPrice || 0;
         };
         return (
           <div className="flex flex-col">

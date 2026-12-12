@@ -101,7 +101,7 @@ export default function CustomerDetail() {
     greeting: '',
     name: '',
     gender: '',
-    tier: 'REGULAR',
+    tier: 'USER',
     phone: '',
     email: '',
     idType: '',
@@ -128,7 +128,7 @@ export default function CustomerDetail() {
       tier:
         typeof c.tier === 'object' && c.tier !== null
           ? c.tier.code
-          : c.tier || 'REGULAR',
+          : c.tier || 'USER',
       phone: c.phone || '',
       email: c.email || '',
       idType: c.idType || '',
@@ -514,7 +514,7 @@ export default function CustomerDetail() {
                   <div>
                     <Label className={labelCls}>Tier</Label>
                     <FormSelect value={formData.tier} onChange={(e) => setFormData({ ...formData, tier: e.target.value })}>
-                      <option value="REGULAR">Regular</option>
+                      <option value="USER">User</option>
                       <option value="SILVER">Silver</option>
                       <option value="GOLD">Gold</option>
                       <option value="PLATINUM">Platinum</option>

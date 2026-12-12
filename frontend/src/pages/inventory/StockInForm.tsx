@@ -555,12 +555,13 @@ function AddProductDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, categories]);
 
-  // Auto-fill Harga Jual Minimum from the Silver tier price (or base price)
+  // Auto-fill Harga Minimum from the rank-1 tier price (or base price)
   useEffect(() => {
-    const silverTier = (tiers as StockInTier[]).find(
-      (t) => t.code === 'SILVER' || t.name?.toLowerCase() === 'silver',
+    const ranked = [...(tiers as StockInTier[])].sort(
+      (a, b) => (Number(a.level ?? 0) || 0) - (Number(b.level ?? 0) || 0),
     );
-    const silverPrice = silverTier ? form.tierPrices[silverTier.id] : undefined;
+    const rank1Tier = ranked[1] ?? ranked[0];
+    const silverPrice = rank1Tier ? form.tierPrices[rank1Tier.id] : undefined;
     const autoMin =
       typeof silverPrice === 'number' && silverPrice > 0 ? silverPrice : form.sellingPrice;
     if (form.minSellingPrice !== autoMin && autoMin > 0) {
@@ -731,7 +732,7 @@ function AddProductDialog({
           </div>
           <div className="md:col-span-2">
             <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              Harga Jual Minimum
+              Harga Minimum
             </Label>
             <Input
               type="number"
@@ -741,10 +742,10 @@ function AddProductDialog({
               onChange={(e) =>
                 setForm({ ...form, minSellingPrice: parseFloat(e.target.value) || 0 })
               }
-              placeholder="Otomatis dari harga tier Silver"
+              placeholder="Otomatis dari harga tier rank 1"
             />
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-              Nilai stok pada baris stok masuk akan mengikuti Harga Jual Minimum ini.
+              Nilai stok pada baris stok masuk akan mengikuti Harga Minimum ini.
             </p>
           </div>
         </div>

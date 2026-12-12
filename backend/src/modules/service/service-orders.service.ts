@@ -410,13 +410,23 @@ export class ServiceOrdersService {
       const productIds = [...new Set(dto.parts.map((p) => p.productId))];
       const products = await this.prisma.product.findMany({
         where: { id: { in: productIds } },
-        select: { id: true, costPrice: true, warrantyByTier: true },
+        select: { id: true, costPrice: true, tierPrices: { select: { warrantyDays: true, tier: { select: { code: true } } } } },
       });
       if (products.length !== productIds.length) {
         throw new BadRequestException('One or more parts reference a non-existent product');
       }
       const costMap = new Map(products.map((p) => [p.id, p.costPrice]));
-      const warrantyMap = new Map(products.map((p) => [p.id, (p as any).warrantyByTier ?? null]));
+      // Pivot rework: code-keyed warranty map sourced from product_tier_prices.
+      const warrantyMap = new Map(
+        products.map((p) => [
+          p.id,
+          Object.fromEntries(
+            ((p as any).tierPrices ?? [])
+              .filter((r: any) => r.warrantyDays !== null && r.warrantyDays !== undefined)
+              .map((r: any) => [String(r.tier?.code ?? '').toLowerCase(), Number(r.warrantyDays)]),
+          ),
+        ]),
+      );
       partsCost = new Decimal(0);
       for (const p of dto.parts) {
         const qty = new Decimal(p.quantity);
