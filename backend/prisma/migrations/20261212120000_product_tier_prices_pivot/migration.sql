@@ -66,6 +66,7 @@ JOIN "customer_tiers" t
   AND t."deleted_at" IS NULL
 WHERE p."deleted_at" IS NULL
   AND p."member_pricing" IS NOT NULL
+  AND jsonb_typeof(p."member_pricing") = 'object'
   AND (mp."value"->>'price') IS NOT NULL
   AND (mp."value"->>'price') ~ '^\d+(\.\d+)?$'
   AND (mp."value"->>'price')::numeric > 0
@@ -82,6 +83,7 @@ FROM (
     AND t."deleted_at" IS NULL
   WHERE p."deleted_at" IS NULL
     AND p."warranty_by_tier" IS NOT NULL
+    AND jsonb_typeof(p."warranty_by_tier") = 'object'
     AND wb."value"::text ~ '^\d+$'
 ) s
 WHERE ptp."product_id" = s.pid AND ptp."tier_id" = s.tid;
@@ -97,6 +99,7 @@ JOIN "customer_tiers" t
   AND t."deleted_at" IS NULL
 WHERE p."deleted_at" IS NULL
   AND p."warranty_by_tier" IS NOT NULL
+  AND jsonb_typeof(p."warranty_by_tier") = 'object'
   AND wb."value"::text ~ '^\d+$'
   AND NOT EXISTS (
     SELECT 1 FROM "product_tier_prices" x
