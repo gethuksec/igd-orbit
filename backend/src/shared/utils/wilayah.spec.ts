@@ -50,4 +50,32 @@ describe('wilayah bundle (IGDERP-361)', () => {
     expect(canonicalKecamatanWilayah('TAPEN')).toBe('Tapen'); // Jatim nasional accepted
     expect(canonicalKecamatanWilayah(' antah-berantah ')).toBeNull();
   });
+
+  it('pins prod Jember kecamatan reported broken on prod import (Panti/Ajung)', () => {
+    expect(canonicalKecamatanWilayah('Panti')).toBe('Panti');
+    expect(canonicalKecamatanWilayah('Ajung')).toBe('Ajung');
+  });
+
+  it('pins the nest-cli assets pair that ships the bundle to prod dist', () => {
+    // Prod incident 2026-12-13: `include: src/shared/data/*.json` copied
+    // NOTHING to dist, so WILAYAH_JATIM loaded as [] in the prod image and
+    // the customer import rejected every kecamatan (incl. valid Jember ones).
+    // With sourceRoot `src`, include must be src-RELATIVE and outDir must be
+    // `dist/src` so files land at dist/src/shared/data/*.json (the loader's
+    // __dirname-adjacent candidate). This spec fails the suite if the pair
+    // is ever "fixed" back to the broken absolute form.
+    const fs = require('fs');
+    const path = require('path');
+    const cfg = JSON.parse(
+      fs.readFileSync(path.join(__dirname, '../../..', 'nest-cli.json'), 'utf8'),
+    );
+    const assets = cfg?.compilerOptions?.assets ?? [];
+    const entry = assets.find(
+      (a: any) =>
+        typeof a?.include === 'string' && a.include.includes('shared/data'),
+    );
+    expect(entry).toBeDefined();
+    expect(entry.include).toBe('shared/data/*.json');
+    expect(entry.outDir).toBe('dist/src');
+  });
 });

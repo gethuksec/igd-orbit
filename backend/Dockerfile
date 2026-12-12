@@ -41,6 +41,11 @@ COPY --from=builder --chown=nestjs:nodejs /app/dist ./dist
 COPY --from=builder --chown=nestjs:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=nestjs:nodejs /app/package*.json ./
 COPY --from=prisma --chown=nestjs:nodejs /app/prisma ./prisma
+# Geo master (IGDERP-361 fix): belt+suspenders copy of the shared JSON bundle.
+# nest-cli assets SHOULD place these at dist/src/shared/data, but a broken
+# include/outDir pair silently ships an empty WILAYAH_JATIM (prod import
+# rejects every kecamatan, incl. valid Jember ones like Panti/Ajung).
+COPY --from=builder --chown=nestjs:nodejs /app/src/shared/data ./dist/src/shared/data
 
 # Copy entrypoint script (before USER switch to set permissions)
 COPY --from=builder --chown=nestjs:nodejs /app/docker-entrypoint.sh ./docker-entrypoint.sh
