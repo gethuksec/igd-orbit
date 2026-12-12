@@ -842,6 +842,11 @@ export class ContractsService {
     if (takenEmail) throw new ConflictException('Email already registered');
     const takenCode = await this.prisma.employee.findUnique({ where: { employeeCode: dto.employeeCode } });
     if (takenCode) throw new ConflictException(`NIP ${dto.employeeCode} sudah terdaftar`);
+    // The payroll NIP is the employee's identity on every surface (admin list,
+    // approval payloads, employee PWA header). employee_code carries it, and
+    // `nik` mirrors it so views that read the NIK field never render blank.
+    const takenNik = await this.prisma.employee.findUnique({ where: { nik: dto.employeeCode } });
+    if (takenNik) throw new ConflictException(`NIP ${dto.employeeCode} sudah dipakai sebagai NIK karyawan lain`);
     let roleId: string | null = null;
     if (dto.positionId) {
       const position = await this.prisma.position.findUnique({ where: { id: dto.positionId } });
@@ -874,6 +879,7 @@ export class ContractsService {
         data: {
           userId: user.id,
           employeeCode: dto.employeeCode,
+          nik: dto.employeeCode,
           branchId: primaryBranchId,
           departmentId: dto.departmentId ?? null,
           divisionId: dto.divisionId ?? null,

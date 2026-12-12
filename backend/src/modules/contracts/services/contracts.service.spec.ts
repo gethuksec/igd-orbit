@@ -489,3 +489,64 @@ describe('ContractsService intake (IGDERP-270)', () => {
     ).rejects.toBeInstanceOf(ConflictException);
   });
 });
+
+describe('ContractsService intakeFromImport NIP identity (IGDERP-298)', () => {
+  function txBoot() {
+    const tx: any = {
+      user: mockDelegate(),
+      employee: mockDelegate(),
+      contract: mockDelegate(),
+      userBranch: mockDelegate(),
+    };
+    return tx;
+  }
+
+  const dto = {
+    fullName: 'AYU LESTARI',
+    email: 'ayu@igd.local',
+    phone: '0811',
+    employeeCode: 'IGD.26-0001',
+    education: 'S1',
+    familyStatus: 'K-2',
+    type: 'trial',
+    startDate: '2026-11-14',
+    endDate: '2026-12-13',
+    branchIds: [],
+    passwordHash: 'hashed',
+  } as any;
+
+  it('stores the payroll NIP in both employeeCode and nik', async () => {
+    const tx = txBoot();
+    const { service, prisma }: any = await boot({
+      $transaction: jest.fn(async (cb: any) => cb(tx)),
+    } as any);
+    prisma.user.findUnique.mockResolvedValue(null); // email free
+    prisma.employee.findUnique.mockResolvedValue(null); // code + nik both free
+    prisma.contract.findUnique.mockResolvedValue(null); // number free
+    tx.user.create.mockImplementation(async ({ data }: any) => ({ id: 'u-1', ...data }));
+    tx.employee.create.mockImplementation(async ({ data }: any) => ({ id: 'emp-9', ...data }));
+    tx.employee.findUniqueOrThrow.mockResolvedValue({ id: 'emp-9', userId: 'u-1' });
+    tx.contract.create.mockImplementation(async ({ data }: any) => ({ id: 'c-9', ...data }));
+
+    await service.intakeFromImport(dto);
+
+    const empData = tx.employee.create.mock.calls[0][0].data;
+    expect(empData.employeeCode).toBe('IGD.26-0001');
+    expect(empData.nik).toBe('IGD.26-0001');
+    // The import never rewrites HR-entered identity: NIK conflict aborts intake.
+    expect(prisma.employee.findUnique).toHaveBeenCalledWith({ where: { nik: 'IGD.26-0001' } });
+  });
+
+  it('rejects a NIP already used as another employee NIK', async () => {
+    const tx = txBoot();
+    const { service, prisma }: any = await boot({
+      $transaction: jest.fn(async (cb: any) => cb(tx)),
+    } as any);
+    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.employee.findUnique.mockImplementation(async (a: any) =>
+      a.where.nik ? { id: 'emp-other' } : null,
+    );
+
+    await expect(service.intakeFromImport(dto)).rejects.toBeInstanceOf(ConflictException);
+  });
+});
