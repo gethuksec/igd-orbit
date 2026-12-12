@@ -22,6 +22,7 @@ function mockDelegate(extra: any = {}) {
     count: jest.fn(async () => 0),
     create: jest.fn(),
     update: jest.fn(),
+    updateMany: jest.fn(async () => ({ count: 1 })),
     delete: jest.fn(),
     createMany: jest.fn(),
     deleteMany: jest.fn(),
@@ -460,6 +461,12 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
       where: { id: 'emp-1' },
       data: { familyStatus: 'K-0', basicSalary: 1400000, education: 'SMA' },
     });
+    // NIP mirror: existing rows (matched by employee_code) get nik filled once,
+    // guarded by nik: null so an HR-entered NIK is never overwritten.
+    expect(prisma.employee.updateMany).toHaveBeenCalledWith({
+      where: { id: 'emp-1', nik: null },
+      data: { nik: 'IGD.23-0008' },
+    });
     // Caps deferred: a 40-month PKWT draft commits without complaint.
     expect(prisma.contract.count).not.toHaveBeenCalled();
   });
@@ -484,6 +491,22 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
     });
   });
 
+  it('keeps the row when the NIP cannot be mirrored (NIK already taken)', async () => {
+    const { imports, prisma }: any = await boot();
+    stubMasters(prisma);
+    prisma.contract.findUnique.mockResolvedValue(null);
+    prisma.contract.create.mockImplementation(async ({ data }: any) => ({
+      id: 'c-new',
+      contractNumber: 'CTR-202611-ABCDEF',
+      ...data,
+    }));
+    // Another employee already holds this NIK -> unique clash, not a row error.
+    prisma.employee.updateMany.mockRejectedValue(Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }));
+    const res = await imports.commit(await payrollBuffer([CLEAN_ROW]));
+    expect(res.skipped).toHaveLength(0);
+    expect(res.created).toHaveLength(1);
+  });
+
   it('provisions user + employee + draft for new NIPs with one-time password', async () => {
     const { imports, prisma }: any = await boot();
     stubMasters(prisma);
@@ -506,7 +529,12 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
       mustChangePassword: true,
     });
     const empData = tx.employee.create.mock.calls[0][0].data;
-    expect(empData).toMatchObject({ employeeCode: 'IGD.26-0001', education: 'S1', familyStatus: 'K-2' });
+    expect(empData).toMatchObject({
+      employeeCode: 'IGD.26-0001',
+      nik: 'IGD.26-0001', // payroll NIP mirrored so NIK views never render blank
+      education: 'S1',
+      familyStatus: 'K-2',
+    });
     expect(Number(empData.basicSalary)).toBe(1200000);
     const cData = tx.contract.create.mock.calls[0][0].data;
     expect(cData.status).toBe('draft');

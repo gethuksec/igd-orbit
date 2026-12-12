@@ -704,6 +704,10 @@ export class ContractsImportService {
               data: employeeSnapshot,
             });
           }
+          // NIP mirror: employees provisioned before the payroll NIP reached
+          // `nik` (or matched by code only) get it backfilled once, so every
+          // NIP surface renders. Never overwrites an existing NIK.
+          await this.ensureNik(employeeId, row.nip!.trim());
           created.push({ rowNumber: row.rowNumber, contractNumber: made.contractNumber, nip: row.nip! });
         }
       } catch (e: any) {
@@ -722,6 +726,24 @@ export class ContractsImportService {
     const emp = await this.prisma.employee.findUnique({ where: { employeeCode: nip.trim() } });
     if (!emp) throw new BadRequestException(`Karyawan dengan NIP ${nip} tidak ditemukan`);
     return (emp as any).id;
+  }
+
+  /**
+   * Mirror the payroll NIP into `employee.nik` when it is still empty. The
+   * conditional update is the guard: a NIK already set by HR is never
+   * rewritten by a re-import. A unique clash (another employee holding the
+   * same NIK) is data drift, not a row failure — skip it and let the code
+   * identity stand.
+   */
+  private async ensureNik(employeeId: string, nip: string): Promise<void> {
+    try {
+      await this.prisma.employee.updateMany({
+        where: { id: employeeId, nik: null },
+        data: { nik: nip },
+      });
+    } catch (e: any) {
+      if (e?.code !== 'P2002') throw e;
+    }
   }
 
   private async refIdsFor(preview: ContractImportRowReport['preview']): Promise<any> {

@@ -16,6 +16,8 @@ type UserWithRelations = User & {
   employee?: {
     id: string;
     employeeCode: string;
+    /** NIP mirror (Nomor Induk Karyawan) — the same value contract import stores. */
+    nik?: string | null;
     branchId: string | null;
     departmentId: string | null;
     divisionId: string | null;
@@ -56,6 +58,7 @@ export interface TransformedUser {
   employee?: {
     id: string;
     employeeCode: string;
+    nik: string | null;
     branchId: string | null;
     departmentId: string | null;
     divisionId: string | null;
@@ -132,6 +135,7 @@ export class UserTransformer {
       ? {
           id: user.employee.id,
           employeeCode: user.employee.employeeCode,
+          nik: (user.employee as any).nik ?? null,
           branchId: user.employee.branchId,
           departmentId: user.employee.departmentId,
           divisionId: user.employee.divisionId ?? null,
