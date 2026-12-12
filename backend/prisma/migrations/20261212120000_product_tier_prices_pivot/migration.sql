@@ -21,11 +21,15 @@ WHERE "code" = 'GOLD' AND "deleted_at" IS NULL AND "level" IS DISTINCT FROM 2;
 UPDATE "customer_tiers" SET "level" = 3, "updated_at" = NOW()
 WHERE "code" = 'PLATINUM' AND "deleted_at" IS NULL AND "level" IS DISTINCT FROM 3;
 
--- 2. Pivot table.
+-- 2. Pivot table. NOTE: string (TEXT) ids — the repo uses Prisma String
+-- @id (TEXT), not UUID columns. A previous revision of this migration created
+-- the table with UUID columns and failed on the FK; the DROP below clears
+-- that never-succeeded partial so this file stays re-runnable.
+DROP TABLE IF EXISTS "product_tier_prices";
 CREATE TABLE IF NOT EXISTS "product_tier_prices" (
-  "id" UUID NOT NULL DEFAULT gen_random_uuid(),
-  "product_id" UUID NOT NULL,
-  "tier_id" UUID NOT NULL,
+  "id" TEXT NOT NULL DEFAULT gen_random_uuid()::text,
+  "product_id" TEXT NOT NULL,
+  "tier_id" TEXT NOT NULL,
   "price" DECIMAL(15, 2) NOT NULL CHECK ("price" >= 0),
   "warranty_days" INTEGER CHECK ("warranty_days" IS NULL OR "warranty_days" >= 0),
   "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
