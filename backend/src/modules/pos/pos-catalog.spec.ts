@@ -11,6 +11,7 @@ describe('PosService.getCatalog (IGDERP-244)', () => {
       sku: 'SPR-007',
       barcode: '8999999014001',
       sellingPrice: { toNumber: () => 450000 },
+      memberPricing: { silver: { discount: 400000 } },
       unitId: 'u1',
       productStocks: [{ quantityAvailable: { toNumber: () => 14, valueOf: () => 14 } }],
     },
@@ -20,6 +21,7 @@ describe('PosService.getCatalog (IGDERP-244)', () => {
       sku: 'BAT-001',
       barcode: null,
       sellingPrice: { toNumber: () => 120000 },
+      memberPricing: null,
       unitId: 'u1',
       productStocks: [],
     },
@@ -30,9 +32,12 @@ describe('PosService.getCatalog (IGDERP-244)', () => {
       customerCode: 'C-001',
       name: 'Budi Santoso',
       phone: '0811',
+      alternatePhone: '0822',
       email: null,
       subdistrict: 'Kalisat',
-      tierId: null,
+      tierId: 't-silver',
+      depositBalance: { toNumber: () => 150000 },
+      tier: { id: 't-silver', code: 'SILVER', name: 'Silver' },
     },
   ];
 
@@ -40,6 +45,7 @@ describe('PosService.getCatalog (IGDERP-244)', () => {
     prisma = {
       product: { findMany: jest.fn().mockResolvedValue(productRows) },
       customer: { findMany: jest.fn().mockResolvedValue(customerRows) },
+      customerTier: { findUnique: jest.fn() },
     };
     service = new PosService(prisma);
   });
@@ -55,13 +61,34 @@ describe('PosService.getCatalog (IGDERP-244)', () => {
       available: 14,
     });
     expect(res.products[0].productStocks).toBeUndefined();
+    // D1: catalog ships T0 + raw memberPricing (T1 resolved client-side)
+    expect(res.products[0].t0).toBe(450000);
+    expect(res.products[0].memberPricing).toEqual({ silver: { discount: 400000 } });
     // no stock row for this warehouse → null (same as searchProducts)
     expect(res.products[1].available).toBeNull();
-    expect(res.customers).toEqual(customerRows);
+    // D2/D3: tier name (DB name) + kontak fallback + deposit number
+    expect(res.customers[0]).toMatchObject({
+      id: 'c1',
+      tierName: 'Silver',
+      kontak: '0811',
+      deposit: 150000,
+    });
     expect(res.warehouseId).toBe('wh-1');
     expect(typeof res.cachedAt).toBe('string');
     // drop-in for addProductToRow: price resolves from sellingPrice
     expect(Number(res.products[0].sellingPrice.toNumber())).toBe(450000);
+  });
+
+  it('kontak falls back to alternatePhone when phone is null', async () => {
+    prisma.customer.findMany.mockResolvedValueOnce([
+      {
+        ...customerRows[0],
+        phone: null,
+        tier: { id: 't-silver', code: 'SILVER', name: 'Silver' },
+      },
+    ]);
+    const res: any = await service.getCatalog('wh-1');
+    expect(res.customers[0].kontak).toBe('0822');
   });
 
   it('without warehouseId omits the stock join and maps available to null', async () => {
@@ -81,5 +108,87 @@ describe('PosService.getCatalog (IGDERP-244)', () => {
     expect(cArgs.where).toEqual({ isActive: true });
     expect(pArgs.take).toBe(5000);
     expect(cArgs.take).toBe(5000);
+  });
+});
+
+describe('PosService.searchProducts tier pricing (D1)', () => {
+  it('resolves T1 from memberPricing keyed by tier id, code, or name', async () => {
+    const product = {
+      id: 'p1',
+      name: 'Charger 25W',
+      sku: 'ACC-003',
+      barcode: '8999999014003',
+      sellingPrice: { toNumber: () => 150000 },
+      memberPricing: {
+        'tier-silver-id': 135000,
+        silver: { discount: 134000 },
+      },
+      unitId: 'u1',
+      productStocks: [{ quantityAvailable: 24 }],
+    };
+    const prisma: any = {
+      product: { findMany: jest.fn().mockResolvedValue([product]) },
+      customerTier: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'tier-silver-id', code: 'SILVER', name: 'Silver' }),
+      },
+    };
+    const service = new PosService(prisma);
+    const res: any = await service.searchProducts('charger', 20, 'wh-1', 'tier-silver-id');
+    expect(prisma.customerTier.findUnique).toHaveBeenCalledWith({
+      where: { id: 'tier-silver-id' },
+      select: { id: true, code: true, name: true },
+    });
+    expect(res[0].t0).toBe(150000);
+    // tier-id key wins over the name-keyed fallback
+    expect(res[0].t1).toBe(135000);
+    expect(res[0].available).toBe(24);
+  });
+
+  it('returns t1 null without a tier and passes warehouseId through', async () => {
+    const product = {
+      id: 'p1',
+      name: 'Charger 25W',
+      sku: 'ACC-003',
+      barcode: '8999999014003',
+      sellingPrice: { toNumber: () => 150000 },
+      memberPricing: { silver: { discount: 135000 } },
+      unitId: 'u1',
+      productStocks: [{ quantityAvailable: 24 }],
+    };
+    const prisma: any = {
+      product: { findMany: jest.fn().mockResolvedValue([product]) },
+      customerTier: { findUnique: jest.fn() },
+    };
+    const service = new PosService(prisma);
+    const res: any = await service.searchProducts('charger', 20, 'wh-1');
+    expect(prisma.customerTier.findUnique).not.toHaveBeenCalled();
+    expect(res[0].t0).toBe(150000);
+    expect(res[0].t1).toBeNull();
+  });
+});
+
+describe('PosService.searchCustomers (D2/D3)', () => {
+  it('returns tier name, kontak fallback, and numeric deposit', async () => {
+    const row = {
+      id: 'c1',
+      customerCode: 'C-001',
+      name: 'Budi Santoso',
+      phone: null,
+      alternatePhone: '0822',
+      email: null,
+      subdistrict: 'Kalisat',
+      tierId: 't-gold',
+      depositBalance: { toNumber: () => 1250000 },
+      tier: { id: 't-gold', code: 'GOLD', name: 'Gold' },
+    };
+    const prisma: any = {
+      customer: { findMany: jest.fn().mockResolvedValue([row]) },
+    };
+    const service = new PosService(prisma);
+    const res: any = await service.searchCustomers('budi');
+    expect(res[0]).toMatchObject({ tierName: 'Gold', kontak: '0822', deposit: 1250000 });
+    // alternatePhone is searchable (IGDERP-392 token-AND shape)
+    const where = prisma.customer.findMany.mock.calls[0][0].where;
+    expect(where.OR).toContainEqual({ alternatePhone: { contains: 'budi', mode: 'insensitive' } });
   });
 });

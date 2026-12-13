@@ -295,7 +295,50 @@ export class PosService {
   // SUPPORTING LISTS
   // ════════════════════════════════════════════
 
-  async searchProducts(query: string, limit: number = 20, warehouseId?: string) {
+  // D1–D3 (PoS dropdown): resolve tiered member price from the messy
+  // memberPricing shapes in the wild:
+  // - { [tierId]: number | { price } } (sales-transactions path)
+  // - { [tierCode|tierName lower]: { discount: price } } (product import path)
+  private resolveMemberPrice(memberPricing: any, tier?: { id?: string; code?: string; name?: string } | null): number | null {
+    if (!memberPricing || !tier) return null;
+    const candidates: string[] = [];
+    if (tier.id) candidates.push(tier.id);
+    if (tier.code) {
+      candidates.push(tier.code);
+      candidates.push(tier.code.toLowerCase());
+    }
+    if (tier.name) {
+      candidates.push(tier.name);
+      candidates.push(tier.name.toLowerCase());
+    }
+    for (const key of candidates) {
+      const raw = (memberPricing as Record<string, any>)[key];
+      if (raw === null || raw === undefined || raw === '') continue;
+      if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+      if (typeof raw === 'string' && raw.trim() !== '' && Number.isFinite(Number(raw))) return Number(raw);
+      if (typeof raw === 'object') {
+        for (const prop of ['price', 'discount', 'amount', 'value']) {
+          const v = (raw as Record<string, any>)[prop];
+          if (typeof v === 'number' && Number.isFinite(v)) return v;
+          if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v);
+        }
+      }
+    }
+    return null;
+  }
+
+  private num(v: any): number | null {
+    if (v === null || v === undefined) return null;
+    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+    if (typeof (v as any)?.toNumber === 'function') {
+      const n = Number((v as any).toNumber());
+      return Number.isFinite(n) ? n : null;
+    }
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  async searchProducts(query: string, limit: number = 20, warehouseId?: string, tierId?: string) {
     if (!query || query.length < 1) return [];
 
     const rows = await this.prisma.product.findMany({
@@ -308,6 +351,7 @@ export class PosService {
         sku: true,
         barcode: true,
         sellingPrice: true,
+        memberPricing: true,
         unitId: true,
         productStocks: warehouseId
           ? { where: { warehouseId }, select: { quantityAvailable: true } }
@@ -316,17 +360,36 @@ export class PosService {
       take: limit,
       orderBy: { name: 'asc' },
     });
+    // D1: membership price resolves against the selected customer tier.
+    let tier: { id: string; code: string; name: string } | null = null;
+    if (tierId) {
+      try {
+        tier = await this.prisma.customerTier.findUnique({
+          where: { id: tierId },
+          select: { id: true, code: true, name: true },
+        });
+      } catch {
+        tier = null;
+      }
+    }
     // IGDERP-136 v9: warehouse-scoped stock signal for SR intake (CS has no /products/:id/stock role)
     // IGDERP-392: exact-phrase hits float to the top.
+    // D1: membership price resolves against the selected customer tier.
     const ranked = rankByPhrase(rows, query, (r: any) => [r.name, r.sku, r.barcode]);
-    return ranked.map((r: any) => ({
-      ...r,
-      available:
-        warehouseId && Array.isArray(r.productStocks) && r.productStocks.length > 0
-          ? Number(r.productStocks[0].quantityAvailable)
-          : null,
-      productStocks: undefined,
-    }));
+    return ranked.map((r: any) => {
+      const t0 = this.num(r.sellingPrice);
+      const t1 = this.resolveMemberPrice(r.memberPricing, tier);
+      return {
+        ...r,
+        t0,
+        t1,
+        available:
+          warehouseId && Array.isArray(r.productStocks) && r.productStocks.length > 0
+            ? Number(r.productStocks[0].quantityAvailable)
+            : null,
+        productStocks: undefined,
+      };
+    });
   }
 
   async searchCustomers(query: string, limit: number = 20) {
@@ -334,27 +397,38 @@ export class PosService {
 
     const rows = await this.prisma.customer.findMany({
       where: {
-        ...(buildPerWordSearch(query, ['name', 'phone', 'email', 'customerCode']) ?? {}),
+        ...(buildPerWordSearch(query, ['name', 'phone', 'alternatePhone', 'email', 'customerCode']) ?? {}),
       },
       select: {
         id: true,
         customerCode: true,
         name: true,
         phone: true,
+        alternatePhone: true,
         email: true,
         subdistrict: true,
         tierId: true, // IGDERP-187: satu nota follows customer tier
+        depositBalance: true,
+        tier: { select: { id: true, code: true, name: true } },
       },
       take: limit,
       orderBy: { name: 'asc' },
     });
     // IGDERP-392: exact-phrase hits float to the top.
-    return rankByPhrase(rows, query, (r: any) => [
+    // D2: FE shows tier.name (DB name); D3: kontak = phone ?? alternatePhone.
+    const ranked = rankByPhrase(rows, query, (r: any) => [
       r.name,
       r.phone,
+      r.alternatePhone,
       r.email,
       r.customerCode,
     ]);
+    return ranked.map((r: any) => ({
+      ...r,
+      tierName: r.tier?.name ?? null,
+      kontak: r.phone ?? r.alternatePhone ?? null,
+      deposit: this.num((r as any).depositBalance),
+    }));
   }
 
   async listWarehouses(outletId?: string, usage?: 'pos' | 'sr') {
@@ -503,6 +577,7 @@ export class PosService {
         sku: true,
         barcode: true,
         sellingPrice: true,
+        memberPricing: true,
         unitId: true,
         productStocks: warehouseId
           ? { where: { warehouseId }, select: { quantityAvailable: true } }
@@ -518,9 +593,12 @@ export class PosService {
         customerCode: true,
         name: true,
         phone: true,
+        alternatePhone: true,
         email: true,
         subdistrict: true,
         tierId: true,
+        depositBalance: true,
+        tier: { select: { id: true, code: true, name: true } },
       },
       take: 5000,
       orderBy: { name: 'asc' },
@@ -528,13 +606,22 @@ export class PosService {
     return {
       products: products.map((r: any) => ({
         ...r,
+        t0: this.num(r.sellingPrice),
+        // t1 resolved client-side against the selected customer tier
+        // (catalog is tier-agnostic); memberPricing ships raw for offline.
+        t1: null,
         available:
           warehouseId && Array.isArray(r.productStocks) && r.productStocks.length > 0
             ? Number(r.productStocks[0].quantityAvailable)
             : null,
         productStocks: undefined,
       })),
-      customers,
+      customers: customers.map((r: any) => ({
+        ...r,
+        tierName: r.tier?.name ?? null,
+        kontak: r.phone ?? r.alternatePhone ?? null,
+        deposit: this.num((r as any).depositBalance),
+      })),
       warehouseId: warehouseId ?? null,
       cachedAt: new Date().toISOString(),
     };

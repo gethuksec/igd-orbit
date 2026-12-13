@@ -19,6 +19,10 @@ import {
   getCachedCatalog,
   filterProducts,
   filterCustomers,
+  customerKontak,
+  customerTierName,
+  productT0,
+  productT1,
   CATALOG_TTL_MS as CATALOG_TTL,
   type PosCatalog,
 } from '@/services/pos-catalog.service';
@@ -26,7 +30,6 @@ import {
   Search,
   Plus,
   Trash2,
-  Pencil,
   Copy,
   RefreshCw,
   FileText,
@@ -74,6 +77,9 @@ interface FormData {
   tanggalFaktur: string;
   pelanggan: string;
   pelangganId: string;
+  // D1–D3: membership tier drives T1 pricing; deposit/kontak shown inline.
+  pelangganTierId: string;
+  pelangganTierName: string;
   transferOutlet: boolean;
   barangDikirim: boolean;
   manualFaktur: boolean;
@@ -136,6 +142,8 @@ export default function POSTransaksi() {
     tanggalFaktur: today,
     pelanggan: '',
     pelangganId: '',
+    pelangganTierId: '',
+    pelangganTierName: '',
     transferOutlet: false,
     barangDikirim: false,
     manualFaktur: false,
@@ -239,40 +247,27 @@ export default function POSTransaksi() {
     return () => document.removeEventListener('mousedown', handleClick);
   }, []);
 
-  // ── Product search per row ──
-  const [productSearchState, setProductSearchState] = useState<{ rowId: string; query: string }>({ rowId: '', query: '' });
-
-  const { data: productResults = [] } = useQuery({
-    queryKey: ['pos-products', productSearchState.query],
-    networkMode: 'always', // IGDERP-244: run queryFn offline (local catalog fallback)
-    queryFn: async () => {
-      const q = productSearchState.query;
-      // IGDERP-244: offline → local catalog; online → API with cache fallback.
-      if (!navigator.onLine) return filterProducts(catalogRef.current?.products, q);
-      try {
-        const token = localStorage.getItem('access_token');
-        const res = await fetch('/api/v1/pos/products?q=' + encodeURIComponent(q) + '&limit=10', {
-          headers: { Authorization: 'Bearer ' + token }
-        });
-        if (!res.ok) return filterProducts(catalogRef.current?.products, q);
-        return res.json();
-      } catch {
-        return filterProducts(catalogRef.current?.products, q);
-      }
-    },
-    enabled: productSearchState.query.length >= 2,
-  });
+  // D1: T1 resolves against the selected customer tier; stock follows gudang.
+  // (Row-level product search removed — rows are read-only, products come
+  // from the top quick-search / barcode scan only.)
+  const selectedTier = form.pelangganTierId
+    ? { id: form.pelangganTierId, name: form.pelangganTierName || undefined }
+    : null;
 
   // ── Barcode scanner buffer ──
   const [barcodeBuffer, setBarcodeBuffer] = useState('');
   const barcodeTimeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const [focusedRowIndex, setFocusedRowIndex] = useState<number | null>(null);
 
   // ── Search bar (top) ──
   const [quickSearch, setQuickSearch] = useState('');
 
   // ── Helper: add product to a row ──
-  const addProductToRow = useCallback((rowIndex: number, product: any, qty: number) => {
+  // D1: price = membership (T1) when the selected customer has one, else T0.
+  const addProductToRow = useCallback((rowIndex: number, product: any, qty: number, tierOverride?: { id?: string; code?: string; name?: string } | null) => {
+    const tier = tierOverride !== undefined ? tierOverride : (selectedTier as any);
+    const t0 = productT0(product) ?? 0;
+    const t1 = productT1(product, tier);
+    const price = t1 ?? t0;
     setRows((prev) => {
       const next = [...prev];
       next[rowIndex] = {
@@ -282,14 +277,14 @@ export default function POSTransaksi() {
         barcode: product.barcode || '',
         refCode: product.sku || product.productSku || '',
         quantity: qty,
-        price: product.sellingPrice || product.price || 0,
+        price,
         discount: 0,
-        total: qty * (product.sellingPrice || product.price || 0),
+        total: qty * price,
         productSearch: product.name || product.productName || '',
       };
       return next;
     });
-  }, []);
+  }, [selectedTier]);
 
   // ── Barcode handler ──
   useEffect(() => {
@@ -299,7 +294,10 @@ export default function POSTransaksi() {
         if (barcodeBuffer.length >= 3) {
           try {
               const token = localStorage.getItem('access_token');
-              const barcodeRes = await fetch('/api/v1/pos/products?q=' + barcodeBuffer + '&limit=1', {
+              const bp = new URLSearchParams({ q: barcodeBuffer, limit: '1' });
+              if (form.gudang) bp.set('warehouseId', form.gudang);
+              if (form.pelangganTierId) bp.set('tierId', form.pelangganTierId);
+              const barcodeRes = await fetch('/api/v1/pos/products?' + bp.toString(), {
                 headers: { Authorization: 'Bearer ' + token }
               });
               const barcodeProducts = await barcodeRes.json();
@@ -311,7 +309,10 @@ export default function POSTransaksi() {
                   addProductToRow(emptyIdx, product, 1);
                 } else {
                   // Add a new row
-                  setRows((prev) => [...prev, { ...createEmptyRow(), ...product, productId: product.id, quantity: 1 }]);
+                  const t0 = productT0(product) ?? 0;
+                  const t1 = productT1(product, selectedTier);
+                  const price = t1 ?? t0;
+                  setRows((prev) => [...prev, { ...createEmptyRow(), productId: product.id, productName: product.name || product.productName || '', barcode: product.barcode || '', refCode: product.sku || product.productSku || '', quantity: 1, price, total: price }]);
                 }
                 setBarcodeBuffer('');
                 setQuickSearch('');
@@ -326,7 +327,7 @@ export default function POSTransaksi() {
     return () => {
       if (barcodeTimeoutRef.current) clearTimeout(barcodeTimeoutRef.current);
     };
-  }, [barcodeBuffer, rows, addProductToRow]);
+  }, [barcodeBuffer, rows, addProductToRow, form.gudang, form.pelangganTierId, selectedTier]);
 
   // ── Quick search (top bar) product handler ──
   const handleQuickSearchSelect = (product: any) => {
@@ -338,7 +339,10 @@ export default function POSTransaksi() {
     if (emptyIdx >= 0) {
       addProductToRow(emptyIdx, product, qty);
     } else {
-      const newRow = { ...createEmptyRow(), productId: product.id, productName: product.name || product.productName || '', barcode: product.barcode || '', refCode: product.sku || product.productSku || '', quantity: qty, price: product.sellingPrice || product.price || 0, total: qty * (product.sellingPrice || product.price || 0) };
+      const t0 = productT0(product) ?? 0;
+      const t1 = productT1(product, selectedTier);
+      const price = t1 ?? t0;
+      const newRow = { ...createEmptyRow(), productId: product.id, productName: product.name || product.productName || '', barcode: product.barcode || '', refCode: product.sku || product.productSku || '', quantity: qty, price, total: qty * price };
       setRows((prev) => [...prev, newRow]);
     }
     setQuickSearch('');
@@ -607,7 +611,7 @@ export default function POSTransaksi() {
     setRows(createInitialRows);
     setForm((prev) => ({
       ...prev,
-      pelanggan: '', pelangganId: '', keterangan: '', keteranganStruk: '', termin: 'Tunai',
+      pelanggan: '', pelangganId: '', pelangganTierId: '', pelangganTierName: '', keterangan: '', keteranganStruk: '', termin: 'Tunai',
       sales: '', tipeCustomer: '', gudang: '', tanggalJatuhTempo: '',
     }));
     setCustomerSearch('');
@@ -683,7 +687,7 @@ export default function POSTransaksi() {
       setRows(createInitialRows);
       setForm((prev) => ({
         ...prev,
-        pelanggan: '', pelangganId: '', keterangan: '', keteranganStruk: '', termin: 'Tunai',
+        pelanggan: '', pelangganId: '', pelangganTierId: '', pelangganTierName: '', keterangan: '', keteranganStruk: '', termin: 'Tunai',
         sales: '', tipeCustomer: '', gudang: '', tanggalJatuhTempo: '',
       }));
       setCustomerSearch('');
@@ -934,6 +938,8 @@ export default function POSTransaksi() {
       if (locked('pelanggan')) {
         next.pelanggan = '';
         next.pelangganId = '';
+        next.pelangganTierId = '';
+        next.pelangganTierName = '';
       }
       if (locked('catatan_internal')) next.keterangan = '';
       if (locked('catatan_struk')) next.keteranganStruk = '';
@@ -956,16 +962,20 @@ export default function POSTransaksi() {
 
   // T21: top search bar results (was disconnected from quickSearch — never populated)
   // Strip the "qty space" prefix before querying: "2 baterai" → "baterai"
+  // D1: pass gudang for stock + tierId for T1.
   const quickClean = quickSearch.trim().replace(/^\d+\s+/, '');
   const { data: quickResults = [] } = useQuery({
-    queryKey: ['pos-quick-products', quickClean],
+    queryKey: ['pos-quick-products', quickClean, form.gudang, form.pelangganTierId],
     networkMode: 'always', // IGDERP-244: run queryFn offline (local catalog fallback)
     queryFn: async () => {
       // IGDERP-244: offline → local catalog; online → API with cache fallback.
       if (!navigator.onLine) return filterProducts(catalogRef.current?.products, quickClean);
       try {
         const token = localStorage.getItem('access_token');
-        const res = await fetch('/api/v1/pos/products?q=' + encodeURIComponent(quickClean) + '&limit=10', {
+        const params = new URLSearchParams({ q: quickClean, limit: '10' });
+        if (form.gudang) params.set('warehouseId', form.gudang);
+        if (form.pelangganTierId) params.set('tierId', form.pelangganTierId);
+        const res = await fetch('/api/v1/pos/products?' + params.toString(), {
           headers: { Authorization: 'Bearer ' + token }
         });
         if (!res.ok) return filterProducts(catalogRef.current?.products, quickClean);
@@ -1248,10 +1258,19 @@ export default function POSTransaksi() {
                     <User className="w-4 h-4 text-primary" />
                   </div>
                 </div>
-                {/* Customer results dropdown */}
+                {/* Customer results dropdown — D2/D3: nama • kontak • kecamatan • tier(DB name) • deposit */}
                 {showCustomerResults && customerResults.length > 0 && (
-                  <div className="absolute z-50 mt-1 w-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg max-h-48 overflow-y-auto">
-                    {customerResults.map((c: any) => (
+                  <div className="absolute z-50 mt-1 w-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg max-h-64 overflow-y-auto">
+                    <div className="px-3 py-1.5 flex items-center justify-between text-[11px] font-medium text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-950">
+                      <span>Pilih Pelanggan</span>
+                      <span>Nama · Kontak · Kecamatan · Tier · Deposit</span>
+                    </div>
+                    {customerResults.map((c: any) => {
+                      const kontak = customerKontak(c) || c.email || '';
+                      const tier = customerTierName(c);
+                      const dep = c.deposit ?? c.depositBalance;
+                      const depNum = typeof dep === 'object' && dep?.toNumber ? Number(dep.toNumber()) : Number(dep ?? 0);
+                      return (
                       <button
                         key={c.id}
                         type="button"
@@ -1265,16 +1284,26 @@ export default function POSTransaksi() {
                             ...prev,
                             pelanggan: c.name || c.fullName,
                             pelangganId: c.id,
+                            pelangganTierId: c.tierId || c.tier?.id || '',
+                            pelangganTierName: customerTierName(c) || '',
                             ...(chosenTerm ? { termin: chosenTerm.name } : {}),
                           }));
                           setCustomerSearch(c.name || c.fullName);
                           setShowCustomerResults(false);
                         }}
                       >
-                        <div className="font-medium">{c.name || c.fullName}</div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400">{c.phone || c.email || ''}</div>
+                        <div className="font-medium text-gray-900 dark:text-gray-100">{c.name || c.fullName}</div>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-gray-500 dark:text-gray-400">
+                          {kontak && <span className="font-mono tabular-nums">{kontak}</span>}
+                          {c.subdistrict && <span>· {c.subdistrict}</span>}
+                          {tier && <span className="rounded-full border border-gray-200 dark:border-gray-700 px-2 py-px font-medium text-gray-700 dark:text-gray-200">{tier}</span>}
+                          <span className={`font-mono tabular-nums ${Number(depNum) > 0 ? 'text-green-700 dark:text-green-300' : 'text-gray-400 dark:text-gray-500'}`}>
+                            Deposit: {formatCurrency(Number.isFinite(depNum) ? depNum : 0)}
+                          </span>
+                        </div>
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
                 {/* Checkboxes below pelanggan */}
@@ -1321,24 +1350,36 @@ export default function POSTransaksi() {
               />
               <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-primary" />
             </div>
-            {/* Quick search results */}
+            {/* Quick search results — D1: T0 + membership T1 + stok gudang */}
             {quickSearch.length >= 2 && quickResults.length > 0 && (
-              <div className="border border-gray-200 dark:border-gray-700 rounded-lg mt-1 max-h-48 overflow-y-auto shadow-lg">
-                {quickResults.map((p: any, i: number) => (
+              <div className="border border-gray-200 dark:border-gray-700 rounded-lg mt-1 max-h-64 overflow-y-auto shadow-lg bg-white dark:bg-gray-900">
+                <div className="px-3 py-1.5 flex items-center justify-between text-[11px] font-medium text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-950">
+                  <span>Hasil Pencarian Produk</span>
+                  <span>Barcode · Harga T0 · Harga T1 · Stok</span>
+                </div>
+                {quickResults.map((p: any, i: number) => {
+                  const t0 = productT0(p);
+                  const t1 = productT1(p, selectedTier);
+                  const stok = p.available ?? null;
+                  return (
                   <button
                     key={p.id || i}
                     type="button"
                     className="w-full text-left px-3 py-2 text-sm hover:bg-primary-50 dark:hover:bg-primary-950 border-b border-gray-100 dark:border-gray-800 last:border-0"
                     onClick={() => handleQuickSearchSelect(p)}
                   >
-                    <div className="font-medium">{p.name || p.productName}</div>
-                    <div className="text-xs text-gray-500 dark:text-gray-400">
-                      {p.barcode && `Barcode: ${p.barcode}`}
-                      {p.sku && ` | SKU: ${p.sku}`}
-                      {p.price && ` | Rp ${formatCurrency(p.price)}`}
+                    <div className="font-medium text-gray-900 dark:text-gray-100">{p.name || p.productName}</div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-xs tabular-nums text-gray-500 dark:text-gray-400">
+                      {p.barcode && <span>Barcode: {p.barcode}</span>}
+                      <span className="text-gray-900 dark:text-gray-100">T0: {t0 !== null ? formatCurrency(t0) : '-'}</span>
+                      <span className="text-red-600 dark:text-red-400">T1: {t1 !== null ? formatCurrency(t1) : (t0 !== null ? formatCurrency(t0) : '-')}</span>
+                      <span className={stok !== null && Number(stok) > 0 ? 'text-green-700 dark:text-green-300' : 'text-red-600 dark:text-red-400'}>
+                        stok: {stok !== null ? Number(stok) : '-'}
+                      </span>
                     </div>
                   </button>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1399,50 +1440,18 @@ export default function POSTransaksi() {
                       {/* Row number */}
                       <td className="px-2 py-1.5 text-center text-xs text-gray-500 dark:text-gray-400">{i + 1}</td>
 
-                      {/* Product field */}
+                      {/* Product field — read-only (products added via top quick-search / scan) */}
                       <td className="px-2 py-1.5">
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="text"
-                            value={row.productSearch}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              updateRow(i, 'productSearch', v);
-                              setProductSearchState({ rowId: row.id, query: v });
-                            }}
-                            onFocus={() => setFocusedRowIndex(i)}
-                            placeholder="Cari produk..."
-                            className="flex-1 h-8 px-2 border border-gray-300 dark:border-gray-600 rounded text-xs focus:ring-2 focus:ring-primary focus:border-primary"
-                          />
-                          {/* Product search results dropdown per row */}
-                          {focusedRowIndex === i && productSearchState.rowId === row.id && productSearchState.query.length >= 2 && productResults.length > 0 && (
-                            <div className="absolute z-50 mt-1 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg max-h-40 overflow-y-auto"
-                              style={{ top: '100%', left: 0, right: 0 }}
-                            >
-                              {productResults.map((p: any, pi: number) => (
-                                <button
-                                  key={p.id || pi}
-                                  type="button"
-                                  className="w-full text-left px-2 py-1.5 text-xs hover:bg-primary-50 dark:hover:bg-primary-950 border-b border-gray-100 dark:border-gray-800 last:border-0"
-                                  onClick={() => {
-                                    addProductToRow(i, p, rows[i].quantity || 1);
-                                    setProductSearchState({ rowId: '', query: '' });
-                                    setFocusedRowIndex(null);
-                                  }}
-                                >
-                                  {p.name || p.productName}
-                                  <span className="text-gray-400 dark:text-gray-500 ml-1">{p.barcode || p.sku || ''}</span>
-                                </button>
-                              ))}
+                        {row.productName || row.barcode ? (
+                          <div>
+                            <div className="text-xs font-medium text-gray-900 dark:text-gray-100">{row.productName || '-'}</div>
+                            <div className="text-[11px] font-mono tabular-nums text-gray-500 dark:text-gray-400">
+                              {[row.barcode, row.refCode].filter(Boolean).join(' · ')}
                             </div>
-                          )}
-                          <button className="w-6 h-6 rounded bg-primary-50 dark:bg-primary-950 hover:bg-primary-100 dark:hover:bg-primary-950 flex items-center justify-center shrink-0">
-                            <Search className="w-3 h-3 text-primary" />
-                          </button>
-                          <button className="w-6 h-6 rounded bg-gray-50 dark:bg-gray-950 hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center shrink-0">
-                            <Pencil className="w-3 h-3 text-gray-500 dark:text-gray-400" />
-                          </button>
-                        </div>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-gray-400 dark:text-gray-500">—</span>
+                        )}
                       </td>
 
                       {/* Qty */}

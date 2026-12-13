@@ -39,8 +39,9 @@ export class PosController {
     @Query('q') query: string,
     @Query('limit') limit?: string,
     @Query('warehouseId') warehouseId?: string,
+    @Query('tierId') tierId?: string,
   ) {
-    return this.posService.searchProducts(query, limit ? parseInt(limit) : 20, warehouseId);
+    return this.posService.searchProducts(query, limit ? parseInt(limit) : 20, warehouseId, tierId);
   }
 
   @Get('customers')
