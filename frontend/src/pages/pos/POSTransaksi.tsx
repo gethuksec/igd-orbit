@@ -1315,7 +1315,7 @@ export default function POSTransaksi() {
                           {kontak && <span className="font-mono text-gray-700 dark:text-gray-300 tabular-nums">{kontak}</span>}
                           {kontak && c.subdistrict && <span className="text-gray-500 dark:text-gray-400">·</span>}
                           {c.subdistrict && <span className="text-gray-500 dark:text-gray-400">{c.subdistrict}</span>}
-                          <span className={`font-mono tabular-nums ${Number(depNum) > 0 ? 'text-green-700 dark:text-green-300' : 'text-gray-500 dark:text-gray-400'}`}>
+                          <span className={`ml-auto font-mono tabular-nums ${Number(depNum) > 0 ? 'text-green-700 dark:text-green-300' : 'text-gray-500 dark:text-gray-400'}`}>
                             Deposit: {formatCurrency(Number.isFinite(depNum) ? depNum : 0)}
                           </span>
                         </div>
