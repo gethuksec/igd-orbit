@@ -110,6 +110,19 @@ function createInitialRows(): ItemRow[] {
   return Array.from({ length: EMPTY_ROWS }, () => createEmptyRow());
 }
 
+// Stitch PoS design: tier pill colors per membership tier (light/dark).
+// Design tokens mapped: Platinum blue, Gold amber, Silver gray, User muted.
+function tierPillClass(tier?: string | null): string {
+  const key = String(tier || '').toUpperCase();
+  if (key === 'PLATINUM')
+    return 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-950 dark:text-blue-300';
+  if (key === 'GOLD')
+    return 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300';
+  if (key === 'SILVER')
+    return 'border-gray-300 bg-gray-100 text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300';
+  return 'border-gray-200 text-gray-500 dark:border-gray-700 dark:text-gray-400';
+}
+
 // ─── Component ───────────────────────────────────
 
 export default function POSTransaksi() {
@@ -1258,14 +1271,18 @@ export default function POSTransaksi() {
                     <User className="w-4 h-4 text-primary" />
                   </div>
                 </div>
-                {/* Customer results dropdown — D2/D3: nama • kontak • kecamatan • tier(DB name) • deposit */}
-                {showCustomerResults && customerResults.length > 0 && (
-                  <div className="absolute z-50 mt-1 w-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg max-h-64 overflow-y-auto">
-                    <div className="px-3 py-1.5 flex items-center justify-between text-[11px] font-medium text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-950">
-                      <span>Pilih Pelanggan</span>
-                      <span>Nama · Kontak · Kecamatan · Tier · Deposit</span>
+                {/* Customer results dropdown — Stitch design 1:1 (structure; tokens mapped to light/dark) */}
+                {showCustomerResults && customerSearch.trim() !== '' && (
+                  <div className="absolute z-50 mt-1 w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl overflow-hidden">
+                    <div className="px-3.5 py-2 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 flex items-center justify-between">
+                      <span className="text-xs text-gray-500 dark:text-gray-400">Pilih Pelanggan</span>
+                      <span className="text-xs text-gray-500 dark:text-gray-400">Nama · Kontak · Kecamatan · Tier · Deposit</span>
                     </div>
-                    {customerResults.map((c: any) => {
+                    <div className="max-h-64 overflow-y-auto">
+                    {customerResults.length === 0 ? (
+                      <div className="px-3.5 py-3 text-xs text-gray-500 dark:text-gray-400">Pelanggan tidak ditemukan</div>
+                    ) : (
+                    customerResults.map((c: any) => {
                       const kontak = customerKontak(c) || c.email || '';
                       const tier = customerTierName(c);
                       const dep = c.deposit ?? c.depositBalance;
@@ -1274,7 +1291,7 @@ export default function POSTransaksi() {
                       <button
                         key={c.id}
                         type="button"
-                        className="w-full text-left px-3 py-2 text-sm hover:bg-primary-50 dark:hover:bg-primary-950 border-b border-gray-100 dark:border-gray-800 last:border-0"
+                        className="w-full text-left px-3.5 py-2.5 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors flex flex-col gap-1 border-b border-gray-200 dark:border-gray-700 last:border-b-0"
                         onClick={() => {
                           // IGDERP-387: apply the customer's term when this role may pick it.
                           const chosenTerm = (allowedTerms as any[]).find(
@@ -1288,22 +1305,26 @@ export default function POSTransaksi() {
                             pelangganTierName: customerTierName(c) || '',
                             ...(chosenTerm ? { termin: chosenTerm.name } : {}),
                           }));
-                          setCustomerSearch(c.name || c.fullName);
+                          setCustomerSearch(
+                            tier ? `${c.name || c.fullName} (${tier}) — ${kontak}` : `${c.name || c.fullName} — ${kontak}`,
+                          );
                           setShowCustomerResults(false);
                         }}
                       >
-                        <div className="font-medium text-gray-900 dark:text-gray-100">{c.name || c.fullName}</div>
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-gray-500 dark:text-gray-400">
-                          {kontak && <span className="font-mono tabular-nums">{kontak}</span>}
-                          {c.subdistrict && <span>· {c.subdistrict}</span>}
-                          {tier && <span className="rounded-full border border-gray-200 dark:border-gray-700 px-2 py-px font-medium text-gray-700 dark:text-gray-200">{tier}</span>}
-                          <span className={`font-mono tabular-nums ${Number(depNum) > 0 ? 'text-green-700 dark:text-green-300' : 'text-gray-400 dark:text-gray-500'}`}>
+                        <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{c.name || c.fullName}</span>
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          {kontak && <span className="font-mono text-gray-700 dark:text-gray-300 tabular-nums">{kontak}</span>}
+                          {kontak && c.subdistrict && <span className="text-gray-500 dark:text-gray-400">·</span>}
+                          {c.subdistrict && <span className="text-gray-500 dark:text-gray-400">{c.subdistrict}</span>}
+                          {tier && <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${tierPillClass(c.tier?.code || tier)}`}>{tier}</span>}
+                          <span className={`font-mono tabular-nums ${Number(depNum) > 0 ? 'text-green-700 dark:text-green-300' : 'text-gray-500 dark:text-gray-400'}`}>
                             Deposit: {formatCurrency(Number.isFinite(depNum) ? depNum : 0)}
                           </span>
                         </div>
                       </button>
                       );
-                    })}
+                    }))}
+                    </div>
                   </div>
                 )}
                 {/* Checkboxes below pelanggan */}
@@ -1350,36 +1371,47 @@ export default function POSTransaksi() {
               />
               <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-primary" />
             </div>
-            {/* Quick search results — D1: T0 + membership T1 + stok gudang */}
-            {quickSearch.length >= 2 && quickResults.length > 0 && (
-              <div className="border border-gray-200 dark:border-gray-700 rounded-lg mt-1 max-h-64 overflow-y-auto shadow-lg bg-white dark:bg-gray-900">
-                <div className="px-3 py-1.5 flex items-center justify-between text-[11px] font-medium text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-950">
-                  <span>Hasil Pencarian Produk</span>
-                  <span>Barcode · Harga T0 · Harga T1 · Stok</span>
+            {/* Quick search results — Stitch design 1:1, labels use membership tier name */}
+            {quickClean.length >= 2 && (
+              <div className="absolute left-0 right-0 top-full z-40 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl overflow-hidden mt-1">
+                <div className="px-4 py-2 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 flex items-center justify-between">
+                  <span className="text-xs text-gray-500 dark:text-gray-400">Hasil Pencarian Produk</span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">
+                    {selectedTier?.name ? `Barcode · Harga User · Harga ${selectedTier.name} · Stok` : 'Barcode · Harga User · Stok'}
+                  </span>
                 </div>
-                {quickResults.map((p: any, i: number) => {
+                <div className="max-h-72 overflow-y-auto">
+                {quickResults.length === 0 ? (
+                  <div className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">Produk tidak ditemukan</div>
+                ) : (
+                quickResults.map((p: any, i: number) => {
                   const t0 = productT0(p);
                   const t1 = productT1(p, selectedTier);
                   const stok = p.available ?? null;
+                  const memName = selectedTier?.name;
                   return (
                   <button
                     key={p.id || i}
                     type="button"
-                    className="w-full text-left px-3 py-2 text-sm hover:bg-primary-50 dark:hover:bg-primary-950 border-b border-gray-100 dark:border-gray-800 last:border-0"
+                    className="w-full text-left px-4 py-2.5 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors flex flex-col gap-1 border-b border-gray-200 dark:border-gray-700 last:border-b-0"
                     onClick={() => handleQuickSearchSelect(p)}
                   >
-                    <div className="font-medium text-gray-900 dark:text-gray-100">{p.name || p.productName}</div>
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-xs tabular-nums text-gray-500 dark:text-gray-400">
-                      {p.barcode && <span>Barcode: {p.barcode}</span>}
-                      <span className="text-gray-900 dark:text-gray-100">T0: {t0 !== null ? formatCurrency(t0) : '-'}</span>
-                      <span className="text-red-600 dark:text-red-400">T1: {t1 !== null ? formatCurrency(t1) : (t0 !== null ? formatCurrency(t0) : '-')}</span>
+                    <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{p.name || p.productName}</span>
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums">
+                      {p.barcode && <span className="text-gray-500 dark:text-gray-400">Barcode: {p.barcode}</span>}
+                      {p.barcode && <span className="text-gray-500 dark:text-gray-400">·</span>}
+                      <span className="text-gray-900 dark:text-gray-100">User: {t0 !== null ? formatCurrency(t0) : '-'}</span>
+                      {memName && t1 !== null && <span className="text-gray-500 dark:text-gray-400">·</span>}
+                      {memName && t1 !== null && <span className="text-red-600 dark:text-red-400">{memName}: {formatCurrency(t1)}</span>}
+                      <span className="text-gray-500 dark:text-gray-400">·</span>
                       <span className={stok !== null && Number(stok) > 0 ? 'text-green-700 dark:text-green-300' : 'text-red-600 dark:text-red-400'}>
-                        stok: {stok !== null ? Number(stok) : '-'}
+                        stok : {stok !== null ? Number(stok) : '-'}
                       </span>
                     </div>
                   </button>
                   );
-                })}
+                }))}
+                </div>
               </div>
             )}
           </div>
