@@ -344,7 +344,7 @@ describe('KPIService approve + probation + payroll link', () => {
       opts.weightsOk === false
         ? ASPECTS.map((a) => ({ ...a, weight: 0.1 }))
         : ASPECTS;
-    const roster = [{ id: 'e1', nik: 'IGD-001', divisionId: 'div-srv', isActive: true, user: { id: 'u-e1' } }];
+    const roster = [{ id: 'e1', nip: 'IGD-001', divisionId: 'div-srv', isActive: true, user: { id: 'u-e1' } }];
     return {
       division: { ...mockDelegate(), findUnique: jest.fn().mockResolvedValue({ id: 'div-srv' }) },
       kpiDivisionConfig: {

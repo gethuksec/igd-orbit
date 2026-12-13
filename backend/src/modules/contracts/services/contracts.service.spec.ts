@@ -439,7 +439,7 @@ describe('ContractsService intake (IGDERP-270)', () => {
 
     const res: any = await service.intake({
       fullName: 'Eka Putri',
-      nik: 'IGD.26-0001',
+      nip: 'IGD.26-0001',
       email: 'eka@igdgroup.com',
       password: 'Secret123!',
       type: 'trial',
@@ -449,7 +449,7 @@ describe('ContractsService intake (IGDERP-270)', () => {
       branchIds: ['b-1'],
     } as any);
     // IGDERP-298 (C): the typed NIP is the employee number — nothing invented.
-    expect(tx.employee.create.mock.calls[0][0].data.nik).toBe('IGD.26-0001');
+    expect(tx.employee.create.mock.calls[0][0].data.nip).toBe('IGD.26-0001');
 
     expect(res.id).toBe('u-1');
     expect(tx.contract.create).toHaveBeenCalled();
@@ -474,7 +474,7 @@ describe('ContractsService intake (IGDERP-270)', () => {
     await expect(
       service.intake({
         fullName: 'X',
-        nik: 'IGD.26-0002',
+        nip: 'IGD.26-0002',
         email: 'x@igdgroup.com',
         password: 'Secret123!',
         type: 'trial',
@@ -523,7 +523,7 @@ describe('ContractsService intakeFromImport NIP identity (IGDERP-298)', () => {
     fullName: 'AYU LESTARI',
     email: 'ayu@igd.local',
     phone: '0811',
-    nik: 'IGD.26-0001',
+    nip: 'IGD.26-0001',
     education: 'S1',
     familyStatus: 'K-2',
     type: 'trial',
@@ -533,13 +533,13 @@ describe('ContractsService intakeFromImport NIP identity (IGDERP-298)', () => {
     passwordHash: 'hashed',
   } as any;
 
-  it('stores the payroll NIP in both nik and nik', async () => {
+  it('stores the payroll NIP in both nip and nip', async () => {
     const tx = txBoot();
     const { service, prisma }: any = await boot({
       $transaction: jest.fn(async (cb: any) => cb(tx)),
     } as any);
     prisma.user.findUnique.mockResolvedValue(null); // email free
-    prisma.employee.findUnique.mockResolvedValue(null); // code + nik both free
+    prisma.employee.findUnique.mockResolvedValue(null); // code + nip both free
     prisma.contract.findUnique.mockResolvedValue(null); // number free
     tx.user.create.mockImplementation(async ({ data }: any) => ({ id: 'u-1', ...data }));
     tx.employee.create.mockImplementation(async ({ data }: any) => ({ id: 'emp-9', ...data }));
@@ -549,20 +549,20 @@ describe('ContractsService intakeFromImport NIP identity (IGDERP-298)', () => {
     await service.intakeFromImport(dto);
 
     const empData = tx.employee.create.mock.calls[0][0].data;
-    expect(empData.nik).toBe('IGD.26-0001');
-    expect(empData.nik).toBe('IGD.26-0001');
-    // The import never rewrites HR-entered identity: NIK conflict aborts intake.
-    expect(prisma.employee.findUnique).toHaveBeenCalledWith({ where: { nik: 'IGD.26-0001' } });
+    expect(empData.nip).toBe('IGD.26-0001');
+    expect(empData.nip).toBe('IGD.26-0001');
+    // The import never rewrites HR-entered identity: NIP conflict aborts intake.
+    expect(prisma.employee.findUnique).toHaveBeenCalledWith({ where: { nip: 'IGD.26-0001' } });
   });
 
-  it('rejects a NIP already used as another employee NIK', async () => {
+  it('rejects a NIP already used as another employee NIP', async () => {
     const tx = txBoot();
     const { service, prisma }: any = await boot({
       $transaction: jest.fn(async (cb: any) => cb(tx)),
     } as any);
     prisma.user.findUnique.mockResolvedValue(null);
     prisma.employee.findUnique.mockImplementation(async (a: any) =>
-      a.where.nik ? { id: 'emp-other' } : null,
+      a.where.nip ? { id: 'emp-other' } : null,
     );
 
     await expect(service.intakeFromImport(dto)).rejects.toBeInstanceOf(ConflictException);

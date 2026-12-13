@@ -19,7 +19,7 @@ export default function EmployeeEditForm() {
     fullName: '',
     email: '',
     phone: '',
-    nik: '',
+    nip: '',
     branchId: '',
     departmentId: '',
     divisionId: '',
@@ -90,7 +90,7 @@ export default function EmployeeEditForm() {
         fullName: user.fullName || '',
         email: user.email || '',
         phone: user.phone || '',
-        nik: user.employee.nik || '',
+        nip: user.employee.nip || '',
         branchId: user.employee.branchId || '',
         departmentId: user.employee.departmentId || '',
         divisionId: user.employee.divisionId || '',
@@ -262,8 +262,8 @@ export default function EmployeeEditForm() {
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">NIP</label>
               <input
                 type="text"
-                value={formData.nik}
-                onChange={(e) => setFormData({ ...formData, nik: e.target.value })}
+                value={formData.nip}
+                onChange={(e) => setFormData({ ...formData, nip: e.target.value })}
                 className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent font-mono"
                 placeholder="IGD.26-0001"
               />

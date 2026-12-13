@@ -37,10 +37,10 @@ describe('LiburService integration — quota math & period rules', () => {
     prisma = {
       employee: {
         findMany: jest.fn(async () => [
-          { id: 'e1', nik: 'EMP-001', user: { fullName: 'Andi' }, liburQuotaConfig: null },
+          { id: 'e1', nip: 'EMP-001', user: { fullName: 'Andi' }, liburQuotaConfig: null },
           {
             id: 'e2',
-            nik: 'EMP-002',
+            nip: 'EMP-002',
             user: { fullName: 'Budi' },
             liburQuotaConfig: { id: 'o2', employeeId: 'e2', quotaDays: 6 },
           },

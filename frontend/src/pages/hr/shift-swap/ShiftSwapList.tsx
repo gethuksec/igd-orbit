@@ -92,7 +92,7 @@ export default function ShiftSwapList() {
                     {r.fromShift?.name || '?'} → {r.toShift?.name || '?'}
                   </p>
                   <p className="text-xs text-gray-500">
-                    {formatDate(r.date)} · dengan {r.targetEmployee?.user?.fullName || r.targetEmployee?.nik || '?'}
+                    {formatDate(r.date)} · dengan {r.targetEmployee?.user?.fullName || r.targetEmployee?.nip || '?'}
                   </p>
                 </div>
               </div>

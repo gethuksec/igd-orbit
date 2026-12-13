@@ -55,7 +55,7 @@ export class CreateUserDto {
   // IGDERP-298 (C): the payroll NIP is the employee number (no EMP-xxxx).
   @IsString({ message: 'NIP must be a string' })
   @IsOptional()
-  nik?: string;
+  nip?: string;
 
   @IsUUID('4', { message: 'Department ID must be a valid UUID' })
   @IsOptional()

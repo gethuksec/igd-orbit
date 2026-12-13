@@ -15,7 +15,7 @@ describe('ApprovalsService inbox (N+1 integration)', () => {
   const emp = (id: string, positionId: string, parentPositionId: string | null, branchId: string) => ({
     id,
     branchId,
-    nik: `NIK-${id}`,
+    nip: `NIP-${id}`,
     user: { fullName: `Name ${id}` },
     position: { id: positionId, parentPositionId },
   });
@@ -94,7 +94,7 @@ describe('ApprovalsService inbox (N+1 integration)', () => {
     const leave = res.data.find((i) => i.kind === 'leave');
     expect(leave).toBeDefined();
     expect(leave!.canDecide).toBe(true);
-    expect(leave!.requester.nik).toBe('NIK-emp-1');
+    expect(leave!.requester.nip).toBe('NIP-emp-1');
     expect(leave!.decideEndpoint).toContain('/leave/approve');
     expect(res.awaitingDecision).toBe(1);
   });

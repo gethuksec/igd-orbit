@@ -166,7 +166,7 @@ export default function LeaveDetail() {
   return (
     <div className="w-full space-y-6">
       {/* Header */}
-      <BreadcrumbHeader title="Detail Cuti" subtitle={leaveRequest.employee?.user?.fullName || leaveRequest.employee?.nik || 'N/A'}>
+      <BreadcrumbHeader title="Detail Cuti" subtitle={leaveRequest.employee?.user?.fullName || leaveRequest.employee?.nip || 'N/A'}>
         <div className="flex items-center gap-2">
             {canApprove && (
               <button
@@ -201,7 +201,7 @@ export default function LeaveDetail() {
             </div>
             <div>
               <p className="text-sm text-gray-600 dark:text-gray-400">NIP</p>
-              <p className="text-base font-semibold text-gray-900 dark:text-gray-100">{leaveRequest.employee?.nik || 'N/A'}</p>
+              <p className="text-base font-semibold text-gray-900 dark:text-gray-100">{leaveRequest.employee?.nip || 'N/A'}</p>
             </div>
           </div>
         </div>

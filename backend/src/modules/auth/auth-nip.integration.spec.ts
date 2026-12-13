@@ -9,7 +9,7 @@ import { UnauthorizedException } from '@nestjs/common';
 
 /**
  * IGDERP-275: email-only login (mocked-Prisma integration, real bcrypt).
- * NIK login was removed per 22 Nov 2026 decision — a NIK string matches no
+ * NIP login was removed per 22 Nov 2026 decision — a NIP string matches no
  * user email, so validateUser returns null for it.
  */
 describe('AuthService email-only login (IGDERP-275 integration)', () => {
@@ -59,7 +59,7 @@ describe('AuthService email-only login (IGDERP-275 integration)', () => {
     );
   });
 
-  it('NIK string matches no email → null (no NIK login)', async () => {
+  it('NIP string matches no email → null (no NIP login)', async () => {
     prisma.user.findUnique.mockResolvedValue(null);
     await expect(service.validateUser('12345', 'secret123')).resolves.toBeNull();
     expect(prisma.employee.findUnique).not.toHaveBeenCalled();

@@ -16,11 +16,11 @@ describe('AttendanceService approval queue + coverage (IGDERP-283)', () => {
     status: 'present',
     totalHours: dec(8),
     overtimeHours: dec(0),
-    employee: { id: employeeId, nik: `EMP-${employeeId}` },
+    employee: { id: employeeId, nip: `EMP-${employeeId}` },
   });
   const emp = (id: string) => ({
     id,
-    nik: `EMP-${id}`,
+    nip: `EMP-${id}`,
     user: { fullName: `Name ${id}` },
     branch: null,
   });

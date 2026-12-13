@@ -2,9 +2,9 @@ import { BadRequestException, ConflictException, NotFoundException } from '@nest
 import { UsersService } from './users.service';
 
 /**
- * IGDERP-275: NIK plumbing on user create/update (mocked-Prisma).
+ * IGDERP-275: NIP plumbing on user create/update (mocked-Prisma).
  */
-describe('UsersService NIK (IGDERP-275)', () => {
+describe('UsersService NIP (IGDERP-275)', () => {
   let service: UsersService;
   let prisma: any;
 
@@ -14,11 +14,13 @@ describe('UsersService NIK (IGDERP-275)', () => {
       employee: { findUnique: jest.fn() },
       $transaction: jest.fn(async (fn: any) =>
         fn({
-          user: { create: jest.fn(async ({ data }: any) => ({ id: 'u-new', ...data })) },
+          user: {
+            create: jest.fn(async ({ data }: any) => ({ id: 'u-new', ...data })),
+            findUnique: jest.fn(async () => ({ id: 'u-new', employee: { id: 'emp-new' } })),
+          },
           employee: { create: jest.fn(async ({ data }: any) => ({ id: 'emp-new', ...data })) },
           userBranch: { create: jest.fn() },
           role: { findMany: jest.fn().mockResolvedValue([]) },
-          user: { findUnique: jest.fn(async () => ({ id: 'u-new', employee: { id: 'emp-new' } })) },
         } as any),
       ),
     };
@@ -29,24 +31,24 @@ describe('UsersService NIK (IGDERP-275)', () => {
     service = new UsersService(prisma, passwordService, {} as any);
   });
 
-  it('create rejects duplicate NIK', async () => {
+  it('create rejects duplicate NIP', async () => {
     prisma.user.findUnique.mockResolvedValue(null);
     prisma.employee.findUnique.mockResolvedValue({ id: 'emp-other' });
     await expect(
-      service.create({ email: 'a@b.c', password: 'x', fullName: 'A', nik: 'N1' } as any, 'u-admin'),
+      service.create({ email: 'a@b.c', password: 'x', fullName: 'A', nip: 'N1' } as any, 'u-admin'),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it('update passes NIK through and rejects duplicates owned by others', async () => {
+  it('update passes NIP through and rejects duplicates owned by others', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'u-1', email: 'a@b.c' });
     prisma.user.update.mockResolvedValue({ id: 'u-1', employee: { id: 'emp-1' } });
     prisma.employee.findUnique.mockResolvedValue({ id: 'emp-other' });
-    await expect(service.update('u-1', { nik: 'N1' } as any, 'u-admin')).rejects.toBeInstanceOf(
+    await expect(service.update('u-1', { nip: 'N1' } as any, 'u-admin')).rejects.toBeInstanceOf(
       ConflictException,
     );
   });
 
-  it('update allows keeping own NIK', async () => {
+  it('update allows keeping own NIP', async () => {
     prisma.user.findUnique
       .mockResolvedValueOnce({ id: 'u-1', email: 'a@b.c' })
       .mockResolvedValueOnce({
@@ -54,17 +56,17 @@ describe('UsersService NIK (IGDERP-275)', () => {
         email: 'a@b.c',
         fullName: 'A',
         isActive: true,
-        employee: { id: 'emp-1', nik: 'N1' },
+        employee: { id: 'emp-1', nip: 'N1' },
         userBranches: [],
       });
     prisma.user.update.mockResolvedValue({ id: 'u-1', employee: { id: 'emp-1' } });
     prisma.employee.findUnique.mockResolvedValue({ id: 'emp-1' });
     prisma.employee.update = jest.fn(async ({ data }: any) => ({ id: 'emp-1', ...data }));
-    const res: any = await service.update('u-1', { nik: 'N1' } as any, 'u-admin');
+    const res: any = await service.update('u-1', { nip: 'N1' } as any, 'u-admin');
     expect(prisma.employee.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ nik: 'N1' }) }),
+      expect.objectContaining({ data: expect.objectContaining({ nip: 'N1' }) }),
     );
-    expect(res?.employee?.nik ?? res?.nik ?? 'N1').toBeDefined();
+    expect(res?.employee?.nip ?? res?.nip ?? 'N1').toBeDefined();
   });
 
   // IGDERP-298 (C): no fabricated EMP-xxxx. Employee data requires a NIP;
@@ -112,8 +114,8 @@ describe('UsersService NIK (IGDERP-275)', () => {
         role: { findMany: jest.fn().mockResolvedValue([]) },
       } as any),
     );
-    await service.create({ email: 'a@b.c', password: 'x', fullName: 'A', nik: 'IGD.26-0009' } as any, 'u-admin');
-    expect(txEmployeeCreate.mock.calls[0][0].data.nik).toBe('IGD.26-0009');
+    await service.create({ email: 'a@b.c', password: 'x', fullName: 'A', nip: 'IGD.26-0009' } as any, 'u-admin');
+    expect(txEmployeeCreate.mock.calls[0][0].data.nip).toBe('IGD.26-0009');
   });
 
   it('update 404s unknown user', async () => {

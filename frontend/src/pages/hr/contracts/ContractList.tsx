@@ -133,7 +133,7 @@ export default function ContractList() {
       key: "employee",
       header: "Karyawan",
       cell: (row) => (
-        <div className="font-mono text-[15px] font-medium">{row.employee?.nik ?? "-"}</div>
+        <div className="font-mono text-[15px] font-medium">{row.employee?.nip ?? "-"}</div>
       ),
     },
     {

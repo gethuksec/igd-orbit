@@ -69,7 +69,7 @@ const STATUS_META: Record<RosterDisplayStatus, { label: string; tone: 'ok' | 'wa
 };
 
 function initialsOf(row: RosterRow): string {
-  return (row.employee?.user?.fullName || row.employee?.nik || '?')
+  return (row.employee?.user?.fullName || row.employee?.nip || '?')
     .split(' ')
     .map((w) => w[0])
     .slice(0, 2)
@@ -78,7 +78,7 @@ function initialsOf(row: RosterRow): string {
 }
 
 function displayNameOf(row: RosterRow): string {
-  return row.employee?.user?.fullName || row.employee?.nik || 'N/A';
+  return row.employee?.user?.fullName || row.employee?.nip || 'N/A';
 }
 
 function ClockInCell({ row, onOpen }: { row: RosterRow; onOpen: (row: RosterRow) => void }) {
@@ -334,7 +334,7 @@ export default function AttendanceList() {
           <div>
             <div className="text-[15px] font-medium">{displayNameOf(row)}</div>
             <div className="text-xs text-muted-foreground">
-              {row.employee?.nik}
+              {row.employee?.nip}
               {row.branch ? ` · ${row.branch.name}` : ''}
             </div>
           </div>
@@ -511,7 +511,7 @@ export default function AttendanceList() {
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">
-                    {selected.employee?.nik}
+                    {selected.employee?.nip}
                     {selected.branch ? ` · ${selected.branch.name}` : ''}
                   </p>
                   <p className="text-sm text-muted-foreground">

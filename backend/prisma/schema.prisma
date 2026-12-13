@@ -1367,7 +1367,7 @@ model Employee {
   // NIP is the ONLY employee number (IGDERP-298 C): no auto-generated
   // EMP-xxxx code. Nullable only while legacy rows are still being filled;
   // the API rejects employee creation without a NIP.
-  nik            String?   @unique
+  nip            String?   @unique
   branchId       String?   @map("branch_id")
   departmentId   String?   @map("department_id")
   divisionId     String?   @map("division_id") // IGDERP-277: division below department

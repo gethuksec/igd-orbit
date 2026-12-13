@@ -17,7 +17,7 @@ export interface PendingItem {
   id: string;
   status: string;
   createdAt: Date;
-  requester: { employeeId: string; name: string | null; nik: string | null };
+  requester: { employeeId: string; name: string | null; nip: string | null };
   summary: string;
   canDecide: boolean;
   decideEndpoint: string;
@@ -78,7 +78,7 @@ export class ApprovalsService {
     const requesterOf = (e: any) => ({
       employeeId: e?.id ?? '',
       name: e?.user?.fullName ?? null,
-      nik: e?.nik ?? null,
+      nip: e?.nip ?? null,
     });
 
     const withPosition = { user: true, position: { select: { id: true, parentPositionId: true } } };

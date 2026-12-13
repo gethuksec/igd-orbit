@@ -301,14 +301,14 @@ export default function EmployeeList() {
                         </Link>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
-                        {/* NIP: payroll identity mirrored into nik (IGDERP-298); internal
+                        {/* NIP: payroll identity mirrored into nip (IGDERP-298); internal
                             EMP-xxxx accounts show the code muted instead. */}
-                        {user.employee?.nik ? (
-                          <span className="font-mono text-sm font-semibold text-gray-900 dark:text-gray-100">{user.employee.nik}</span>
-                        ) : user.employee?.nik ? (
+                        {user.employee?.nip ? (
+                          <span className="font-mono text-sm font-semibold text-gray-900 dark:text-gray-100">{user.employee.nip}</span>
+                        ) : user.employee?.nip ? (
                           <div>
                             <span className="text-sm text-gray-400 dark:text-gray-500">-</span>
-                            <div className="font-mono text-[11px] text-gray-500 dark:text-gray-400">{user.employee.nik}</div>
+                            <div className="font-mono text-[11px] text-gray-500 dark:text-gray-400">{user.employee.nip}</div>
                           </div>
                         ) : (
                           <span className="text-sm text-gray-400 dark:text-gray-500">-</span>

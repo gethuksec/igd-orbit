@@ -54,7 +54,7 @@ export const CONTRACT_IMPORT_COLUMNS: ContractImportColumnDef[] = [
   {
     key: 'nip',
     label: 'NIP*',
-    aliases: ['nip', 'employeecode', 'employee_code', 'kodekaryawan', 'kode_karyawan', 'nik', 'nomorinduk'],
+    aliases: ['nip', 'nik', 'kodekaryawan', 'kode_karyawan', 'nomorinduk'], // legacy headers still parse
     required: true,
   },
   {

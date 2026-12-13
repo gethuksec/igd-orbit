@@ -36,7 +36,7 @@ export class IntakeContractDto {
   // IGDERP-298 (C): NIP is the employee number — required for a new employee.
   @IsString()
   @IsNotEmpty({ message: 'NIP (nomor induk karyawan) is required' })
-  nik!: string;
+  nip!: string;
 
   @IsString()
   @IsNotEmpty({ message: 'Contract type is required' })

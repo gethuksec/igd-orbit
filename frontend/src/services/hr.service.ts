@@ -7,7 +7,7 @@ import { api } from './api';
 export interface Employee {
   id: string;
   userId: string;
-  nik: string;
+  nip: string;
   branchId?: string;
   departmentId?: string;
   position?: string;
@@ -77,7 +77,7 @@ export interface RosterRow {
   note?: string | null;
   employee?: {
     id: string;
-    nik: string;
+    nip: string;
     user?: { fullName: string } | null;
   };
   branch?: {
@@ -306,7 +306,7 @@ export interface PendingApproval {
   id: string;
   status: string;
   createdAt: string;
-  requester: { employeeId: string; name: string | null; nik: string | null };
+  requester: { employeeId: string; name: string | null; nip: string | null };
   summary: string;
   canDecide: boolean;
   decideEndpoint: string;

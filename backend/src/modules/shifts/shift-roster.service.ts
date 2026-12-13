@@ -85,7 +85,7 @@ export class ShiftRosterService {
     }
     if (query.search) {
       where.OR = [
-        { nik: { contains: query.search, mode: 'insensitive' } },
+        { nip: { contains: query.search, mode: 'insensitive' } },
         { user: { fullName: { contains: query.search, mode: 'insensitive' } } },
       ];
     }
@@ -97,7 +97,7 @@ export class ShiftRosterService {
         department: { select: { id: true, name: true } },
         division: { select: { id: true, name: true } },
       },
-      orderBy: { nik: 'asc' },
+      orderBy: { nip: 'asc' },
     });
     const ids = employees.map((e: any) => e.id);
     const entries = ids.length
@@ -133,7 +133,7 @@ export class ShiftRosterService {
       return {
         employee: {
           id: emp.id,
-          nik: emp.nik,
+          nip: emp.nip,
           fullName: emp.user?.fullName ?? null,
           department: emp.department ?? null,
           division: emp.division ?? null,
@@ -166,7 +166,7 @@ export class ShiftRosterService {
     const employees = await this.prisma.employee.findMany({
       where: { isActive: true, divisionId: query.divisionId },
       include: { user: { select: { fullName: true } } },
-      orderBy: { nik: 'asc' },
+      orderBy: { nip: 'asc' },
     });
     const ids = employees.map((e: any) => e.id);
     const entries = ids.length
@@ -182,7 +182,7 @@ export class ShiftRosterService {
       divisionId: query.divisionId,
       employees: employees.map((e: any) => ({
         id: e.id,
-        nik: e.nik,
+        nip: e.nip,
         fullName: e.user?.fullName ?? null,
       })),
       entries: (entries as any[]).map((en: any) => ({

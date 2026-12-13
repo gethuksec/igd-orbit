@@ -125,7 +125,7 @@ export class PayrollService {
 
     for (const employee of employees) {
       if (!employee.basicSalary) {
-        console.warn(`Employee ${employee.nik} has no basic salary, skipping`);
+        console.warn(`Employee ${employee.nip} has no basic salary, skipping`);
         continue;
       }
 
@@ -344,7 +344,7 @@ export class PayrollService {
       });
 
       if (existingPayroll && existingPayroll.status !== 'draft') {
-        console.warn(`Payroll already exists and is not draft for ${employee.nik}, skipping`);
+        console.warn(`Payroll already exists and is not draft for ${employee.nip}, skipping`);
         continue;
       }
 
@@ -419,7 +419,7 @@ export class PayrollService {
 
       payrollResults.push({
         payrollId: payroll.id,
-        nik: employee.nik,
+        nip: employee.nip,
         employeeName: employee.user.fullName,
         payrollNumber: payroll.payrollNumber,
         nettSalary: nettSalary.toNumber(),

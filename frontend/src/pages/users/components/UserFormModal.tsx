@@ -53,7 +53,7 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
     password: '',
     // IGDERP-298 (C): NIP identifies the employee row. Empty = bare system
     // account (no employee data, no fabricated code).
-    nik: '',
+    nip: '',
     isActive: true,
     canChangePassword: true,
   });
@@ -85,7 +85,7 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
         email: user.email || '',
         phone: user.phone || '',
         password: '',
-        nik: user.employee?.nik || '',
+        nip: user.employee?.nip || '',
         isActive: user.isActive ?? true,
         canChangePassword: user.canChangePassword ?? true,
       });
@@ -100,7 +100,7 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
         })),
       );
     } else {
-      setBasic({ fullName: '', email: '', phone: '', password: '', nik: '', isActive: true, canChangePassword: true });
+      setBasic({ fullName: '', email: '', phone: '', password: '', nip: '', isActive: true, canChangePassword: true });
       setRows([]);
     }
     setExpandedDeny(null);
@@ -135,7 +135,7 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
           password: basic.password,
           fullName: basic.fullName,
           phone: basic.phone || undefined,
-          nik: basic.nik.trim() || undefined,
+          nip: basic.nip.trim() || undefined,
           isActive: basic.isActive,
           canChangePassword: basic.canChangePassword,
         });
@@ -278,8 +278,8 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">NIP</label>
               <input
                 type="text"
-                value={basic.nik}
-                onChange={(e) => setBasic({ ...basic, nik: e.target.value })}
+                value={basic.nip}
+                onChange={(e) => setBasic({ ...basic, nip: e.target.value })}
                 placeholder="Kosongkan untuk akun sistem"
                 className="w-full px-3 py-2 border-2 border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-sm font-mono"
               />

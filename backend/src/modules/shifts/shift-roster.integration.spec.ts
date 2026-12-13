@@ -22,9 +22,9 @@ describe('ShiftRosterService integration — roster rules', () => {
     entries.length = 0;
     approvals.length = 0;
     employees.push(
-      { id: 'e1', userId: 'u1', nik: 'EMP-001', isActive: true, departmentId: 'dept-1', divisionId: 'div-1', user: { fullName: 'Andini' }, department: { id: 'dept-1', name: 'Produksi' }, division: { id: 'div-1', name: 'Produksi A' } },
-      { id: 'e2', userId: 'u2', nik: 'EMP-002', isActive: true, departmentId: 'dept-1', divisionId: 'div-1', user: { fullName: 'Budi' }, department: { id: 'dept-1', name: 'Produksi' }, division: { id: 'div-1', name: 'Produksi A' } },
-      { id: 'spv', userId: 'u-spv', nik: 'EMP-900', isActive: true, departmentId: 'dept-1', divisionId: 'div-1', user: { fullName: 'Spv' }, department: { id: 'dept-1', name: 'Produksi' }, division: { id: 'div-1', name: 'Produksi A' } },
+      { id: 'e1', userId: 'u1', nip: 'EMP-001', isActive: true, departmentId: 'dept-1', divisionId: 'div-1', user: { fullName: 'Andini' }, department: { id: 'dept-1', name: 'Produksi' }, division: { id: 'div-1', name: 'Produksi A' } },
+      { id: 'e2', userId: 'u2', nip: 'EMP-002', isActive: true, departmentId: 'dept-1', divisionId: 'div-1', user: { fullName: 'Budi' }, department: { id: 'dept-1', name: 'Produksi' }, division: { id: 'div-1', name: 'Produksi A' } },
+      { id: 'spv', userId: 'u-spv', nip: 'EMP-900', isActive: true, departmentId: 'dept-1', divisionId: 'div-1', user: { fullName: 'Spv' }, department: { id: 'dept-1', name: 'Produksi' }, division: { id: 'div-1', name: 'Produksi A' } },
     );
     // e1: full submitted December 1-3 (Pagi, Pagi, Libur)
     for (const [date, shiftId] of [['2026-12-01', 'sh-1'], ['2026-12-02', 'sh-1'], ['2026-12-03', null]]) {
@@ -49,7 +49,7 @@ describe('ShiftRosterService integration — roster rules', () => {
             out = out.filter((e) => (where.departmentId?.in ? where.departmentId.in.includes(e.departmentId) : e.departmentId === dep));
           }
           if (where.OR) {
-            out = out.filter((e) => where.OR.some((c: any) => (c.nik && e.nik.includes(c.nik.contains)) || (c.user?.fullName && e.user.fullName.includes(c.user.fullName.contains))));
+            out = out.filter((e) => where.OR.some((c: any) => (c.nip && e.nip.includes(c.nip.contains)) || (c.user?.fullName && e.user.fullName.includes(c.user.fullName.contains))));
           }
           return out;
         }),
