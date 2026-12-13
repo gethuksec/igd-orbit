@@ -15,3 +15,5 @@ export { ImportDialog, ImportStepper, ImportNotice, ImportDropzone, ImportFooter
 export { saveBlob } from './file';
 export { StatusDot } from './StatusDot';
 export type { StatusTone } from './StatusDot';
+export { MobileRecordCard, MobileRecordCards } from './MobileRecordCard';
+export type { MobileCardMeta, MobileRecordCardProps, MobileRecordCardsProps } from './MobileRecordCard';
