@@ -11,7 +11,7 @@ describe('PosService.getCatalog (IGDERP-244)', () => {
       sku: 'SPR-007',
       barcode: '8999999014001',
       sellingPrice: { toNumber: () => 450000 },
-      memberPricing: { silver: { discount: 400000 } },
+      tierPrices: [{ tierId: 't-silver', price: { toNumber: () => 400000 } }],
       unitId: 'u1',
       productStocks: [{ quantityAvailable: { toNumber: () => 14, valueOf: () => 14 } }],
     },
@@ -21,7 +21,7 @@ describe('PosService.getCatalog (IGDERP-244)', () => {
       sku: 'BAT-001',
       barcode: null,
       sellingPrice: { toNumber: () => 120000 },
-      memberPricing: null,
+      tierPrices: [],
       unitId: 'u1',
       productStocks: [],
     },
@@ -61,9 +61,11 @@ describe('PosService.getCatalog (IGDERP-244)', () => {
       available: 14,
     });
     expect(res.products[0].productStocks).toBeUndefined();
-    // D1: catalog ships T0 + raw memberPricing (T1 resolved client-side)
+    // D1: catalog ships T0 + raw pivot rows (T1 resolved client-side)
     expect(res.products[0].t0).toBe(450000);
-    expect(res.products[0].memberPricing).toEqual({ silver: { discount: 400000 } });
+    expect(res.products[0].tierPrices).toEqual([
+      { tierId: 't-silver', price: { toNumber: expect.any(Function) } },
+    ]);
     // no stock row for this warehouse → null (same as searchProducts)
     expect(res.products[1].available).toBeNull();
     // D2/D3: tier name (DB name) + kontak fallback + deposit number
@@ -111,47 +113,41 @@ describe('PosService.getCatalog (IGDERP-244)', () => {
   });
 });
 
-describe('PosService.searchProducts tier pricing (D1)', () => {
-  it('resolves T1 from memberPricing keyed by tier id, code, or name', async () => {
+describe('PosService.searchProducts tier pricing (D1, pivot)', () => {
+  it('resolves T1 from the product_tier_prices row for the tier', async () => {
     const product = {
       id: 'p1',
       name: 'Charger 25W',
       sku: 'ACC-003',
       barcode: '8999999014003',
       sellingPrice: { toNumber: () => 150000 },
-      memberPricing: {
-        'tier-silver-id': 135000,
-        silver: { discount: 134000 },
-      },
+      tierPrices: [{ tierId: 'tier-silver-id', price: { toNumber: () => 135000 } }],
       unitId: 'u1',
       productStocks: [{ quantityAvailable: 24 }],
     };
     const prisma: any = {
       product: { findMany: jest.fn().mockResolvedValue([product]) },
-      customerTier: {
-        findUnique: jest.fn().mockResolvedValue({ id: 'tier-silver-id', code: 'SILVER', name: 'Silver' }),
-      },
     };
     const service = new PosService(prisma);
     const res: any = await service.searchProducts('charger', 20, 'wh-1', 'tier-silver-id');
-    expect(prisma.customerTier.findUnique).toHaveBeenCalledWith({
-      where: { id: 'tier-silver-id' },
-      select: { id: true, code: true, name: true },
+    // tier-scoped pivot select keeps the payload small
+    expect(prisma.product.findMany.mock.calls[0][0].select.tierPrices).toEqual({
+      where: { tierId: 'tier-silver-id' },
+      select: { tierId: true, price: true },
     });
     expect(res[0].t0).toBe(150000);
-    // tier-id key wins over the name-keyed fallback
     expect(res[0].t1).toBe(135000);
     expect(res[0].available).toBe(24);
   });
 
-  it('returns t1 null without a tier and passes warehouseId through', async () => {
+  it('returns t1 null without a tier and selects all pivot rows', async () => {
     const product = {
       id: 'p1',
       name: 'Charger 25W',
       sku: 'ACC-003',
       barcode: '8999999014003',
       sellingPrice: { toNumber: () => 150000 },
-      memberPricing: { silver: { discount: 135000 } },
+      tierPrices: [{ tierId: 'tier-silver-id', price: { toNumber: () => 135000 } }],
       unitId: 'u1',
       productStocks: [{ quantityAvailable: 24 }],
     };
@@ -163,6 +159,25 @@ describe('PosService.searchProducts tier pricing (D1)', () => {
     const res: any = await service.searchProducts('charger', 20, 'wh-1');
     expect(prisma.customerTier.findUnique).not.toHaveBeenCalled();
     expect(res[0].t0).toBe(150000);
+    expect(res[0].t1).toBeNull();
+  });
+
+  it('ignores zero/negative pivot prices (sparse-row fallback to T0)', async () => {
+    const product = {
+      id: 'p1',
+      name: 'Charger 25W',
+      sku: 'ACC-003',
+      barcode: '8999999014003',
+      sellingPrice: { toNumber: () => 150000 },
+      tierPrices: [{ tierId: 'tier-silver-id', price: 0 }],
+      unitId: 'u1',
+      productStocks: [],
+    };
+    const prisma: any = {
+      product: { findMany: jest.fn().mockResolvedValue([product]) },
+    };
+    const service = new PosService(prisma);
+    const res: any = await service.searchProducts('charger', 20, 'wh-1', 'tier-silver-id');
     expect(res[0].t1).toBeNull();
   });
 });

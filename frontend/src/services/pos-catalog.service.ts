@@ -80,6 +80,20 @@ function numVal(v: any): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+// D1 pivot: tier price from product_tier_prices rows (sparse = T0 fallback).
+// Mirrors sales-transactions.service (finite && > 0 wins).
+export function resolvePivotPrice(
+  tierPrices: any,
+  tierId?: string | null,
+): number | null {
+  if (!tierId || !Array.isArray(tierPrices)) return null;
+  const row = tierPrices.find((r: any) => String(r?.tierId) === String(tierId));
+  if (!row) return null;
+  const p = numVal((row as any)?.price);
+  return p !== null && Number.isFinite(p) && p > 0 ? p : null;
+}
+
+// Legacy offline caches (pre-pivot) may still carry memberPricing blobs.
 export function resolveMemberPrice(
   memberPricing: any,
   tier?: { id?: string; code?: string; name?: string } | null,
@@ -123,6 +137,9 @@ export function productT1(p: any, tier?: { id?: string; code?: string; name?: st
     const v = numVal(p.t1);
     if (v !== null) return v;
   }
+  // Pivot rows first (post-pivot catalogs/search), legacy blob fallback.
+  const pivot = resolvePivotPrice(p?.tierPrices, tier?.id);
+  if (pivot !== null) return pivot;
   return resolveMemberPrice(p?.memberPricing, tier);
 }
 
