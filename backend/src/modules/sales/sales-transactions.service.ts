@@ -848,6 +848,21 @@ export class SalesTransactionsService {
     const payment = payments[0] ?? {};
     const paid = Number(payment.amount ?? 0);
     const total = Number((tx as any).total ?? 0);
+    // Resolve bare-FK display names (no Prisma relations on these columns).
+    const [salesPerson, paymentTerm] = await Promise.all([
+      (tx as any).salesPersonId
+        ? this.prisma.user.findUnique({
+            where: { id: (tx as any).salesPersonId },
+            select: { fullName: true },
+          })
+        : null,
+      (tx as any).paymentTermId
+        ? this.prisma.paymentTerm.findUnique({
+            where: { id: (tx as any).paymentTermId },
+            select: { name: true },
+          })
+        : null,
+    ]);
     const html = buildSalesReceiptHtml({
       storeName: 'IGD PONSEL',
       branchName: (tx as any).branch?.name,
@@ -856,10 +871,13 @@ export class SalesTransactionsService {
       transactionNumber: (tx as any).transactionNumber,
       createdAt: (tx as any).createdAt,
       cashierName: (tx as any).cashier?.fullName,
+      salespersonName: salesPerson?.fullName ?? (tx as any).cashier?.fullName,
+      termName: paymentTerm?.name,
       customerName: (tx as any).customer?.greeting
         ? `${(tx as any).customer.greeting}, ${(tx as any).customer?.name}`
         : (tx as any).customer?.name,
-      customerPhone: (tx as any).customer?.phone,
+      customerCode: (tx as any).customer?.customerCode,
+      customerTier: (tx as any).customer?.tier?.name,
       items: ((tx as any).items ?? []).map((i: any) => ({
         name: i.product?.name ?? i.productName ?? 'Item',
         sku: i.product?.sku ?? i.productSku,
@@ -1342,6 +1360,9 @@ export class SalesTransactionsService {
           }
         : null,
       cashier: transaction.cashier,
+      // Bare FK ids (no Prisma relations) — resolved to names in generateReceiptPdf.
+      salesPersonId: (transaction as any).salesPersonId ?? null,
+      paymentTermId: (transaction as any).paymentTermId ?? null,
       status: transaction.status,
       subtotal: transaction.subtotal.toNumber(),
       discountAmount: transaction.discountAmount.toNumber(),

@@ -1,5 +1,4 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -126,7 +125,6 @@ function tierPillClass(tier?: string | null): string {
 
 export default function POSTransaksi() {
   const { hasPermission } = usePermissions();
-  const navigate = useNavigate();
   const today = new Date().toISOString().slice(0, 10);
 
   // IGDERP-334: capability set for the cashier's role (one call).
@@ -705,7 +703,10 @@ export default function POSTransaksi() {
       } catch {
         // ignore
       }
-      if (data?.id) navigate(`/sales/transactions/${data.id}`);
+      if (data?.id) {
+        // New faktur format: faktur opens in a new tab, cashier stays on PoS.
+        window.open(`/sales/transactions/${data.id}/print`, '_blank');
+      }
     } catch (e: any) {
       // Server responded (4xx/5xx validation) → show it, don't queue.
       // No response at all → network died mid-request, queue instead of losing the sale
