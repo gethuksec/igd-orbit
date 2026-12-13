@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {Plus, Tag, Eye, Edit, Trash2, Save, Loader2} from "lucide-react";
 import { brandsService } from "../../services/brands.service";
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -138,6 +138,40 @@ export default function BrandList() {
     return result;
   };
 
+  const renderBrandActions = (brand: any) => (
+    <div className="flex items-center justify-end gap-2">
+      <Link
+        to={`/brands/${brand.id}`}
+        title="Lihat Detail"
+        aria-label={`Lihat ${brand.name}`}
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      >
+        <Eye className="h-4 w-4" />
+      </Link>
+      <button
+        type="button"
+        onClick={() => openEditModal(brand)}
+        title="Edit"
+        aria-label={`Edit ${brand.name}`}
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      >
+        <Edit className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        title="Hapus"
+        aria-label={`Hapus ${brand.name}`}
+        onClick={() => {
+          setBrandToDelete({ id: brand.id, name: brand.name });
+          setDeleteModalOpen(true);
+        }}
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
+      >
+        <Trash2 className="h-4 w-4" />
+      </button>
+    </div>
+  );
+
   const columns: Column<any>[] = [
     {
       key: "code",
@@ -238,6 +272,8 @@ export default function BrandList() {
         }}
       />
 
+      {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+      <div className="hidden lg:block">
       <DataTable
         actionsPosition="left"
         scrollHeightClass="max-h-[68vh]"
@@ -247,40 +283,38 @@ export default function BrandList() {
         isLoading={isLoading}
         emptyMessage="Tidak ada merk ditemukan"
         emptyIcon={<Tag className="w-16 h-16" />}
-        actions={(brand: any) => (
-          <div className="flex items-center justify-end gap-2">
-            <Link
-              to={`/brands/${brand.id}`}
-              title="Lihat Detail"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Eye className="h-4 w-4" />
-            </Link>
-            <button
-              type="button"
-              onClick={() => openEditModal(brand)}
-              title="Edit"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Edit className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              title="Hapus"
-              onClick={() => {
-                setBrandToDelete({ id: brand.id, name: brand.name });
-                setDeleteModalOpen(true);
-              }}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
-          </div>
+        actions={renderBrandActions}
+      />
+      </div>
+
+      {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+      <MobileRecordCards
+        data={brands}
+        keyExtractor={(b: any) => b.id}
+        isLoading={isLoading}
+        emptyMessage="Tidak ada merk ditemukan"
+        emptyIcon={<Tag className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(brand: any) => (
+          <MobileRecordCard
+            icon={<Tag className="h-5 w-5" />}
+            title={brand.name}
+            subtitle={brand.code || undefined}
+            status={
+              <StatusDot tone={brand.isActive ? "ok" : "off"}>
+                {brand.isActive ? "Aktif" : "Tidak Aktif"}
+              </StatusDot>
+            }
+            meta={[
+              { label: "Total SKU", value: brand.totalSku ?? brand.productCount ?? 0 },
+              { label: "Total Stok", value: brand.totalStock ?? 0 },
+            ]}
+            actions={renderBrandActions(brand)}
+          />
         )}
       />
 
       {!isLoading && brands.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <RowsPerPageSelect
             value={limit}
             options={[10, 20, 50, 100]}
@@ -289,14 +323,14 @@ export default function BrandList() {
               setPage(1);
             }}
           />
-          <div className="text-sm text-gray-700 dark:text-gray-300">
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
             Menampilkan {brands.length} dari{' '}
             <span className="font-medium tabular-nums">{pagination.total}</span> merk
             <span className="ml-2 text-gray-500 dark:text-gray-400">
               (Halaman {pagination.page} dari {pagination.totalPages})
             </span>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
             <Button
               variant="outline"
               size="sm"
@@ -305,6 +339,7 @@ export default function BrandList() {
             >
               Sebelumnya
             </Button>
+            <span className="hidden items-center gap-1 sm:flex">
             {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
               n === '...' ? (
                 <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
@@ -322,6 +357,7 @@ export default function BrandList() {
                 </Button>
               ),
             )}
+            </span>
             <Button
               variant="outline"
               size="sm"
