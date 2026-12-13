@@ -5,7 +5,7 @@
   "compilerOptions": {
     "deleteOutDir": true,
     "assets": [
-      { "include": "src/shared/data/*.json", "outDir": "dist/src", "watchAssets": true }
+      { "include": "shared/data/*.json", "outDir": "dist/src", "watchAssets": true }
     ]
   }
 }

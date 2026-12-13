@@ -14,12 +14,21 @@ import * as path from 'path';
  * `nest build` does — so dist-relative require fails on watch-run
  * containers. Resolve with fallbacks: dist-adjacent, then the bind-mounted
  * source tree (cwd-aware for local runs from backend/ or repo root).
+ * Prod fix (2026-12-13): a broken nest-cli assets pair once shipped dist
+ * WITHOUT shared/data, so WILAYAH_JATIM loaded as [] and prod rejected
+ * every kecamatan (incl. valid Jember ones like Panti/Ajung). Candidates
+ * below cover the correct dist layout, the legacy flat dist layout, and
+ * both cwd source layouts; an empty bundle now warns loudly in logs.
  */
 export function loadSharedDataJson<T>(fileName: string): T | null {
   const candidates = [
     path.join(__dirname, '../data', fileName),
+    path.join(__dirname, '../../shared/data', fileName),
+    path.join(__dirname, '..', fileName),
+    path.join(process.cwd(), 'dist/src/shared/data', fileName),
     path.join(process.cwd(), 'src/shared/data', fileName),
     path.join(process.cwd(), 'backend/src/shared/data', fileName),
+    path.join(process.cwd(), 'backend/dist/src/shared/data', fileName),
   ];
   for (const p of candidates) {
     try {
@@ -46,6 +55,10 @@ export interface WilayahRow {
 const rows: WilayahRow[] = (() => {
   const list = loadSharedDataJson<WilayahRow[]>('wilayah-jatim.json');
   if (Array.isArray(list) && list.length > 0) return list;
+  console.warn(
+    '[wilayah] WILAYAH_JATIM empty — shared/data bundle not found. ' +
+      'Customer import will reject every kecamatan. Check nest-cli assets + Dockerfile data copy.',
+  );
   return [];
 })();
 
