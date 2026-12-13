@@ -45,7 +45,7 @@ export class UsersService {
   /**
    * Find technicians (users with TC role), optionally filtered by branch
    * @param options - { branchId?, search? }
-   * @returns List of technician users (id, fullName, email, phone, employeeCode)
+   * @returns List of technician users (id, fullName, email, phone, nik)
    */
   async findTechnicians(options: { branchId?: string; search?: string } = {}) {
     const { branchId, search } = options;
@@ -83,7 +83,7 @@ export class UsersService {
       include: {
         employee: {
           select: {
-            employeeCode: true,
+            nik: true,
             positionId: true,
             position: { select: { name: true } },
           },
@@ -96,7 +96,7 @@ export class UsersService {
       fullName: u.fullName,
       email: u.email,
       phone: u.phone,
-      employeeCode: u.employee?.employeeCode ?? null,
+      nik: u.employee?.nik ?? null,
       position: (u.employee as any)?.position?.name ?? null,
     }));
   }
@@ -433,25 +433,19 @@ export class UsersService {
       }
     }
 
-    // Generate employee code if not provided
-    let employeeCode = createUserDto.employeeCode;
-    if (!employeeCode) {
-      // Find the highest employee code number
-      const lastEmployee = await this.prisma.employee.findFirst({
-        orderBy: { employeeCode: 'desc' },
-        where: {
-          employeeCode: {
-            startsWith: 'EMP-',
-          },
-        },
-      });
-
-      if (lastEmployee) {
-        const lastNumber = parseInt(lastEmployee.employeeCode.replace('EMP-', ''), 10);
-        employeeCode = `EMP-${String(lastNumber + 1).padStart(4, '0')}`;
-      } else {
-        employeeCode = 'EMP-0001';
-      }
+    // IGDERP-298 (C): NIP is the ONLY employee number — the EMP-xxxx generator
+    // is gone. An employee row is created only when the payload carries
+    // employee identity/config; when it does, the NIP is mandatory.
+    const nikValue = createUserDto.nik?.trim() || null;
+    const createsEmployee = Boolean(
+      nikValue ||
+        createUserDto.departmentId ||
+        createUserDto.divisionId ||
+        createUserDto.positionId ||
+        createUserDto.basicSalary !== undefined,
+    );
+    if (createsEmployee && !nikValue) {
+      throw new BadRequestException('NIP wajib diisi untuk karyawan');
     }
 
     // Validate division/position refs (IGDERP-277) before the transactional create
@@ -487,23 +481,24 @@ export class UsersService {
         },
       });
 
-      // Automatically create employee record for every user
-      await tx.employee.create({
-        data: {
-          userId: user.id,
-          employeeCode,
-          nik: createUserDto.nik || null,
-          branchId: createUserDto.departmentId ? null : null, // Will be set later if needed
+      // Employee row only for actual employees (bare system accounts stay bare)
+      if (createsEmployee) {
+        await tx.employee.create({
+          data: {
+            userId: user.id,
+            nik: nikValue,
+            branchId: createUserDto.departmentId ? null : null, // Will be set later if needed
           departmentId: createUserDto.departmentId || null,
           divisionId: createUserDto.divisionId || null,
           positionId: createUserDto.positionId || null,
-          basicSalary:
-            createUserDto.basicSalary !== undefined && createUserDto.basicSalary !== null
-              ? new Decimal(createUserDto.basicSalary)
-              : null,
-          isActive: true,
-        },
-      });
+            basicSalary:
+              createUserDto.basicSalary !== undefined && createUserDto.basicSalary !== null
+                ? new Decimal(createUserDto.basicSalary)
+                : null,
+            isActive: true,
+          },
+        });
+      }
 
       // Fetch user with all relations
       return await tx.user.findUnique({
@@ -710,16 +705,16 @@ export class UsersService {
     // Update employee data if provided
     if (updatedUser.employee) {
       const employeeUpdateData: any = {};
-      if (updateUserDto.employeeCode !== undefined)
-        employeeUpdateData.employeeCode = updateUserDto.employeeCode;
       if (updateUserDto.nik !== undefined) {
-        // IGDERP-275: NIK unique check (allow clearing with empty string → null)
+        // IGDERP-298 (C): NIP is the employee number — it can be corrected but
+        // never cleared, and must stay unique across employees.
         const nik = updateUserDto.nik?.trim() || null;
-        if (nik) {
-          const dup = await this.prisma.employee.findUnique({ where: { nik } });
-          if (dup && dup.id !== updatedUser.employee.id) {
-            throw new ConflictException('NIK already registered to another employee');
-          }
+        if (!nik) {
+          throw new BadRequestException('NIP wajib diisi untuk karyawan');
+        }
+        const dup = await this.prisma.employee.findUnique({ where: { nik } });
+        if (dup && dup.id !== updatedUser.employee.id) {
+          throw new ConflictException('NIP sudah dipakai karyawan lain');
         }
         employeeUpdateData.nik = nik;
       }

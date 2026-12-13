@@ -101,7 +101,7 @@ export class LiburService {
     const where: any = { deletedAt: null };
     if (query.search) {
       where.OR = [
-        { employeeCode: { contains: query.search, mode: 'insensitive' } },
+        { nik: { contains: query.search, mode: 'insensitive' } },
         { user: { fullName: { contains: query.search, mode: 'insensitive' } } },
       ];
     }
@@ -111,7 +111,7 @@ export class LiburService {
         where,
         skip,
         take: limitNum,
-        orderBy: { employeeCode: 'asc' },
+        orderBy: { nik: 'asc' },
         include: { user: true, liburQuotaConfig: true },
       }),
       db.employee.count({ where }),
@@ -136,7 +136,7 @@ export class LiburService {
       const pending = pendingBy.get(e.id) ?? 0;
       return {
         employeeId: e.id,
-        employeeCode: e.employeeCode,
+        nik: e.nik,
         fullName: e.user?.fullName ?? null,
         quotaDays,
         quotaSource,
@@ -209,7 +209,7 @@ export class LiburService {
     if (query.search) {
       where.employee = {
         OR: [
-          { employeeCode: { contains: query.search, mode: 'insensitive' } },
+          { nik: { contains: query.search, mode: 'insensitive' } },
           { user: { fullName: { contains: query.search, mode: 'insensitive' } } },
         ],
       };

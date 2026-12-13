@@ -16,7 +16,7 @@ describe('AttendanceService roster + luar-lokasi approval (WS-290)', () => {
   const DAY = new Date(2026, 10, 23); // Monday
   const emp = (id: string, over: any = {}) => ({
     id,
-    employeeCode: `EMP-${id}`,
+    nik: `EMP-${id}`,
     isActive: true,
     branchId: 'b-1',
     user: { fullName: `Name ${id}` },

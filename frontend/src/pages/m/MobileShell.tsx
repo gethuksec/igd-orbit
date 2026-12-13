@@ -15,7 +15,6 @@ export interface MeUser {
     id?: string;
     fullName?: string;
     position?: string;
-    employeeCode?: string;
     nik?: string;
     phone?: string;
     division?: string;

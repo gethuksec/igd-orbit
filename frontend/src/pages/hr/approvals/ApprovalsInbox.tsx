@@ -91,7 +91,7 @@ export default function ApprovalsInbox() {
                     {item.status === 'pending' ? 'Pending' : 'Disetujui Atasan'}
                   </span>
                 </div>
-                <p className="font-bold text-gray-900 dark:text-gray-100 mt-1.5">{item.requester.name || item.requester.employeeCode}</p>
+                <p className="font-bold text-gray-900 dark:text-gray-100 mt-1.5">{item.requester.name || item.requester.nik}</p>
                 {item.kind === 'leave' && (item.startDate || item.endDate) ? (
                   <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
                     {formatDate(item.startDate ?? item.endDate!)} – {formatDate(item.endDate ?? item.startDate!)}

@@ -17,12 +17,12 @@ import { ContractsService } from './contracts.service';
  * Contract bulk import-as-intake (IGDERP-271 + IGDERP-298): payroll sheet
  * in, drafts out — plus new-NIP rows that run the single-intake
  * transaction (user with generated password + mustChangePassword, employee
- * with employeeCode = NIP, first contract as draft).
+ * with nik = NIP, first contract as draft).
  *
  * Stateless two-step mirroring customers import — dry-run validates and
  * reports per row (zero writes), commit re-parses and creates rows for the
  * valid ones (caps deferred to activation). Identity is NIP =
- * employeeCode. IGDERP-299 (D1): any row touching an employee with an
+ * nik. IGDERP-299 (D1): any row touching an employee with an
  * active contract is rejected (no silent replace — the Doyo case).
  */
 export interface ContractImportRowReport {
@@ -194,8 +194,8 @@ export class ContractsImportService {
         }
       }
       return {
-        name: e.user?.fullName ?? e.employeeCode,
-        nip: e.employeeCode,
+        name: e.user?.fullName ?? e.nik,
+        nip: e.nik,
         email: e.user?.email ?? null,
         phone: e.user?.phone ?? null,
         jabatan,
@@ -254,7 +254,7 @@ export class ContractsImportService {
   private async loadMasters(): Promise<MasterCache> {
     const [employees, users, positions, grades, divisions, departments, branches, activeContracts, pivots] =
       await Promise.all([
-        this.prisma.employee.findMany({ select: { id: true, employeeCode: true } }),
+        this.prisma.employee.findMany({ select: { id: true, nik: true } }),
         this.prisma.user.findMany({ select: { id: true, email: true } }),
         this.prisma.position.findMany({
           where: { isActive: true },
@@ -279,7 +279,7 @@ export class ContractsImportService {
         }),
         ]);
     const employeesMap = new Map(
-      (employees as any[]).map((e) => [String(e.employeeCode).trim().toUpperCase(), { id: e.id }]),
+      (employees as any[]).map((e) => [String(e.nik).trim().toUpperCase(), { id: e.id }]),
     );
     return {
       employees: employeesMap,
@@ -321,7 +321,7 @@ export class ContractsImportService {
     const notes: string[] = [];
     const preview: ContractImportRowReport['preview'] = {};
 
-    // Identity: NIP = employeeCode. Unknown NIP runs the intake path (new).
+    // Identity: NIP = nik. Unknown NIP runs the intake path (new).
     const nip = (raw.nip ?? '').trim();
     const employee = nip ? masters.employees.get(nip.toUpperCase()) : undefined;
     if (!nip) errors.push('NIP kosong');
@@ -645,7 +645,7 @@ export class ContractsImportService {
             fullName: row.name!,
             email: row.preview.email!,
             phone: row.preview.phone ?? null,
-            employeeCode: row.nip!.trim(),
+            nik: row.nip!.trim(),
             education: row.preview.education ?? null,
             familyStatus: row.preview.familyStatus ?? null,
             type: row.preview.type!,
@@ -723,7 +723,7 @@ export class ContractsImportService {
   }
 
   private async employeeIdFor(nip: string): Promise<string> {
-    const emp = await this.prisma.employee.findUnique({ where: { employeeCode: nip.trim() } });
+    const emp = await this.prisma.employee.findUnique({ where: { nik: nip.trim() } });
     if (!emp) throw new BadRequestException(`Karyawan dengan NIP ${nip} tidak ditemukan`);
     return (emp as any).id;
   }

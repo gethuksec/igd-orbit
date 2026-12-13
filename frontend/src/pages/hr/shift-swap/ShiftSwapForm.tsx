@@ -77,7 +77,7 @@ export default function ShiftSwapForm() {
               .filter((u: any) => u.employee?.id)
               .map((u: any) => (
                 <option key={u.employee.id} value={u.employee.id}>
-                  {u.employee.user?.fullName || u.fullName || u.employee.employeeCode} ({u.employee.employeeCode})
+                  {u.employee.user?.fullName || u.fullName || u.employee.nik} ({u.employee.nik})
                 </option>
               ))}
           </FormSelect>

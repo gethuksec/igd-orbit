@@ -40,7 +40,7 @@ describe('UsersService findById — employee directory fields (IGDERP-373)', () 
     ],
     employee: {
       id: 'emp-1',
-      employeeCode: 'IGD.26-0070',
+      nik: 'IGD.26-0070',
       branchId: 'br-1',
       departmentId: 'dep-1',
       divisionId: 'div-1',

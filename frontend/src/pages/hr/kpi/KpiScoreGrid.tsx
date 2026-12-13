@@ -267,8 +267,8 @@ export function KpiScoreGrid({
           {grid.employees.map((row) => (
             <TableRow key={row.employee.id}>
               <TableCell>
-                <p className="font-medium">{row.employee?.user?.fullName || row.employee?.employeeCode}</p>
-                <p className="font-mono text-xs text-muted-foreground">{row.employee?.employeeCode}</p>
+                <p className="font-medium">{row.employee?.user?.fullName || row.employee?.nik}</p>
+                <p className="font-mono text-xs text-muted-foreground">{row.employee?.nik}</p>
                 {row.excludedReason && <p className="text-xs text-amber-600 mt-1">{row.excludedReason}</p>}
               </TableCell>
               {individualAspects.map((a) => (

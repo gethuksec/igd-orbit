@@ -56,7 +56,7 @@ export class DivisionsService {
       where: { id },
       include: {
         ...this.include,
-        employees: { select: { id: true, employeeCode: true }, take: 50 },
+        employees: { select: { id: true, nik: true }, take: 50 },
         positions: { select: { id: true, code: true, name: true }, take: 100 },
       },
     });

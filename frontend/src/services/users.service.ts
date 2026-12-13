@@ -5,6 +5,15 @@ export interface User {
   email: string;
   fullName: string;
   phone?: string;
+  /** Employee block — present only for staff accounts (IGDERP-298 C: NIP identity). */
+  employee?: {
+    id: string;
+    nik: string | null;
+    branchId?: string | null;
+    departmentId?: string | null;
+    divisionId?: string | null;
+    positionId?: string | null;
+  } | null;
   isActive: boolean;
   canChangePassword?: boolean;
   // IGDERP-298: generated-password accounts must rotate at next login.
@@ -54,6 +63,8 @@ export interface CreateUserDto {
   password: string;
   fullName: string;
   phone?: string;
+  /** NIP = employee number; omit for bare system accounts. */
+  nik?: string;
   isActive?: boolean;
   canChangePassword?: boolean;
 }
@@ -62,6 +73,7 @@ export interface UpdateUserDto {
   email?: string;
   fullName?: string;
   phone?: string;
+  nik?: string;
   isActive?: boolean;
   canChangePassword?: boolean;
 }

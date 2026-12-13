@@ -141,7 +141,7 @@ export default function AssignShiftPage() {
       const e = emps.get(en.employeeId);
       if (!e) continue;
       const list = map.get(en.date) ?? [];
-      list.push({ code: en.shiftCode ?? "LIBUR", name: e.fullName || e.employeeCode });
+      list.push({ code: en.shiftCode ?? "LIBUR", name: e.fullName || e.nik });
       map.set(en.date, list);
     }
     return map;
@@ -198,8 +198,8 @@ export default function AssignShiftPage() {
   };
 
   const empName =
-    (ctx?.employee as any)?.user?.fullName || (ctx?.employee as any)?.employeeCode || "—";
-  const empCode = (ctx?.employee as any)?.employeeCode || "";
+    (ctx?.employee as any)?.user?.fullName || (ctx?.employee as any)?.nik || "—";
+  const empCode = (ctx?.employee as any)?.nik || "";
 
   return (
     <div className="space-y-4">

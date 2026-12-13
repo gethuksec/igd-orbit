@@ -15,8 +15,7 @@ type UserWithRelations = User & {
   })[];
   employee?: {
     id: string;
-    employeeCode: string;
-    /** NIP mirror (Nomor Induk Karyawan) — the same value contract import stores. */
+    /** Payroll NIP — the employee's only number (IGDERP-298 C). */
     nik?: string | null;
     branchId: string | null;
     departmentId: string | null;
@@ -53,11 +52,10 @@ export interface TransformedUser {
   isVerified: boolean;
   twoFactorEnabled: boolean;
   canChangePassword: boolean;
-  employeeCode?: string | null;
+  nik?: string | null;
   departmentId?: string | null;
   employee?: {
     id: string;
-    employeeCode: string;
     nik: string | null;
     branchId: string | null;
     departmentId: string | null;
@@ -134,7 +132,6 @@ export class UserTransformer {
     const employee = user.employee
       ? {
           id: user.employee.id,
-          employeeCode: user.employee.employeeCode,
           nik: (user.employee as any).nik ?? null,
           branchId: user.employee.branchId,
           departmentId: user.employee.departmentId,
@@ -178,7 +175,7 @@ export class UserTransformer {
       isVerified: user.isVerified,
       twoFactorEnabled: user.twoFactorEnabled,
       canChangePassword: user.canChangePassword,
-      employeeCode: (user as any).employeeCode || null,
+      nik: (user as any).nik || null,
       departmentId: (user as any).departmentId || null,
       employee,
       roles,

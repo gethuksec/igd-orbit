@@ -20,7 +20,7 @@ export interface Contract {
   status: ContractStatus;
   previousContractId: string | null;
   approvedBy: string | null;
-  employee?: { id: string; userId: string; employeeCode: string } | null;
+  employee?: { id: string; userId: string; nik: string } | null;
   contractWorkingLocations?: { workingLocation: { id: string; code: string; name: string } }[];
   position?: { id: string; code: string; name: string } | null;
   grade?: { id: string; code: string; name: string } | null;
@@ -36,6 +36,8 @@ export interface ContractListResponse {
 
 export interface IntakePayload {
   fullName: string;
+  /** IGDERP-298 (C): NIP is the employee number — required for a new employee. */
+  nik: string;
   email: string;
   password: string;
   username?: string;

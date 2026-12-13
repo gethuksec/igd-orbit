@@ -118,6 +118,7 @@ describe('HR contracts boundary (IGDERP-270 integration)', () => {
 
     await contracts.intake({
       fullName: 'Eka Putri',
+      nik: 'IGD.26-0001',
       email: 'eka@igdgroup.com',
       password: 'Secret123!',
       type: 'trial',

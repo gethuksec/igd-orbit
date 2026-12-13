@@ -38,6 +38,7 @@ const emptyForm = {
   entryType: "new" as EntryType,
   contractNumber: "",
   fullName: "",
+  nik: "",
   email: "",
   password: "",
   employeeId: "",
@@ -221,12 +222,13 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
     setSaving(true);
     try {
       if (mode === "karyawan") {
-        if (!form.fullName || !form.email || !form.password) {
-          toast.error("Nama, email, dan password wajib diisi");
+        if (!form.fullName || !form.nik.trim() || !form.email || !form.password) {
+          toast.error("Nama, NIP, email, dan password wajib diisi");
           return;
         }
         await contractsService.intake({
           fullName: form.fullName,
+          nik: form.nik.trim(),
           email: form.email,
           password: form.password,
           type: form.type,
@@ -285,7 +287,7 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
 
   const employeeOptions = employees.map((u: any) => ({
     value: u.employee.id as string,
-    label: `${u.employee.employeeCode} — ${u.fullName || u.email}`,
+    label: `${u.employee.nik} — ${u.fullName || u.email}`,
   }));
   const branchOptions = branches.map((b) => ({ value: b.id, label: b.code, sub: b.name }));
   const locationOptions = locations.map((l) => ({ value: l.id, label: `${l.code} — ${l.name}` }));
@@ -339,6 +341,13 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Nama lengkap</label>
                 <input value={form.fullName} onChange={(e) => set("fullName", e.target.value)}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm" />
+              </div>
+              <div>
+                {/* IGDERP-298 (C): NIP is the employee number — no auto EMP-xxxx. */}
+                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">NIP</label>
+                <input value={form.nik} onChange={(e) => set("nik", e.target.value)}
+                  placeholder="IGD.26-0001"
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm font-mono" />
               </div>
               <div>
                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Email login</label>

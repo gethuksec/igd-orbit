@@ -52,11 +52,8 @@ export class CreateUserDto {
   )
   phone?: string;
 
-  @IsString({ message: 'Employee code must be a string' })
-  @IsOptional()
-  employeeCode?: string;
-
-  @IsString({ message: 'NIK must be a string' })
+  // IGDERP-298 (C): the payroll NIP is the employee number (no EMP-xxxx).
+  @IsString({ message: 'NIP must be a string' })
   @IsOptional()
   nik?: string;
 
