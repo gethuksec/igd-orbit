@@ -826,15 +826,17 @@ export default function POSTransaksi() {
 
   // T21: sales persons + warehouses (were empty dropdowns)
   // D5: both scoped to the selected outlet (per-page explicit branch model)
+  // IGDERP-393: sales comes from the staff-picker (jabatan-flagged, usage=pos,
+  // client Q2) instead of the legacy sales-persons list.
   const { data: salesPersons = [] } = useQuery({
-    queryKey: ['pos-sales-persons', form.outletPenjual || 'all'],
+    queryKey: ['pos-staff-picker', form.outletPenjual || 'all'],
     networkMode: 'always', // IGDERP-244: run queryFn offline (local catalog fallback)
     queryFn: () => {
       const url = form.outletPenjual
-        ? '/api/v1/pos/sales-persons?outletId=' + encodeURIComponent(form.outletPenjual)
-        : '/api/v1/pos/sales-persons';
+        ? '/api/v1/users/staff-picker?branchId=' + encodeURIComponent(form.outletPenjual) + '&usage=pos'
+        : '/api/v1/users/staff-picker?usage=pos';
       // IGDERP-244: scoped cache key per outlet so offline keeps the right list.
-      return cachedFetch(`pos-sales-persons:${form.outletPenjual || 'all'}`, url);
+      return cachedFetch(`pos-staff-picker:${form.outletPenjual || 'all'}`, url);
     },
   });
 
@@ -844,9 +846,27 @@ export default function POSTransaksi() {
     enabled: Boolean(form.outletPenjual),
     queryFn: () => cachedFetch(
       `pos-warehouses:${form.outletPenjual}`,
-      '/api/v1/pos/warehouses?outletId=' + encodeURIComponent(form.outletPenjual),
+      '/api/v1/pos/warehouses?outletId=' + encodeURIComponent(form.outletPenjual) + '&usage=pos',
     ),
   });
+
+  // IGDERP-393: autofill sales with the logged-in staffer (client R3/Q3) when
+  // the outlet is locked to them — privileged users (editable outlet) pick
+  // manually (client R5). Runs whenever the eligible list arrives.
+  const selfId = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('user') || 'null')?.id || '';
+    } catch {
+      return '';
+    }
+  })();
+  useEffect(() => {
+    if (!locked('outlet') || form.sales || !selfId) return;
+    if ((salesPersons as any[]).some((sp: any) => sp.id === selfId)) {
+      setForm((prev) => (prev.sales ? prev : { ...prev, sales: selfId }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [salesPersons, enforced]);
 
   // D5: auto-select outlet when only one branch exists (decision #32)
   useEffect(() => {
@@ -1144,7 +1164,7 @@ export default function POSTransaksi() {
                   >
                     <option value="">Please select</option>
                     {salesPersons.map((sp: any) => (
-                      <option key={sp.id} value={sp.id}>{sp.fullName}</option>
+                      <option key={sp.id} value={sp.id}>{sp.fullName}{sp.position ? ` · ${sp.position}` : ''}</option>
                     ))}
                   </FormSelect>
                   <Info className="w-4 h-4 text-gray-400 dark:text-gray-500 shrink-0 cursor-help" />

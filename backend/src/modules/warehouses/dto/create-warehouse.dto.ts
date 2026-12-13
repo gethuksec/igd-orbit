@@ -73,4 +73,17 @@ export class CreateWarehouseDto {
   @IsBoolean({ message: 'isMarketplace must be a boolean' })
   @IsOptional()
   isMarketplace?: boolean; // IGDERP-342: dedicated marketplace warehouse (SYSTEM, single active)
+
+  // IGDERP-393: per-warehouse PoS/SR usability + sector (client Q4)
+  @IsBoolean({ message: 'showOnPos must be a boolean' })
+  @IsOptional()
+  showOnPos?: boolean;
+
+  @IsBoolean({ message: 'showOnSr must be a boolean' })
+  @IsOptional()
+  showOnSr?: boolean;
+
+  @IsString({ message: 'sector must be a string' })
+  @IsOptional()
+  sector?: string; // SALES | SERVICE | GENERAL
 }

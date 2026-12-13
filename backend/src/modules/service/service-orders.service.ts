@@ -285,6 +285,7 @@ export class ServiceOrdersService {
       customerNotes,
       internalNotes,
       assignedTechnicianId,
+      recipientStaffId,
       laborCost,
       otherCost,
     } = dto;
@@ -468,6 +469,34 @@ export class ServiceOrdersService {
       throw new BadRequestException('An active GOOD warehouse is required for this service order outlet');
     }
 
+    // IGDERP-393: Recipient must be an SR-eligible staffer of this outlet
+    // (jabatan showOnSrPicker; no-employee fallback mirrors findStaff).
+    if (recipientStaffId) {
+      const recipient = await this.prisma.user.findFirst({
+        where: {
+          id: recipientStaffId,
+          isActive: true,
+          deletedAt: null,
+          userBranches: { some: { branchId } },
+        },
+        include: {
+          employee: { select: { position: { select: { showOnSrPicker: true } } } },
+          userBranches: {
+            where: { branchId },
+            select: { role: { select: { showOnPos: true } } },
+          },
+        },
+      });
+      const recipientOk =
+        !!recipient &&
+        ((recipient as any).employee?.position
+          ? (recipient as any).employee.position.showOnSrPicker === true
+          : ((recipient as any).userBranches ?? []).some((ub: any) => ub.role?.showOnPos === true));
+      if (!recipientOk) {
+        throw new BadRequestException('Recipient tidak valid untuk outlet ini — pilih staff outlet yang sesuai');
+      }
+    }
+
     // IGDERP-136 round 2: resolve each part's source gudang (default = service warehouse)
     for (const part of resolvedParts) {
       part.warehouseId = await this.resolvePartWarehouse(this.prisma, part.warehouseId, serviceWarehouse.id, branchId);
@@ -529,6 +558,8 @@ export class ServiceOrdersService {
           customerNotes,
           internalNotes: internalNotes?.trim() || undefined,
           assignedTechnicianId,
+          // IGDERP-393: Recipient staff picker (client SR spec)
+          recipientStaffId: recipientStaffId || null,
           layanan: layananRows.length > 0 ? { create: layananRows } : undefined,
           // Smart Repair extension (E-BE2)
           taxPpn: dto.taxPpn ?? false,
@@ -728,6 +759,14 @@ export class ServiceOrdersService {
             email: true,
           },
         },
+        // IGDERP-393: Recipient staff (Smart Repair staff picker, client SR spec)
+        recipientStaff: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+          },
+        },
         statusHistory: {
           orderBy: { createdAt: 'desc' },
           take: 5,
@@ -776,6 +815,14 @@ export class ServiceOrdersService {
         serviceType: true,
         layanan: true,
         assignedTechnician: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+          },
+        },
+        // IGDERP-393: Recipient staff (Smart Repair staff picker, client SR spec)
+        recipientStaff: {
           select: {
             id: true,
             fullName: true,

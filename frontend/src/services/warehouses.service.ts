@@ -20,6 +20,10 @@ export interface Warehouse {
   scope: WarehouseScope;
   isMarketplace?: boolean | null;
   outletId?: string | null;
+  // IGDERP-393: per-warehouse PoS/SR usability + sector (client Q4)
+  showOnPos?: boolean | null;
+  showOnSr?: boolean | null;
+  sector?: string | null;
   outlet?: {
     id: string;
     code: string;
@@ -35,6 +39,10 @@ export interface WarehouseInput {
   type?: WarehouseType;
   scope?: WarehouseScope;
   isMarketplace?: boolean;
+  // IGDERP-393: per-warehouse PoS/SR usability + sector (client Q4)
+  showOnPos?: boolean;
+  showOnSr?: boolean;
+  sector?: string;
   outletId?: string | null;
   subdistrict?: string;
   city?: string;

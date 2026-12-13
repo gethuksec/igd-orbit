@@ -16,6 +16,10 @@ interface WarehouseFormData {
   type: "GOOD" | "BAD" | "MARKETPLACE";
   scope: "OUTLET" | "SYSTEM";
   outletId: string;
+  // IGDERP-393: per-warehouse PoS/SR usability + sector (client Q4)
+  showOnPos: boolean;
+  showOnSr: boolean;
+  sector: "SALES" | "SERVICE" | "GENERAL";
   subdistrict: string;
   city: string;
   province: string;
@@ -33,6 +37,9 @@ const defaultForm: WarehouseFormData = {
   type: "GOOD",
   scope: "OUTLET",
   outletId: "",
+  showOnPos: true,
+  showOnSr: true,
+  sector: "GENERAL",
   subdistrict: "",
   city: "",
   province: "",
@@ -99,6 +106,12 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
         type: (warehouse as any).isMarketplace === true ? "MARKETPLACE" : warehouse.type || "GOOD",
         scope: warehouse.scope || "OUTLET",
         outletId: warehouse.outletId || "",
+        // IGDERP-393: per-warehouse PoS/SR usability + sector (client Q4)
+        showOnPos: (warehouse as any).showOnPos !== false,
+        showOnSr: (warehouse as any).showOnSr !== false,
+        sector: (["SALES", "SERVICE", "GENERAL"] as string[]).includes((warehouse as any).sector)
+          ? (warehouse as any).sector
+          : "GENERAL",
         subdistrict: (warehouse as any).subdistrict || "",
         city: warehouse.city || "",
         province: (warehouse as any).province || "",
@@ -355,6 +368,41 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
                 className={inputCls}
                 placeholder="No. HP contact person"
               />
+            </div>
+            {/* IGDERP-393: per-warehouse PoS/SR usability + sector (client Q4) */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className={labelCls}>Sektor</label>
+                <FormSelect
+                  value={form.sector}
+                  onChange={(e) => setForm({ ...form, sector: e.target.value as "SALES" | "SERVICE" | "GENERAL" })}
+                >
+                  <option value="SALES">SALES — sektor sales (SE)</option>
+                  <option value="SERVICE">SERVICE — sektor service/sparepart (CS)</option>
+                  <option value="GENERAL">GENERAL — umum</option>
+                </FormSelect>
+              </div>
+              <div>
+                <label className={labelCls}>Tampil di</label>
+                <label className="flex items-center gap-2 text-sm cursor-pointer py-1">
+                  <input
+                    type="checkbox"
+                    checked={form.showOnPos}
+                    onChange={(e) => setForm({ ...form, showOnPos: e.target.checked })}
+                    className="h-4 w-4 rounded"
+                  />
+                  <span>PoS (penjualan)</span>
+                </label>
+                <label className="flex items-center gap-2 text-sm cursor-pointer py-1">
+                  <input
+                    type="checkbox"
+                    checked={form.showOnSr}
+                    onChange={(e) => setForm({ ...form, showOnSr: e.target.checked })}
+                    className="h-4 w-4 rounded"
+                  />
+                  <span>Smart Repair (service)</span>
+                </label>
+              </div>
             </div>
             {isEdit && (
               <div>

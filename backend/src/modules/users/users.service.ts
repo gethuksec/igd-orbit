@@ -102,6 +102,66 @@ export class UsersService {
   }
 
   /**
+   * IGDERP-393: staff picker for PoS Sales (usage 'pos') and Smart Repair
+   * Recipient (usage 'sr'). Eligibility comes from the jabatan flags
+   * (Position.showOnPosPicker / showOnSrPicker, client Q2); users without an
+   * employee row fall back to the legacy role.showOnPos trigger.
+   */
+  async findStaff(options: { branchId?: string; usage?: 'pos' | 'sr'; search?: string } = {}) {
+    const { branchId, usage, search } = options;
+    const flagFilter = usage === 'sr' ? { showOnSrPicker: true } : { showOnPosPicker: true };
+    const outletFilter = branchId ? { branchId } : {};
+
+    const where: Prisma.UserWhereInput = {
+      isActive: true,
+      deletedAt: null,
+      userBranches: { some: { ...outletFilter } },
+      OR: [
+        { employee: { position: flagFilter } },
+        {
+          employee: null,
+          userBranches: { some: { role: { showOnPos: true }, ...outletFilter } },
+        },
+      ],
+    };
+
+    if (search) {
+      where.AND = [
+        {
+          OR: [
+            { fullName: { contains: search, mode: 'insensitive' } },
+            { email: { contains: search, mode: 'insensitive' } },
+            { phone: { contains: search } },
+          ],
+        },
+      ];
+    }
+
+    const users = await this.prisma.user.findMany({
+      where,
+      orderBy: { fullName: 'asc' },
+      include: {
+        employee: {
+          select: {
+            employeeCode: true,
+            positionId: true,
+            position: { select: { name: true } },
+          },
+        },
+      },
+    });
+
+    return users.map((u) => ({
+      id: u.id,
+      fullName: u.fullName,
+      email: u.email,
+      phone: u.phone,
+      employeeCode: u.employee?.employeeCode ?? null,
+      position: (u.employee as any)?.position?.name ?? null,
+    }));
+  }
+
+  /**
    * Find all users with pagination and filters
    * @param query - Query parameters (pagination, search, filters)
    * @param currentUser - Current user for permission checks

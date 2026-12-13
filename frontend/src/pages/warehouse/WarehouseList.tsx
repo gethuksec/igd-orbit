@@ -177,6 +177,24 @@ export default function WarehouseList() {
       ),
     },
     {
+      // IGDERP-393: per-warehouse PoS/SR usability + sector (client Q4)
+      key: "usage",
+      header: "Pakai di",
+      cell: (wh) => (
+        <span className="inline-flex flex-wrap gap-1">
+          {wh.showOnPos !== false ? (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold border bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800">PoS</span>
+          ) : null}
+          {wh.showOnSr !== false ? (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold border bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-200 border-sky-200 dark:border-sky-800">SR</span>
+          ) : null}
+          <span className="text-xs text-muted-foreground">
+            {wh.sector === "SALES" ? "· Sales" : wh.sector === "SERVICE" ? "· Service" : ""}
+          </span>
+        </span>
+      ),
+    },
+    {
       key: "isActive",
       header: "Status",
       cell: (wh) => (

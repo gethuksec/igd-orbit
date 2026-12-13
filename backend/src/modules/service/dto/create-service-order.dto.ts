@@ -222,6 +222,11 @@ export class CreateServiceOrderDto {
   @IsOptional()
   assignedTechnicianId?: string;
 
+  // IGDERP-393: Recipient — CS/SE-side staff picker on Smart Repair (client SR spec)
+  @IsUUID()
+  @IsOptional()
+  recipientStaffId?: string;
+
   // Smart Repair extension (E-BE2)
   @IsString()
   @IsOptional()

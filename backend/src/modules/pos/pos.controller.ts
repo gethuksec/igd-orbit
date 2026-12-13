@@ -52,8 +52,11 @@ export class PosController {
   }
 
   @Get('warehouses')
-  async listWarehouses(@Query('outletId') outletId?: string) {
-    return this.posService.listWarehouses(outletId);
+  async listWarehouses(
+    @Query('outletId') outletId?: string,
+    @Query('usage') usage?: 'pos' | 'sr',
+  ) {
+    return this.posService.listWarehouses(outletId, usage === 'pos' || usage === 'sr' ? usage : undefined);
   }
 
   @Get('sales-persons')

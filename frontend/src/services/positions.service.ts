@@ -23,6 +23,9 @@ export interface Position {
   department?: { id: string; code: string; name: string } | null;
   defaultRole?: { id: string; code: string; name: string } | null;
   isActive: boolean;
+  // IGDERP-393: jabatan-level staff-picker eligibility (client Q2)
+  showOnPosPicker?: boolean;
+  showOnSrPicker?: boolean;
   _count?: { employees: number };
   createdAt: string;
   updatedAt: string;

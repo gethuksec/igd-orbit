@@ -16,6 +16,7 @@ describe('PosService.createTransaction OPEN movement capture (IGDERP-235)', () =
     isActive: true,
     type: 'GOOD',
     outletId: UUID('11111111-1111-4111-8111-111111111111'),
+    showOnPos: true,
   };
 
   const product = {

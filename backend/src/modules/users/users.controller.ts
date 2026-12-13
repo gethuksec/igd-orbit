@@ -61,6 +61,26 @@ export class UsersController {
   }
 
   /**
+   * IGDERP-393: staff picker — PoS Sales (usage=pos) and Smart Repair
+   * Recipient (usage=sr). Eligibility via jabatan flags.
+   * GET /api/v1/users/staff-picker?branchId=X&usage=pos|sr
+   */
+  @Get('staff-picker')
+  @UseGuards(RolesGuard)
+  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'TC', 'CS', 'SODO', 'ASA', 'AR', 'AS', 'SMO', 'CR', 'SE')
+  async findStaff(
+    @Query('branchId') branchId?: string,
+    @Query('usage') usage?: 'pos' | 'sr',
+    @Query('search') search?: string,
+  ) {
+    return this.usersService.findStaff({
+      branchId,
+      usage: usage === 'sr' ? 'sr' : 'pos',
+      search,
+    });
+  }
+
+  /**
    * Get user detail with roles
    * GET /api/v1/users/:id
    * Permissions: All authenticated users (own profile or admin)

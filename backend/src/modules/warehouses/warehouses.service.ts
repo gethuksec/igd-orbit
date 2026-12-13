@@ -156,7 +156,7 @@ export class WarehousesService {
 
     const list = await this.prisma.warehouse.findMany({
       where,
-      select: { id: true, code: true, name: true, outletId: true, type: true, scope: true, isMarketplace: true },
+      select: { id: true, code: true, name: true, outletId: true, type: true, scope: true, isMarketplace: true, showOnPos: true, showOnSr: true, sector: true },
       orderBy: { name: 'asc' },
     });
     // IGDERP-259: flag warehouses locked by an unresolved FREEZE session
@@ -291,6 +291,10 @@ export class WarehousesService {
         scope: identity.scope,
         outletId: identity.outletId,
         isMarketplace,
+        // IGDERP-393: per-warehouse PoS/SR usability + sector (client Q4)
+        showOnPos: dto.showOnPos ?? true,
+        showOnSr: dto.showOnSr ?? true,
+        sector: this.normalizeSector(dto.sector) ?? 'GENERAL',
         subdistrict: dto.subdistrict,
         city: dto.city,
         province: dto.province,
@@ -302,6 +306,15 @@ export class WarehousesService {
         isActive: dto.isActive !== false,
       },
     });
+  }
+
+  private normalizeSector(input: unknown, field = 'sector'): string | undefined {
+    if (input === undefined) return undefined;
+    const sector = String(input).toUpperCase();
+    if (!['SALES', 'SERVICE', 'GENERAL'].includes(sector)) {
+      throw new BadRequestException(`${field} must be one of SALES, SERVICE, GENERAL`);
+    }
+    return sector;
   }
 
   /**
@@ -462,6 +475,10 @@ export class WarehousesService {
     if (dto.name !== undefined) updateData.name = dto.name;
     if (dto.code !== undefined) updateData.code = dto.code;
     if (dto.isMarketplace !== undefined) updateData.isMarketplace = dto.isMarketplace === true;
+    // IGDERP-393: per-warehouse PoS/SR usability + sector (client Q4)
+    if (dto.showOnPos !== undefined) updateData.showOnPos = dto.showOnPos;
+    if (dto.showOnSr !== undefined) updateData.showOnSr = dto.showOnSr;
+    if (dto.sector !== undefined) updateData.sector = this.normalizeSector(dto.sector);
     if (dto.subdistrict !== undefined) updateData.subdistrict = dto.subdistrict;
     if (dto.city !== undefined) updateData.city = dto.city;
     if (dto.province !== undefined) updateData.province = dto.province;
