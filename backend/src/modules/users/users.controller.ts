@@ -17,7 +17,6 @@ import { UsersService } from './users.service';
 import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
 import { Roles } from '../../shared/decorators';
 import {
-  CreateUserDto,
   UpdateUserDto,
   ListUsersDto,
   AssignRoleDto,
@@ -71,22 +70,6 @@ export class UsersController {
     @Request() req: ExpressRequest & { user: any },
   ) {
     return this.usersService.findById(id, req.user);
-  }
-
-  /**
-   * Create new user
-   * POST /api/v1/users
-   * Permissions: CHR, SUPERADMIN
-   */
-  @Post()
-  @UseGuards(RolesGuard)
-  @Roles('CHR', 'SUPERADMIN')
-  @HttpCode(HttpStatus.CREATED)
-  async create(
-    @Body() createUserDto: CreateUserDto,
-    @Request() req: ExpressRequest & { user: any },
-  ) {
-    return this.usersService.create(createUserDto, req.user.id);
   }
 
   /**

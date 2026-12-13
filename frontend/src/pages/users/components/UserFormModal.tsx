@@ -43,16 +43,14 @@ let rowSeq = 0;
 const nextKey = () => `row-${++rowSeq}`;
 
 export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalProps) {
-  const isEdit = !!user;
+  // Edit-only: new users arrive via HR intake or contract import.
   const queryClient = useQueryClient();
 
   const [basic, setBasic] = useState({
     fullName: '',
     email: '',
     phone: '',
-    password: '',
-    // IGDERP-298 (C): NIP identifies the employee row. Empty = bare system
-    // account (no employee data, no fabricated code).
+    // NIP identifies the employee row.
     nip: '',
     isActive: true,
     canChangePassword: true,
@@ -84,7 +82,6 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
         fullName: user.fullName || '',
         email: user.email || '',
         phone: user.phone || '',
-        password: '',
         nip: user.employee?.nip || '',
         isActive: user.isActive ?? true,
         canChangePassword: user.canChangePassword ?? true,
@@ -100,7 +97,7 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
         })),
       );
     } else {
-      setBasic({ fullName: '', email: '', phone: '', password: '', nip: '', isActive: true, canChangePassword: true });
+      setBasic({ fullName: '', email: '', phone: '', nip: '', isActive: true, canChangePassword: true });
       setRows([]);
     }
     setExpandedDeny(null);
@@ -118,29 +115,16 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
 
   const mutation = useMutation({
     mutationFn: async () => {
-      // 1) Basic info
-      let userId = user?.id;
-      if (isEdit) {
-        await usersService.update(user!.id, {
-          email: basic.email,
-          fullName: basic.fullName,
-          phone: basic.phone || undefined,
-          isActive: basic.isActive,
-          canChangePassword: basic.canChangePassword,
-        });
-      } else {
-        if (!basic.password) throw new Error('PASSWORD_REQUIRED');
-        const created = await usersService.create({
-          email: basic.email,
-          password: basic.password,
-          fullName: basic.fullName,
-          phone: basic.phone || undefined,
-          nip: basic.nip.trim() || undefined,
-          isActive: basic.isActive,
-          canChangePassword: basic.canChangePassword,
-        });
-        userId = created.id;
-      }
+      // 1) Basic info (edit-only: user creation lives in HR intake / contract import)
+      const userId = user?.id;
+      await usersService.update(user!.id, {
+        email: basic.email,
+        fullName: basic.fullName,
+        phone: basic.phone || undefined,
+        nip: basic.nip.trim() || undefined,
+        isActive: basic.isActive,
+        canChangePassword: basic.canChangePassword,
+      });
 
       // 2) Penugasan diff
       const originals = new Map<string, PenugasanRow>();
@@ -190,14 +174,12 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
     onSuccess: (userId) => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
       queryClient.invalidateQueries({ queryKey: ['user', userId] });
-      toast.success(isEdit ? 'Pengguna berhasil diupdate' : 'Pengguna berhasil ditambahkan');
+      toast.success('Pengguna berhasil diupdate');
       onClose();
       onSaved?.();
     },
     onError: (error: any) => {
-      if (error?.message === 'PASSWORD_REQUIRED') {
-        toast.error('Password wajib diisi untuk pengguna baru');
-      } else {
+      {
         toast.error(error.response?.data?.message || 'Gagal menyimpan pengguna');
       }
     },
@@ -228,7 +210,7 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{isEdit ? 'Edit Pengguna' : 'Tambah Pengguna Baru'}</DialogTitle>
+          <DialogTitle>Edit Pengguna</DialogTitle>
         </DialogHeader>
       <form onSubmit={handleSubmit} className="space-y-5 max-h-[75vh] overflow-y-auto pr-1">
         {/* Basic info */}
@@ -284,21 +266,6 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
                 className="w-full px-3 py-2 border-2 border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-sm font-mono"
               />
             </div>
-            {!isEdit && (
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                  Password <span className="text-red-500 dark:text-red-400">*</span>
-                </label>
-                <input
-                  type="password"
-                  value={basic.password}
-                  onChange={(e) => setBasic({ ...basic, password: e.target.value })}
-                  minLength={6}
-                  placeholder="Minimal 6 karakter"
-                  className="w-full px-3 py-2 border-2 border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-sm"
-                />
-              </div>
-            )}
             <div>
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Status</label>
               <FormSelect
@@ -539,7 +506,7 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
               </>
             ) : (
               <>
-                <Save className="w-4 h-4" /> {isEdit ? 'Simpan' : 'Simpan & Buat User'}
+                <Save className="w-4 h-4" /> Simpan
               </>
             )}
           </button>
