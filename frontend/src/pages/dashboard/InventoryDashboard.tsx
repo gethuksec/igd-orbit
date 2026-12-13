@@ -88,13 +88,13 @@ export function InventoryDashboard() {
   };
 
   return (
-    <div className="w-full space-y-3">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold text-indonesia-red-700 dark:text-indonesia-red-300">
+    <div className="w-full min-w-0 space-y-3 sm:space-y-4">
+      {/* Header — stacks on mobile, row on sm+ */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="text-2xl sm:text-3xl font-bold text-indonesia-red-700 dark:text-indonesia-red-300 truncate">
           {t('dashboard.inventory.title')}
         </h1>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-4 min-w-0">
           <DateRangePicker onRangeChange={setDateRange} />
           <RefreshButton
             onRefresh={handleRefresh}
@@ -168,8 +168,8 @@ export function InventoryDashboard() {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={stockStatusByBranch || []}>
                 <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="branch" />
-                <YAxis />
+                <XAxis dataKey="branch" tick={{ fontSize: 11 }} interval={0} angle={-18} dy={8} height={48} />
+                <YAxis tick={{ fontSize: 11 }} width={48} />
                 <Tooltip />
                 <Legend />
                 <Bar dataKey="available" stackId="a" fill="#10b981" name="Tersedia" />
@@ -184,15 +184,15 @@ export function InventoryDashboard() {
             {t('dashboard.inventory.stockValueByCategory')}
           </h3>
           <div className="space-y-3">
-            <div className="flex items-center justify-between p-3 bg-indonesia-red-50 dark:bg-indonesia-red-950 rounded-lg">
+            <div className="flex items-center justify-between gap-2 p-3 bg-indonesia-red-50 dark:bg-indonesia-red-950 rounded-lg min-w-0">
               <span className="font-medium">Aksesoris</span>
               <span className="font-bold text-indonesia-red-600 dark:text-indonesia-red-400">{formatCurrency(200000000)}</span>
             </div>
-            <div className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-950 rounded-lg">
+            <div className="flex items-center justify-between gap-2 p-3 bg-gray-50 dark:bg-gray-950 rounded-lg min-w-0">
               <span className="font-medium">Spare Parts</span>
               <span className="font-bold text-gray-700 dark:text-gray-300">{formatCurrency(150000000)}</span>
             </div>
-            <div className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-950 rounded-lg">
+            <div className="flex items-center justify-between gap-2 p-3 bg-gray-50 dark:bg-gray-950 rounded-lg min-w-0">
               <span className="font-medium">Tools</span>
               <span className="font-bold text-gray-700 dark:text-gray-300">{formatCurrency(100000000)}</span>
             </div>
@@ -208,8 +208,8 @@ export function InventoryDashboard() {
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={stockMovement || []}>
                 <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="date" />
-                <YAxis />
+                <XAxis dataKey="date" tick={{ fontSize: 11 }} interval="preserveStartEnd" minTickGap={24} />
+                <YAxis tick={{ fontSize: 11 }} width={48} />
                 <Tooltip />
                 <Legend />
                 <Line
@@ -235,7 +235,7 @@ export function InventoryDashboard() {
             {t('dashboard.inventory.topMovingProducts')}
           </h3>
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="w-full min-w-[560px] text-sm">
               <thead>
                 <tr className="border-b">
                   <th className="text-left py-2 px-4">Produk</th>
@@ -340,7 +340,7 @@ export function InventoryDashboard() {
           {t('dashboard.inventory.slowMovingItems')}
         </h3>
         <div className="overflow-x-auto">
-          <table className="w-full">
+          <table className="w-full min-w-[560px] text-sm">
             <thead>
               <tr className="border-b">
                 <th className="text-left py-2 px-4">Produk</th>

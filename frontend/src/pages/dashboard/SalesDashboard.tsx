@@ -114,13 +114,13 @@ export function SalesDashboard() {
   };
 
   return (
-    <div className="w-full space-y-3">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold text-indonesia-red-700 dark:text-indonesia-red-300">
+    <div className="w-full min-w-0 space-y-3 sm:space-y-4">
+      {/* Header — stacks on mobile, row on sm+ */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="text-2xl sm:text-3xl font-bold text-indonesia-red-700 dark:text-indonesia-red-300 truncate">
           {t('dashboard.sales.title')}
         </h1>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-4 min-w-0">
           <DateRangePicker onRangeChange={setDateRange} />
           <RefreshButton
             onRefresh={handleRefresh}
@@ -188,8 +188,8 @@ export function SalesDashboard() {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={hourlySales || []}>
                 <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="hour" />
-                <YAxis />
+                <XAxis dataKey="hour" tick={{ fontSize: 11 }} interval="preserveStartEnd" minTickGap={16} />
+                <YAxis tick={{ fontSize: 11 }} width={48} />
                 <Tooltip formatter={(value) => formatCurrency(Number(value))} />
                 <Bar dataKey="sales" fill="#dc2626" />
               </BarChart>
@@ -202,8 +202,8 @@ export function SalesDashboard() {
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={dailySales || []}>
                 <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="date" />
-                <YAxis />
+                <XAxis dataKey="date" tick={{ fontSize: 11 }} interval="preserveStartEnd" minTickGap={24} />
+                <YAxis tick={{ fontSize: 11 }} width={48} />
                 <Tooltip formatter={(value) => formatCurrency(Number(value))} />
                 <Legend />
                 <Line
@@ -241,8 +241,8 @@ export function SalesDashboard() {
                   cx="50%"
                   cy="50%"
                   innerRadius={60}
-                  outerRadius={80}
-                  label={(entry) => `${entry.name}: ${entry.value}%`}
+                  outerRadius="80%"
+                  labelLine={false}
                 >
                   {(paymentMethodData || []).map((_, index) => (
                     <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
@@ -260,8 +260,8 @@ export function SalesDashboard() {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={customerTypeData || []}>
                 <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="type" />
-                <YAxis />
+                <XAxis dataKey="type" tick={{ fontSize: 11 }} interval={0} angle={-18} dy={8} height={48} />
+                <YAxis tick={{ fontSize: 11 }} width={48} />
                 <Tooltip formatter={(value) => formatCurrency(Number(value))} />
                 <Legend />
                 <Bar dataKey="value" fill="#dc2626" name="Nilai" />
@@ -279,7 +279,7 @@ export function SalesDashboard() {
             {t('dashboard.sales.topCustomers')}
           </h3>
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="w-full min-w-[560px] text-sm">
               <thead>
                 <tr className="border-b">
                   <th className="text-left py-2 px-4">Nama</th>
@@ -311,7 +311,7 @@ export function SalesDashboard() {
             {t('dashboard.sales.salesByCashier')}
           </h3>
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="w-full min-w-[560px] text-sm">
               <thead>
                 <tr className="border-b">
                   <th className="text-left py-2 px-4">Rank</th>

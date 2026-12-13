@@ -307,7 +307,7 @@ export function CustomGraphBuilder({
                 nameKey={xAxisField}
                 cx="50%"
                 cy="50%"
-                outerRadius={80}
+                outerRadius="80%"
                 label
               >
                 {data.map((_, index) => (
@@ -328,13 +328,13 @@ export function CustomGraphBuilder({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 min-w-0">
       {/* Add Graph Button */}
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-bold text-indonesia-red-700 dark:text-indonesia-red-300">Custom Graphs</h2>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <h2 className="text-lg sm:text-xl font-bold text-indonesia-red-700 dark:text-indonesia-red-300 truncate">Custom Graphs</h2>
         <button
           onClick={() => setIsOpen(true)}
-          className="flex items-center gap-2 px-4 py-2 bg-indonesia-red-600 text-white rounded-lg hover:bg-indonesia-red-700 transition-colors"
+          className="flex items-center justify-center gap-2 px-4 py-2 bg-indonesia-red-600 text-white rounded-lg hover:bg-indonesia-red-700 transition-colors text-sm"
         >
           <Plus className="w-4 h-4" />
           Add Custom Graph
@@ -388,8 +388,8 @@ export function CustomGraphBuilder({
 
       {/* Create Graph Modal */}
       {isOpen && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-900 rounded-lg p-6 max-w-3xl w-full max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-3 sm:p-6">
+          <div className="bg-white dark:bg-gray-900 rounded-lg p-4 sm:p-6 max-w-3xl w-full max-h-[90vh] overflow-y-auto min-w-0">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-xl font-bold text-indonesia-red-700 dark:text-indonesia-red-300">Create Custom Graph</h3>
               <button
@@ -418,7 +418,7 @@ export function CustomGraphBuilder({
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Chart Type *
                 </label>
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {(['line', 'bar', 'pie', 'area'] as const).map((type) => (
                     <button
                       key={type}
@@ -468,7 +468,7 @@ export function CustomGraphBuilder({
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                       Select Data Fields * (Choose one or more fields to display)
                     </label>
-                    <div className="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto border border-gray-300 dark:border-gray-600 rounded-lg p-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto border border-gray-300 dark:border-gray-600 rounded-lg p-3">
                       {selectedTable.fields.map((field) => (
                         <label
                           key={field.name}

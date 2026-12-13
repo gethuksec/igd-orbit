@@ -33,14 +33,14 @@ export function RefreshButton({
   };
 
   return (
-    <div className="flex items-center gap-4">
+    <div className="flex flex-wrap items-center gap-2 sm:gap-4 min-w-0">
       {lastUpdated && (
-        <span className="text-sm text-gray-500 dark:text-gray-400">
+        <span className="hidden sm:inline text-sm text-gray-500 dark:text-gray-400">
           Terakhir diperbarui: {formatRelativeTime(lastUpdated)}
         </span>
       )}
       {autoRefreshInterval && (
-        <label className="flex items-center gap-2 cursor-pointer">
+        <label className="hidden sm:flex items-center gap-2 cursor-pointer">
           <input
             type="checkbox"
             checked={autoRefreshEnabled}
@@ -55,7 +55,7 @@ export function RefreshButton({
       <button
         onClick={handleRefresh}
         disabled={isRefreshing}
-        className="flex items-center gap-2 px-4 py-2 bg-indonesia-red-600 hover:bg-indonesia-red-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        className="flex items-center gap-2 px-3 sm:px-4 py-2 bg-indonesia-red-600 hover:bg-indonesia-red-700 text-white rounded-lg font-medium text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
         {isRefreshing ? 'Memuat...' : 'Refresh'}

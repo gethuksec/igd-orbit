@@ -60,7 +60,7 @@ import { publicService } from '@/services/public.service';
 import { useBranchStore } from '@/stores/branchStore';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
+import { Sheet, SheetContent } from '@/components/ui/sheet';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -158,6 +158,7 @@ function expandPermissions(patterns: string[]): Set<string> {
 export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>({});
   const user = getUser();
   const { setBranches } = useBranchStore();
@@ -193,6 +194,8 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         return next;
       });
     }
+    // Auto-close the mobile drawer on navigation
+    setMobileOpen(false);
   }, [location.pathname]);
 
   // Handle responsive behavior
@@ -752,33 +755,38 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         </div>
       </aside>
 
-      {/* Mobile Sidebar (Sheet) */}
-      <Sheet>
-        <SheetContent side="left" className="p-0 w-[280px]">
+      {/* Mobile Sidebar (Sheet, controlled — trigger lives inside the header) */}
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+        <SheetContent side="left" className="p-0 w-[280px] max-w-[85vw]">
           <div className="flex flex-col h-full">
             {renderSidebarContent()}
           </div>
         </SheetContent>
-
-        {/* Mobile hamburger — must be inside <Sheet> */}
-        <SheetTrigger className="lg:hidden p-2 text-muted-foreground hover:bg-muted rounded-lg transition-colors flex-shrink-0" aria-label="Open sidebar">
-          <Menu className="w-5 h-5" />
-        </SheetTrigger>
       </Sheet>
 
-      {/* Main Content */}
+      {/* Main Content — sidebar margin applies on desktop only */}
       <div
-        className="transition-all duration-300 ease-in-out w-full"
+        className="transition-all duration-300 ease-in-out w-full min-w-0"
         style={{
-          marginLeft: sidebarOpen ? `${SIDEBAR_WIDTH}px` : '0px',
-          width: sidebarOpen ? `calc(100% - ${SIDEBAR_WIDTH}px)` : '100%',
+          marginLeft: !isMobile && sidebarOpen ? `${SIDEBAR_WIDTH}px` : '0px',
+          width: !isMobile && sidebarOpen ? `calc(100% - ${SIDEBAR_WIDTH}px)` : '100%',
         }}
       >
         {/* Top Bar */}
         <header className="sticky top-0 z-30 bg-white dark:bg-gray-900 border-b border-border shadow-sm">
-          <div className="flex items-center justify-between h-16 px-4">
-            {/* Left: Toggle */}
-            <div className="flex items-center gap-4 flex-1 min-w-0">
+          <div className="flex items-center justify-between h-16 px-3 sm:px-4">
+            {/* Left: sidebar toggles */}
+            <div className="flex items-center gap-2 sm:gap-4 flex-1 min-w-0">
+              {/* Mobile hamburger */}
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setMobileOpen(true)}
+                className="flex-shrink-0 lg:hidden"
+                aria-label="Open sidebar"
+              >
+                <Menu className="w-5 h-5" />
+              </Button>
               {/* Desktop toggle */}
               <Button
                 variant="ghost"
@@ -846,18 +854,11 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         </header>
 
         {/* Page Content */}
-        <main className="min-h-[calc(100vh-4rem)] p-3 bg-gray-50 dark:bg-gray-950 w-full overflow-x-hidden">
+        <main className="min-h-[calc(100vh-4rem)] p-3 sm:p-4 lg:p-6 bg-gray-50 dark:bg-gray-950 w-full max-w-full overflow-x-hidden">
           {children}
         </main>
       </div>
 
-      {/* Mobile Overlay (for desktop sidebar toggle on mobile — Sheet handles this) */}
-      {sidebarOpen && isMobile && (
-        <div
-          className="fixed inset-0 z-30 bg-black/50 transition-opacity duration-300 lg:hidden"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
     </div>
   );
 }

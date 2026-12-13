@@ -71,19 +71,19 @@ export function DateRangePicker({ onRangeChange, defaultRange = 'today' }: DateR
           : `${format(currentRange.startDate, 'dd MMM yyyy', { locale: id })} - ${format(currentRange.endDate, 'dd MMM yyyy', { locale: id })}`;
 
   return (
-    <div className="relative">
+    <div className="relative min-w-0">
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-indonesia-red-500"
+        className="flex items-center gap-2 px-3 sm:px-4 py-2 bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-indonesia-red-500 max-w-full"
       >
-        <Calendar className="w-4 h-4 text-gray-500 dark:text-gray-400" />
-        <span className="text-sm font-medium">{displayText}</span>
-        <ChevronDown className="w-4 h-4 text-gray-500 dark:text-gray-400" />
+        <Calendar className="w-4 h-4 shrink-0 text-gray-500 dark:text-gray-400" />
+        <span className="text-sm font-medium truncate">{displayText}</span>
+        <ChevronDown className="w-4 h-4 shrink-0 text-gray-500 dark:text-gray-400" />
       </button>
 
       {isOpen && (
         <>
-          <div className="absolute top-full left-0 mt-2 bg-white dark:bg-gray-900 rounded-lg shadow-xl border border-gray-200 dark:border-gray-700 z-50 min-w-[280px]">
+          <div className="absolute top-full right-0 sm:left-0 sm:right-auto mt-2 bg-white dark:bg-gray-900 rounded-lg shadow-xl border border-gray-200 dark:border-gray-700 z-50 w-[min(280px,calc(100vw-2rem))] max-h-[70vh] overflow-y-auto">
             <div className="p-2">
               <button
                 onClick={() => handlePresetSelect('today')}

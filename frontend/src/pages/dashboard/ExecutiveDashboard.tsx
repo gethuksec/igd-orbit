@@ -219,13 +219,13 @@ export function ExecutiveDashboard() {
   const COLORS = ['#dc2626', '#fca5a5', '#fee2e2', '#fef2f2', '#f3f4f6'];
 
   return (
-    <div className="w-full space-y-3">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold text-indonesia-red-700 dark:text-indonesia-red-300">
+    <div className="w-full min-w-0 space-y-3 sm:space-y-4">
+      {/* Header — stacks on mobile, row on sm+ */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="text-2xl sm:text-3xl font-bold text-indonesia-red-700 dark:text-indonesia-red-300 truncate">
           {t('dashboard.executive.title')}
         </h1>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-4 min-w-0">
           <BranchFilterSelect value={branchId} onChange={setBranchId} allowAll />
           <DateRangePicker onRangeChange={setDateRange} />
           <RefreshButton
@@ -357,10 +357,10 @@ export function ExecutiveDashboard() {
           isEmpty={!revenueTrend || revenueTrend.length === 0}
           chart={
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={revenueTrend}>
+              <LineChart data={revenueTrend} margin={{ left: -12, right: 8, top: 4, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="date" />
-                <YAxis />
+                <XAxis dataKey="date" tick={{ fontSize: 11 }} interval="preserveStartEnd" minTickGap={24} />
+                <YAxis tick={{ fontSize: 11 }} width={48} tickFormatter={(v: number) => (v >= 1000000 ? `${v / 1000000}jt` : v >= 1000 ? `${v / 1000}rb` : `${v}`)} />
                 <Tooltip />
                 <Legend />
                 <Line
@@ -401,8 +401,8 @@ export function ExecutiveDashboard() {
                   nameKey="category"
                   cx="50%"
                   cy="50%"
-                  outerRadius={80}
-                  label={(entry) => `${entry.category}: ${formatCurrency(entry.amount)}`}
+                  outerRadius="80%"
+                  labelLine={false}
                 >
                   {salesByCategory?.map((_, index) => (
                     <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
@@ -417,13 +417,13 @@ export function ExecutiveDashboard() {
       </div>
 
       {/* Tables Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white dark:bg-gray-900 rounded-lg shadow-md p-4">
-          <h3 className="text-lg font-bold text-indonesia-red-700 dark:text-indonesia-red-300 mb-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
+        <div className="bg-white dark:bg-gray-900 rounded-lg shadow-md p-4 sm:p-4 min-w-0">
+          <h3 className="text-base sm:text-lg font-bold text-indonesia-red-700 dark:text-indonesia-red-300 mb-4 truncate">
             {t('dashboard.executive.topProducts')}
           </h3>
-          <div className="overflow-x-auto">
-            <table className="w-full">
+          <div className="overflow-x-auto -mx-1 px-1">
+            <table className="w-full min-w-[560px] text-sm">
               <thead>
                 <tr className="border-b">
                   <th className="text-left py-2 px-4">Rank</th>
@@ -460,10 +460,10 @@ export function ExecutiveDashboard() {
           isEmpty={!branchPerformance || branchPerformance.length === 0}
           chart={
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={branchPerformance}>
+              <BarChart data={branchPerformance} margin={{ left: -8, right: 8, top: 4, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="branchName" />
-                <YAxis />
+                <XAxis dataKey="branchName" tick={{ fontSize: 11 }} interval={0} angle={-18} dy={8} height={48} />
+                <YAxis tick={{ fontSize: 11 }} width={48} tickFormatter={(v: number) => (v >= 1000000 ? `${v / 1000000}jt` : v >= 1000 ? `${v / 1000}rb` : `${v}`)} />
                 <Tooltip formatter={(value) => formatCurrency(Number(value))} />
                 <Legend />
                 <Bar dataKey="revenue" fill="#dc2626" name="Revenue" />
@@ -474,9 +474,9 @@ export function ExecutiveDashboard() {
       </div>
 
       {/* Recent Activity */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white dark:bg-gray-900 rounded-lg shadow-md p-4">
-          <h3 className="text-lg font-bold text-indonesia-red-700 dark:text-indonesia-red-300 mb-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
+        <div className="bg-white dark:bg-gray-900 rounded-lg shadow-md p-4 min-w-0">
+          <h3 className="text-base sm:text-lg font-bold text-indonesia-red-700 dark:text-indonesia-red-300 mb-4 truncate">
             {t('dashboard.executive.recentTransactions')}
           </h3>
           <div className="space-y-2">
@@ -486,13 +486,13 @@ export function ExecutiveDashboard() {
               recentTransactions.map((txn) => (
                 <div
                   key={txn.id}
-                  className="flex items-center justify-between p-3 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-lg"
+                  className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between p-3 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-lg min-w-0"
                 >
-                  <div>
-                    <p className="font-medium">{txn.customer}</p>
+                  <div className="min-w-0">
+                    <p className="font-medium truncate">{txn.customer}</p>
                     <p className="text-sm text-gray-500 dark:text-gray-400">{txn.time}</p>
                   </div>
-                  <div className="text-right">
+                  <div className="flex items-center justify-between sm:justify-end gap-2 sm:text-right shrink-0">
                     <p className="font-bold">{formatCurrency(txn.amount)}</p>
                     <span
                       className={`text-xs px-2 py-1 rounded ${
@@ -510,8 +510,8 @@ export function ExecutiveDashboard() {
           </div>
         </div>
 
-        <div className="bg-white dark:bg-gray-900 rounded-lg shadow-md p-4">
-          <h3 className="text-lg font-bold text-indonesia-red-700 dark:text-indonesia-red-300 mb-4">
+        <div className="bg-white dark:bg-gray-900 rounded-lg shadow-md p-4 min-w-0">
+          <h3 className="text-base sm:text-lg font-bold text-indonesia-red-700 dark:text-indonesia-red-300 mb-4 truncate">
             {t('dashboard.executive.pendingApprovals')}
           </h3>
           <div className="space-y-2">
@@ -521,13 +521,13 @@ export function ExecutiveDashboard() {
               pendingApprovals.map((approval) => (
                 <div
                   key={approval.id}
-                  className="flex items-center justify-between p-3 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-lg"
+                  className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-3 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-lg min-w-0"
                 >
-                  <div>
-                    <p className="font-medium">{approval.requester}</p>
+                  <div className="min-w-0">
+                    <p className="font-medium truncate">{approval.requester}</p>
                     <p className="text-sm text-gray-500 dark:text-gray-400 capitalize">{approval.type}</p>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
                     <span className="font-bold">{formatCurrency(approval.amount)}</span>
                     <button className="px-3 py-1 bg-success-500 text-white rounded hover:bg-success-600 text-sm">
                       Approve
