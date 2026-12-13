@@ -90,10 +90,12 @@ describe('ShiftsService', () => {
       prisma.shift.findMany.mockResolvedValue([]);
       prisma.shift.count.mockResolvedValue(0);
       await service.findAll({ search: 'pagi' } as any);
-      expect(prisma.shift.findMany.mock.calls[0][0].where.OR).toEqual([
-        { name: { contains: 'pagi', mode: 'insensitive' } },
-        { code: { contains: 'pagi', mode: 'insensitive' } },
-      ]);
+      expect(prisma.shift.findMany.mock.calls[0][0].where.AND).toEqual({
+        OR: [
+          { name: { contains: 'pagi', mode: 'insensitive' } },
+          { code: { contains: 'pagi', mode: 'insensitive' } },
+        ],
+      });
     });
   });
 

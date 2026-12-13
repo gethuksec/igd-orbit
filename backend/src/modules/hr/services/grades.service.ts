@@ -3,6 +3,7 @@ import { PrismaService } from '../../../shared/services/prisma.service';
 import { CreateGradeDto } from '../dto/create-grade.dto';
 import { UpdateGradeDto } from '../dto/update-grade.dto';
 import { randomBytes } from 'crypto';
+import { buildPerWordSearch } from '../../../shared/services/search.utils';
 
 /**
  * Grades Service (IGDERP-277)
@@ -26,10 +27,10 @@ export class GradesService {
     const skip = (page - 1) * limit;
     const where: any = { isActive: true };
     if (search) {
-      where.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { code: { contains: search, mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(search, [
+        'name',
+        'code',
+      ]);
     }
     const [grades, total] = await Promise.all([
       this.prisma.grade.findMany({

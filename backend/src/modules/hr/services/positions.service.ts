@@ -8,6 +8,7 @@ import { PrismaService } from '../../../shared/services/prisma.service';
 import { CreatePositionDto } from '../dto/create-position.dto';
 import { UpdatePositionDto } from '../dto/update-position.dto';
 import { randomBytes } from 'crypto';
+import { buildPerWordSearch } from '../../../shared/services/search.utils';
 
 /**
  * Positions Service (IGDERP-277, pivot IGDERP-380)
@@ -53,10 +54,10 @@ export class PositionsService {
     const skip = (page - 1) * limit;
     const where: any = includeInactive ? {} : { isActive: true };
     if (search) {
-      where.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { code: { contains: search, mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(search, [
+        'name',
+        'code',
+      ]);
     }
     if (rank !== undefined) {
       where.rank = rank;

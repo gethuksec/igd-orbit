@@ -14,6 +14,7 @@ import {
 import { Prisma } from '@prisma/client';
 import Redis from 'ioredis';
 import { bumpPermissionVersion } from '../../shared/utils/permissions.util';
+import { buildPerWordSearch } from '../../shared/services/search.utils';
 
 /**
  * Roles Service
@@ -70,11 +71,11 @@ export class RolesService {
     const where: Prisma.RoleWhereInput = {};
 
     if (search) {
-      where.OR = [
-        { code: { contains: search, mode: 'insensitive' } },
-        { name: { contains: search, mode: 'insensitive' } },
-        { description: { contains: search, mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(search, [
+        'code',
+        'name',
+        'description',
+      ]);
     }
 
     if (isActive !== undefined) {

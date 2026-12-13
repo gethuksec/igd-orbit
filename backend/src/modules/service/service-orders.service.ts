@@ -31,7 +31,7 @@ import { Decimal } from '@prisma/client/runtime/library';
 import { ProcessPaymentDto } from './dto/payment.dto';
 import { VoidPaymentDto } from './dto/void-payment.dto';
 import { JournalEntriesService } from '../finance/services/journal-entries.service';
-import { buildPerWordSearch } from '../../shared/services/search.utils';
+import { buildPerWordSearch, buildPerWordOrSearch } from '../../shared/services/search.utils';
 import { MandatoryRulesService } from '../mandatory-rules/mandatory-rules.service';
 import { resolvePaymentMethodOrThrow } from '../payment-methods/payment-methods.service';
 
@@ -629,13 +629,11 @@ export class ServiceOrdersService {
     // Kode service: nomor service / nomor internal
     const andClauses: any[] = [];
     if (filters.code) {
-      const q = filters.code;
-      andClauses.push({
-        OR: [
-          { serviceNumber: { contains: q, mode: 'insensitive' } },
-          { internalNumber: { contains: q, mode: 'insensitive' } },
-        ],
-      });
+      const codeFilter = buildPerWordSearch(filters.code, [
+        'serviceNumber',
+        'internalNumber',
+      ]);
+      if (codeFilter) andClauses.push(codeFilter);
     }
 
     // Customer (dipilih dari dropdown searchable)
@@ -645,12 +643,14 @@ export class ServiceOrdersService {
 
     // Nama penerima/pengambil (diisi saat ready -> done)
     if (filters.penerima) {
-      where.pickedUpBy = { contains: filters.penerima, mode: 'insensitive' };
+      const penerimaFilter = buildPerWordSearch(filters.penerima, ['pickedUpBy']);
+      if (penerimaFilter) andClauses.push(penerimaFilter);
     }
 
     // Nama unit perangkat
     if (filters.deviceUnit) {
-      where.deviceUnit = { contains: filters.deviceUnit, mode: 'insensitive' };
+      const unitFilter = buildPerWordSearch(filters.deviceUnit, ['deviceUnit']);
+      if (unitFilter) andClauses.push(unitFilter);
     }
 
     // Penerima awal: user (CS) yang membuat service order
@@ -660,29 +660,25 @@ export class ServiceOrdersService {
 
     // Barcode / nama produk / SKU sparepart yang dipakai di service
     if (filters.partSearch) {
-      const q = filters.partSearch;
+      const partFilter = buildPerWordOrSearch(filters.partSearch, (word) => [
+        { barcode: { contains: word, mode: 'insensitive' } },
+        { sku: { contains: word, mode: 'insensitive' } },
+        { name: { contains: word, mode: 'insensitive' } },
+      ]);
       where.partsUsed = {
         some: {
-          product: {
-            OR: [
-              { barcode: { contains: q, mode: 'insensitive' } },
-              { sku: { contains: q, mode: 'insensitive' } },
-              { name: { contains: q, mode: 'insensitive' } },
-            ],
-          },
+          product: partFilter ?? {},
         },
       };
     }
 
     // Serial number / IMEI perangkat
     if (filters.serial) {
-      const q = filters.serial;
-      andClauses.push({
-        OR: [
-          { deviceSerial: { contains: q, mode: 'insensitive' } },
-          { deviceImei: { contains: q, mode: 'insensitive' } },
-        ],
-      });
+      const serialFilter = buildPerWordSearch(filters.serial, [
+        'deviceSerial',
+        'deviceImei',
+      ]);
+      if (serialFilter) andClauses.push(serialFilter);
     }
 
     // Tanggal terima (daterange)

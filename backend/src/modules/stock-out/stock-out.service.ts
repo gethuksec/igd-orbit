@@ -19,6 +19,7 @@ import {
 import { Decimal } from '@prisma/client/runtime/library';
 import type { ImportPreviewRow } from '../stock-in/stock-in.service';
 import { removeFromRacks } from '../warehouses/rack-codegen';
+import { buildPerWordSearch, rankByPhrase } from '../../shared/services/search.utils';
 
 interface MergedLine {
   productId: string;
@@ -307,10 +308,7 @@ export class StockOutService {
     if (query.operator?.trim()) {
       const operators = await this.prisma.user.findMany({
         where: {
-          OR: [
-            { fullName: { contains: query.operator.trim(), mode: 'insensitive' } },
-            { username: { contains: query.operator.trim(), mode: 'insensitive' } },
-          ],
+          ...(buildPerWordSearch(query.operator, ['fullName', 'username']) ?? {}),
         },
         select: { id: true },
       });
@@ -444,11 +442,7 @@ export class StockOutService {
       deletedAt: null,
     };
     if (q && q.trim().length > 0) {
-      where.OR = [
-        { name: { contains: q.trim(), mode: 'insensitive' } },
-        { sku: { contains: q.trim(), mode: 'insensitive' } },
-        { barcode: { contains: q.trim(), mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(q, ['name', 'sku', 'barcode']);
     }
     const products = await this.prisma.product.findMany({
       where,
@@ -466,6 +460,8 @@ export class StockOutService {
       orderBy: { name: 'asc' },
       take: Math.min(limit, 50),
     });
+    // IGDERP-392: exact-phrase hits float to the top.
+    const rankedProducts = rankByPhrase(products, q, (p: any) => [p.name, p.sku, p.barcode]);
 
     let stockMap = new Map<string, number>();
     if (warehouseId) {
@@ -481,7 +477,7 @@ export class StockOutService {
       );
     }
 
-    return products.map((p) => {
+    return rankedProducts.map((p: any) => {
       // Pivot rework: API-compat memberPricing map ({tierId: {price}}).
       const memberPricing: Record<string, { price: number }> = {};
       for (const r of (p as any).tierPrices ?? []) {

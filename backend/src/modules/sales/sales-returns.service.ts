@@ -10,6 +10,7 @@ import { PrismaService } from '../../shared/services/prisma.service';
 import { resolvePaymentMethodOrThrow } from '../payment-methods/payment-methods.service';
 import { placeIntoRacks, rackDefaultCapacity } from '../warehouses/rack-codegen';
 import { CreateSalesReturnDto } from './dto';
+import { buildPerWordOrSearch } from '../../shared/services/search.utils';
 
 /**
  * Stable ID of the one centralized system-scoped BAD warehouse
@@ -211,16 +212,17 @@ export class SalesReturnsService {
     }
     if (query.search) {
       const q = query.search;
-      where.OR = [
-        { returnNumber: { contains: q, mode: 'insensitive' } },
-        { reason: { contains: q, mode: 'insensitive' } },
+      const salesReturnFilter = buildPerWordOrSearch(q, (word) => [
+        { returnNumber: { contains: word, mode: 'insensitive' } },
+        { reason: { contains: word, mode: 'insensitive' } },
         {
           transaction: {
-            transactionNumber: { contains: q, mode: 'insensitive' },
+            transactionNumber: { contains: word, mode: 'insensitive' },
           },
         },
-        { customer: { name: { contains: q, mode: 'insensitive' } } },
-      ];
+        { customer: { name: { contains: word, mode: 'insensitive' } } },
+      ]);
+      if (salesReturnFilter) where.AND = salesReturnFilter;
     }
 
     const [data, total] = await Promise.all([

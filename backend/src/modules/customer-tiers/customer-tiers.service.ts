@@ -5,6 +5,7 @@ import {
 } from "@nestjs/common";
 import { PrismaService } from "../../shared/services";
 import { CreateCustomerTierDto, UpdateCustomerTierDto } from "./dto";
+import { buildPerWordSearch } from '../../shared/services/search.utils';
 
 /**
  * CustomerTiers Service
@@ -70,13 +71,11 @@ export class CustomerTiersService {
     }
 
     if (search && search.trim().length > 0) {
-      where.OR = [
-        { name: { contains: search.trim(), mode: "insensitive" } },
-        { code: { contains: search.trim(), mode: "insensitive" } },
-        {
-          description: { contains: search.trim(), mode: "insensitive" },
-        },
-      ];
+      where.AND = buildPerWordSearch(search, [
+        'name',
+        'code',
+        'description',
+      ]);
     }
 
     const [tiers, total] = await Promise.all([

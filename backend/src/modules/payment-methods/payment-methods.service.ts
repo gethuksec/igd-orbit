@@ -16,6 +16,7 @@ import {
   normalizePaymentMethodCode,
   PaymentMethodSurface,
 } from './payment-method-aliases';
+import { buildPerWordSearch } from '../../shared/services/search.utils';
 
 /** Minimal Prisma surface the resolver needs — keeps callers' mocks small. */
 export interface PaymentMethodTable {
@@ -132,10 +133,10 @@ export class PaymentMethodsService {
     }
 
     if (search) {
-      where.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { code: { contains: search, mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(search, [
+        'name',
+        'code',
+      ]);
     }
 
     const [data, total] = await Promise.all([

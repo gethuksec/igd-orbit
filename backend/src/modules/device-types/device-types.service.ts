@@ -10,6 +10,7 @@ import {
   ListDeviceTypesDto,
 } from './dto';
 import { Prisma } from '@prisma/client';
+import { buildPerWordSearch } from '../../shared/services/search.utils';
 
 /**
  * Device Types Service (IGDERP-169)
@@ -36,10 +37,10 @@ export class DeviceTypesService {
     }
 
     if (search) {
-      where.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { code: { contains: search, mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(search, [
+        'name',
+        'code',
+      ]);
     }
 
     const [data, total] = await Promise.all([

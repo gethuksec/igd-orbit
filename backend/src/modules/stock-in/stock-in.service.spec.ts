@@ -466,9 +466,11 @@ describe('StockInService', () => {
       expect(prisma.product.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
-            OR: expect.arrayContaining([
-              expect.objectContaining({ name: expect.objectContaining({ contains: 'iphone' }) }),
-            ]),
+            AND: expect.objectContaining({
+              OR: expect.arrayContaining([
+                expect.objectContaining({ name: expect.objectContaining({ contains: 'iphone' }) }),
+              ]),
+            }),
           }),
         }),
       );

@@ -5,6 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../shared/services/prisma.service';
+import { buildPerWordOrSearch } from '../../../shared/services/search.utils';
 import { ApprovalSettingsService } from '../../approval-settings/approval-settings.service';
 import { LabelPrintingService } from '../../label-printing/label-printing.service';
 import { CreateGoodsReceiptDto } from '../dto/create-goods-receipt.dto';
@@ -202,14 +203,15 @@ export class GoodsReceiptsService {
     const where: any = {};
 
     if (params.search) {
-      where.OR = [
-        { grNumber: { contains: params.search, mode: 'insensitive' } },
+      const grFilter = buildPerWordOrSearch(params.search, (word) => [
+        { grNumber: { contains: word, mode: 'insensitive' } },
         {
           purchaseOrder: {
-            poNumber: { contains: params.search, mode: 'insensitive' },
+            poNumber: { contains: word, mode: 'insensitive' },
           },
         },
-      ];
+      ]);
+      if (grFilter) where.AND = grFilter;
     }
 
     if (params.status && params.status !== 'all') {

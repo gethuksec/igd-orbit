@@ -10,6 +10,7 @@ import {
   ListServiceCheckpointsDto,
 } from './dto';
 import { Prisma } from '@prisma/client';
+import { buildPerWordSearch } from '../../shared/services/search.utils';
 
 /**
  * Service Checkpoints Service
@@ -39,7 +40,7 @@ export class ServiceCheckpointsService {
     }
 
     if (search) {
-      where.name = { contains: search, mode: 'insensitive' };
+      where.AND = buildPerWordSearch(search, ['name']);
     }
 
     const [data, total] = await Promise.all([

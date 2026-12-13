@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../shared/services';
 import { DivisionOverlayQueryDto, RosterQueryDto, SubmitRosterDto } from './dto';
+import { buildPerWordOrSearch } from '../../shared/services/search.utils';
 
 export interface AuthedShiftUser {
   id: string;
@@ -84,10 +85,11 @@ export class ShiftRosterService {
       where.id = scope.employeeId;
     }
     if (query.search) {
-      where.OR = [
-        { nip: { contains: query.search, mode: 'insensitive' } },
-        { user: { fullName: { contains: query.search, mode: 'insensitive' } } },
-      ];
+      const rosterFilter = buildPerWordOrSearch(query.search, (word) => [
+        { nip: { contains: word, mode: 'insensitive' } },
+        { user: { fullName: { contains: word, mode: 'insensitive' } } },
+      ]);
+      if (rosterFilter) where.AND = rosterFilter;
     }
 
     const employees = await this.prisma.employee.findMany({

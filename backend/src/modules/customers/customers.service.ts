@@ -6,7 +6,10 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services';
-import { buildPerWordSearch } from '../../shared/services/search.utils';
+import {
+  buildPerWordSearch,
+  rankByPhrase,
+} from '../../shared/services/search.utils';
 import {
   CreateCustomerDto,
   UpdateCustomerDto,
@@ -380,8 +383,17 @@ export class CustomersService {
       throw error;
     }
 
+    // IGDERP-392: exact-phrase hits float to the top of the fetched page.
+    const rankedCustomers = rankByPhrase(customers, search, (c: any) => [
+      c.name,
+      c.customerCode,
+      c.email,
+      c.phone,
+      c.subdistrict,
+    ]);
+
     return {
-      data: customers.map((customer) => {
+      data: rankedCustomers.map((customer) => {
         try {
           return {
             id: customer.id,
@@ -1188,7 +1200,7 @@ export class CustomersService {
           // Include all transactions including void/cancelled to show return history
           ...(createdRange ? { createdAt: createdRange } : {}),
           ...(search
-            ? { transactionNumber: { contains: search, mode: 'insensitive' } }
+            ? (buildPerWordSearch(search, ['transactionNumber']) ?? {})
             : {}),
         },
         take: 2000,
@@ -1229,7 +1241,7 @@ export class CustomersService {
         ],
         ...(createdRange ? { createdAt: createdRange } : {}),
         ...(search
-          ? { serviceNumber: { contains: search, mode: 'insensitive' } }
+          ? (buildPerWordSearch(search, ['serviceNumber']) ?? {})
           : {}),
       };
 

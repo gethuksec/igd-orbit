@@ -5,6 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../shared/services/prisma.service';
+import { buildPerWordOrSearch } from '../../../shared/services/search.utils';
 import { outletOnlyWhere } from '../../../shared/utils/outlet-scope';
 import { CreatePurchaseOrderDto } from '../dto/create-purchase-order.dto';
 import { UpdatePurchaseOrderDto } from '../dto/update-purchase-order.dto';
@@ -291,11 +292,12 @@ export class PurchaseOrdersService {
     const where: any = {};
 
     if (params.search) {
-      where.OR = [
-        { poNumber: { contains: params.search, mode: 'insensitive' } },
-        { supplier: { name: { contains: params.search, mode: 'insensitive' } } },
-        { supplier: { supplierCode: { contains: params.search, mode: 'insensitive' } } },
-      ];
+      const poFilter = buildPerWordOrSearch(params.search, (word) => [
+        { poNumber: { contains: word, mode: 'insensitive' } },
+        { supplier: { name: { contains: word, mode: 'insensitive' } } },
+        { supplier: { supplierCode: { contains: word, mode: 'insensitive' } } },
+      ]);
+      if (poFilter) where.AND = poFilter;
     }
 
     if (params.status && params.status !== 'all') {

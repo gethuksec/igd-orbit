@@ -17,6 +17,7 @@ import { ManualAdjustmentDto } from '../dto/manual-adjustment.dto';
 import { OvertimeRequestDto } from '../dto/overtime-request.dto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { assertN1Approver } from './n1-approver';
+import { buildPerWordOrSearch } from '../../../shared/services/search.utils';
 
 /**
  * IGDERP-275: haversine distance in meters between two WGS84 points.
@@ -939,20 +940,21 @@ export class AttendanceService {
     }
 
     if (search) {
-      where.OR = [
+      const attendanceFilter = buildPerWordOrSearch(search, (word) => [
         {
           employee: {
             user: {
-              fullName: { contains: search, mode: 'insensitive' },
+              fullName: { contains: word, mode: 'insensitive' },
             },
           },
         },
         {
           employee: {
-            nip: { contains: search, mode: 'insensitive' },
+            nip: { contains: word, mode: 'insensitive' },
           },
         },
-      ];
+      ]);
+      if (attendanceFilter) where.AND = attendanceFilter;
     }
 
     const data = await this.prisma.attendance.findMany({
@@ -988,10 +990,11 @@ export class AttendanceService {
         empWhere.branchId = { in: branchIds };
       }
       if (search) {
-        empWhere.OR = [
-          { user: { fullName: { contains: search, mode: 'insensitive' } } },
-          { nip: { contains: search, mode: 'insensitive' } },
-        ];
+        const empFilter = buildPerWordOrSearch(search, (word) => [
+          { user: { fullName: { contains: word, mode: 'insensitive' } } },
+          { nip: { contains: word, mode: 'insensitive' } },
+        ]);
+        if (empFilter) empWhere.AND = empFilter;
       }
       const employees = await this.prisma.employee.findMany({
         where: empWhere,
@@ -1046,10 +1049,11 @@ export class AttendanceService {
       empWhere.branchId = { in: opts.branchIds };
     }
     if (opts.search) {
-      empWhere.OR = [
-        { user: { fullName: { contains: opts.search, mode: 'insensitive' } } },
-        { nip: { contains: opts.search, mode: 'insensitive' } },
-      ];
+      const rosterFilter = buildPerWordOrSearch(opts.search, (word) => [
+        { user: { fullName: { contains: word, mode: 'insensitive' } } },
+        { nip: { contains: word, mode: 'insensitive' } },
+      ]);
+      if (rosterFilter) empWhere.AND = rosterFilter;
     }
     if (opts.userId) {
       const self = await this.prisma.employee.findUnique({ where: { userId: opts.userId } });

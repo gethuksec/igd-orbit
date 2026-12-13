@@ -5,7 +5,7 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services';
-import { buildPerWordSearch } from '../../shared/services/search.utils';
+import { buildPerWordSearch, rankByPhrase } from '../../shared/services/search.utils';
 import { CreateProductDto, UpdateProductDto, ListProductsDto } from './dto';
 import { ProductTransformer, TransformedProduct, ProductListAnnotations, emptyAnnotations } from './transformers/product.transformer';
 import { Prisma } from '@prisma/client';
@@ -561,14 +561,21 @@ export class ProductsService {
       throw error;
     }
 
+    // IGDERP-392: exact-phrase hits float to the top of the fetched page.
+    const rankedProducts = rankByPhrase(products, search, (p: any) => [
+      p.name,
+      p.sku,
+      p.barcode,
+    ]);
+
     try {
-      const annotations = await this.buildListAnnotations(products.map((p: any) => p.id));
-      for (const p of products as any[]) {
+      const annotations = await this.buildListAnnotations(rankedProducts.map((p: any) => p.id));
+      for (const p of rankedProducts as any[]) {
         p.memberPricing = this.tierPriceMapOf(p);
         p.warrantyByTier = this.warrantyMapOf(p);
       }
       return {
-        data: ProductTransformer.transformMany(products, include.includes('stock'), annotations),
+        data: ProductTransformer.transformMany(rankedProducts, include.includes('stock'), annotations),
         meta: {
           total,
           page: pageNum,

@@ -8,6 +8,7 @@ import { PrismaService } from '../../../shared/services/prisma.service';
 import { CreateWorkingLocationDto } from '../dto/create-working-location.dto';
 import { UpdateWorkingLocationDto } from '../dto/update-working-location.dto';
 import { randomBytes } from 'crypto';
+import { buildPerWordSearch } from '../../../shared/services/search.utils';
 
 /**
  * Working Locations Service (IGDERP-270)
@@ -37,10 +38,10 @@ export class WorkingLocationsService {
     const skip = (page - 1) * limit;
     const where: any = { isActive: true };
     if (search) {
-      where.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { code: { contains: search, mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(search, [
+        'name',
+        'code',
+      ]);
     }
     const [locations, total] = await Promise.all([
       this.prisma.workingLocation.findMany({

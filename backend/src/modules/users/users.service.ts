@@ -69,11 +69,11 @@ export class UsersService {
     };
 
     if (search) {
-      where.OR = [
-        { fullName: { contains: search, mode: 'insensitive' } },
-        { email: { contains: search, mode: 'insensitive' } },
-        { phone: { contains: search, mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(search, [
+        'fullName',
+        'email',
+        'phone',
+      ]);
     }
 
     const users = await this.prisma.user.findMany({

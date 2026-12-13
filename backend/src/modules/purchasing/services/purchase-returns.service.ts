@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../shared/services/prisma.service';
+import { buildPerWordOrSearch } from '../../../shared/services/search.utils';
 import { CreatePurchaseReturnDto } from '../dto/create-purchase-return.dto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { assertNoFreezeOpname } from '../../inventory/opname-freeze.guard';
@@ -399,12 +400,13 @@ export class PurchaseReturnsService {
     if (params.purchaseOrderId) where.purchaseOrderId = params.purchaseOrderId;
     if (params.search && params.search.trim()) {
       const q = params.search.trim();
-      where.OR = [
-        { returnNumber: { contains: q, mode: 'insensitive' } },
-        { invoiceNumber: { contains: q, mode: 'insensitive' } },
-        { purchaseOrder: { poNumber: { contains: q, mode: 'insensitive' } } },
-        { supplier: { name: { contains: q, mode: 'insensitive' } } },
-      ];
+      const prFilter = buildPerWordOrSearch(q, (word) => [
+        { returnNumber: { contains: word, mode: 'insensitive' } },
+        { invoiceNumber: { contains: word, mode: 'insensitive' } },
+        { purchaseOrder: { poNumber: { contains: word, mode: 'insensitive' } } },
+        { supplier: { name: { contains: word, mode: 'insensitive' } } },
+      ]);
+      if (prFilter) where.AND = prFilter;
     }
     const [data, total] = await Promise.all([
       this.prisma.purchaseReturn.findMany({
