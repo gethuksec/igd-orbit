@@ -52,7 +52,6 @@ describe('ProductsService — XLSX product export (round-trip)', () => {
     size: { id: 'size-1', name: 'M' },
     color: { id: 'color-1', name: 'Hitam' },
     grade: 'Original',
-    sellingPrice: 150000,
     costPrice: 100000,
     isService: false,
     trackSerial: false,
@@ -135,7 +134,6 @@ describe('ProductsService — XLSX product export (round-trip)', () => {
     expect(byHeader.get('Merek')).toBe('Merek X');
     expect(byHeader.get('Ukuran')).toBe('M');
     expect(byHeader.get('Warna')).toBe('Hitam');
-    expect(byHeader.get('Harga Reguler')).toBe(150000);
     expect(byHeader.get('Jasa(Y/N)')).toBe('N');
     expect(byHeader.get('SN(1)/Bahan(2)')).toBe('2');
     expect(byHeader.get('Harga Modal')).toBe(100000);
@@ -162,10 +160,10 @@ describe('ProductsService — XLSX product export (round-trip)', () => {
     const out = await service.previewProductImport(buf);
     expect(out.errorCount).toBe(0);
     expect(out.validCount).toBe(1);
-    expect(out.rows[0]).toMatchObject({ name: 'Produk A', sellingPrice: 150000, costPrice: 100000 });
+    expect(out.rows[0]).toMatchObject({ name: 'Produk A', costPrice: 100000 });
   });
 
-  it('exports 0 for tiers with no pivot row (fallback = sellingPrice)', async () => {
+  it('exports 0 for tiers with no pivot row', async () => {
     prisma.product.findMany.mockResolvedValue([
       { ...productRow, tierPrices: [{ tierId: tierId('USER'), price: 150000, tier: { code: 'USER' } }] },
     ]);

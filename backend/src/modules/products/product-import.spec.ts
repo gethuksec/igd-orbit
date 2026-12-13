@@ -54,7 +54,6 @@ function fullRow(over: Record<string, any> = {}): any[] {
     Merek: 'Merek X',
     Ukuran: 'M',
     Warna: 'Hitam',
-    'Harga Reguler': 150000,
     'Jasa(Y/N)': 'N',
     'SN(1)/Bahan(2)': '2',
     'Harga Modal': 100000,
@@ -155,7 +154,6 @@ describe('ProductsService — XLSX product import', () => {
       barcode: '310720160001',
       name: 'Produk A',
       costPrice: 100000,
-      sellingPrice: 150000,
       ...data,
       category: { id: 'cat-1', code: 'CAT-SP', name: 'Spare Part' },
       brand: null,
@@ -228,7 +226,7 @@ describe('ProductsService — XLSX product import', () => {
         colorId: 'color-1',
         grade: 'Original',
         gradeId: 'grade-1',
-        sellingPrice: 150000,
+        costPrice: 100000,
         costPrice: 100000,
         isService: false,
         trackSerial: false,
@@ -259,13 +257,13 @@ describe('ProductsService — XLSX product import', () => {
 
     it('flags missing prices + unknown unit/size, nulls unknown supplier, auto-creates unknown color', async () => {
       const buf = await xlsx(HEADERS, [
-        fullRow({ 'Harga Reguler': '', Satuan: 'Lusin', Ukuran: 'XXL', Warna: 'Biru Langit', Supplier: ' entah ' }),
+        fullRow({ 'Harga USER': '', Satuan: 'Lusin', Ukuran: 'XXL', Warna: 'Biru Langit', Supplier: ' entah ' }),
       ]);
       const out = await service.previewProductImport(buf);
       expect(out.validCount).toBe(0);
       expect(out.errorCount).toBe(1);
       const errs = out.rows[0].errors.join(' | ');
-      expect(errs).toMatch(/Harga Reguler/);
+      expect(errs).toMatch(/Harga USER/);
       expect(errs).toMatch(/Satuan/);
       expect(errs).toMatch(/Ukuran/);
       expect(errs).not.toMatch(/Warna/); // R8: warna auto-creates, no error
@@ -443,11 +441,10 @@ describe('ProductsService — XLSX product import', () => {
               unitId: 'unit-1',
               gradeId: 'grade-1',
               grade: 'Original',
-              sellingPrice: 150000,
               costPrice: 100000,
               isService: false,
               trackSerial: false,
-              memberPricing: { 'tier-platinum': { price: 5 } },
+              memberPricing: { 'tier-user': { price: 150000 }, 'tier-silver': { price: 145000 }, 'tier-platinum': { price: 5 } },
               warrantyByTier: { 'tier-user': 30, 'tier-silver': 60 }, // IGDERP-359, tier-id keyed
               stocks: fullStocks({ 'wh-0': 10 }),
             },
@@ -483,7 +480,7 @@ describe('ProductsService — XLSX product import', () => {
       prisma.product.findFirst.mockResolvedValue({ id: 'prod-1' });
       prisma.product.findUnique.mockImplementation(async ({ where }: any) =>
         where.id === 'prod-1'
-          ? { id: 'prod-1', sku: 'PROD-1', barcode: '310720160001', sellingPrice: 150000 }
+          ? { id: 'prod-1', sku: 'PROD-1', barcode: '310720160001', costPrice: 100000 }
           : null,
       );
       const out = await service.confirmProductImport(
@@ -497,8 +494,8 @@ describe('ProductsService — XLSX product import', () => {
               categoryId: 'cat-1',
               gradeId: 'grade-1',
               grade: 'Original',
-              sellingPrice: 160000,
               costPrice: 110000,
+              memberPricing: { 'tier-user': { price: 160000 } },
               stocks: fullStocks(),
             },
           ],
@@ -520,8 +517,8 @@ describe('ProductsService — XLSX product import', () => {
               rowNumbers: [3],
               name: 'Produk B',
               categoryName: 'Kategori Baru',
-              sellingPrice: 50000,
               costPrice: 30000,
+              memberPricing: { 'tier-user': { price: 50000 } },
               stocks: fullStocks(),
             },
           ],
@@ -544,8 +541,8 @@ describe('ProductsService — XLSX product import', () => {
               name: 'Produk B',
               categoryId: 'cat-1',
               grade: 'Grade Fiktif',
-              sellingPrice: 50000,
               costPrice: 30000,
+              memberPricing: { 'tier-user': { price: 50000 } },
               stocks: fullStocks(),
             },
           ],
@@ -572,8 +569,8 @@ describe('ProductsService — XLSX product import', () => {
               gradeId: 'grade-1',
               grade: 'Original',
               colorName: 'Biru Langit',
-              sellingPrice: 50000,
               costPrice: 30000,
+              memberPricing: { 'tier-user': { price: 50000 } },
               stocks: fullStocks(),
             },
           ],
@@ -609,8 +606,8 @@ describe('ProductsService — XLSX product import', () => {
               unitId: 'unit-1',
               gradeId: 'grade-1',
               grade: 'Original',
-              sellingPrice: 50000,
               costPrice: 30000,
+              memberPricing: { 'tier-user': { price: 50000 } },
               stocks: fullStocks(),
             },
           ],
@@ -639,8 +636,8 @@ describe('ProductsService — XLSX product import', () => {
               categoryId: 'cat-1',
               gradeId: 'grade-1',
               grade: 'Original',
-              sellingPrice: 50000,
               costPrice: 30000,
+              memberPricing: { 'tier-user': { price: 50000 } },
               stocks: fullStocks(), // covers wh-0/wh-1 only
             },
           ],
@@ -664,8 +661,8 @@ describe('ProductsService — XLSX product import', () => {
               categoryId: 'cat-1',
               gradeId: 'grade-1',
               grade: 'Original',
-              sellingPrice: 50000,
               costPrice: 30000,
+              memberPricing: { 'tier-user': { price: 50000 } },
               stocks: [],
             },
           ],
@@ -690,8 +687,8 @@ describe('ProductsService — XLSX product import', () => {
               categoryId: 'cat-1',
               gradeId: 'grade-1',
               grade: 'Original',
-              sellingPrice: 50000,
               costPrice: 30000,
+              memberPricing: { 'tier-user': { price: 50000 } },
               stocks: fullStocks({ 'wh-1': -5 }),
             },
           ],
@@ -718,8 +715,8 @@ describe('ProductsService — XLSX product import', () => {
               categoryId: 'cat-1',
               gradeId: 'grade-1',
               grade: 'Original',
-              sellingPrice: 150000,
               costPrice: 100000,
+              memberPricing: { 'tier-user': { price: 150000 } },
               stocks: fullStocks({ 'wh-0': 10 }),
             },
           ],
@@ -737,7 +734,7 @@ describe('ProductsService — XLSX product import', () => {
       prisma.product.findFirst.mockResolvedValue({ id: 'prod-1' });
       prisma.product.findUnique.mockImplementation(async ({ where }: any) =>
         where.id === 'prod-1'
-          ? { id: 'prod-1', sku: 'PROD-1', barcode: '310720160001', sellingPrice: 150000 }
+          ? { id: 'prod-1', sku: 'PROD-1', barcode: '310720160001', costPrice: 100000 }
           : null,
       );
       const out = await service.confirmProductImport(
@@ -752,8 +749,8 @@ describe('ProductsService — XLSX product import', () => {
               categoryId: 'cat-1',
               gradeId: 'grade-1',
               grade: 'Original',
-              sellingPrice: 160000,
               costPrice: 110000,
+              memberPricing: { 'tier-user': { price: 160000 } },
               stocks: fullStocks(),
             },
           ],

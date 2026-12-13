@@ -35,8 +35,6 @@ export default function ProductForm() {
     supplierId: '',
     gradeId: '',
     costPrice: 0,
-    sellingPrice: 0,
-    minSellingPrice: 0,
     unit: 'pcs',
     size: '',
     color: '',
@@ -193,8 +191,6 @@ export default function ProductForm() {
         supplierId: (product as any).supplierId || '',
         gradeId: (product as any).gradeId || '',
         costPrice: product.costPrice || 0,
-        sellingPrice: product.sellingPrice || 0,
-        minSellingPrice: (product as any).minSellingPrice || 0,
         unit: typeof (product as any).unit === 'object' ? (product as any).unit?.name || '' : (product as any).unit || product.unit || 'pcs',
         size: typeof (product as any).size === 'object' ? (product as any).size?.name || '' : (product as any).size || '',
         color: typeof (product as any).color === 'object' ? (product as any).color?.name || '' : (product as any).color || '',
@@ -233,9 +229,8 @@ export default function ProductForm() {
     }
   }, [product]);
 
-  // Pivot rework: rank = level asc. rank0 mirrors to Harga Reguler,
-  // rank1 mirrors to Harga Minimum (both read-only); the tier table is the
-  // single price input. Lower tiers cascade prev − Rp1.000 until typed.
+  // IGDERP-385: tier table is the single price input. Rank0 (USER) is the
+  // base price; lower tiers cascade prev − Rp1.000 until typed.
   const touchedTiers = useRef<Set<string>>(new Set());
   const sortedTiers = useMemo(() => {
     if (!customerTiers || !Array.isArray(customerTiers)) return [];
@@ -246,14 +241,11 @@ export default function ProductForm() {
   const rank0Tier = sortedTiers[0];
   const rank1Tier = sortedTiers[1];
 
-  // Mirror effect: the tier table drives the two read-only price fields.
-  // rank0 → Harga Reguler, rank1 (fallback rank0) → Harga Minimum. Lower
-  // tiers cascade prev − Rp1.000 until manually typed (never overwritten).
+  // Cascade effect: the tier table auto-fills lower tiers (prev − Rp1.000)
+  // until manually typed (never overwritten).
   useEffect(() => {
     if (!sortedTiers.length) return;
     const ordered = [rank0Tier, rank1Tier, ...sortedTiers.filter((t: any) => t.id !== rank0Tier?.id && t.id !== rank1Tier?.id)].filter(Boolean);
-    const base0 = Number(formData.memberPricing?.[rank0Tier?.id]) || 0;
-    const base1 = Number(formData.memberPricing?.[rank1Tier?.id]) || 0;
     const expected: Record<string, number> = {};
     ordered.forEach((tier: any, i: number) => {
       if (i < 2) return; // rank0/rank1 are typed directly
@@ -271,18 +263,8 @@ export default function ProductForm() {
           changed = true;
         }
       }
-      const next = { ...prev, memberPricing: nextPricing };
-      const mirror0 = base0 > 0 ? base0 : prev.sellingPrice;
-      if (prev.sellingPrice !== mirror0) {
-        next.sellingPrice = mirror0;
-        changed = true;
-      }
-      const mirror1 = base1 > 0 ? base1 : base0 > 0 ? base0 : prev.minSellingPrice;
-      if (prev.minSellingPrice !== mirror1) {
-        next.minSellingPrice = mirror1;
-        changed = true;
-      }
-      return changed ? next : prev;
+      if (!changed) return prev;
+      return { ...prev, memberPricing: nextPricing };
     });
   }, [formData.memberPricing, sortedTiers, rank0Tier, rank1Tier]);
 
@@ -670,7 +652,7 @@ export default function ProductForm() {
               <div className="mt-6 pt-6 border-t border-gray-200 dark:border-gray-700">
                 <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100">Harga per Tipe Pelanggan</h3>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-4">
-                  Rank 0 mengikuti Harga Reguler, rank 1 mengikuti Harga Minimum, tier di bawahnya selisih Rp1.000 otomatis. Ketikan manual tidak ditimpa otomatis.
+                  Rank 0 (USER) adalah harga dasar, rank 1 (SILVER) harga minimum, tier di bawahnya selisih Rp1.000 otomatis. Ketikan manual tidak ditimpa otomatis.
                 </p>
                 {sortedTiers.length === 0 ? (
                   <p className="text-xs text-gray-400 dark:text-gray-500">Memuat tipe pelanggan…</p>

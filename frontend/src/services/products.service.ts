@@ -13,7 +13,9 @@ export interface Product {
   brandId?: string;
   supplierId?: string;
   costPrice: number;
-  sellingPrice: number;
+  /** IGDERP-385: derived read-only view from tier rows (rank0 USER). Not an input. */
+  sellingPrice?: number;
+  /** IGDERP-385: derived read-only view from tier rows (rank1 SILVER). Not an input. */
   minSellingPrice?: number;
   unit?: string | { id: string; name: string };
   size?: string | { id: string; name: string };

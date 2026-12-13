@@ -222,8 +222,8 @@ export default function ProductList() {
     }).format(amount);
   };
 
-  // IGDERP-310: tier perak untuk lapis harga bawah (merah). Harga silver =
-  // simpanan memberPricing tier SILVER, fallback ke Harga Jual Minimum.
+  // IGDERP-385: tier table is the single price input. Rank0 (USER) is the
+  // base price shown; no sellingPrice mirror.
   const { data: tiersData } = useQuery({
     queryKey: ['customer-tiers-active'],
     queryFn: () => customerTiersService.getAll({ limit: 50 }),
@@ -313,18 +313,20 @@ export default function ProductList() {
       header: 'Harga',
       sortable: true,
       cell: (product) => {
-        // IGDERP-331: master shows the FULL tier list inline, no tooltip.
-        // Pivot rework: API memberPricing is pivot-sourced; fallback = base.
+        // IGDERP-385: full tier list inline from pivot rows; rank0 (level asc)
+        // is the base price. No sellingPrice mirror.
         const tiers = (tiersData?.data || []).filter((t: any) => t.isActive !== false);
+        const sorted = [...tiers].sort((a: any, b: any) => (Number(a.level ?? 0) || 0) - (Number(b.level ?? 0) || 0));
         const tierValue = (t: any): number => {
           const stored = product?.memberPricing?.[t.id];
           if (typeof stored === 'number' && stored > 0) return stored;
           if (stored && typeof stored.price === 'number' && stored.price > 0) return stored.price;
-          return product?.sellingPrice || 0;
+          return 0;
         };
+        const basePrice = sorted.length ? tierValue(sorted[0]) : 0;
         return (
           <div className="flex flex-col">
-            <span className="font-medium tabular-nums text-foreground">{formatCurrency(product.sellingPrice)}</span>
+            <span className="font-medium tabular-nums text-foreground">{formatCurrency(basePrice)}</span>
             {tiers.map((t: any) => (
               <span key={t.id} className="text-xs text-red-600 dark:text-red-400 tabular-nums" data-testid={`tier-price-${t.id}`}>
                 {t.name}: {formatCurrency(tierValue(t))}

@@ -96,8 +96,6 @@ interface DetailForm {
   supplierId: string;
   gradeId: string;
   costPrice: string;
-  sellingPrice: string;
-  minSellingPrice: string;
   lengthCm: string;
   widthCm: string;
   heightCm: string;
@@ -122,8 +120,6 @@ const emptyForm = (): DetailForm => ({
   supplierId: '',
   gradeId: '',
   costPrice: '',
-  sellingPrice: '',
-  minSellingPrice: '',
   lengthCm: '',
   widthCm: '',
   heightCm: '',
@@ -216,7 +212,7 @@ export default function ProductDetail() {
     staleTime: 300000,
   });
 
-  // Pivot rework: rank = level asc. Fallback = sellingPrice (no % math).
+  // IGDERP-385: tier table is the single price input (no mirrors).
   const activeTiers = useMemo(() => {
     const list = (tiersData?.data || []).filter((t: any) => t.isActive !== false);
     return [...list].sort((a: any, b: any) => (Number(a.level ?? 0) || 0) - (Number(b.level ?? 0) || 0));
@@ -230,11 +226,9 @@ export default function ProductDetail() {
     const tierWarranty: Record<string, string> = {};
     for (const t of activeTiers) {
       const stored = p?.memberPricing?.[t.id];
-      const selling = Number(p?.sellingPrice) || 0;
       let price = 0;
       if (typeof stored === 'number' && stored > 0) price = stored;
       else if (stored && typeof stored.price === 'number' && stored.price > 0) price = stored.price;
-      else price = selling;
       tierPrice[t.id] = price > 0 ? formatNum(price) : '';
       const w = p?.warrantyByTier?.[t.id];
       tierWarranty[t.id] = w != null && w !== '' ? String(w) : '';
@@ -251,8 +245,6 @@ export default function ProductDetail() {
       supplierId: p?.supplierId || '',
       gradeId: p?.gradeId || '',
       costPrice: p?.costPrice != null ? formatNum(p.costPrice) : '',
-      sellingPrice: p?.sellingPrice != null ? formatNum(p.sellingPrice) : '',
-      minSellingPrice: p?.minSellingPrice != null ? formatNum(p.minSellingPrice) : '',
       lengthCm: p?.lengthCm != null ? String(p.lengthCm) : '',
       widthCm: p?.widthCm != null ? String(p.widthCm) : '',
       heightCm: p?.heightCm != null ? String(p.heightCm) : '',
