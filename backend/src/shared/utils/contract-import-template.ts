@@ -3,10 +3,13 @@
  *
  * Main sheet `Payroll` (single header row, `*` = required — the parser
  * strips stars so old files still load):
- *   NAMA* | NIP* | EMAIL | NO HP | JABATAN* | GRADE* | DIVISI |
+ *   NAMA* | NIP | EMAIL | NO HP | JABATAN* | GRADE* | DIVISI |
  *   JENIS KONTRAK* | TGL MULAI* | TGL SELESAI | AREA | GAJI POKOK* |
  *   PENDIDIKAN TERAKHIR* | STATUS KELUARGA
- * - EMAIL required for new-NIP rows, ignored for existing NIP.
+ * - NIP optional: empty stays null until HR fills it; rows without NIP match
+ *   hires by EMAIL instead.
+ * - EMAIL required for new rows (intake identity), matched key for existing
+ *   NIP-less rows, ignored for existing NIP rows.
  * - GRADE 1-6, blank only for L0-L5 heads (MM/MO/MS/MU/HS/SPV…).
  * - STATUS KELUARGA optional (K-0..K-3); empty stays null.
  * - DIVISI optional override (auto-derived from JABATAN otherwise).
@@ -18,8 +21,8 @@
  * Reference sheets: `Daftar Outlet`, `Daftar Jabatan`, `Daftar Pendidikan`.
  *
  * Pure parse only (no DB, no writes): returns raw rows; the import service
- * resolves masters and reports misses — imports land as drafts (existing
- * NIP) or single-intake rows (new NIP, IGDERP-298).
+ * resolves masters and reports misses — imports land as drafts (matched
+ * NIP/email) or single-intake rows (new identity).
  */
 const ExcelJS = require('exceljs');
 
@@ -53,9 +56,9 @@ export const CONTRACT_IMPORT_COLUMNS: ContractImportColumnDef[] = [
   },
   {
     key: 'nip',
-    label: 'NIP*',
+    label: 'NIP',
     aliases: ['nip', 'nik', 'kodekaryawan', 'kode_karyawan', 'nomorinduk'], // legacy headers still parse
-    required: true,
+    required: false,
   },
   {
     key: 'email',

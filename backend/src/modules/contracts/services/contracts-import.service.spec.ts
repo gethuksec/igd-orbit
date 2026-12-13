@@ -233,6 +233,37 @@ describe('ContractsImportService dryRun (IGDERP-298)', () => {
     expect(res.rows[1].errors.join(' ')).toContain('EMAIL wajib');
   });
 
+  it('matches NIP-less rows to existing hires by email (no duplicate)', async () => {
+    const { imports, prisma }: any = await boot();
+    stubMasters(prisma);
+    prisma.employee.findMany.mockResolvedValue([
+      { id: 'emp-1', nip: 'IGD.23-0008', user: { email: 'lama@igd.local' } },
+      { id: 'emp-nonip', nip: null, user: { email: 'baru@igd.local' } },
+    ]);
+    const res = await imports.dryRun(
+      await payrollBuffer([
+        ['BARU LESTARI', '', 'baru@igd.local', '0811', 'TEKNISI', 1, '', 'TRIAL', 45200, 45290, 'BR-001', 1200000, 'S1', 'K-2'],
+      ]),
+    );
+    expect(res.rows[0].status).toBe('ok');
+    expect(res.rows[0].preview.isNew).toBe(false);
+    expect(res.rows[0].preview.employeeId).toBe('emp-nonip');
+    expect(res.rows[0].errors).toEqual([]);
+  });
+
+  it('marks NIP-less unknown emails as new, requiring EMAIL', async () => {
+    const { imports, prisma }: any = await boot();
+    stubMasters(prisma);
+    const res = await imports.dryRun(
+      await payrollBuffer([
+        ['AYU BARU', '', 'ayubaru@igd.local', '0811', 'TEKNISI', 1, '', 'TRIAL', 45200, 45290, 'BR-001', 1200000, 'S1', 'K-0'],
+      ]),
+    );
+    expect(res.rows[0].status).toBe('ok');
+    expect(res.rows[0].preview.isNew).toBe(true);
+    expect(res.rows[0].preview.employeeId).toBeUndefined();
+  });
+
   it('rejects duplicate and already-registered emails for new rows', async () => {
     const { imports, prisma }: any = await boot();
     stubMasters(prisma);
@@ -539,6 +570,53 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
     const cData = tx.contract.create.mock.calls[0][0].data;
     expect(cData.status).toBe('draft');
     expect(cData.positionId).toBe('pos-tc');
+  });
+
+  it('provisions NIP-less new rows with nip null and no temp password', async () => {
+    const { imports, prisma }: any = await boot();
+    stubMasters(prisma);
+    prisma.contract.findUnique.mockResolvedValue(null);
+    const tx = stubTx(prisma);
+    const res = await imports.commit(
+      await payrollBuffer([
+        ['AYU BARU', '', 'ayubaru@igd.local', '0811', 'TEKNISI', 2, '', 'TRIAL', 45200, 45290, 'BR-001', 1200000, 'S1', 'K-2'],
+      ]),
+    );
+    expect(res.created).toHaveLength(1);
+    expect(res.created[0].isNew).toBe(true);
+    expect(res.created[0].nip).toBeUndefined();
+    expect('tempPassword' in res.created[0]).toBe(false);
+    const userData = tx.user.create.mock.calls[0][0].data;
+    expect(userData).toMatchObject({ email: 'ayubaru@igd.local', mustChangePassword: true });
+    expect(tx.employee.create.mock.calls[0][0].data.nip).toBeNull();
+  });
+
+  it('commits email-matched NIP-less rows as drafts (no second account)', async () => {
+    const { imports, prisma }: any = await boot();
+    stubMasters(prisma);
+    prisma.employee.findMany.mockResolvedValue([
+      { id: 'emp-1', nip: 'IGD.23-0008', user: { email: 'lama@igd.local' } },
+      { id: 'emp-nonip', nip: null, user: { email: 'baru@igd.local' } },
+    ]);
+    prisma.contract.findUnique.mockResolvedValue(null);
+    prisma.employee.findUnique.mockResolvedValue({ id: 'emp-nonip' });
+    prisma.contract.create.mockImplementation(async ({ data }: any) => ({
+      id: 'c-new',
+      contractNumber: 'CTR-202611-ABCDEF',
+      ...data,
+    }));
+    const res = await imports.commit(
+      await payrollBuffer([
+        ['BARU LESTARI', '', 'baru@igd.local', '0811', 'TEKNISI', 1, '', 'TRIAL', 45200, 45290, '', 1200000, 'SMA'],
+      ]),
+    );
+    expect(res.created).toHaveLength(1);
+    expect(res.created[0].isNew).toBeFalsy();
+    const data = prisma.contract.create.mock.calls[0][0].data;
+    expect(data.employeeId).toBe('emp-nonip');
+    expect(data.status).toBe('draft');
+    // No intake ran: the mirror guard only backfills when the row carries a NIP.
+    expect(prisma.employee.updateMany).not.toHaveBeenCalled();
   });
 
   it('skips error rows and reports them', async () => {

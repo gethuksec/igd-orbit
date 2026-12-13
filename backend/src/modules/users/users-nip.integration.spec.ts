@@ -3,7 +3,8 @@ import { UsersService } from './users.service';
 
 /**
  * NIP rules on user update (mocked-Prisma). User creation lives in HR intake
- * and contract import — this service only corrects a NIP, never clears it.
+ * and contract import — this service corrects or clears a NIP; provided
+ * values stay unique, empty clears back to null.
  */
 describe('UsersService NIP (update)', () => {
   let service: UsersService;
@@ -49,6 +50,26 @@ describe('UsersService NIP (update)', () => {
       expect.objectContaining({ data: expect.objectContaining({ nip: 'N1' }) }),
     );
     expect(res?.employee?.nip ?? res?.nip ?? 'N1').toBeDefined();
+  });
+
+  it('update allows clearing the NIP back to null', async () => {
+    prisma.user.findUnique
+      .mockResolvedValueOnce({ id: 'u-1', email: 'a@b.c' })
+      .mockResolvedValueOnce({
+        id: 'u-1',
+        email: 'a@b.c',
+        fullName: 'A',
+        isActive: true,
+        employee: { id: 'emp-1', nip: 'N1' },
+        userBranches: [],
+      });
+    prisma.user.update.mockResolvedValue({ id: 'u-1', employee: { id: 'emp-1' } });
+    prisma.employee.update = jest.fn(async ({ data }: any) => ({ id: 'emp-1', ...data }));
+    await service.update('u-1', { nip: '' } as any, 'u-admin');
+    expect(prisma.employee.findUnique).not.toHaveBeenCalled();
+    expect(prisma.employee.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ nip: null }) }),
+    );
   });
 
   it('update 404s unknown user', async () => {

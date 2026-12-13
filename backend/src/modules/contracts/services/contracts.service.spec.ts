@@ -490,17 +490,39 @@ describe('ContractsService intake (IGDERP-270)', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('rejects intake without a NIP (no invented employee number)', async () => {
-    const { service }: any = await boot();
-    await expect(
-      service.intake({
-        fullName: 'X',
-        email: 'x@igdgroup.com',
-        type: 'trial',
-        startDate: '2026-12-01',
-        endDate: '2026-12-31',
-      } as any),
-    ).rejects.toBeInstanceOf(BadRequestException);
+  it('accepts intake without a NIP (null until HR fills it)', async () => {
+    const tx = txBoot();
+    const { service, prisma }: any = await boot({
+      $transaction: jest.fn(async (cb: any) => cb(tx)),
+    } as any);
+    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.employee.findUnique.mockResolvedValue(null);
+    prisma.contract.findUnique.mockResolvedValue(null);
+    prisma.position.findUnique.mockResolvedValue({
+      id: 'pos-1',
+      isActive: true,
+      defaultRoleId: 'role-cashier',
+      divisionId: null,
+    });
+    prisma.role.findUnique.mockResolvedValue({ id: 'role-cashier', isActive: true });
+    prisma.branch.findMany.mockResolvedValue([{ id: 'b-1', isActive: true }]);
+    tx.user.create.mockImplementation(async ({ data }: any) => ({ id: 'u-1', ...data }));
+    tx.employee.findUniqueOrThrow.mockImplementation(async () => ({ id: 'emp-9', userId: 'u-1' }));
+    tx.contract.create.mockImplementation(async ({ data }: any) => ({ id: 'c-9', ...data }));
+    tx.user.findUniqueOrThrow.mockImplementation(async () => ({ id: 'u-1' }));
+    const res: any = await service.intake({
+      fullName: 'Tanpa NIP',
+      email: 'nonip@igdgroup.com',
+      type: 'trial',
+      startDate: '2026-12-01',
+      endDate: '2026-12-31',
+      positionId: 'pos-1',
+      branchIds: ['b-1'],
+    } as any);
+    expect(prisma.employee.findUnique).not.toHaveBeenCalled();
+    expect(tx.employee.create.mock.calls[0][0].data.nip).toBeNull();
+    expect(tx.user.create.mock.calls[0][0].data.mustChangePassword).toBe(true);
+    expect(res).toBeDefined();
   });
 
   it('rejects duplicate email', async () => {

@@ -29,10 +29,12 @@ export class IntakeContractDto {
   @IsOptional()
   phone?: string;
 
-  // IGDERP-298 (C): NIP is the employee number — required for a new employee.
+  // NIP optional — many new hires don't have one yet. Email is the required
+  // fallback identity (unique on users); the NIP is filled later via the
+  // user menu or a payroll re-import matching by email.
   @IsString()
-  @IsNotEmpty({ message: 'NIP (nomor induk karyawan) is required' })
-  nip!: string;
+  @IsOptional()
+  nip?: string;
 
   @IsString()
   @IsNotEmpty({ message: 'Contract type is required' })

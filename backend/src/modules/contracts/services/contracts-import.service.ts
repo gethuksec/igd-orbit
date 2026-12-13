@@ -22,8 +22,9 @@ import { ContractsService } from './contracts.service';
  *
  * Stateless two-step mirroring customers import — dry-run validates and
  * reports per row (zero writes), commit re-parses and creates rows for the
- * valid ones (caps deferred to activation). Identity is NIP =
- * nip. IGDERP-299 (D1): any row touching an employee with an
+ * valid ones (caps deferred to activation). Identity is NIP with email
+ * fallback: NIP-less hires already in the system match by email, so a later
+ * sheet never provisions them twice. IGDERP-299 (D1): any row touching an employee with an
  * active contract is rejected (no silent replace — the Doyo case).
  */
 export interface ContractImportRowReport {
@@ -44,8 +45,10 @@ export interface ContractImportRowReport {
     departmentCode?: string | null;
     branchCodes?: string[];
     basicSalary?: number | null;
-    /** New NIP — commit runs the intake transaction for this row. */
+    /** New row — commit runs the intake transaction for this row. */
     isNew?: boolean;
+    /** Existing employee matched by NIP or email — commit targets this id. */
+    employeeId?: string | null;
     email?: string | null;
     phone?: string | null;
     education?: string | null;
@@ -65,7 +68,8 @@ export interface ContractImportCommitResult extends ContractImportDryRunResult {
   created: {
     rowNumber: number;
     contractNumber: string;
-    nip: string;
+    /** Absent for NIP-less rows — identity was the email. */
+    nip?: string;
     /** True when the row provisioned a new user + employee. */
     isNew?: boolean;
     /** First-login flow: the new account has no usable password yet — the
@@ -146,6 +150,9 @@ const normKey = (v: any) =>
 
 interface MasterCache {
   employees: Map<string, { id: string }>;
+  /** Email (lowercased) → employee id, via the linked user — fallback
+   * identity for NIP-less hires already in the system. */
+  employeesByEmail: Map<string, { id: string }>;
   usersByEmail: Map<string, { id: string }>;
   positions: Map<string, { id: string; rank?: number | null; departmentId?: string | null; divisionId?: string | null }>;
   grades: Map<string, { id: string }>;
@@ -255,7 +262,9 @@ export class ContractsImportService {
   private async loadMasters(): Promise<MasterCache> {
     const [employees, users, positions, grades, divisions, departments, branches, activeContracts, pivots] =
       await Promise.all([
-        this.prisma.employee.findMany({ select: { id: true, nip: true } }),
+        this.prisma.employee.findMany({
+          select: { id: true, nip: true, user: { select: { email: true } } },
+        }),
         this.prisma.user.findMany({ select: { id: true, email: true } }),
         this.prisma.position.findMany({
           where: { isActive: true },
@@ -280,10 +289,17 @@ export class ContractsImportService {
         }),
         ]);
     const employeesMap = new Map(
-      (employees as any[]).map((e) => [String(e.nip).trim().toUpperCase(), { id: e.id }]),
+      (employees as any[])
+        .filter((e) => String(e.nip ?? '').trim() !== '')
+        .map((e) => [String(e.nip).trim().toUpperCase(), { id: e.id }]),
     );
     return {
       employees: employeesMap,
+      employeesByEmail: new Map(
+        (employees as any[])
+          .filter((e) => String(e.user?.email ?? '').trim() !== '')
+          .map((e) => [String(e.user.email).trim().toLowerCase(), { id: e.id }]),
+      ),
       usersByEmail: new Map(
         (users as any[]).map((u) => [String(u.email).trim().toLowerCase(), { id: u.id }]),
       ),
@@ -322,12 +338,19 @@ export class ContractsImportService {
     const notes: string[] = [];
     const preview: ContractImportRowReport['preview'] = {};
 
-    // Identity: NIP = nip. Unknown NIP runs the intake path (new).
+    // Identity: NIP first, email fallback. A row matching neither runs the
+    // intake path (new). NIP-less hires already in the system match by email,
+    // so a later payroll sheet never provisions them twice.
     const nip = (raw.nip ?? '').trim();
-    const employee = nip ? masters.employees.get(nip.toUpperCase()) : undefined;
-    if (!nip) errors.push('NIP kosong');
-    const isNew = !!nip && !employee;
+    const email = (raw.email ?? '').trim();
+    const phone = (raw.phone ?? '').trim();
+    const byNip = nip ? masters.employees.get(nip.toUpperCase()) : undefined;
+    const byEmail = !byNip && email ? masters.employeesByEmail.get(email.toLowerCase()) : undefined;
+    const employee = byNip ?? byEmail;
+    if (!nip) notes.push('NIP kosong — dicocokkan via EMAIL');
+    const isNew = !employee;
     preview.isNew = isNew;
+    if (employee) preview.employeeId = employee.id;
 
     // D1 anti-replace: never touch an employee holding an active contract.
     if (employee && masters.activeEmployeeIds.has(employee.id)) {
@@ -345,15 +368,18 @@ export class ContractsImportService {
     }
     if (!name) errors.push('NAMA kosong');
 
-    // Email + phone: required for new NIP (intake identity), ignored for existing.
-    const email = (raw.email ?? '').trim();
-    const phone = (raw.phone ?? '').trim();
+    // Email: required identity for new rows (intake needs it); match key
+    // for existing NIP-less rows. Phone stays informational for new rows.
     if (isNew) {
-      if (!email) errors.push('EMAIL wajib untuk NIP baru');
+      if (!email) errors.push('EMAIL wajib untuk karyawan baru (NIP boleh kosong)');
       else if (!EMAIL_RE.test(email)) errors.push(`EMAIL "${email}" tidak valid`);
       else if (masters.usersByEmail.has(email.toLowerCase())) {
         errors.push(`EMAIL "${email}" sudah terdaftar`);
       }
+      preview.email = email || null;
+      preview.phone = phone || null;
+    } else if (byEmail) {
+      // Email was the match key — keep it visible, phone informational.
       preview.email = email || null;
       preview.phone = phone || null;
     } else if (email || phone) {
@@ -637,9 +663,12 @@ export class ContractsImportService {
     const provisioned = new Map<string, string>();
     for (const row of valid) {
       try {
-        const nipUpper = row.nip!.trim().toUpperCase();
+        // Identity key: NIP when present, email fallback for NIP-less rows.
+        const rowKey = row.nip?.trim()
+          ? `nip:${row.nip.trim().toUpperCase()}`
+          : `email:${(row.preview.email ?? '').trim().toLowerCase()}`;
         const refs = await this.refIdsFor(row.preview);
-        if (row.preview.isNew && !provisioned.has(nipUpper)) {
+        if (row.preview.isNew && !provisioned.has(rowKey)) {
           // First-login flow: unusable random hash, nobody knows the
           // password. The employee sets it on first login — nothing is
           // returned to HR.
@@ -650,7 +679,7 @@ export class ContractsImportService {
             fullName: row.name!,
             email: row.preview.email!,
             phone: row.preview.phone ?? null,
-            nip: row.nip!.trim(),
+            nip: row.nip?.trim() || null,
             education: row.preview.education ?? null,
             familyStatus: row.preview.familyStatus ?? null,
             type: row.preview.type!,
@@ -665,16 +694,19 @@ export class ContractsImportService {
             basicSalary: row.preview.basicSalary ?? null,
             passwordHash,
           });
-          provisioned.set(nipUpper, res.employeeId);
+          provisioned.set(rowKey, res.employeeId);
           created.push({
             rowNumber: row.rowNumber,
             contractNumber: res.contractNumber,
-            nip: row.nip!,
+            nip: row.nip,
             isNew: true,
             note: res.accessNote,
           });
         } else {
-          const employeeId = provisioned.get(nipUpper) ?? (await this.employeeIdFor(row.nip!));
+          const employeeId =
+            provisioned.get(rowKey) ??
+            row.preview.employeeId ??
+            (await this.employeeIdFor(row.nip!));
           const made = await this.contracts.create(
             {
               employeeId,
@@ -709,10 +741,10 @@ export class ContractsImportService {
             });
           }
           // NIP mirror: employees provisioned before the payroll NIP reached
-          // `nip` (or matched by code only) get it backfilled once, so every
+          // `nip` (or matched by email only) get it backfilled once, so every
           // NIP surface renders. Never overwrites an existing NIP.
-          await this.ensureNip(employeeId, row.nip!.trim());
-          created.push({ rowNumber: row.rowNumber, contractNumber: made.contractNumber, nip: row.nip! });
+          if (row.nip?.trim()) await this.ensureNip(employeeId, row.nip.trim());
+          created.push({ rowNumber: row.rowNumber, contractNumber: made.contractNumber, nip: row.nip });
         }
       } catch (e: any) {
         skipped.push({ rowNumber: row.rowNumber, nip: row.nip, errors: [e?.message ?? 'Gagal membuat kontrak'] });

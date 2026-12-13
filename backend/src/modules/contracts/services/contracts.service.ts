@@ -715,11 +715,13 @@ export class ContractsService {
       this.passwordService.generateStrongPassword(),
     );
     const contractNumber = await this.generateContractNumber(new Date());
-    // IGDERP-298 (C): NIP is the only employee number — no EMP-xxxx fallback.
-    const nip = dto.nip?.trim();
-    if (!nip) throw new BadRequestException('NIP wajib diisi untuk karyawan baru');
-    const takenNip = await this.prisma.employee.findUnique({ where: { nip } });
-    if (takenNip) throw new ConflictException(`NIP ${nip} sudah terdaftar`);
+    // NIP optional — empty stays null until HR fills it (user menu) or a
+    // payroll re-import matches by email. Provided NIPs stay unique.
+    const nip = dto.nip?.trim() || null;
+    if (nip) {
+      const takenNip = await this.prisma.employee.findUnique({ where: { nip } });
+      if (takenNip) throw new ConflictException(`NIP ${nip} sudah terdaftar`);
+    }
 
     return this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
@@ -813,7 +815,8 @@ export class ContractsService {
     fullName: string;
     email: string;
     phone?: string | null;
-    nip: string;
+    /** Optional — null until HR fills it; email is the fallback identity. */
+    nip: string | null;
     education?: string | null;
     familyStatus?: string | null;
     type: string;
@@ -842,12 +845,12 @@ export class ContractsService {
     }
     const takenEmail = await this.prisma.user.findUnique({ where: { email: dto.email } });
     if (takenEmail) throw new ConflictException('Email already registered');
-    // NIP is the employee's only number on every surface (admin list,
-    // approval payloads, employee PWA header, contract-import matching).
-    const nipValue = dto.nip?.trim();
-    if (!nipValue) throw new BadRequestException('NIP wajib diisi untuk karyawan baru');
-    const takenNip = await this.prisma.employee.findUnique({ where: { nip: nipValue } });
-    if (takenNip) throw new ConflictException(`NIP ${nipValue} sudah terdaftar`);
+    // NIP optional — null stays null; provided NIPs stay unique.
+    const nipValue = dto.nip?.trim() || null;
+    if (nipValue) {
+      const takenNip = await this.prisma.employee.findUnique({ where: { nip: nipValue } });
+      if (takenNip) throw new ConflictException(`NIP ${nipValue} sudah terdaftar`);
+    }
     let roleId: string | null = null;
     if (dto.positionId) {
       const position = await this.prisma.position.findUnique({ where: { id: dto.positionId } });
