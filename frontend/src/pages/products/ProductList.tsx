@@ -21,6 +21,7 @@ import { productsService } from '../../services/products.service';
 import { customerTiersService } from '../../services/customer-tiers.service';
 import ProductImportModal from './ProductImportModal';
 import ProductActivityModal from './ProductActivityModal';
+import { ProductMobileCards } from './ProductMobileCards';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatDateTimeId } from "@/lib/utils";
@@ -773,6 +774,8 @@ export default function ProductList() {
         }}
       />
 
+      {/* Desktop table (>=lg). Mobile uses ProductMobileCards below. */}
+      <div className="hidden lg:block">
       <DataTable
         columns={columns}
         data={products}
@@ -815,10 +818,22 @@ export default function ProductList() {
           </div>
         )}
       />
+      </div>
+
+      {/* Mobile cards (<lg) — same data, actions, and delete flow as the table. */}
+      <ProductMobileCards
+        products={products}
+        isLoading={isLoading}
+        formatCurrency={formatCurrency}
+        onDelete={(id, name) => {
+          setProductToDelete({ id, name });
+          setDeleteModalOpen(true);
+        }}
+      />
 
       {/* Pagination */}
       {!isLoading && products.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <RowsPerPageSelect
             value={limit}
             options={[10, 20, 50, 100]}
@@ -827,14 +842,14 @@ export default function ProductList() {
               setPage(1);
             }}
           />
-          <div className="text-sm text-gray-700 dark:text-gray-300">
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
             Menampilkan {products.length} dari{' '}
             <span className="font-medium tabular-nums">{pagination.total}</span> produk
             <span className="ml-2 text-gray-500 dark:text-gray-400">
               (Halaman {pagination.page} dari {pagination.totalPages})
             </span>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
             <Button
               variant="outline"
               size="sm"
@@ -843,6 +858,7 @@ export default function ProductList() {
             >
               Sebelumnya
             </Button>
+            <span className="hidden items-center gap-1 sm:flex">
             {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
               n === '...' ? (
                 <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
@@ -860,6 +876,7 @@ export default function ProductList() {
                 </Button>
               ),
             )}
+            </span>
             <Button
               variant="outline"
               size="sm"
