@@ -30,7 +30,6 @@ import {
   Search,
   Plus,
   Trash2,
-  Pencil,
   Copy,
   RefreshCw,
   FileText,
@@ -247,42 +246,16 @@ export default function POSTransaksi() {
     return () => document.removeEventListener('mousedown', handleClick);
   }, []);
 
-  // ── Product search per row ──
-  const [productSearchState, setProductSearchState] = useState<{ rowId: string; query: string }>({ rowId: '', query: '' });
-
   // D1: T1 resolves against the selected customer tier; stock follows gudang.
+  // (Row-level product search removed — rows are read-only, products come
+  // from the top quick-search / barcode scan only.)
   const selectedTier = form.pelangganTierId
     ? { id: form.pelangganTierId, name: form.pelangganTierName || undefined }
     : null;
 
-  const { data: productResults = [] } = useQuery({
-    queryKey: ['pos-products', productSearchState.query, form.gudang, form.pelangganTierId],
-    networkMode: 'always', // IGDERP-244: run queryFn offline (local catalog fallback)
-    queryFn: async () => {
-      const q = productSearchState.query;
-      // IGDERP-244: offline → local catalog; online → API with cache fallback.
-      if (!navigator.onLine) return filterProducts(catalogRef.current?.products, q);
-      try {
-        const token = localStorage.getItem('access_token');
-        const params = new URLSearchParams({ q, limit: '10' });
-        if (form.gudang) params.set('warehouseId', form.gudang);
-        if (form.pelangganTierId) params.set('tierId', form.pelangganTierId);
-        const res = await fetch('/api/v1/pos/products?' + params.toString(), {
-          headers: { Authorization: 'Bearer ' + token }
-        });
-        if (!res.ok) return filterProducts(catalogRef.current?.products, q);
-        return res.json();
-      } catch {
-        return filterProducts(catalogRef.current?.products, q);
-      }
-    },
-    enabled: productSearchState.query.length >= 2,
-  });
-
   // ── Barcode scanner buffer ──
   const [barcodeBuffer, setBarcodeBuffer] = useState('');
   const barcodeTimeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const [focusedRowIndex, setFocusedRowIndex] = useState<number | null>(null);
 
   // ── Search bar (top) ──
   const [quickSearch, setQuickSearch] = useState('');
@@ -1382,60 +1355,18 @@ export default function POSTransaksi() {
                       {/* Row number */}
                       <td className="px-2 py-1.5 text-center text-xs text-gray-500 dark:text-gray-400">{i + 1}</td>
 
-                      {/* Product field */}
+                      {/* Product field — read-only (products added via top quick-search / scan) */}
                       <td className="px-2 py-1.5">
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="text"
-                            value={row.productSearch}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              updateRow(i, 'productSearch', v);
-                              setProductSearchState({ rowId: row.id, query: v });
-                            }}
-                            onFocus={() => setFocusedRowIndex(i)}
-                            placeholder="Cari produk..."
-                            className="flex-1 h-8 px-2 border border-gray-300 dark:border-gray-600 rounded text-xs focus:ring-2 focus:ring-primary focus:border-primary"
-                          />
-                          {/* Product search results dropdown per row — D1: T0 + T1 + stok */}
-                          {focusedRowIndex === i && productSearchState.rowId === row.id && productSearchState.query.length >= 2 && productResults.length > 0 && (
-                            <div className="absolute z-50 mt-1 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg max-h-64 overflow-y-auto"
-                              style={{ top: '100%', left: 0, right: 0 }}
-                            >
-                              {productResults.map((p: any, pi: number) => {
-                                const t0 = productT0(p);
-                                const t1 = productT1(p, selectedTier);
-                                const stok = p.available ?? null;
-                                return (
-                                <button
-                                  key={p.id || pi}
-                                  type="button"
-                                  className="w-full text-left px-2 py-1.5 text-xs hover:bg-primary-50 dark:hover:bg-primary-950 border-b border-gray-100 dark:border-gray-800 last:border-0"
-                                  onClick={() => {
-                                    addProductToRow(i, p, rows[i].quantity || 1);
-                                    setProductSearchState({ rowId: '', query: '' });
-                                    setFocusedRowIndex(null);
-                                  }}
-                                >
-                                  <div className="font-medium text-gray-900 dark:text-gray-100">{p.name || p.productName}</div>
-                                  <div className="flex flex-wrap items-center gap-x-2 font-mono tabular-nums text-gray-500 dark:text-gray-400">
-                                    {p.barcode && <span>{p.barcode}</span>}
-                                    <span>T0: {t0 !== null ? formatCurrency(t0) : '-'}</span>
-                                    <span className="text-red-600 dark:text-red-400">T1: {t1 !== null ? formatCurrency(t1) : (t0 !== null ? formatCurrency(t0) : '-')}</span>
-                                    <span>stok: {stok !== null ? Number(stok) : '-'}</span>
-                                  </div>
-                                </button>
-                                );
-                              })}
+                        {row.productName || row.barcode ? (
+                          <div>
+                            <div className="text-xs font-medium text-gray-900 dark:text-gray-100">{row.productName || '-'}</div>
+                            <div className="text-[11px] font-mono tabular-nums text-gray-500 dark:text-gray-400">
+                              {[row.barcode, row.refCode].filter(Boolean).join(' · ')}
                             </div>
-                          )}
-                          <button className="w-6 h-6 rounded bg-primary-50 dark:bg-primary-950 hover:bg-primary-100 dark:hover:bg-primary-950 flex items-center justify-center shrink-0">
-                            <Search className="w-3 h-3 text-primary" />
-                          </button>
-                          <button className="w-6 h-6 rounded bg-gray-50 dark:bg-gray-950 hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center shrink-0">
-                            <Pencil className="w-3 h-3 text-gray-500 dark:text-gray-400" />
-                          </button>
-                        </div>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-gray-400 dark:text-gray-500">—</span>
+                        )}
                       </td>
 
                       {/* Qty */}
