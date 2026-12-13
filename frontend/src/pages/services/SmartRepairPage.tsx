@@ -70,7 +70,7 @@ export default function SmartRepairPage() {
     customerId: '', customerName: '', customerPhone: '', customerSubdistrict: '',
     deviceType: 'handphone',
     deviceUnit: '', deviceColor: '', deviceSerial: '', complaint: '',
-    technicianId: '', downPayment: '', internalNotes: '',
+    technicianId: '', recipientStaffId: '', downPayment: '', internalNotes: '',
     warrantyDays: '30',
   });
   const [customerSearch, setCustomerSearch] = useState('');
@@ -247,12 +247,31 @@ export default function SmartRepairPage() {
   const { data: branches = [] } = useQuery({ queryKey: ['smart-repair', 'branches'], queryFn: () => fetchList('/api/v1/pos/branches') });
   const { data: warehouses = [] } = useQuery({
     queryKey: ['smart-repair', 'warehouses', form.outlet], enabled: Boolean(form.outlet),
-    queryFn: () => fetchList('/api/v1/pos/warehouses?outletId=' + encodeURIComponent(form.outlet)),
+    queryFn: () => fetchList('/api/v1/pos/warehouses?outletId=' + encodeURIComponent(form.outlet) + '&usage=sr'),
   });
   const { data: technicians = [] } = useQuery({
     queryKey: ['smart-repair', 'technicians', form.outlet], enabled: Boolean(form.outlet),
     queryFn: () => fetchList('/api/v1/users/technicians?branchId=' + encodeURIComponent(form.outlet)),
   });
+  // IGDERP-393: Recipient staff picker (jabatan-flagged, usage=sr, client SR spec)
+  const { data: recipientStaff = [] } = useQuery({
+    queryKey: ['smart-repair', 'recipient-staff', form.outlet], enabled: Boolean(form.outlet),
+    queryFn: () => fetchList('/api/v1/users/staff-picker?branchId=' + encodeURIComponent(form.outlet) + '&usage=sr'),
+  });
+  // IGDERP-393: autofill Recipient with the logged-in staffer when eligible (client Q3)
+  useEffect(() => {
+    if (form.recipientStaffId) return;
+    let selfId = '';
+    try {
+      selfId = JSON.parse(localStorage.getItem('user') || 'null')?.id || '';
+    } catch {
+      return;
+    }
+    if (selfId && (recipientStaff as any[]).some((s: any) => s.id === selfId)) {
+      setForm((f) => (f.recipientStaffId ? f : { ...f, recipientStaffId: selfId }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recipientStaff]);
   const { data: layananList = [] } = useQuery({ queryKey: ['smart-repair', 'layanan-master'], queryFn: () => fetchList('/api/v1/service-types') });
   const { data: customerResults = [] } = useQuery({
     queryKey: ['smart-repair', 'customers', customerSearch], enabled: customerSearch.length >= 2,
@@ -367,7 +386,7 @@ export default function SmartRepairPage() {
       outlet, warehouseId, receivedDate: isoLocal(), promisedDate: isoLocal(new Date(Date.now() + 24 * 3600 * 1000)),
       customerId: '', customerName: '', customerPhone: '', customerSubdistrict: '',
       deviceType: 'handphone', deviceUnit: '', deviceColor: '', deviceSerial: '', complaint: '',
-      technicianId: '', downPayment: '', internalNotes: '',
+      technicianId: '', recipientStaffId: '', downPayment: '', internalNotes: '',
       warrantyDays: '30',
     });
     setCustomerSearch('');
@@ -410,7 +429,7 @@ export default function SmartRepairPage() {
     toast.success('Offline — intake masuk antrean, terkirim otomatis saat online');
   };
 
-  const handleOutletChange = (outlet: string) => { if (form.technicianId) toast.warning('Outlet berubah — Teknisi direset, pilih ulang'); setF({ outlet, warehouseId: '', technicianId: '' }); setRows([]); setBarangWarehouseId(''); setProductDraft(null); setProductSearch(''); };
+  const handleOutletChange = (outlet: string) => { if (form.technicianId) toast.warning('Outlet berubah — Teknisi direset, pilih ulang'); setF({ outlet, warehouseId: '', technicianId: '', recipientStaffId: '' }); setRows([]); setBarangWarehouseId(''); setProductDraft(null); setProductSearch(''); };
   const handleWarehouseChange = (warehouseId: string) => { setF({ warehouseId }); setRows([]); setBarangWarehouseId(warehouseId); setProductDraft(null); setProductSearch(''); };
   const handleSave = async () => {
     if (!form.outlet) return toast.error('Outlet wajib dipilih');
@@ -433,7 +452,7 @@ export default function SmartRepairPage() {
       customerName: form.customerName.trim(), customerPhone: form.customerPhone.trim(), customerSubdistrict: form.customerSubdistrict || undefined,
       deviceType: form.deviceType, deviceUnit: form.deviceUnit || undefined, deviceColor: form.deviceColor || undefined,
       deviceSerial: form.deviceSerial || undefined, deviceCondition: form.complaint, complaint: form.complaint,
-      serviceSubType: 'quick', assignedTechnicianId: form.technicianId || undefined, layananIds: selectedLayanan,
+      serviceSubType: 'quick', assignedTechnicianId: form.technicianId || undefined, recipientStaffId: form.recipientStaffId || undefined, layananIds: selectedLayanan,
       layananItems: selectedLayanan.map((id) => ({ serviceTypeId: id, estimatedCost: Number(layananCost[id] || 0), notes: (layananNotes[id] || []).join(', ') || undefined })),
       receivedDate: new Date().toISOString(), promisedDate: form.promisedDate ? new Date(form.promisedDate).toISOString() : undefined,
       estimatedCost: estimasiEfektif, finalPrice: estimasiEfektif, downPayment: downPayment || undefined, warrantyDays: Math.max(0, Number(form.warrantyDays || 30)),
@@ -547,7 +566,7 @@ export default function SmartRepairPage() {
 
         <Card><CardHeader className="flex-row items-start justify-between space-y-0 pb-3"><div><CardTitle className="text-sm">Daftar Barang</CardTitle><p className="text-xs text-muted-foreground">Cross-selling — opsional, faktur POS terpisah · stok dikunci saat Receive</p></div><Button variant="outline" size="sm" className="border-primary text-primary" onClick={() => { setBarangWarehouseId(form.warehouseId); setProductDraft(null); setProductSearch(''); setOpenBarang(true); }}><Plus className="h-4 w-4" /> Tambah</Button></CardHeader><CardContent className="p-0"><Table><TableHeader><TableRow><TableHead>Barang</TableHead><TableHead className="text-right">Harga</TableHead><TableHead className="text-center">Qty</TableHead><TableHead>Garansi (hari)</TableHead><TableHead className="text-right">Aksi</TableHead></TableRow></TableHeader><TableBody>{partsRows.map((row) => <TableRow key={row.id}><TableCell><div>{row.productName}</div>{row.available != null ? <div className="text-xs text-green-700 dark:text-green-300">● Stok {row.warehouseName || 'Gudang'}: {row.available} — tersedia</div> : <div className="text-xs text-amber-700 dark:text-amber-300">⚠ Stok belum dicek untuk gudang ini — hapus &amp; pilih ulang</div>}</TableCell><TableCell className="text-right font-medium tabular-nums">{formatCurrency(row.price)}</TableCell><TableCell className="text-center"><Input type="number" min={1} value={row.quantity} onChange={(e) => updateRow(rows.indexOf(row), { quantity: Math.max(1, Number(e.target.value)) })} className="mx-auto h-8 w-16 text-center" /></TableCell><TableCell><Input type="number" min={0} value={row.warrantyDays || ''} onChange={(e) => updateRow(rows.indexOf(row), { warrantyDays: Math.max(0, Number(e.target.value)) })} className="h-8 w-20" /></TableCell><TableCell className="text-right"><Button size="sm" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600" title="Hapus" onClick={() => setRows((items) => items.filter((x) => x.id !== row.id))}><Trash2 className="h-4 w-4" /></Button></TableCell></TableRow>)}</TableBody></Table></CardContent></Card>
 
-        <Card><CardHeader className="pb-3"><CardTitle className="text-sm">Ringkasan Biaya</CardTitle><p className="text-xs text-muted-foreground">Auto dari layanan &amp; barang — Estimasi tetap bisa diubah</p></CardHeader><CardContent><div><Label><span className="text-red-500 dark:text-red-400">*</span> Teknisi</Label><FormSelect value={form.technicianId} onValueChange={(technicianId) => setF({ technicianId })} className="mt-1 max-w-md"><option value="">{form.outlet ? 'Pilih Teknisi' : 'Pilih Outlet terlebih dahulu'}</option>{technicians.map((t: any) => <option key={t.id} value={t.id}>{t.fullName || t.email}</option>)}</FormSelect></div><Separator className="my-4" /><div className="grid grid-cols-1 gap-4 lg:grid-cols-2"><div className="space-y-2 text-sm">{layananPicked.map((l: any) => <div key={l.id} className="flex justify-between border-b border-dashed pb-2"><span>Layanan · {l.name}</span><span>{formatCurrency(Number(layananCost[l.id] || 0))}</span></div>)}<div className="flex justify-between font-medium"><span>Total Layanan</span><span>{formatCurrency(layananTotal)}</span></div>{partsRows.map((r) => <div key={r.id} className="flex justify-between border-b border-dashed pb-2"><span>Barang · {r.productName} ×{r.quantity}</span><span>{formatCurrency(r.total)}</span></div>)}</div><div className="space-y-3"><div><Label>Estimasi Biaya <span className="text-muted-foreground">(bisa diubah, min. total)</span></Label><MoneyInput value={estimasiManual ? Number(estimasiValue || 0) : estimatedAuto} onChange={(n) => { setEstimasiManual(true); setEstimasiValue(n ? String(n) : ''); }} className="mt-1 bg-red-50 dark:bg-red-950 text-right" disabled={!canEditPrice} /><p className="mt-1 text-xs text-muted-foreground">Min. total layanan + barang: {formatCurrency(estimatedAuto)}{!canEditPrice && ' · Harga mengikuti tier (butuh izin Ubah Harga untuk edit)'}</p></div><div><Label>Uang Muka</Label><MoneyInput value={Number(form.downPayment || 0)} onChange={(n) => setF({ downPayment: n ? String(n) : '' })} className="mt-1 text-right" /></div><div className="flex justify-between border-t pt-3 text-base font-medium tabular-nums text-red-600 dark:text-red-400"><span>Sisa (Estimasi − UM)</span><span>{formatCurrency(remaining)}</span></div></div></div></CardContent></Card>
+        <Card><CardHeader className="pb-3"><CardTitle className="text-sm">Ringkasan Biaya</CardTitle><p className="text-xs text-muted-foreground">Auto dari layanan &amp; barang — Estimasi tetap bisa diubah</p></CardHeader><CardContent><div><Label><span className="text-red-500 dark:text-red-400">*</span> Teknisi</Label><FormSelect value={form.technicianId} onValueChange={(technicianId) => setF({ technicianId })} className="mt-1 max-w-md"><option value="">{form.outlet ? 'Pilih Teknisi' : 'Pilih Outlet terlebih dahulu'}</option>{technicians.map((t: any) => <option key={t.id} value={t.id}>{t.fullName || t.email}</option>)}</FormSelect></div><div className="mt-3"><Label>Recipient <span className="font-normal text-muted-foreground">(staff penerima — otomatis terisi)</span></Label><FormSelect value={form.recipientStaffId} onValueChange={(recipientStaffId) => setF({ recipientStaffId })} className="mt-1 max-w-md"><option value="">{form.outlet ? 'Pilih Recipient' : 'Pilih Outlet terlebih dahulu'}</option>{(recipientStaff as any[]).map((s: any) => <option key={s.id} value={s.id}>{s.fullName || s.email}{s.position ? ` · ${s.position}` : ''}</option>)}</FormSelect></div><Separator className="my-4" /><div className="grid grid-cols-1 gap-4 lg:grid-cols-2"><div className="space-y-2 text-sm">{layananPicked.map((l: any) => <div key={l.id} className="flex justify-between border-b border-dashed pb-2"><span>Layanan · {l.name}</span><span>{formatCurrency(Number(layananCost[l.id] || 0))}</span></div>)}<div className="flex justify-between font-medium"><span>Total Layanan</span><span>{formatCurrency(layananTotal)}</span></div>{partsRows.map((r) => <div key={r.id} className="flex justify-between border-b border-dashed pb-2"><span>Barang · {r.productName} ×{r.quantity}</span><span>{formatCurrency(r.total)}</span></div>)}</div><div className="space-y-3"><div><Label>Estimasi Biaya <span className="text-muted-foreground">(bisa diubah, min. total)</span></Label><MoneyInput value={estimasiManual ? Number(estimasiValue || 0) : estimatedAuto} onChange={(n) => { setEstimasiManual(true); setEstimasiValue(n ? String(n) : ''); }} className="mt-1 bg-red-50 dark:bg-red-950 text-right" disabled={!canEditPrice} /><p className="mt-1 text-xs text-muted-foreground">Min. total layanan + barang: {formatCurrency(estimatedAuto)}{!canEditPrice && ' · Harga mengikuti tier (butuh izin Ubah Harga untuk edit)'}</p></div><div><Label>Uang Muka</Label><MoneyInput value={Number(form.downPayment || 0)} onChange={(n) => setF({ downPayment: n ? String(n) : '' })} className="mt-1 text-right" /></div><div className="flex justify-between border-t pt-3 text-base font-medium tabular-nums text-red-600 dark:text-red-400"><span>Sisa (Estimasi − UM)</span><span>{formatCurrency(remaining)}</span></div></div></div></CardContent></Card>
 
         <Card><CardContent className="p-4"><Label>Catatan Internal (tidak tampil pada nota)</Label><Textarea value={form.internalNotes} onChange={(e) => setF({ internalNotes: e.target.value })} placeholder="Catatan internal teknisi: ..." className="mt-2 min-h-14" /></CardContent></Card>
       </div>

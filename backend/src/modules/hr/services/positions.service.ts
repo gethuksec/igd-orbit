@@ -275,6 +275,9 @@ export class PositionsService {
         defaultRoleId: dto.defaultRoleId,
         defaultShiftId: (dto as any).defaultShiftId ?? null,
         isActive: dto.isActive ?? true,
+        // IGDERP-393: picker eligibility flags
+        showOnPosPicker: dto.showOnPosPicker ?? false,
+        showOnSrPicker: dto.showOnSrPicker ?? false,
       },
     });
     const rungIds = await this.defaultRungGradeIds(dto.rank);
@@ -314,6 +317,9 @@ export class PositionsService {
         defaultRoleId: dto.defaultRoleId !== undefined ? dto.defaultRoleId : undefined,
         defaultShiftId: (dto as any).defaultShiftId !== undefined ? (dto as any).defaultShiftId : undefined,
         isActive: dto.isActive,
+        // IGDERP-393: picker eligibility flags
+        showOnPosPicker: dto.showOnPosPicker,
+        showOnSrPicker: dto.showOnSrPicker,
       },
       include: this.include,
     });

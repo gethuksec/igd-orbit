@@ -53,4 +53,13 @@ export class CreatePositionDto {
   @IsBoolean()
   @IsOptional()
   isActive?: boolean;
+
+  // IGDERP-393: jabatan-level staff-picker eligibility (client Q2)
+  @IsBoolean()
+  @IsOptional()
+  showOnPosPicker?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  showOnSrPicker?: boolean;
 }

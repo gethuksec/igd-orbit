@@ -94,6 +94,23 @@ export class PosService {
       throw new BadRequestException('An active GOOD warehouse belonging to the sale outlet is required');
     }
 
+    // IGDERP-393: the submit path only sells from PoS-enabled warehouses
+    // (client Q4 — per-warehouse showOnPos toggle).
+    if (!(warehouse as any).showOnPos) {
+      throw new BadRequestException('Gudang ini tidak aktif untuk PoS');
+    }
+
+    // IGDERP-393: salesPersonId is outlet- + eligibility-scoped (client R1/R5).
+    // Must be an active user assigned to the sale outlet whose jabatan is
+    // PoS-picker eligible (users without an employee row fall back to the
+    // legacy role.showOnPos trigger, mirroring listSalesPersons).
+    if (dto.salesPersonId) {
+      const eligible = await this.assertSalesPersonEligible(dto.salesPersonId, dto.branchId);
+      if (!eligible) {
+        throw new BadRequestException('Sales tidak valid untuk outlet ini — pilih staff CS outlet yang sesuai');
+      }
+    }
+
     // IGDERP-233 (OP1): strict FREEZE — no sales while a FREEZE opname covers this warehouse
     await assertNoFreezeOpname(this.prisma, warehouse.id, 'complete a sale');
 
@@ -340,19 +357,24 @@ export class PosService {
     ]);
   }
 
-  async listWarehouses(outletId?: string) {
+  async listWarehouses(outletId?: string, usage?: 'pos' | 'sr') {
     // D1: warehouses now live in their own table (were branches with isWarehouse=true)
     // D5: optional outlet filter — per-page explicit branch model (no global context)
     // Outlet BAD warehouses are stored stock classification only — PoS/Smart
     // Repair can only sell from GOOD (submit path enforces it), so the
     // dropdown must not offer BAD in the first place.
+    // IGDERP-393: usage filter — per-warehouse showOnPos/showOnSr toggles
+    // (client Q4). Sector is exposed for the HS sector-first flow.
+    const usageFilter =
+      usage === 'pos' ? { showOnPos: true } : usage === 'sr' ? { showOnSr: true } : {};
     const list = await this.prisma.warehouse.findMany({
       where: {
         isActive: true,
         type: 'GOOD',
+        ...usageFilter,
         ...(outletId ? { outletId } : {}),
       },
-      select: { id: true, name: true, code: true, outletId: true },
+      select: { id: true, name: true, code: true, outletId: true, sector: true, showOnPos: true, showOnSr: true },
       orderBy: { name: 'asc' },
     });
     // IGDERP-260: flag warehouses locked by an unresolved FREEZE session so
@@ -376,24 +398,55 @@ export class PosService {
     }));
   }
 
+  /**
+   * IGDERP-393: shared PoS picker-eligibility check for one user id.
+   * True when the user is active, assigned to the outlet, and either holds a
+   * PoS-picker-flagged jabatan or (no employee row) a showOnPos branch role.
+   */
+  async assertSalesPersonEligible(userId: string, outletId: string): Promise<boolean> {
+    const user = await this.prisma.user.findFirst({
+      where: {
+        id: userId,
+        isActive: true,
+        deletedAt: null,
+        userBranches: { some: { branchId: outletId } },
+      },
+      include: {
+        employee: { select: { position: { select: { showOnPosPicker: true } } } },
+        userBranches: {
+          where: { branchId: outletId },
+          select: { role: { select: { showOnPos: true } } },
+        },
+      },
+    });
+    if (!user) return false;
+    if ((user as any).employee?.position) {
+      return (user as any).employee.position.showOnPosPicker === true;
+    }
+    return ((user as any).userBranches ?? []).some((ub: any) => ub.role?.showOnPos === true);
+  }
+
   async listSalesPersons(outletId?: string) {
-    // IGDERP-383: per-role PoS visibility trigger (roles.showOnPos, toggled in
-    // Roles admin). Replaces the hardcoded ['CSO','SPV','HS','SMO','CS'] list —
-    // CSO/bare SPV are retired codes, SMO holds no users, and the sales team
-    // (SE/AS-SE) was excluded while service-chain CS filled the dropdown.
+    // IGDERP-393: jabatan-level eligibility (Position.showOnPosPicker, client Q2)
+    // replaces the role.showOnPos trigger for the PoS Sales picker — the client
+    // wants CS-side staff, not SE. Users without an employee row fall back to
+    // the legacy role.showOnPos trigger (IGDERP-383) so nobody vanishes.
     // Outlet scoping (D5: UserBranch filter) is unchanged.
+    const outletFilter = outletId ? { branchId: outletId } : {};
     return this.prisma.user.findMany({
       where: {
         isActive: true,
         deletedAt: null,
         userBranches: {
-          some: {
-            role: {
-              showOnPos: true,
-            },
-            ...(outletId ? { branchId: outletId } : {}),
-          },
+          some: { ...outletFilter },
         },
+        OR: [
+          { employee: { position: { showOnPosPicker: true } } },
+          {
+            employee: null,
+            userBranches: { some: { role: { showOnPos: true }, ...outletFilter } },
+          },
+        ],
       },
       select: {
         id: true,

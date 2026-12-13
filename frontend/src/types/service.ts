@@ -69,6 +69,8 @@ export interface SmartRepairPayload {
   initialDiagnosis?: string;
   serviceSubType: 'quick' | 'inap';
   assignedTechnicianId?: string;
+  // IGDERP-393: Recipient — SR staff picker (client SR spec)
+  recipientStaffId?: string;
   layananIds?: string[];
   layananItems?: Array<{ serviceTypeId: string; estimatedCost?: number; notes?: string }>;
 

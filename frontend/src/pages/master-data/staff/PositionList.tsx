@@ -23,6 +23,9 @@ interface FormData {
   defaultShiftId: string;
   parentPositionId: string;
   isActive: boolean;
+  // IGDERP-393: jabatan-level staff-picker eligibility (client Q2)
+  showOnPosPicker: boolean;
+  showOnSrPicker: boolean;
 }
 
 const defaultForm: FormData = {
@@ -35,6 +38,8 @@ const defaultForm: FormData = {
   defaultShiftId: "",
   parentPositionId: "",
   isActive: true,
+  showOnPosPicker: false,
+  showOnSrPicker: false,
 };
 
 const formatRp = (v: number | null | undefined) =>
@@ -164,6 +169,8 @@ export default function PositionList() {
       defaultShiftId: row.defaultShiftId || "",
       parentPositionId: row.parentPositionId || row.parentPosition?.id || "",
       isActive: row.isActive ?? true,
+      showOnPosPicker: (row as any).showOnPosPicker ?? false,
+      showOnSrPicker: (row as any).showOnSrPicker ?? false,
     });
     setFormModalOpen(true);
   };
@@ -302,6 +309,24 @@ export default function PositionList() {
       key: "employees",
       header: "Karyawan",
       cell: (row) => <span>{row._count?.employees ?? "-"}</span>,
+    },
+    {
+      // IGDERP-393: jabatan-level staff-picker eligibility (client Q2)
+      key: "picker",
+      header: "Picker",
+      cell: (row: any) => (
+        <span className="inline-flex flex-wrap gap-1">
+          {row.showOnPosPicker ? (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold border bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800">PoS</span>
+          ) : null}
+          {row.showOnSrPicker ? (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold border bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-200 border-sky-200 dark:border-sky-800">SR</span>
+          ) : null}
+          {!row.showOnPosPicker && !row.showOnSrPicker ? (
+            <span className="text-muted-foreground">—</span>
+          ) : null}
+        </span>
+      ),
     },
     {
       key: "isActive",
@@ -507,6 +532,8 @@ export default function PositionList() {
                 defaultRoleId: formData.defaultRoleId || undefined,
                 defaultShiftId: formData.defaultShiftId || null,
                 parentPositionId: formData.parentPositionId || null,
+                showOnPosPicker: formData.showOnPosPicker,
+                showOnSrPicker: formData.showOnSrPicker,
               });
             }}
             className="space-y-4"
@@ -640,6 +667,27 @@ export default function PositionList() {
               <p className="text-xs text-muted-foreground mt-1">
                 Dipakai sebagai saran shift saat assign roster &amp; acuan jam attendance bila tanpa roster.
               </p>
+            </div>
+            <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-2">
+              <p className="text-sm font-medium">Tampil di pilihan staff</p>
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formData.showOnPosPicker}
+                  onChange={(e) => setFormData({ ...formData, showOnPosPicker: e.target.checked })}
+                  className="h-4 w-4 rounded"
+                />
+                <span>Picker Sales PoS <span className="text-muted-foreground">(CS-side)</span></span>
+              </label>
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formData.showOnSrPicker}
+                  onChange={(e) => setFormData({ ...formData, showOnSrPicker: e.target.checked })}
+                  className="h-4 w-4 rounded"
+                />
+                <span>Picker Recipient Smart Repair <span className="text-muted-foreground">(CS + SE)</span></span>
+              </label>
             </div>
             <div className="flex gap-2 pt-2">
               <Button type="button" variant="outline" className="flex-1" onClick={() => setFormModalOpen(false)}>

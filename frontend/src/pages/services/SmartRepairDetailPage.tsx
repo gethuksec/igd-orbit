@@ -567,6 +567,10 @@ export default function SmartRepairDetailPage() {
             <p className="font-semibold">{order.assignedTechnician?.fullName || 'Belum di-assign'}</p>
           </div>
           <div>
+            <Label className="text-sm text-gray-500 dark:text-gray-400">Recipient</Label>
+            <p className="font-semibold">{(order as any).recipientStaff?.fullName || '—'}</p>
+          </div>
+          <div>
             <Label className="text-sm text-gray-500 dark:text-gray-400">Garansi</Label>
             <p className="font-semibold">{warrantyInfo.label}</p>
             {warrantyInfo.sub ? <p className="text-xs text-gray-500 dark:text-gray-400">{warrantyInfo.sub}</p> : null}

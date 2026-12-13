@@ -865,20 +865,35 @@ async function main() {
     gradeByCode.set(g.code, saved);
   }
   const STAFF_RANK_SEED = 6;
+  // IGDERP-393: jabatan picker-eligibility defaults (client Q2; admin can retick).
+  // PoS Sales = CS-side chain + store leadership (NOT SE); SR Recipient = same + SE.
+  const POS_PICKER_CODES = new Set([
+    'CS', 'CR', 'FL', 'HS', 'AS-SE', 'AS-SRV',
+    'SPV-MKT', 'SPV-SC', 'SPV-FO', 'SPV-HRD',
+    'MU', 'MM', 'MO', 'MS',
+  ]);
+  const SR_PICKER_CODES = new Set([...POS_PICKER_CODES, 'SE']);
   let positionCount = 0;
   for (const t of ORG_POSITION_TITLES) {
     const divisionId = t.division ? divByCode.get(t.division)!.id : null;
     const departmentId = t.department ? deptByCode.get(t.department)!.id : null;
     const defaultRoleId = roleByCode.get(t.titleCode)?.id ?? null;
+    const pickerFlags = {
+      showOnPosPicker: POS_PICKER_CODES.has(t.titleCode),
+      showOnSrPicker: SR_PICKER_CODES.has(t.titleCode),
+    };
     const saved = await prisma.position.upsert({
       where: { code: t.titleCode },
       update: {
         name: t.name, rank: t.rank, divisionId, departmentId,
         defaultRoleId, isActive: true,
+        // NOTE: picker flags intentionally NOT in update — admin reticks
+        // in Position master must survive re-seeds; defaults apply on create.
       },
       create: {
         code: t.titleCode, name: t.name, rank: t.rank, divisionId, departmentId,
         defaultRoleId, isActive: true,
+        ...pickerFlags,
       },
     });
     // Allowed rungs: staff G1-G6, non-staff G1 only.

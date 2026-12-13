@@ -41,4 +41,24 @@ describe('PosService.listWarehouses (outlet BAD hidden)', () => {
       }),
     );
   });
+
+  it('IGDERP-393: usage=pos adds the showOnPos toggle', async () => {
+    await service.listWarehouses('br-1', 'pos');
+
+    expect(prisma.warehouse.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { isActive: true, type: 'GOOD', showOnPos: true, outletId: 'br-1' },
+      }),
+    );
+  });
+
+  it('IGDERP-393: usage=sr adds the showOnSr toggle', async () => {
+    await service.listWarehouses('br-1', 'sr');
+
+    expect(prisma.warehouse.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { isActive: true, type: 'GOOD', showOnSr: true, outletId: 'br-1' },
+      }),
+    );
+  });
 });

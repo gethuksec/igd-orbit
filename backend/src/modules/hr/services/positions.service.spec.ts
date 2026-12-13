@@ -262,4 +262,39 @@ describe('PositionsService N+1 (vertical atasan edge)', () => {
     prisma.position.count.mockResolvedValue(2);
     await expect(service.remove('p-as')).rejects.toBeInstanceOf(BadRequestException);
   });
+
+  it('IGDERP-393: create persists the picker-eligibility flags', async () => {
+    const { service, prisma }: any = await boot();
+    prisma.position.findUnique
+      .mockResolvedValueOnce(null) // code free
+      .mockResolvedValue({ id: 'p-cs', code: 'CS', name: 'CUSTOMER SERVICE', rank: 6 });
+    prisma.grade.findMany.mockResolvedValue(GRADES_6);
+    prisma.position.create.mockImplementation(async ({ data }: any) => ({ id: 'p-cs', ...data }));
+    prisma.positionGrade.createMany.mockResolvedValue({ count: 6 });
+    await service.create({
+      code: 'CS',
+      name: 'CUSTOMER SERVICE',
+      rank: 6,
+      showOnPosPicker: true,
+      showOnSrPicker: true,
+    } as any);
+    expect(prisma.position.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ showOnPosPicker: true, showOnSrPicker: true }),
+      }),
+    );
+  });
+
+  it('IGDERP-393: update persists the picker-eligibility flags', async () => {
+    const { service, prisma }: any = await boot();
+    prisma.position.findUnique.mockResolvedValue({ id: 'p-se', code: 'SE', rank: 6 });
+    prisma.position.update.mockImplementation(async ({ data }: any) => ({ id: 'p-se', ...data }));
+    await service.update('p-se', { showOnPosPicker: false, showOnSrPicker: true } as any);
+    expect(prisma.position.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'p-se' },
+        data: expect.objectContaining({ showOnPosPicker: false, showOnSrPicker: true }),
+      }),
+    );
+  });
 });
