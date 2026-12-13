@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Eye, Edit, Trash2, Users, Mail, Phone, Shield, CheckCircle, XCircle, RefreshCw, Loader2 } from 'lucide-react';
+import { Eye, Edit, Trash2, Users, Mail, Phone, Shield, CheckCircle, XCircle, RefreshCw, Loader2 } from 'lucide-react';
 import { usersService, type User } from '../../services/users.service';
 import { toast } from 'sonner';
 import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from '@/components/shared';
@@ -243,12 +243,6 @@ export default function UserList() {
   return (
     <div className="space-y-6">
       <BreadcrumbHeader title="Manajemen Pengguna" subtitle="Kelola pengguna dan akses sistem">
-        <RequirePermission permission="users.create" fallbackRoles={['SUPERADMIN', 'CHR']}>
-          <Button size="sm" className="bg-white dark:bg-gray-900 text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950 font-semibold" onClick={() => setFormModal({ open: true, user: null })}>
-            <Plus className="w-4 h-4" />
-            Tambah Pengguna
-          </Button>
-        </RequirePermission>
       </BreadcrumbHeader>
 
       {/* Statistics */}

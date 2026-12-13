@@ -181,8 +181,8 @@ export default function ShiftingPage() {
       header: "Karyawan",
       cell: (row) => (
         <span>
-          <span className="block font-medium">{row.employee.fullName || row.employee.nik}</span>
-          <span className="block text-xs text-muted-foreground font-mono">{row.employee.nik}</span>
+          <span className="block font-medium">{row.employee.fullName || row.employee.nip}</span>
+          <span className="block text-xs text-muted-foreground font-mono">{row.employee.nip}</span>
         </span>
       ),
     },

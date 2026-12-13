@@ -95,7 +95,7 @@ export default function PayslipView() {
             <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Informasi Karyawan</h4>
             <div className="space-y-1 text-sm text-gray-600 dark:text-gray-400">
               <p><span className="font-semibold">Nama:</span> {payroll.employee?.user?.fullName || 'N/A'}</p>
-              <p><span className="font-semibold">NIP:</span> {payroll.employee?.nik || 'N/A'}</p>
+              <p><span className="font-semibold">NIP:</span> {payroll.employee?.nip || 'N/A'}</p>
               <p><span className="font-semibold">Posisi:</span> {payroll.employee?.position || 'N/A'}</p>
               <p><span className="font-semibold">Departemen:</span> {payroll.employee?.department?.name || 'N/A'}</p>
               <p><span className="font-semibold">Cabang:</span> {payroll.employee?.branch?.name || 'N/A'}</p>

@@ -31,7 +31,7 @@ describe('AuthService getCurrentUser employee block (IGDERP-373)', () => {
     userBranches: [{ role: { code: 'STAFF', name: 'Staff' }, branchId: 'b-1' }],
     employee: {
       id: 'emp-1',
-      nik: 'IGD-2021-048',
+      nip: 'IGD-2021-048',
       position: { name: 'Manager Operasional' },
       division: { name: 'Operasional' },
       department: { name: 'Operasi' },
@@ -61,7 +61,7 @@ describe('AuthService getCurrentUser employee block (IGDERP-373)', () => {
     expect(me.id).toBe('u-1');
     expect(me.employee).toMatchObject({
       id: 'emp-1',
-      nik: 'IGD-2021-048',
+      nip: 'IGD-2021-048',
       phone: '+6281288402190',
       position: 'Manager Operasional',
       division: 'Operasional',

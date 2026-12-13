@@ -33,7 +33,7 @@ describe('PayrollService.calculatePayroll (master checklist)', () => {
 
   const employee: any = {
     id: 'emp-1',
-    nik: 'IGD.23-0008',
+    nip: 'IGD.23-0008',
     basicSalary: new Decimal(1400000),
     hourlyRate: new Decimal(10000),
     hireDate: new Date('2020-01-01'),

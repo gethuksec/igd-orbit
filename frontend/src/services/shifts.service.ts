@@ -31,7 +31,7 @@ export interface ShiftAssignment {
   note?: string | null;
   employee?: {
     id: string;
-    nik: string;
+    nip: string;
     division?: { name?: string } | null;
     user?: { fullName?: string };
   };
@@ -60,7 +60,7 @@ export interface ShiftResolveResult {
 
 export interface RosterEmployee {
   id: string;
-  nik: string;
+  nip: string;
   fullName: string | null;
   department: { id: string; name: string } | null;
   division: { id: string; name: string } | null;
@@ -89,14 +89,14 @@ export interface RosterEntryView {
 
 export interface DivisionOverlay {
   divisionId: string;
-  employees: { id: string; nik: string; fullName: string | null }[];
+  employees: { id: string; nip: string; fullName: string | null }[];
   entries: { employeeId: string; date: string; shiftId: string | null; shiftCode: string | null }[];
 }
 
 export interface AssignContext {
   employee: {
     id: string;
-    nik: string;
+    nip: string;
     departmentId?: string | null;
     divisionId?: string | null;
     department?: { id: string; name: string } | null;

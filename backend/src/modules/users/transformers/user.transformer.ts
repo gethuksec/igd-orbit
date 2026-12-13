@@ -16,7 +16,7 @@ type UserWithRelations = User & {
   employee?: {
     id: string;
     /** Payroll NIP — the employee's only number (IGDERP-298 C). */
-    nik?: string | null;
+    nip?: string | null;
     branchId: string | null;
     departmentId: string | null;
     divisionId: string | null;
@@ -52,11 +52,11 @@ export interface TransformedUser {
   isVerified: boolean;
   twoFactorEnabled: boolean;
   canChangePassword: boolean;
-  nik?: string | null;
+  nip?: string | null;
   departmentId?: string | null;
   employee?: {
     id: string;
-    nik: string | null;
+    nip: string | null;
     branchId: string | null;
     departmentId: string | null;
     divisionId: string | null;
@@ -132,7 +132,7 @@ export class UserTransformer {
     const employee = user.employee
       ? {
           id: user.employee.id,
-          nik: (user.employee as any).nik ?? null,
+          nip: (user.employee as any).nip ?? null,
           branchId: user.employee.branchId,
           departmentId: user.employee.departmentId,
           divisionId: user.employee.divisionId ?? null,
@@ -175,7 +175,7 @@ export class UserTransformer {
       isVerified: user.isVerified,
       twoFactorEnabled: user.twoFactorEnabled,
       canChangePassword: user.canChangePassword,
-      nik: (user as any).nik || null,
+      nip: (user as any).nip || null,
       departmentId: (user as any).departmentId || null,
       employee,
       roles,

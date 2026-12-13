@@ -1,6 +1,6 @@
 /**
  * IGDERP-271 + IGDERP-298 — contract bulk import-as-intake specs.
- * New 13-column shape: NIP = nik, JABATAN + GRADE split,
+ * New 13-column shape: NIP = nip, JABATAN + GRADE split,
  * TGL MULAI/SELESAI, EMAIL/NO HP (new NIP), GAJI + PENDIDIKAN required.
  * Unknown NIP runs the intake transaction; active-contract rows are
  * rejected (D1); valid rows commit as caps-deferred drafts.
@@ -100,7 +100,7 @@ async function boot() {
 
 /** Masters matching the dummy rows. */
 function stubMasters(prisma: any) {
-  prisma.employee.findMany.mockResolvedValue([{ id: 'emp-1', nik: 'IGD.23-0008' }]);
+  prisma.employee.findMany.mockResolvedValue([{ id: 'emp-1', nip: 'IGD.23-0008' }]);
   prisma.user.findMany.mockResolvedValue([]);
   prisma.position.findMany.mockResolvedValue([
     { id: 'pos-tc', code: 'TC', rank: 6, departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true },
@@ -135,7 +135,7 @@ function stubMasters(prisma: any) {
   prisma.branch.findMany.mockResolvedValue([{ id: 'b-1', code: 'BR-001', name: 'IGD Jember Pusat', isActive: true }]);
   prisma.contract.findMany.mockResolvedValue([]); // no active contracts
   prisma.employee.findUnique.mockImplementation(async (a: any) =>
-    a.where.nik === 'IGD.23-0008' || a.where.id === 'emp-1' ? { id: 'emp-1' } : null,
+    a.where.nip === 'IGD.23-0008' || a.where.id === 'emp-1' ? { id: 'emp-1' } : null,
   );
   prisma.position.findUnique.mockImplementation(async (a: any) =>
     a.where.code === 'TC' || a.where.id === 'pos-tc'
@@ -461,11 +461,11 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
       where: { id: 'emp-1' },
       data: { familyStatus: 'K-0', basicSalary: 1400000, education: 'SMA' },
     });
-    // NIP mirror: existing rows (matched by employee_code) get nik filled once,
-    // guarded by nik: null so an HR-entered NIK is never overwritten.
+    // NIP mirror: existing rows (matched by employee_code) get nip filled once,
+    // guarded by nip: null so an HR-entered NIP is never overwritten.
     expect(prisma.employee.updateMany).toHaveBeenCalledWith({
-      where: { id: 'emp-1', nik: null },
-      data: { nik: 'IGD.23-0008' },
+      where: { id: 'emp-1', nip: null },
+      data: { nip: 'IGD.23-0008' },
     });
     // Caps deferred: a 40-month PKWT draft commits without complaint.
     expect(prisma.contract.count).not.toHaveBeenCalled();
@@ -491,7 +491,7 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
     });
   });
 
-  it('keeps the row when the NIP cannot be mirrored (NIK already taken)', async () => {
+  it('keeps the row when the NIP cannot be mirrored (NIP already taken)', async () => {
     const { imports, prisma }: any = await boot();
     stubMasters(prisma);
     prisma.contract.findUnique.mockResolvedValue(null);
@@ -500,7 +500,7 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
       contractNumber: 'CTR-202611-ABCDEF',
       ...data,
     }));
-    // Another employee already holds this NIK -> unique clash, not a row error.
+    // Another employee already holds this NIP -> unique clash, not a row error.
     prisma.employee.updateMany.mockRejectedValue(Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }));
     const res = await imports.commit(await payrollBuffer([CLEAN_ROW]));
     expect(res.skipped).toHaveLength(0);
@@ -530,7 +530,7 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
     });
     const empData = tx.employee.create.mock.calls[0][0].data;
     expect(empData).toMatchObject({
-      nik: 'IGD.26-0001', // payroll NIP is the employee number
+      nip: 'IGD.26-0001', // payroll NIP is the employee number
       education: 'S1',
       familyStatus: 'K-2',
     });
@@ -675,7 +675,7 @@ describe('buildImportTemplate', () => {
     const { imports, prisma }: any = await boot();
     prisma.employee.findMany.mockResolvedValue([
       {
-        nik: 'IGD.23-0008',
+        nip: 'IGD.23-0008',
         hireDate: new Date('2023-10-01'),
         basicSalary: '1400000.00',
         user: { fullName: 'BINTANG PERMATA', email: 'bintang@igd.local', phone: '0811' },
@@ -684,7 +684,7 @@ describe('buildImportTemplate', () => {
         branch: { code: 'BR-001' },
       },
       {
-        nik: 'IGD.19-0004',
+        nip: 'IGD.19-0004',
         hireDate: new Date('2019-01-01'),
         basicSalary: null,
         user: { fullName: null },

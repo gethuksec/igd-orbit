@@ -93,7 +93,7 @@ export default function LiburQuotaPage() {
       cell: (row) => (
         <div>
           <div className="text-[15px] font-medium text-foreground">{row.fullName}</div>
-          <div className="text-xs text-muted-foreground mt-1 font-mono">{row.nik}</div>
+          <div className="text-xs text-muted-foreground mt-1 font-mono">{row.nip}</div>
         </div>
       ),
     },

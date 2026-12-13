@@ -949,7 +949,7 @@ export class AttendanceService {
         },
         {
           employee: {
-            nik: { contains: search, mode: 'insensitive' },
+            nip: { contains: search, mode: 'insensitive' },
           },
         },
       ];
@@ -990,13 +990,13 @@ export class AttendanceService {
       if (search) {
         empWhere.OR = [
           { user: { fullName: { contains: search, mode: 'insensitive' } } },
-          { nik: { contains: search, mode: 'insensitive' } },
+          { nip: { contains: search, mode: 'insensitive' } },
         ];
       }
       const employees = await this.prisma.employee.findMany({
         where: empWhere,
         include: { user: true, branch: true },
-        orderBy: { nik: 'asc' },
+        orderBy: { nip: 'asc' },
       });
       const seen = new Set(data.map((a) => a.employeeId));
       for (const e of employees) {
@@ -1048,7 +1048,7 @@ export class AttendanceService {
     if (opts.search) {
       empWhere.OR = [
         { user: { fullName: { contains: opts.search, mode: 'insensitive' } } },
-        { nik: { contains: opts.search, mode: 'insensitive' } },
+        { nip: { contains: opts.search, mode: 'insensitive' } },
       ];
     }
     if (opts.userId) {
@@ -1064,7 +1064,7 @@ export class AttendanceService {
         position: { select: { rank: true, defaultShiftId: true } },
         defaultShift: true,
       },
-      orderBy: { nik: 'asc' },
+      orderBy: { nip: 'asc' },
     });
     const ids = employees.map((e) => e.id);
     if (!ids.length) {
@@ -1212,7 +1212,7 @@ export class AttendanceService {
         needsApproval: (rec as any)?.approvalStatus === 'pending',
         approvalStatus: (rec as any)?.approvalStatus ?? 'none',
         note: rec?.internalNotes ?? null,
-        employee: { id: e.id, nik: e.nik, user: e.user ? { fullName: e.user.fullName } : null },
+        employee: { id: e.id, nip: e.nip, user: e.user ? { fullName: e.user.fullName } : null },
         branch: rec?.branch ?? e.branch ?? null,
       };
     });

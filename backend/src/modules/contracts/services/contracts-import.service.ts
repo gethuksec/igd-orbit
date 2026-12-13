@@ -17,12 +17,12 @@ import { ContractsService } from './contracts.service';
  * Contract bulk import-as-intake (IGDERP-271 + IGDERP-298): payroll sheet
  * in, drafts out — plus new-NIP rows that run the single-intake
  * transaction (user with generated password + mustChangePassword, employee
- * with nik = NIP, first contract as draft).
+ * with nip = NIP, first contract as draft).
  *
  * Stateless two-step mirroring customers import — dry-run validates and
  * reports per row (zero writes), commit re-parses and creates rows for the
  * valid ones (caps deferred to activation). Identity is NIP =
- * nik. IGDERP-299 (D1): any row touching an employee with an
+ * nip. IGDERP-299 (D1): any row touching an employee with an
  * active contract is rejected (no silent replace — the Doyo case).
  */
 export interface ContractImportRowReport {
@@ -194,8 +194,8 @@ export class ContractsImportService {
         }
       }
       return {
-        name: e.user?.fullName ?? e.nik,
-        nip: e.nik,
+        name: e.user?.fullName ?? e.nip,
+        nip: e.nip,
         email: e.user?.email ?? null,
         phone: e.user?.phone ?? null,
         jabatan,
@@ -254,7 +254,7 @@ export class ContractsImportService {
   private async loadMasters(): Promise<MasterCache> {
     const [employees, users, positions, grades, divisions, departments, branches, activeContracts, pivots] =
       await Promise.all([
-        this.prisma.employee.findMany({ select: { id: true, nik: true } }),
+        this.prisma.employee.findMany({ select: { id: true, nip: true } }),
         this.prisma.user.findMany({ select: { id: true, email: true } }),
         this.prisma.position.findMany({
           where: { isActive: true },
@@ -279,7 +279,7 @@ export class ContractsImportService {
         }),
         ]);
     const employeesMap = new Map(
-      (employees as any[]).map((e) => [String(e.nik).trim().toUpperCase(), { id: e.id }]),
+      (employees as any[]).map((e) => [String(e.nip).trim().toUpperCase(), { id: e.id }]),
     );
     return {
       employees: employeesMap,
@@ -321,7 +321,7 @@ export class ContractsImportService {
     const notes: string[] = [];
     const preview: ContractImportRowReport['preview'] = {};
 
-    // Identity: NIP = nik. Unknown NIP runs the intake path (new).
+    // Identity: NIP = nip. Unknown NIP runs the intake path (new).
     const nip = (raw.nip ?? '').trim();
     const employee = nip ? masters.employees.get(nip.toUpperCase()) : undefined;
     if (!nip) errors.push('NIP kosong');
@@ -645,7 +645,7 @@ export class ContractsImportService {
             fullName: row.name!,
             email: row.preview.email!,
             phone: row.preview.phone ?? null,
-            nik: row.nip!.trim(),
+            nip: row.nip!.trim(),
             education: row.preview.education ?? null,
             familyStatus: row.preview.familyStatus ?? null,
             type: row.preview.type!,
@@ -705,9 +705,9 @@ export class ContractsImportService {
             });
           }
           // NIP mirror: employees provisioned before the payroll NIP reached
-          // `nik` (or matched by code only) get it backfilled once, so every
-          // NIP surface renders. Never overwrites an existing NIK.
-          await this.ensureNik(employeeId, row.nip!.trim());
+          // `nip` (or matched by code only) get it backfilled once, so every
+          // NIP surface renders. Never overwrites an existing NIP.
+          await this.ensureNip(employeeId, row.nip!.trim());
           created.push({ rowNumber: row.rowNumber, contractNumber: made.contractNumber, nip: row.nip! });
         }
       } catch (e: any) {
@@ -723,23 +723,23 @@ export class ContractsImportService {
   }
 
   private async employeeIdFor(nip: string): Promise<string> {
-    const emp = await this.prisma.employee.findUnique({ where: { nik: nip.trim() } });
+    const emp = await this.prisma.employee.findUnique({ where: { nip: nip.trim() } });
     if (!emp) throw new BadRequestException(`Karyawan dengan NIP ${nip} tidak ditemukan`);
     return (emp as any).id;
   }
 
   /**
-   * Mirror the payroll NIP into `employee.nik` when it is still empty. The
-   * conditional update is the guard: a NIK already set by HR is never
+   * Mirror the payroll NIP into `employee.nip` when it is still empty. The
+   * conditional update is the guard: a NIP already set by HR is never
    * rewritten by a re-import. A unique clash (another employee holding the
-   * same NIK) is data drift, not a row failure — skip it and let the code
+   * same NIP) is data drift, not a row failure — skip it and let the code
    * identity stand.
    */
-  private async ensureNik(employeeId: string, nip: string): Promise<void> {
+  private async ensureNip(employeeId: string, nip: string): Promise<void> {
     try {
       await this.prisma.employee.updateMany({
-        where: { id: employeeId, nik: null },
-        data: { nik: nip },
+        where: { id: employeeId, nip: null },
+        data: { nip: nip },
       });
     } catch (e: any) {
       if (e?.code !== 'P2002') throw e;

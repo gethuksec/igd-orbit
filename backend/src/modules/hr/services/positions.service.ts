@@ -82,7 +82,7 @@ export class PositionsService {
       where: { id },
       include: {
         ...this.include,
-        employees: { select: { id: true, nik: true }, take: 50 },
+        employees: { select: { id: true, nip: true }, take: 50 },
       },
     });
     if (!position) {

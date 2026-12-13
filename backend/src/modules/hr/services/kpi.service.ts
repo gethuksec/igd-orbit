@@ -485,7 +485,7 @@ export class KPIService {
     return (this.prisma as any).employee.findMany({
       where: { divisionId, isActive: true },
       include: { user: true },
-      orderBy: { nik: 'asc' },
+      orderBy: { nip: 'asc' },
     });
   }
 
@@ -721,7 +721,7 @@ export class KPIService {
     for (const row of grid.employees) {
       if (row.excludedReason) continue;
       if (row.incomplete.length > 0) {
-        gaps.push(`${row.employee.nik ?? row.employee.id}: missing ${row.incomplete.join(', ')}`);
+        gaps.push(`${row.employee.nip ?? row.employee.id}: missing ${row.incomplete.join(', ')}`);
       }
     }
     if (gaps.length > 0) {

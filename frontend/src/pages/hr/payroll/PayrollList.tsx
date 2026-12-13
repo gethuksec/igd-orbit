@@ -102,7 +102,7 @@ export default function PayrollList() {
     return (
       payroll.payrollNumber.toLowerCase().includes(search) ||
       payroll.employee?.user?.fullName?.toLowerCase().includes(search) ||
-      payroll.employee?.nik?.toLowerCase().includes(search)
+      payroll.employee?.nip?.toLowerCase().includes(search)
     );
   });
 
@@ -383,9 +383,9 @@ export default function PayrollList() {
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="text-[15px] font-medium text-gray-900 dark:text-gray-100">
-                          {payroll.employee?.user?.fullName || payroll.employee?.nik || 'N/A'}
+                          {payroll.employee?.user?.fullName || payroll.employee?.nip || 'N/A'}
                         </div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400">{payroll.employee?.nik}</div>
+                        <div className="text-xs text-gray-500 dark:text-gray-400">{payroll.employee?.nip}</div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="text-sm font-medium text-gray-900 dark:text-gray-100">

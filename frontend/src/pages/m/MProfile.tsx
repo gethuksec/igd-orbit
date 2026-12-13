@@ -18,7 +18,7 @@ export default function MProfile() {
 
   const name = me?.employee?.fullName || me?.fullName || me?.email || '-';
   const outlet = me?.employee?.branch || me?.userBranches?.[0]?.branch?.name || '';
-  const nik = me?.employee?.nik || '';
+  const nip = me?.employee?.nip || '';
   const emp = me?.employee;
   const hireDate = emp?.hireDate
     ? new Date(emp.hireDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -74,7 +74,7 @@ export default function MProfile() {
             <p className="text-xs text-white/85 mt-1">
               {[emp?.position, outlet].filter(Boolean).join(' · ') || me?.email}
             </p>
-            {!!nik && <p className="text-xs text-white/70 mt-0.5 font-ess-mono">NIP: {nik}</p>}
+            {!!nip && <p className="text-xs text-white/70 mt-0.5 font-ess-mono">NIP: {nip}</p>}
           </div>
           <div className="w-12 h-12 rounded-full bg-white/25 text-white font-ess-display font-bold flex items-center justify-center shrink-0">
             {name[0].toUpperCase()}

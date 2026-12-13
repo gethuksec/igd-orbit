@@ -10,7 +10,6 @@ import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
 import { buildPerWordSearch } from '../../shared/services/search.utils';
 import { PasswordService } from '../../shared/services';
 import {
-  CreateUserDto,
   UpdateUserDto,
   ListUsersDto,
   AssignRoleDto,
@@ -45,7 +44,7 @@ export class UsersService {
   /**
    * Find technicians (users with TC role), optionally filtered by branch
    * @param options - { branchId?, search? }
-   * @returns List of technician users (id, fullName, email, phone, nik)
+   * @returns List of technician users (id, fullName, email, phone, nip)
    */
   async findTechnicians(options: { branchId?: string; search?: string } = {}) {
     const { branchId, search } = options;
@@ -83,7 +82,7 @@ export class UsersService {
       include: {
         employee: {
           select: {
-            nik: true,
+            nip: true,
             positionId: true,
             position: { select: { name: true } },
           },
@@ -96,7 +95,7 @@ export class UsersService {
       fullName: u.fullName,
       email: u.email,
       phone: u.phone,
-      nik: u.employee?.nik ?? null,
+      nip: u.employee?.nip ?? null,
       position: (u.employee as any)?.position?.name ?? null,
     }));
   }
@@ -382,196 +381,7 @@ export class UsersService {
     });
   }
 
-  /**
-   * Create new user
-   * @param createUserDto - User creation data
-   * @param _createdBy - User ID who created this user (for audit trail)
-   * @returns Created user
-   */
-  async create(
-    createUserDto: CreateUserDto,
-    _createdBy: string,
-  ): Promise<TransformedUser> {
-    // Check email uniqueness
-    const existingEmail = await this.prisma.user.findUnique({
-      where: { email: createUserDto.email },
-    });
-
-    if (existingEmail) {
-      throw new ConflictException('Email already registered');
-    }
-
-    // Check username uniqueness (if provided)
-    if (createUserDto.username) {
-      const existingUsername = await this.prisma.user.findUnique({
-        where: { username: createUserDto.username },
-      });
-
-      if (existingUsername) {
-        throw new ConflictException('Username already taken');
-      }
-    }
-
-    // Validate password strength
-    const passwordValidation = this.passwordService.validatePasswordStrength(
-      createUserDto.password,
-    );
-    if (!passwordValidation.isValid) {
-      throw new BadRequestException(passwordValidation.error);
-    }
-
-    // Hash password
-    const passwordHash = await this.passwordService.hashPassword(
-      createUserDto.password,
-    );
-
-    // IGDERP-275: NIK must be unique when provided
-    if (createUserDto.nik) {
-      const dup = await this.prisma.employee.findUnique({ where: { nik: createUserDto.nik } });
-      if (dup) {
-        throw new ConflictException('NIK already registered to another employee');
-      }
-    }
-
-    // IGDERP-298 (C): NIP is the ONLY employee number — the EMP-xxxx generator
-    // is gone. An employee row is created only when the payload carries
-    // employee identity/config; when it does, the NIP is mandatory.
-    const nikValue = createUserDto.nik?.trim() || null;
-    const createsEmployee = Boolean(
-      nikValue ||
-        createUserDto.departmentId ||
-        createUserDto.divisionId ||
-        createUserDto.positionId ||
-        createUserDto.basicSalary !== undefined,
-    );
-    if (createsEmployee && !nikValue) {
-      throw new BadRequestException('NIP wajib diisi untuk karyawan');
-    }
-
-    // Validate division/position refs (IGDERP-277) before the transactional create
-    if (createUserDto.divisionId) {
-      const division = await this.prisma.division.findUnique({
-        where: { id: createUserDto.divisionId },
-      });
-      if (!division || !division.isActive) {
-        throw new BadRequestException('Division not found or inactive');
-      }
-    }
-    if (createUserDto.positionId) {
-      const position = await this.prisma.position.findUnique({
-        where: { id: createUserDto.positionId },
-      });
-      if (!position || !position.isActive) {
-        throw new BadRequestException('Position not found or inactive');
-      }
-    }
-
-    // Create user and employee in transaction
-    const result = await this.prisma.$transaction(async (tx) => {
-      // Create user
-      const user = await tx.user.create({
-        data: {
-          email: createUserDto.email,
-          username: createUserDto.username,
-          passwordHash,
-          fullName: createUserDto.fullName,
-          phone: createUserDto.phone,
-          isActive: true,
-          isVerified: false,
-        },
-      });
-
-      // Employee row only for actual employees (bare system accounts stay bare)
-      if (createsEmployee) {
-        await tx.employee.create({
-          data: {
-            userId: user.id,
-            nik: nikValue,
-            branchId: createUserDto.departmentId ? null : null, // Will be set later if needed
-          departmentId: createUserDto.departmentId || null,
-          divisionId: createUserDto.divisionId || null,
-          positionId: createUserDto.positionId || null,
-            basicSalary:
-              createUserDto.basicSalary !== undefined && createUserDto.basicSalary !== null
-                ? new Decimal(createUserDto.basicSalary)
-                : null,
-            isActive: true,
-          },
-        });
-      }
-
-      // Fetch user with all relations
-      return await tx.user.findUnique({
-        where: { id: user.id },
-        include: {
-          employee: {
-            include: {
-              branch: {
-                select: {
-                  id: true,
-                  code: true,
-                  name: true,
-                },
-              },
-              department: {
-                select: {
-                  id: true,
-                  code: true,
-                  name: true,
-                },
-              },
-              division: {
-                select: {
-                  id: true,
-                  code: true,
-                  name: true,
-                },
-              },
-              position: {
-                select: {
-                  id: true,
-                  code: true,
-                  name: true,
-                  rank: true,
-                  minSalary: true,
-                  positionGrades: {
-                    where: { isActive: true },
-                    select: {
-                      isActive: true,
-                      grade: { select: { id: true, code: true, name: true, rank: true } },
-                    },
-                  },
-                },
-              },
-              contracts: {
-                where: { status: 'active' },
-                take: 1,
-                select: {
-                  grade: { select: { id: true, code: true, name: true, rank: true } },
-                },
-              },
-            },
-          },
-          userBranches: {
-            include: {
-              role: true,
-              branch: {
-                select: {
-                  id: true,
-                  code: true,
-                  name: true,
-                },
-              },
-            },
-          },
-        },
-      });
-    });
-
-    return UserTransformer.transform(result!);
-  }
-
-  /**
+    /**
    * Update user
    * @param id - User ID
    * @param updateUserDto - User update data
@@ -705,18 +515,18 @@ export class UsersService {
     // Update employee data if provided
     if (updatedUser.employee) {
       const employeeUpdateData: any = {};
-      if (updateUserDto.nik !== undefined) {
+      if (updateUserDto.nip !== undefined) {
         // IGDERP-298 (C): NIP is the employee number — it can be corrected but
         // never cleared, and must stay unique across employees.
-        const nik = updateUserDto.nik?.trim() || null;
-        if (!nik) {
+        const nip = updateUserDto.nip?.trim() || null;
+        if (!nip) {
           throw new BadRequestException('NIP wajib diisi untuk karyawan');
         }
-        const dup = await this.prisma.employee.findUnique({ where: { nik } });
+        const dup = await this.prisma.employee.findUnique({ where: { nip } });
         if (dup && dup.id !== updatedUser.employee.id) {
           throw new ConflictException('NIP sudah dipakai karyawan lain');
         }
-        employeeUpdateData.nik = nik;
+        employeeUpdateData.nip = nip;
       }
       if (updateUserDto.branchId !== undefined)
         employeeUpdateData.branchId = updateUserDto.branchId || null;

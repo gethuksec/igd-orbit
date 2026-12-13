@@ -91,7 +91,7 @@ export class ContractsService {
   ) {}
 
   private include = {
-    employee: { select: { id: true, userId: true, nik: true } },
+    employee: { select: { id: true, userId: true, nip: true } },
     contractWorkingLocations: {
       include: { workingLocation: { select: { id: true, code: true, name: true } } },
     },
@@ -713,10 +713,10 @@ export class ContractsService {
     const passwordHash = await this.passwordService.hashPassword(dto.password);
     const contractNumber = await this.generateContractNumber(new Date());
     // IGDERP-298 (C): NIP is the only employee number — no EMP-xxxx fallback.
-    const nik = dto.nik?.trim();
-    if (!nik) throw new BadRequestException('NIP wajib diisi untuk karyawan baru');
-    const takenNik = await this.prisma.employee.findUnique({ where: { nik } });
-    if (takenNik) throw new ConflictException(`NIP ${nik} sudah terdaftar`);
+    const nip = dto.nip?.trim();
+    if (!nip) throw new BadRequestException('NIP wajib diisi untuk karyawan baru');
+    const takenNip = await this.prisma.employee.findUnique({ where: { nip } });
+    if (takenNip) throw new ConflictException(`NIP ${nip} sudah terdaftar`);
 
     return this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
@@ -734,7 +734,7 @@ export class ContractsService {
       await tx.employee.create({
         data: {
           userId: user.id,
-          nik,
+          nip,
           branchId: primaryBranchId,
           departmentId: dto.departmentId ?? null,
           divisionId: dto.divisionId ?? null,
@@ -798,7 +798,7 @@ export class ContractsService {
 
   /**
    * Import-as-intake row (IGDERP-298): writes the User (server-generated
-   * password hash, mustChangePassword=true) + Employee (nik = NIP,
+   * password hash, mustChangePassword=true) + Employee (nip = NIP,
    * education snapshot) + first Contract (draft) + ContractBranch rows in
    * ONE transaction. Caps are deferred to activation like the draft import.
    * Unlike single intake the role is optional — without a suggested role
@@ -809,7 +809,7 @@ export class ContractsService {
     fullName: string;
     email: string;
     phone?: string | null;
-    nik: string;
+    nip: string;
     education?: string | null;
     familyStatus?: string | null;
     type: string;
@@ -840,10 +840,10 @@ export class ContractsService {
     if (takenEmail) throw new ConflictException('Email already registered');
     // NIP is the employee's only number on every surface (admin list,
     // approval payloads, employee PWA header, contract-import matching).
-    const nikValue = dto.nik?.trim();
-    if (!nikValue) throw new BadRequestException('NIP wajib diisi untuk karyawan baru');
-    const takenNik = await this.prisma.employee.findUnique({ where: { nik: nikValue } });
-    if (takenNik) throw new ConflictException(`NIP ${nikValue} sudah terdaftar`);
+    const nipValue = dto.nip?.trim();
+    if (!nipValue) throw new BadRequestException('NIP wajib diisi untuk karyawan baru');
+    const takenNip = await this.prisma.employee.findUnique({ where: { nip: nipValue } });
+    if (takenNip) throw new ConflictException(`NIP ${nipValue} sudah terdaftar`);
     let roleId: string | null = null;
     if (dto.positionId) {
       const position = await this.prisma.position.findUnique({ where: { id: dto.positionId } });
@@ -875,7 +875,7 @@ export class ContractsService {
       await tx.employee.create({
         data: {
           userId: user.id,
-          nik: nikValue,
+          nip: nipValue,
           branchId: primaryBranchId,
           departmentId: dto.departmentId ?? null,
           divisionId: dto.divisionId ?? null,

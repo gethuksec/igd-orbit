@@ -42,13 +42,13 @@ function titleOf(it: QItem): string {
   if (it.qkind === 'gr') return (it.ref.grNumber || 'GR') as string;
   if (it.qkind === 'attendance') {
     const a = it.ref as any;
-    return a.employee?.fullName || a.employee?.nik || a.employeeName || 'Presensi';
+    return a.employee?.fullName || a.employee?.nip || a.employeeName || 'Presensi';
   }
   if (it.qkind === 'presensi') {
     const c = it.ref as any;
-    return c.employee?.fullName || c.employee?.nik || 'Koreksi Presensi';
+    return c.employee?.fullName || c.employee?.nip || 'Koreksi Presensi';
   }
-  return it.ref.requester.name || it.ref.requester.nik || it.ref.summary || '';
+  return it.ref.requester.name || it.ref.requester.nip || it.ref.summary || '';
 }
 
 function subOf(it: QItem): string {
@@ -218,7 +218,7 @@ export default function MApproval() {
             id: String(l.id),
             status: l.status,
             createdAt: l.createdAt,
-            requester: { name: null, nik: '', employeeId: '' },
+            requester: { name: null, nip: '', employeeId: '' },
             summary: `${l.startDate ?? ''} — ${l.reason ?? ''}`,
           } as any,
         });
@@ -233,7 +233,7 @@ export default function MApproval() {
             id: String(s.id),
             status: s.status,
             createdAt: s.createdAt,
-            requester: { name: null, nik: '', employeeId: '' },
+            requester: { name: null, nip: '', employeeId: '' },
             summary: `Tukar shift · ${s.reason ?? ''}`,
           } as any,
         });

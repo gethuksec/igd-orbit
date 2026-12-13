@@ -8,7 +8,7 @@ export interface User {
   /** Employee block — present only for staff accounts (IGDERP-298 C: NIP identity). */
   employee?: {
     id: string;
-    nik: string | null;
+    nip: string | null;
     branchId?: string | null;
     departmentId?: string | null;
     divisionId?: string | null;
@@ -58,22 +58,11 @@ export interface UserListResponse {
   };
 }
 
-export interface CreateUserDto {
-  email: string;
-  password: string;
-  fullName: string;
-  phone?: string;
-  /** NIP = employee number; omit for bare system accounts. */
-  nik?: string;
-  isActive?: boolean;
-  canChangePassword?: boolean;
-}
-
 export interface UpdateUserDto {
   email?: string;
   fullName?: string;
   phone?: string;
-  nik?: string;
+  nip?: string;
   isActive?: boolean;
   canChangePassword?: boolean;
 }
@@ -106,16 +95,6 @@ export const usersService = {
   async getById(id: string): Promise<User> {
     try {
       const response = await api.get(`/users/${id}`);
-      return response.data;
-    } catch (error: any) {
-      handleApiError(error, {} as User);
-      throw error;
-    }
-  },
-
-  async create(data: CreateUserDto): Promise<User> {
-    try {
-      const response = await api.post('/users', data);
       return response.data;
     } catch (error: any) {
       handleApiError(error, {} as User);

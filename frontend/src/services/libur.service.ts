@@ -2,7 +2,7 @@ import { api, handleApiError } from "./api";
 
 export interface LiburQuotaRow {
   employeeId: string;
-  nik: string;
+  nip: string;
   fullName: string;
   quotaDays: number;
   quotaSource: "global" | "khusus";
@@ -39,7 +39,7 @@ export interface LiburRequest {
   overQuota?: boolean;
   employee?: {
     id: string;
-    nik: string;
+    nip: string;
     user?: { fullName?: string };
   };
 }
