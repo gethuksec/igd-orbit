@@ -1,6 +1,8 @@
-// IGDERP-241 (D5): server-side 80mm thermal receipt HTML.
+// IGDERP-241 (D5): server-side 72mm thermal receipt HTML (new sales-faktur design).
 // Pure builder — shared by the Gotenberg PDF path and unit-tested without it.
 // Keep this dependency-free so the template stays identical everywhere.
+// Design: Source Code Pro monospace, no Rp prefix, comma thousands,
+// Tier/Kode/Yth rows, Rincian Pembayaran, kritik-saran + +0700 timestamp.
 
 export interface ReceiptLineItem {
   name: string;
@@ -19,8 +21,13 @@ export interface ReceiptData {
   transactionNumber: string;
   createdAt: string | Date;
   cashierName?: string;
+  /** Salesperson display name (falls back to cashier). */
+  salespersonName?: string;
+  /** Payment term display name (Tunai / Tempo …). */
+  termName?: string;
   customerName?: string;
-  customerPhone?: string;
+  customerCode?: string;
+  customerTier?: string;
   items: ReceiptLineItem[];
   subtotal: number;
   discountAmount: number;
@@ -31,6 +38,8 @@ export interface ReceiptData {
   changeAmount?: number;
   isPaid: boolean;
   receiptNotes?: string;
+  /** kritik-saran line (settings override, design default). */
+  feedbackLine?: string;
   /** Offline queue print: OFF- number + provisional mark, no LUNAS stamp. */
   provisional?: boolean;
 }
@@ -52,74 +61,86 @@ export function escapeHtml(s: string | number | null | undefined): string {
   });
 }
 
-function formatIDR(n: number): string {
-  return 'Rp' + Math.round(Number(n) || 0).toLocaleString('id-ID');
+function formatPlain(n: number): string {
+  return Math.round(Number(n) || 0).toLocaleString('en-US');
 }
 
-function formatDate(d: string | Date): string {
+function formatDateShort(d: string | Date): string {
   const dt = d instanceof Date ? d : new Date(d);
   if (Number.isNaN(dt.getTime())) return '--';
   const p = (x: number) => String(x).padStart(2, '0');
-  return `${p(dt.getDate())}/${p(dt.getMonth() + 1)}/${dt.getFullYear()} ${p(dt.getHours())}:${p(dt.getMinutes())}`;
+  return `${p(dt.getDate())}-${p(dt.getMonth() + 1)}-${dt.getFullYear()}`;
+}
+
+function formatTimestamp(d: string | Date): string {
+  const dt = d instanceof Date ? d : new Date(d);
+  if (Number.isNaN(dt.getTime())) return '--';
+  const p = (x: number) => String(x).padStart(2, '0');
+  return `${p(dt.getDate())}-${p(dt.getMonth() + 1)}-${dt.getFullYear()} ${p(dt.getHours())}:${p(dt.getMinutes())}:${p(dt.getSeconds())} +0700`;
+}
+
+function titleCase(s: string): string {
+  return s.replace(/^\w/, (c) => c.toUpperCase());
 }
 
 export function buildSalesReceiptHtml(d: ReceiptData): string {
-  const rows = d.items
-    .map((it, i) => {
+  const itemBlocks = d.items
+    .map((it) => {
       const qty = Number(it.quantity) || 0;
       const price = Number(it.unitPrice) || 0;
-      const disc = Number(it.discountAmount) || 0;
-      const line = qty * price - disc;
-      const name = escapeHtml(it.name).slice(0, 42);
-      const sku = it.sku ? `<div class="sku">${escapeHtml(it.sku)}</div>` : '';
-      const discLine = disc > 0 ? `<div class="row"><span>Diskon item</span><span>-${formatIDR(disc)}</span></div>` : '';
-      return `<div class="item"><div class="row"><span>${i + 1}. ${name}</span></div>${sku}<div class="row"><span>${qty} x ${formatIDR(price)}</span><span>${formatIDR(line)}</span></div>${discLine}</div>`;
+      const line = qty * price - (Number(it.discountAmount) || 0);
+      const name = escapeHtml(it.name);
+      return `<div class="item"><div>- ${name}</div><div class="ind row"><span>${qty} PCS X ${formatPlain(price)}</span><span>${formatPlain(line)}</span></div></div>`;
     })
     .join('\n');
 
+  const totalQty = d.items.reduce((s, it) => s + (Number(it.quantity) || 0), 0);
   const paid = Number(d.paidAmount) || 0;
-  const change = d.changeAmount ?? (paid > 0 ? paid - d.total : 0);
-  const stamp = d.provisional
-    ? `<div class="stamp provisional">BELUM TERSINKRON</div>`
-    : d.isPaid
-      ? `<div class="stamp paid">LUNAS</div>`
-      : '';
+  const methodLabel = titleCase(String(d.paymentMethod || (d.isPaid ? 'Tunai' : 'Belum')));
+  const meta: Array<[string, string]> = [
+    ['Tanggal', formatDateShort(d.createdAt)],
+    ['Termin', d.termName || (d.isPaid ? 'Tunai' : '--')],
+    ['Sales', d.salespersonName || d.cashierName || 'System'],
+    ['Yth', d.customerName || 'Walk-in'],
+    ['Kode', d.customerCode || '--'],
+    ['Tier', d.customerTier || '--'],
+  ];
+  const metaRows = meta
+    .map(([k, v]) => `<div class="meta"><span>${k}</span><span>:</span><span>${escapeHtml(v)}</span></div>`)
+    .join('\n');
 
   return `<!DOCTYPE html>
 <html lang="id"><head><meta charset="utf-8">
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { width: 72mm; font-family: "Courier New", Courier, monospace; font-size: 11px; line-height: 1.45; color: #000; padding: 2mm; }
-  .center { text-align: center; }
-  .store { font-size: 15px; font-weight: bold; }
-  .sep { border-top: 1px dashed #000; margin: 4px 0; }
-  .row { display: flex; justify-content: space-between; gap: 6px; }
-  .item { margin: 3px 0; }
-  .sku { font-size: 10px; }
-  .total { font-size: 14px; font-weight: bold; }
-  .stamp { text-align: center; font-size: 16px; font-weight: bold; border: 2px solid #000; border-radius: 6px; padding: 2px 0; margin: 6px 0; letter-spacing: 2px; }
-  .notes { margin-top: 4px; }
-  .small { font-size: 10px; }
+  body { width: 72mm; font-family: "Source Code Pro", "Courier New", Courier, monospace; font-size: 11px; line-height: 1.45; color: #000; padding: 2mm; }
+  header { text-align: center; }
+  .b { font-weight: bold; }
+  .meta { display: grid; grid-template-columns: 64px 12px 1fr; line-height: 1.7; }
+  .items { margin-top: 14px; }
+  .item { margin-bottom: 10px; line-height: 1.6; }
+  .ind { padding-left: 12px; }
+  .row { display: flex; justify-content: space-between; gap: 8px; }
+  .tot { border-top: 1px dashed #000; margin-top: 12px; padding-top: 8px; }
+  .tot .rule { border-top: 1px dashed #000; margin-top: 6px; padding-top: 6px; font-weight: bold; }
+  .pay { margin-top: 10px; }
+  .pay .rule { border-top: 1px dashed #000; margin-top: 6px; padding-top: 6px; font-weight: bold; }
+  footer { margin-top: 10px; }
+  .ts { text-align: center; padding-top: 20px; }
 </style></head><body>
-  <div class="center"><div class="store">${escapeHtml(d.storeName)}</div><div>${escapeHtml(d.storeTagline ?? 'sparepart-accessories-service')}</div><div>${escapeHtml(d.branchName ?? '')}</div><div class="small">${escapeHtml(d.branchAddress ?? '')}</div><div class="small">${escapeHtml(d.branchPhone ?? '')}</div></div>
-  <div class="sep"></div>
-  <div class="center"><strong>${d.provisional ? 'NOTA PENJUALAN (OFFLINE)' : 'NOTA PENJUALAN'}</strong></div>
-  <div class="row"><span>No</span><span>${escapeHtml(d.transactionNumber)}</span></div>
-  <div class="row"><span>Tgl</span><span>${formatDate(d.createdAt)}</span></div>
-  <div class="row"><span>Kasir</span><span>${escapeHtml(d.cashierName ?? 'System')}</span></div>
-  <div class="row"><span>Customer</span><span>${escapeHtml(d.customerName ?? 'Walk-in')}</span></div>
-  ${stamp}
-  <div class="sep"></div>
-  ${rows}
-  <div class="sep"></div>
-  <div class="row"><span>Subtotal</span><span>${formatIDR(d.subtotal)}</span></div>
-  ${d.discountAmount > 0 ? `<div class="row"><span>Diskon</span><span>-${formatIDR(d.discountAmount)}</span></div>` : ''}
-  ${d.taxAmount > 0 ? `<div class="row"><span>Pajak</span><span>${formatIDR(d.taxAmount)}</span></div>` : ''}
-  <div class="row total"><span>TOTAL</span><span>${formatIDR(d.total)}</span></div>
-  ${d.paymentMethod && paid > 0 ? `<div class="row"><span>Bayar (${escapeHtml(d.paymentMethod.toUpperCase())})</span><span>${formatIDR(paid)}</span></div>` : ''}
-  ${paid > 0 ? `<div class="row"><span>Kembalian</span><span>${formatIDR(change)}</span></div>` : ''}
-  ${d.receiptNotes ? `<div class="notes">Catatan: ${escapeHtml(d.receiptNotes)}</div>` : ''}
-  <div class="sep"></div>
-  <div class="center small">NOTA WAJIB DIBAWA SAAT RETUR/KLAIM GARANSI<br>BARANG SUDAH DIBELI TIDAK DAPAT DITUKAR/DIKEMBALIKAN<br>KECUALI ADA KESEPAKATAN — TERIMA KASIH</div>
+  <header><div class="b">Faktur</div><div class="b">${escapeHtml(d.storeName || d.branchName || '')} - Sales</div><div>${escapeHtml(d.branchAddress || '')}</div><div>Kec. Sumbersari, Kab. Jember, Jawa Timur 68122</div><div>${escapeHtml(d.branchPhone || '')}</div><div class="b" style="padding-top:14px">${escapeHtml(d.transactionNumber)}${d.provisional ? ' (OFFLINE)' : ''}</div></header>
+  <section style="margin-top:26px">${metaRows}</section>
+  <section class="items">${itemBlocks}</section>
+  <section class="tot">
+    <div class="row"><span>Total Qty</span><span>${totalQty}</span></div>
+    <div class="row"><span>Sub Total</span><span>${formatPlain(d.subtotal)}</span></div>
+    <div class="row rule"><span>Total Faktur</span><span>${formatPlain(d.total)}</span></div>
+  </section>
+  <section class="pay">
+    <div>Rincian Pembayaran</div>
+    <div class="row"><span>Bayar ${escapeHtml(methodLabel)}</span><span>${formatPlain(paid)}</span></div>
+    <div class="row rule"><span>Total Terbayar</span><span>${formatPlain(d.isPaid ? paid : 0)}</span></div>
+  </section>
+  <footer><div>*Harga dalam Rupiah</div><div>*Kritik dan saran : ${escapeHtml(d.feedbackLine || '0857 0402 5992')}</div><div class="ts">${formatTimestamp(d.createdAt)}</div></footer>
 </body></html>`;
 }

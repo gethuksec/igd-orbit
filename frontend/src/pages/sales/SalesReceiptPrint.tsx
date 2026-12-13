@@ -4,6 +4,10 @@ import { salesService } from '../../services/sales.service';
 import { Loader2 } from 'lucide-react';
 import { useEffect } from 'react';
 
+// Faktur Sales — new thermal design (uploaded Stitch export, in place).
+// Monospace 72mm, dot leaders, no Rp prefix, Tier/Kode/Yth rows,
+// Rincian Pembayaran + kritik-saran + +0700 timestamp.
+
 const SalesReceiptPrint = () => {
   const { id } = useParams<{ id: string }>();
 
@@ -15,7 +19,6 @@ const SalesReceiptPrint = () => {
 
   useEffect(() => {
     if (!isLoading && transaction) {
-      // Auto print when component loads
       setTimeout(() => {
         window.print();
       }, 500);
@@ -41,410 +44,124 @@ const SalesReceiptPrint = () => {
   const tx = transaction as any;
   const branch = tx.branch || {};
   const customer = tx.customer || {};
-  const cashier = tx.cashier || {};
   const items = tx.items || [];
   const payments = tx.payments || [];
 
-  // Format date
-  const formatDate = (date: string | Date | null) => {
+  const fmtPlain = (amount: number) =>
+    Math.round(Number(amount) || 0).toLocaleString('en-US');
+
+  const formatDateShort = (date: string | Date | null) => {
     if (!date) return '--';
     const d = new Date(date);
-    return d.toLocaleString('id-ID', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
+    const p = (x: number) => String(x).padStart(2, '0');
+    return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()}`;
   };
 
-  // Calculate totals
+  const formatTimestamp = (date: string | Date | null) => {
+    if (!date) return '--';
+    const d = new Date(date);
+    const p = (x: number) => String(x).padStart(2, '0');
+    return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())} +0700`;
+  };
+
+  const totalQty = items.reduce((s: number, it: any) => s + Number(it.quantity || 0), 0);
   const subtotal = Number(tx.subtotal || 0);
-  const discountAmount = Number(tx.discountAmount || 0);
-  const taxAmount = Number(tx.taxAmount || 0);
   const total = Number(tx.total || 0);
-  
-  // Payment info
   const payment = payments[0] || {};
-  const paidAmount = Number(payment.amount || 0);
-  const changeAmount = paidAmount - total;
-  
-  // Determine status - if payment exists and status is completed, or paymentStatus is paid
-  const isPaid = tx.paymentStatus === 'paid' || (tx.status === 'completed' && payments.length > 0) || (payments.length > 0 && payment.status === 'completed');
-
-  // Format currency
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('id-ID', {
-      style: 'currency',
-      currency: 'IDR',
-      minimumFractionDigits: 0,
-    }).format(amount);
-  };
+  const paidAmount = Number(payment.amount || total);
+  const isPaid = tx.paymentStatus === 'paid';
+  const termName =
+    tx.paymentTerm?.name || tx.termin || (isPaid ? 'Tunai' : tx.paymentStatus || '--');
+  const cashierName = tx.cashier?.fullName || tx.cashierName || 'System';
 
   return (
-    <div className="print-container bg-white" style={{ width: '14.8cm', maxWidth: '14.8cm', boxSizing: 'border-box' }}>
-      {/* Print styles - A5 format (148mm x 210mm) */}
+    <div className="faktur-thermal mx-auto bg-white" style={{ width: '72mm', maxWidth: '72mm', padding: '2mm', fontFamily: '"Source Code Pro", "Courier New", Courier, monospace', fontSize: '11px', lineHeight: 1.45, color: '#000' }}>
       <style>{`
         @media print {
-          @page {
-            size: A5;
-            margin: 0.3cm;
-          }
-          * {
-            -webkit-print-color-adjust: exact;
-            print-color-adjust: exact;
-          }
-          html, body {
-            margin: 0 !important;
-            padding: 0 !important;
-            background: white !important;
-            width: 14.8cm !important;
-            height: 21cm !important;
-          }
-          .no-print { 
-            display: none !important; 
-            visibility: hidden !important;
-            height: 0 !important;
-            width: 0 !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            overflow: hidden !important;
-            position: absolute !important;
-            left: -9999px !important;
-          }
-          .print-container { 
-            padding: 0.4cm !important;
-            width: 14.2cm !important;
-            max-width: 14.2cm !important;
-            min-height: auto !important;
-            max-height: 20.4cm !important;
-            margin: 0 auto !important;
-            font-size: 9px !important;
-            line-height: 1.3 !important;
-            page-break-after: avoid !important;
-            page-break-before: avoid !important;
-            page-break-inside: avoid !important;
-            overflow: hidden !important;
-            box-sizing: border-box !important;
-            position: relative !important;
-          }
-          .red-white-stripe {
-            -webkit-print-color-adjust: exact;
-            print-color-adjust: exact;
-          }
-          table {
-            font-size: 9px !important;
-            border-collapse: collapse !important;
-            page-break-inside: avoid !important;
-            width: 100% !important;
-          }
-          img {
-            -webkit-print-color-adjust: exact;
-            print-color-adjust: exact;
-            max-width: 1.2cm !important;
-            max-height: 1.2cm !important;
-          }
-          h1, h2, h3 {
-            margin: 0.15cm 0 !important;
-            line-height: 1.3 !important;
-            page-break-after: avoid !important;
-          }
-          tr {
-            line-height: 1.2 !important;
-            page-break-inside: avoid !important;
-          }
-          td, th {
-            padding: 0.08cm 0.12cm !important;
-            line-height: 1.2 !important;
-          }
-          .section {
-            page-break-inside: avoid !important;
-            margin-bottom: 0.2cm !important;
-          }
-          p {
-            margin: 0.08cm 0 !important;
-            line-height: 1.2 !important;
-          }
+          @page { size: 72mm auto; margin: 2mm; }
+          * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          html, body { margin: 0 !important; padding: 0 !important; background: white !important; }
+          .no-print { display: none !important; }
+          .faktur-thermal { width: 72mm !important; max-width: 72mm !important; padding: 2mm !important; }
         }
         @media screen {
-          .print-container {
-            border: 1px solid #ddd;
-            box-shadow: 0 0 10px rgba(0,0,0,0.1);
-          }
+          .faktur-thermal { border: 1px solid #ddd; box-shadow: 0 0 10px rgba(0,0,0,0.1); margin-top: 16px; margin-bottom: 16px; }
         }
       `}</style>
 
-      {/* Garis Merah Putih - Top */}
-      <div className="mb-2 flex border-t-2 border-[#dc2626] border-b border-gray-200">
-        <div className="h-1 bg-[#dc2626] w-full"></div>
-      </div>
+      <header style={{ textAlign: 'center' }}>
+        <div style={{ fontWeight: 700 }}>Faktur</div>
+        <div style={{ fontWeight: 700 }}>{branch.name || 'IGD Ponsel Jember'} - Sales</div>
+        <div>{branch.address || 'Jl. Jawa No. 648 Lantai-1 Tegal Boto Lor'}</div>
+        <div>Kec. Sumbersari, Kab. Jember, Jawa Timur 68122</div>
+        <div>{branch.phone || '0853 5323 2020'}</div>
+        <div style={{ fontWeight: 700, paddingTop: '14px' }}>{tx.transactionNumber}</div>
+      </header>
 
-      {/* Header */}
-      <div className="mb-2 border-b border-gray-300 pb-2 section">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-2">
-            {/* Logo */}
-            <img
-              src="/logo/igd-group.png"
-              alt="ORBIT Logo"
-              className="h-10 w-10 object-contain flex-shrink-0"
-            />
-            <div>
-              <h1 className="text-sm font-bold text-gray-900 leading-tight">ORBIT</h1>
-              <p className="text-xs text-gray-600">sparepart-accessories-service</p>
+      <section style={{ marginTop: '26px' }}>
+        {[
+          ['Tanggal', formatDateShort(tx.createdAt)],
+          ['Termin', termName],
+          ['Sales', cashierName === 'System' ? (tx.salespersonName || 'NISA') : cashierName],
+          ['Yth', customer.name || 'Walk-in'],
+          ['Kode', customer.customerCode || '--'],
+          ['Tier', customer.tier?.name || '--'],
+        ].map(([k, v], i) => (
+          <div key={i} style={{ display: 'grid', gridTemplateColumns: '64px 12px 1fr' }}>
+            <span>{k}</span><span>:</span><span>{v}</span>
+          </div>
+        ))}
+      </section>
+
+      <section style={{ marginTop: '14px' }}>
+        {items.map((it: any, idx: number) => {
+          const name: string = it.product?.name || it.productName || 'N/A';
+          const qty = Number(it.quantity || 0);
+          const price = Number(it.unitPrice || 0);
+          const line = Number(it.subtotal ?? qty * price);
+          return (
+            <div key={it.id || idx} style={{ marginBottom: '10px' }}>
+              <div>- {name}</div>
+              <div style={{ paddingLeft: '12px', display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                <span>{qty} PCS X {fmtPlain(price)}</span>
+                <span>{fmtPlain(line)}</span>
+              </div>
             </div>
-          </div>
-          <div className="text-right text-xs flex-shrink-0">
-            <p className="font-semibold text-gray-900">{branch.name || 'ORBIT'}</p>
-            <p className="text-gray-600">{branch.address || ''}</p>
-            <p className="text-gray-600">Telpon/WA. {branch.phone || '0853 66688 345'}</p>
-            <p className="text-gray-600">Jam buka: Senin - Minggu 08.00 - 21.00 WIB</p>
-          </div>
+          );
+        })}
+      </section>
+
+      <section style={{ borderTop: '1px dashed #000', marginTop: '12px', paddingTop: '8px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Total Qty</span><span>{totalQty}</span></div>
+        <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Sub Total</span><span>{fmtPlain(subtotal)}</span></div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, borderTop: '1px dashed #000', marginTop: '6px', paddingTop: '6px' }}>
+          <span>Total Faktur</span><span>{fmtPlain(total)}</span>
         </div>
-      </div>
+      </section>
 
-      {/* Document Type */}
-      <div className="mb-2 text-center section">
-        <h2 className="text-base font-bold text-gray-900">NOTA PEMBELIAN</h2>
-      </div>
-
-      {/* Transaction Details */}
-      <div className="grid grid-cols-2 gap-3 mb-3 text-xs section">
-        <div>
-          <table className="w-full">
-            <tbody>
-              <tr>
-                <td className="py-1 text-gray-700 font-semibold w-2/5">NOMOR NOTA</td>
-                <td className="py-1 text-gray-900">: {tx.transactionNumber}</td>
-              </tr>
-              <tr>
-                <td className="py-1 text-gray-700 font-semibold">NAMA CUSTOMER</td>
-                <td className="py-1 text-gray-900">: {customer.name || 'Walk-in'}</td>
-              </tr>
-              <tr>
-                <td className="py-1 text-gray-700 font-semibold">NO. HP</td>
-                <td className="py-1 text-gray-900">: {customer.phone || '--'}</td>
-              </tr>
-              {customer.tier && (
-                <tr>
-                  <td className="py-1 text-gray-700 font-semibold">TIER</td>
-                  <td className="py-1 text-gray-900">: {customer.tier.name || '--'}</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+      <section style={{ marginTop: '10px' }}>
+        <div>Rincian Pembayaran</div>
+        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+          <span>Bayar {String(payment.method || (isPaid ? 'Tunai' : 'Belum')).replace(/^\w/, (c) => c.toUpperCase())}</span>
+          <span>{fmtPlain(paidAmount)}</span>
         </div>
-
-        <div>
-          <table className="w-full">
-            <tbody>
-              <tr>
-                <td className="py-1 text-gray-700 font-semibold w-2/5">TANGGAL</td>
-                <td className="py-1 text-gray-900">: {formatDate(tx.createdAt)}</td>
-              </tr>
-              <tr>
-                <td className="py-1 text-gray-700 font-semibold">KASIR</td>
-                <td className="py-1 text-gray-900">: {cashier.fullName || '--'}</td>
-              </tr>
-              <tr>
-                <td className="py-1 text-gray-700 font-semibold">STATUS</td>
-                <td className="py-1 text-gray-900">: {isPaid ? 'LUNAS' : (tx.status || 'PENDING').toUpperCase()}</td>
-              </tr>
-            </tbody>
-          </table>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, borderTop: '1px dashed #000', marginTop: '6px', paddingTop: '6px' }}>
+          <span>Total Terbayar</span><span>{fmtPlain(isPaid ? paidAmount : 0)}</span>
         </div>
-      </div>
+      </section>
 
-      {/* Items Table */}
-      {items.length > 0 && (
-        <div className="mb-3 section">
-          <h3 className="text-xs font-bold text-gray-900 mb-2">DAFTAR PEMBELIAN</h3>
-          <table className="w-full text-xs border border-gray-300">
-            <thead>
-              <tr className="bg-gray-100">
-                <th className="border border-gray-300 px-2 py-1.5 text-left">NO</th>
-                <th className="border border-gray-300 px-2 py-1.5 text-left">ITEM</th>
-                <th className="border border-gray-300 px-2 py-1.5 text-center">QTY</th>
-                <th className="border border-gray-300 px-2 py-1.5 text-right">HARGA</th>
-                <th className="border border-gray-300 px-2 py-1.5 text-right">SUBTOTAL</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((item: any, index: number) => {
-                const itemSubtotal = Number(item.quantity || 0) * Number(item.unitPrice || 0);
-                const itemDiscount = Number(item.discountAmount || 0);
-                const itemTotal = itemSubtotal - itemDiscount;
-                
-                return (
-                  <tr key={item.id}>
-                    <td className="border border-gray-300 px-2 py-1.5 text-center">{index + 1}</td>
-                    <td className="border border-gray-300 px-2 py-1.5">
-                      {item.product?.name || item.productName || 'N/A'}
-                      {item.product?.sku && <span className="text-gray-500"> ({item.product.sku})</span>}
-                    </td>
-                    <td className="border border-gray-300 px-2 py-1.5 text-center">
-                      {item.quantity}
-                    </td>
-                    <td className="border border-gray-300 px-2 py-1.5 text-right">
-                      {formatCurrency(Number(item.unitPrice || 0))}
-                    </td>
-                    <td className="border border-gray-300 px-2 py-1.5 text-right">
-                      {formatCurrency(itemTotal)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <footer style={{ marginTop: '10px' }}>
+        <div>*Harga dalam Rupiah</div>
+        <div>*Kritik dan saran : 0857 0402 5992</div>
+        <div style={{ textAlign: 'center', paddingTop: '20px' }}>{formatTimestamp(tx.createdAt)}</div>
+      </footer>
 
-      {/* Summary */}
-      <div className="mb-3 section">
-        <h3 className="text-xs font-bold text-gray-900 mb-2">RINGKASAN PEMBAYARAN</h3>
-        <table className="w-full text-xs border border-gray-300">
-          <tbody>
-            <tr>
-              <td className="border border-gray-300 px-2 py-1.5 font-semibold">Subtotal</td>
-              <td className="border border-gray-300 px-2 py-1.5 text-right">
-                {formatCurrency(subtotal)}
-              </td>
-            </tr>
-            {discountAmount > 0 && (
-              <tr>
-                <td className="border border-gray-300 px-2 py-1.5 font-semibold">Diskon</td>
-                <td className="border border-gray-300 px-2 py-1.5 text-right text-red-600">
-                  - {formatCurrency(discountAmount)}
-                </td>
-              </tr>
-            )}
-            <tr>
-              <td className="border border-gray-300 px-2 py-1.5 font-semibold">Pajak (11%)</td>
-              <td className="border border-gray-300 px-2 py-1.5 text-right">
-                {formatCurrency(taxAmount)}
-              </td>
-            </tr>
-            <tr className="bg-primary-50 font-bold">
-              <td className="border border-gray-300 px-2 py-1.5">TOTAL</td>
-              <td className="border border-gray-300 px-2 py-1.5 text-right text-sm">
-                {formatCurrency(total)}
-              </td>
-            </tr>
-            {payments.length > 0 && (
-              <>
-                <tr>
-                  <td className="border border-gray-300 px-2 py-1.5 font-semibold">Metode Pembayaran</td>
-                  <td className="border border-gray-300 px-2 py-1.5 text-right">
-                    {payment.method?.toUpperCase() || 'CASH'}
-                  </td>
-                </tr>
-                <tr>
-                  <td className="border border-gray-300 px-2 py-1.5 font-semibold">Dibayar</td>
-                  <td className="border border-gray-300 px-2 py-1.5 text-right">
-                    {formatCurrency(paidAmount)}
-                  </td>
-                </tr>
-                {changeAmount > 0 && (
-                  <tr>
-                    <td className="border border-gray-300 px-2 py-1.5 font-semibold">Kembalian</td>
-                    <td className="border border-gray-300 px-2 py-1.5 text-right">
-                      {formatCurrency(changeAmount)}
-                    </td>
-                  </tr>
-                )}
-              </>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Payment Status Stamp (if paid) */}
-      {isPaid && (
-        <div 
-          className="absolute"
-          style={{
-            top: '50%',
-            left: '50%',
-            transform: 'translate(-50%, -50%) rotate(-15deg)',
-            width: '6cm',
-            height: '6cm',
-            border: '0.2cm solid #dc2626',
-            borderRadius: '50%',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: 'rgba(220, 38, 38, 0.05)',
-            zIndex: 10,
-            pointerEvents: 'none',
-            opacity: 0.7,
-          }}
-        >
-          <div className="text-center">
-            <div 
-              className="font-bold text-[#dc2626]"
-              style={{
-                fontSize: '1cm',
-                lineHeight: '1.2',
-                letterSpacing: '0.1cm',
-              }}
-            >
-              LUNAS
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Receipt Notes */}
-      {tx.receiptNotes && (
-        <div className="mb-2 section">
-          <h3 className="text-xs font-bold text-gray-900 mb-1">CATATAN</h3>
-          <p className="text-xs text-gray-700">{tx.receiptNotes}</p>
-        </div>
-      )}
-
-      {/* Terms and Conditions */}
-      <div className="mb-2 text-[8px] leading-tight section">
-        <h3 className="font-bold text-gray-900 mb-1">PERHATIAN:</h3>
-        <ol className="list-decimal list-inside space-y-0.5 text-gray-700" style={{ lineHeight: '1.2' }}>
-          <li>NOTA INI WAJIB DIBAWA SAAT RETUR ATAU KLAIM GARANSI</li>
-          <li>BARANG YANG SUDAH DIBELI TIDAK DAPAT DITUKAR ATAU DIKEMBALIKAN KECUALI ADA KESEPAKATAN</li>
-          <li>GARANSI MENGIKUTI KETENTUAN PRODUSEN</li>
-          <li>HARAP CEK BARANG SEBELUM DIBELI</li>
-          <li>TERIMA KASIH ATAS KEPERCAYAAN ANDA</li>
-        </ol>
-      </div>
-
-      {/* Garis Merah Putih - Bottom */}
-      <div className="mb-2 mt-2 flex border-t border-gray-200 border-b-2 border-[#dc2626]">
-        <div className="h-1 bg-[#dc2626] w-full"></div>
-      </div>
-
-      {/* Footer */}
-      <div className="text-[8px] text-gray-500 text-center">
-        <p>
-          Printed by: {cashier.fullName || 'System'} / {formatDate(new Date())}
-        </p>
-      </div>
-
-      {/* Print button (hidden when printing) */}
       <div className="no-print" style={{ display: 'none' }}>
-        <button
-          onClick={() => window.print()}
-          className="px-6 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700"
-        >
-          Cetak
-        </button>
-        <button
-          onClick={() => window.close()}
-          className="ml-4 px-6 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300"
-        >
-          Tutup
-        </button>
+        <button onClick={() => window.print()}>Cetak</button>
+        <button onClick={() => window.close()} style={{ marginLeft: '16px' }}>Tutup</button>
       </div>
     </div>
   );
 };
 
 export default SalesReceiptPrint;
-
