@@ -1274,10 +1274,6 @@ export default function POSTransaksi() {
                 {/* Customer results dropdown — Stitch design 1:1 (structure; tokens mapped to light/dark) */}
                 {showCustomerResults && customerSearch.trim() !== '' && (
                   <div className="absolute z-50 mt-1 w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl overflow-hidden">
-                    <div className="px-3.5 py-2 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 flex items-center justify-between">
-                      <span className="text-xs text-gray-500 dark:text-gray-400">Pilih Pelanggan</span>
-                      <span className="text-xs text-gray-500 dark:text-gray-400">Nama · Kontak · Kecamatan · Tier · Deposit</span>
-                    </div>
                     <div className="max-h-64 overflow-y-auto">
                     {customerResults.length === 0 ? (
                       <div className="px-3.5 py-3 text-xs text-gray-500 dark:text-gray-400">Pelanggan tidak ditemukan</div>
@@ -1311,12 +1307,14 @@ export default function POSTransaksi() {
                           setShowCustomerResults(false);
                         }}
                       >
-                        <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{c.name || c.fullName}</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{c.name || c.fullName}</span>
+                          {tier && <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${tierPillClass(c.tier?.code || tier)}`}>{tier}</span>}
+                        </div>
                         <div className="flex flex-wrap items-center gap-2 text-xs">
                           {kontak && <span className="font-mono text-gray-700 dark:text-gray-300 tabular-nums">{kontak}</span>}
                           {kontak && c.subdistrict && <span className="text-gray-500 dark:text-gray-400">·</span>}
                           {c.subdistrict && <span className="text-gray-500 dark:text-gray-400">{c.subdistrict}</span>}
-                          {tier && <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${tierPillClass(c.tier?.code || tier)}`}>{tier}</span>}
                           <span className={`font-mono tabular-nums ${Number(depNum) > 0 ? 'text-green-700 dark:text-green-300' : 'text-gray-500 dark:text-gray-400'}`}>
                             Deposit: {formatCurrency(Number.isFinite(depNum) ? depNum : 0)}
                           </span>
@@ -1370,9 +1368,9 @@ export default function POSTransaksi() {
                 className="h-10 text-sm pr-10 border-primary-200 dark:border-primary-800 focus:border-primary"
               />
               <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-primary" />
-            </div>
-            {/* Quick search results — Stitch design 1:1, labels use membership tier name */}
-            {quickClean.length >= 2 && (
+              {/* Quick search results — Stitch design 1:1, labels use membership tier name.
+                  Inside .relative so absolute top-full anchors to the input. */}
+              {quickClean.length >= 2 && (
               <div className="absolute left-0 right-0 top-full z-40 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl overflow-hidden mt-1">
                 <div className="px-4 py-2 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 flex items-center justify-between">
                   <span className="text-xs text-gray-500 dark:text-gray-400">Hasil Pencarian Produk</span>
@@ -1414,6 +1412,7 @@ export default function POSTransaksi() {
                 </div>
               </div>
             )}
+            </div>
           </div>
 
           {/* ═══ Daftar Barang Table ═══ */}
