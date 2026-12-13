@@ -997,7 +997,7 @@ export default function POSTransaksi() {
         return filterProducts(catalogRef.current?.products, quickClean);
       }
     },
-    enabled: quickClean.length >= 2,
+    enabled: quickClean.length >= 2 && !!form.outletPenjual && !!form.gudang,
   });
 
   // ── Render ──
@@ -1364,13 +1364,19 @@ export default function POSTransaksi() {
               <Input
                 value={quickSearch}
                 onChange={(e) => setQuickSearch(e.target.value)}
-                placeholder="Qty + spasi + Scan Barcode atau Ketik Nama Barang"
-                className="h-10 text-sm pr-10 border-primary-200 dark:border-primary-800 focus:border-primary"
+                placeholder={
+                  form.outletPenjual && form.gudang
+                    ? 'Qty + spasi + Scan Barcode atau Ketik Nama Barang'
+                    : 'Pilih Outlet Penjual dan Gudang terlebih dahulu'
+                }
+                disabled={!form.outletPenjual || !form.gudang}
+                title={!form.outletPenjual || !form.gudang ? 'Pilih Outlet Penjual dan Gudang terlebih dahulu' : undefined}
+                className="h-10 text-sm pr-10 border-primary-200 dark:border-primary-800 focus:border-primary disabled:opacity-60"
               />
               <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-primary" />
               {/* Quick search results — Stitch design 1:1, labels use membership tier name.
                   Inside .relative so absolute top-full anchors to the input. */}
-              {quickClean.length >= 2 && (
+              {quickClean.length >= 2 && form.outletPenjual && form.gudang && (
               <div className="absolute left-0 right-0 top-full z-40 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl overflow-hidden mt-1">
                 <div className="px-4 py-2 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 flex items-center justify-between">
                   <span className="text-xs text-gray-500 dark:text-gray-400">Hasil Pencarian Produk</span>
