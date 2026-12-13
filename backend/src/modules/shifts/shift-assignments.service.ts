@@ -10,6 +10,7 @@ import {
   UpdateShiftAssignmentDto,
   ListShiftAssignmentsDto,
 } from './dto';
+import { buildPerWordSearch } from '../../shared/services/search.utils';
 
 interface AssignmentRange {
   id?: string;
@@ -120,7 +121,10 @@ export class ShiftAssignmentsService {
       ];
     }
     if (search) {
-      where.note = { contains: search, mode: 'insensitive' };
+      const noteFilter = buildPerWordSearch(search, ['note']);
+      if (noteFilter) {
+        where.AND = [...(Array.isArray(where.AND) ? where.AND : []), noteFilter];
+      }
     }
 
     const [data, total] = await Promise.all([

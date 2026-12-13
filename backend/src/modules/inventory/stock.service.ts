@@ -6,6 +6,7 @@ import { ListMovementsDto } from './dto/list-movements.dto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { assertNoFreezeOpname } from './opname-freeze.guard';
 import { recordOpenOpnameMovements } from './opname-movement.recorder';
+import { buildPerWordOrSearch } from '../../shared/services/search.utils';
 
 @Injectable()
 export class StockService {
@@ -52,14 +53,17 @@ export class StockService {
     }
 
     if (search) {
-      where.product = {
-        ...where.product,
-        OR: [
-          { name: { contains: search, mode: 'insensitive' } },
-          { sku: { contains: search, mode: 'insensitive' } },
-          { barcode: { contains: search, mode: 'insensitive' } },
-        ],
-      };
+      const productFilter = buildPerWordOrSearch(search, (word) => [
+        { name: { contains: word, mode: 'insensitive' } },
+        { sku: { contains: word, mode: 'insensitive' } },
+        { barcode: { contains: word, mode: 'insensitive' } },
+      ]);
+      if (productFilter) {
+        where.product = {
+          ...where.product,
+          ...productFilter,
+        };
+      }
     }
 
     // Get all product stocks + total + active tiers (tier list drives per-tier
@@ -427,13 +431,11 @@ export class StockService {
 
     // IGDERP-90 detail mode: product/barcode search (global mode omits it)
     if (search) {
-      where.product = {
-        OR: [
-          { name: { contains: search, mode: 'insensitive' } },
-          { sku: { contains: search, mode: 'insensitive' } },
-          { barcode: { contains: search, mode: 'insensitive' } },
-        ],
-      };
+      where.product = buildPerWordOrSearch(search, (word) => [
+        { name: { contains: word, mode: 'insensitive' } },
+        { sku: { contains: word, mode: 'insensitive' } },
+        { barcode: { contains: word, mode: 'insensitive' } },
+      ]) ?? {};
     }
 
     if (warehouseId) {

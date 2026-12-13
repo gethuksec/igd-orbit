@@ -7,7 +7,10 @@ import {
 import { randomBytes } from 'crypto';
 import { Prisma, Supplier } from '@prisma/client';
 import { PrismaService } from '../../shared/services';
-import { buildPerWordSearch } from '../../shared/services/search.utils';
+import {
+  buildPerWordSearch,
+  rankByPhrase,
+} from '../../shared/services/search.utils';
 import { CreateSupplierDto, UpdateSupplierDto, ListSuppliersDto } from './dto';
 
 /**
@@ -109,7 +112,15 @@ export class SuppliersService {
       throw error;
     }
 
-    const data = await this.enrichWithDebtAggregates(suppliers);
+    // IGDERP-392: exact-phrase hits float to the top of the fetched page.
+    const ranked = rankByPhrase(suppliers, search, (s: any) => [
+      s.name,
+      s.supplierCode,
+      s.email,
+      s.phone,
+      s.subdistrict,
+    ]);
+    const data = await this.enrichWithDebtAggregates(ranked);
 
     return {
       data,

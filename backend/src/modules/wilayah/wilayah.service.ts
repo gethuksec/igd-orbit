@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../shared/services';
+import {
+  buildPerWordSearch,
+  rankByPhrase,
+} from '../../shared/services/search.utils';
 
 /**
  * Nasional wilayah read API (IGDERP-376).
@@ -32,7 +36,7 @@ export class WilayahService {
     return this.prisma.regency.findMany({
       where: {
         provinceId: provinceCode,
-        ...(search ? { name: { contains: search, mode: 'insensitive' } } : {}),
+        ...(buildPerWordSearch(search, ['name']) ?? {}),
       },
       orderBy: { name: 'asc' },
     });
@@ -42,7 +46,7 @@ export class WilayahService {
     return this.prisma.district.findMany({
       where: {
         regencyId: regencyCode,
-        ...(search ? { name: { contains: search, mode: 'insensitive' } } : {}),
+        ...(buildPerWordSearch(search, ['name']) ?? {}),
       },
       orderBy: { name: 'asc' },
     });
@@ -52,17 +56,19 @@ export class WilayahService {
     const q = (query || '').trim();
     if (q.length < 2) return [];
     const rows = await this.prisma.district.findMany({
-      where: { name: { contains: q, mode: 'insensitive' } },
+      where: buildPerWordSearch(q, ['name']) ?? {},
       include: { regency: { include: { province: true } } },
       orderBy: { name: 'asc' },
       take: Math.min(Math.max(limit, 1), 50),
     });
-    return rows.map((d) => ({
+    const hits = rows.map((d) => ({
       code: d.code,
       name: d.name,
       regencyCode: d.regency.code,
       regencyName: d.regency.name,
       provinceName: d.regency.province.name,
     }));
+    // IGDERP-392: exact-phrase hits float to the top (parent names kept).
+    return rankByPhrase(hits, q, (h) => [h.name, h.regencyName, h.provinceName]);
   }
 }

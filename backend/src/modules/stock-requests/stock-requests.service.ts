@@ -14,6 +14,7 @@ import {
   KECAMATAN_INTAKE,
   QuickAddIntakeCustomerDto,
 } from './dto/intake-customer.dto';
+import { buildPerWordSearch, rankByPhrase } from '../../shared/services/search.utils';
 
 /** Forward chain; REJECTED only from SUBMITTED, CANCELLED from any non-terminal. */
 const NEXT_STEP: Record<string, string> = {
@@ -97,11 +98,7 @@ export class StockRequestsService {
         ? {
             isActive: true,
             deletedAt: null,
-            OR: [
-              { name: { contains: q, mode: 'insensitive' } },
-              { sku: { contains: q, mode: 'insensitive' } },
-              { barcode: { contains: q, mode: 'insensitive' } },
-            ],
+            ...(buildPerWordSearch(q, ['name', 'sku', 'barcode']) ?? {}),
           }
         : { isActive: true, deletedAt: null },
       select: {
@@ -131,7 +128,8 @@ export class StockRequestsService {
         };
       }),
     );
-    return withStock;
+    // IGDERP-392: exact-phrase hits float to the top.
+    return rankByPhrase(withStock, q, (p: any) => [p.name, p.sku, p.barcode]);
   }
 
   /** Exact member-number check (no fuzzy search — customer PII stays unenumerable). */
@@ -157,19 +155,18 @@ export class StockRequestsService {
     const q = (query || '').trim();
     if (!q) return [];
     const take = Math.min(Math.max(limit || 15, 1), 15);
-    return this.prisma.customer.findMany({
+    const rows = await this.prisma.customer.findMany({
       where: {
         isActive: true,
         deletedAt: null,
-        OR: [
-          { name: { contains: q, mode: 'insensitive' } },
-          { phone: { contains: q, mode: 'insensitive' } },
-        ],
+        ...(buildPerWordSearch(q, ['name', 'phone']) ?? {}),
       },
       select: { id: true, name: true, phone: true, subdistrict: true },
       orderBy: { name: 'asc' },
       take,
     });
+    // IGDERP-392: exact-phrase hits float to the top.
+    return rankByPhrase(rows, q, (c: any) => [c.name, c.phone]);
   }
 
   /** Public quick-add: creates a retail Customer master row, returns the picker row. */
@@ -452,13 +449,13 @@ export class StockRequestsService {
     if (query.requestType) where.requestType = query.requestType.toUpperCase();
     const search = (query.search || '').trim();
     if (search) {
-      where.OR = [
-        { requestNumber: { contains: search, mode: 'insensitive' } },
-        { staffName: { contains: search, mode: 'insensitive' } },
-        { customerName: { contains: search, mode: 'insensitive' } },
-        { memberRef: { contains: search, mode: 'insensitive' } },
-        { poNumber: { contains: search, mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(search, [
+        'requestNumber',
+        'staffName',
+        'customerName',
+        'memberRef',
+        'poNumber',
+      ]);
     }
     const [total, docs] = await Promise.all([
       this.prisma.stockRequest.count({ where }),

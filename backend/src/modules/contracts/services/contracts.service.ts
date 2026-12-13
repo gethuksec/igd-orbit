@@ -11,6 +11,7 @@ import { CreateContractDto } from '../dto/create-contract.dto';
 import { UpdateContractDto } from '../dto/update-contract.dto';
 import { IntakeContractDto } from '../dto/intake-contract.dto';
 import { randomBytes } from 'crypto';
+import { buildPerWordSearch } from '../../../shared/services/search.utils';
 
 /**
  * Contract stage caps (IGDERP-270, company pipeline — intentionally
@@ -114,9 +115,7 @@ export class ContractsService {
     if (filters.status) where.status = filters.status;
     if (filters.employeeId) where.employeeId = filters.employeeId;
     if (filters.search) {
-      where.OR = [
-        { contractNumber: { contains: filters.search, mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(filters.search, ['contractNumber']);
     }
     const [rows, total] = await Promise.all([
       this.prisma.contract.findMany({

@@ -41,10 +41,12 @@ describe('LeaveTypesService (IGDERP-261)', () => {
       prisma.leaveType.findMany.mockResolvedValue([]);
       prisma.leaveType.count.mockResolvedValue(0);
       await service.findAll({ search: 'sakit' } as any);
-      expect(prisma.leaveType.findMany.mock.calls[0][0].where.OR).toEqual([
-        { name: { contains: 'sakit', mode: 'insensitive' } },
-        { code: { contains: 'sakit', mode: 'insensitive' } },
-      ]);
+      expect(prisma.leaveType.findMany.mock.calls[0][0].where.AND).toEqual({
+        OR: [
+          { name: { contains: 'sakit', mode: 'insensitive' } },
+          { code: { contains: 'sakit', mode: 'insensitive' } },
+        ],
+      });
     });
   });
 

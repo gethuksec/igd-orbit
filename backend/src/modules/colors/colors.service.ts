@@ -8,6 +8,7 @@ import { PrismaService } from '../../shared/services';
 import { CreateColorDto, UpdateColorDto, ListColorsDto } from './dto';
 import { Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
+import { buildPerWordSearch } from '../../shared/services/search.utils';
 
 /**
  * Colors Service
@@ -81,10 +82,10 @@ export class ColorsService {
 
     // Search filter
     if (search) {
-      where.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { code: { contains: search, mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(search, [
+        'name',
+        'code',
+      ]);
     }
 
     const [colors, total] = await Promise.all([

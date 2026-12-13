@@ -19,6 +19,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { FREEZE_BLOCKED_STATUSES } from '../inventory/opname-freeze.guard';
+import { buildPerWordSearch, splitSearchWords } from '../../shared/services/search.utils';
 
 /**
  * Warehouses Service
@@ -95,12 +96,12 @@ export class WarehousesService {
 
     // Search filter
     if (search) {
-      where.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { code: { contains: search, mode: 'insensitive' } },
-        { subdistrict: { contains: search, mode: 'insensitive' } },
-        { city: { contains: search, mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(search, [
+        'name',
+        'code',
+        'subdistrict',
+        'city',
+      ]);
     }
 
     // Outlet filter
@@ -585,15 +586,17 @@ export class WarehousesService {
       },
       orderBy: { code: 'asc' },
     });
-    const q = (search ?? '').trim().toLowerCase();
+    const words = splitSearchWords(search).map((w) => w.toLowerCase());
     return racks
       .filter((r) => {
-        if (!q) return true;
-        return (
-          r.code.toLowerCase().includes(q) ||
-          (r.category?.name ?? '').toLowerCase().includes(q) ||
-          (r.productGrade?.name ?? '').toLowerCase().includes(q)
-        );
+        // IGDERP-392: flexible token-AND — every word in any of code/category/grade.
+        if (words.length === 0) return true;
+        const texts = [
+          r.code,
+          r.category?.name ?? '',
+          r.productGrade?.name ?? '',
+        ].map((t) => (t ?? '').toLowerCase());
+        return words.every((w) => texts.some((t) => t.includes(w)));
       })
       .map((r) => {
         const filled = Number(r.quantity);

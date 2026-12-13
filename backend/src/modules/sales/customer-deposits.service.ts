@@ -6,6 +6,7 @@ import {
 import { PrismaService } from '../../shared/services';
 import { Decimal } from '@prisma/client/runtime/library';
 import { CreateCustomerDepositDto } from './dto';
+import { splitSearchWords } from '../../shared/services/search.utils';
 
 /**
  * Customer Deposits Service
@@ -208,11 +209,16 @@ export class CustomerDepositsService {
       } else if (direction === 'out' || direction === 'keluar') {
         if (!(d.amount < 0)) return false;
       }
+      // IGDERP-392: flexible token-AND over the ledger row text — every
+      // word must appear somewhere (balances stay ledger-derived above).
+      const words = splitSearchWords(search);
       if (
-        search &&
-        !`${d.referenceId || ''} ${d.notes || ''} ${d.type || ''}`
-          .toLowerCase()
-          .includes(search)
+        words.length > 0 &&
+        !words.every((w) =>
+          `${d.referenceId || ''} ${d.notes || ''} ${d.type || ''}`
+            .toLowerCase()
+            .includes(w),
+        )
       )
         return false;
       const t = new Date(d.createdAt).getTime();

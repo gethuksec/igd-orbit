@@ -11,6 +11,7 @@ import { RejectServiceReturnDto } from './dto/reject-service-return.dto';
 import { CreateReServiceDto } from './dto/create-re-service.dto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { ServiceOrdersService } from './service-orders.service';
+import { buildPerWordOrSearch } from '../../shared/services/search.utils';
 
 @Injectable()
 export class ServiceReturnsService {
@@ -208,43 +209,44 @@ export class ServiceReturnsService {
 
       // Build search conditions
       if (search) {
-        const searchConditions: any[] = [
-          { returnNumber: { contains: search, mode: 'insensitive' } },
-        ];
-
-        // Add service order search conditions with branch filter if provided
         const branchScope = branchId
           ? { branchId }
           : branchIds?.length
             ? { branchId: { in: branchIds } }
             : null;
-        if (branchScope) {
-          searchConditions.push({
-            serviceOrder: {
-              ...branchScope,
-              serviceNumber: { contains: search, mode: 'insensitive' },
-            },
-          });
-          searchConditions.push({
-            serviceOrder: {
-              ...branchScope,
-              customerName: { contains: search, mode: 'insensitive' },
-            },
-          });
-        } else {
-          searchConditions.push({
-            serviceOrder: {
-              serviceNumber: { contains: search, mode: 'insensitive' },
-            },
-          });
-          searchConditions.push({
-            serviceOrder: {
-              customerName: { contains: search, mode: 'insensitive' },
-            },
-          });
-        }
-
-        where.OR = searchConditions;
+        const returnFilter = buildPerWordOrSearch(search, (word) => {
+          const conditions: any[] = [
+            { returnNumber: { contains: word, mode: 'insensitive' } },
+          ];
+          // Add service order search conditions with branch filter if provided
+          if (branchScope) {
+            conditions.push({
+              serviceOrder: {
+                ...branchScope,
+                serviceNumber: { contains: word, mode: 'insensitive' },
+              },
+            });
+            conditions.push({
+              serviceOrder: {
+                ...branchScope,
+                customerName: { contains: word, mode: 'insensitive' },
+              },
+            });
+          } else {
+            conditions.push({
+              serviceOrder: {
+                serviceNumber: { contains: word, mode: 'insensitive' },
+              },
+            });
+            conditions.push({
+              serviceOrder: {
+                customerName: { contains: word, mode: 'insensitive' },
+              },
+            });
+          }
+          return conditions;
+        });
+        if (returnFilter) where.AND = returnFilter;
       } else if (branchId) {
         // No search, just branchId filter
         where.serviceOrder = {

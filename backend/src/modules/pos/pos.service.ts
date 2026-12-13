@@ -12,6 +12,10 @@ import { CreatePosTransactionDto } from './dto/create-pos-transaction.dto';
 import { randomBytes } from 'crypto';
 import { MandatoryRulesService } from '../mandatory-rules/mandatory-rules.service';
 import { resolvePaymentMethodOrThrow } from '../payment-methods/payment-methods.service';
+import {
+  buildPerWordSearch,
+  rankByPhrase,
+} from '../../shared/services/search.utils';
 
 @Injectable()
 export class PosService {
@@ -279,11 +283,7 @@ export class PosService {
 
     const rows = await this.prisma.product.findMany({
       where: {
-        OR: [
-          { name: { contains: query, mode: 'insensitive' } },
-          { sku: { contains: query, mode: 'insensitive' } },
-          { barcode: { contains: query, mode: 'insensitive' } },
-        ],
+        ...(buildPerWordSearch(query, ['name', 'sku', 'barcode']) ?? {}),
       },
       select: {
         id: true,
@@ -300,7 +300,9 @@ export class PosService {
       orderBy: { name: 'asc' },
     });
     // IGDERP-136 v9: warehouse-scoped stock signal for SR intake (CS has no /products/:id/stock role)
-    return rows.map((r: any) => ({
+    // IGDERP-392: exact-phrase hits float to the top.
+    const ranked = rankByPhrase(rows, query, (r: any) => [r.name, r.sku, r.barcode]);
+    return ranked.map((r: any) => ({
       ...r,
       available:
         warehouseId && Array.isArray(r.productStocks) && r.productStocks.length > 0
@@ -313,14 +315,9 @@ export class PosService {
   async searchCustomers(query: string, limit: number = 20) {
     if (!query || query.length < 1) return [];
 
-    return this.prisma.customer.findMany({
+    const rows = await this.prisma.customer.findMany({
       where: {
-        OR: [
-          { name: { contains: query, mode: 'insensitive' } },
-          { phone: { contains: query } },
-          { email: { contains: query, mode: 'insensitive' } },
-          { customerCode: { contains: query, mode: 'insensitive' } },
-        ],
+        ...(buildPerWordSearch(query, ['name', 'phone', 'email', 'customerCode']) ?? {}),
       },
       select: {
         id: true,
@@ -334,6 +331,13 @@ export class PosService {
       take: limit,
       orderBy: { name: 'asc' },
     });
+    // IGDERP-392: exact-phrase hits float to the top.
+    return rankByPhrase(rows, query, (r: any) => [
+      r.name,
+      r.phone,
+      r.email,
+      r.customerCode,
+    ]);
   }
 
   async listWarehouses(outletId?: string) {

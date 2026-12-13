@@ -8,6 +8,7 @@ import { PrismaService } from '../../shared/services';
 import { CreateCategoryDto, UpdateCategoryDto } from './dto';
 import { generateMasterCode } from '../../common/master-code.util';
 import { suggestRackPrefix } from '../warehouses/rack-codegen';
+import { buildPerWordSearch } from '../../shared/services/search.utils';
 
 /**
  * Category Tree Node Interface
@@ -182,11 +183,11 @@ export class CategoriesService {
 
     // Search filter
     if (search && search.trim().length > 0) {
-      where.OR = [
-        { name: { contains: search.trim(), mode: 'insensitive' } },
-        { code: { contains: search.trim(), mode: 'insensitive' } },
-        { description: { contains: search.trim(), mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(search, [
+        'name',
+        'code',
+        'description',
+      ]);
     }
 
     const [categories, total] = await Promise.all([

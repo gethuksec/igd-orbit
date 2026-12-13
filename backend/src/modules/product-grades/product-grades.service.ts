@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../../shared/services';
 import { CreateProductGradeDto, UpdateProductGradeDto } from './dto';
 import { generateMasterCode } from '../../common/master-code.util';
+import { buildPerWordSearch } from '../../shared/services/search.utils';
 
 /**
  * Product Grades Service (IGDERP-333)
@@ -56,14 +57,7 @@ export class ProductGradesService {
     return this.prisma.productGrade.findMany({
       where: {
         ...(activeOnly ? { isActive: true } : {}),
-        ...(search?.trim()
-          ? {
-              OR: [
-                { name: { contains: search.trim(), mode: 'insensitive' } },
-                { code: { contains: search.trim().toUpperCase(), mode: 'insensitive' } },
-              ],
-            }
-          : {}),
+        ...(buildPerWordSearch(search, ['name', 'code']) ?? {}),
       },
       orderBy: { name: 'asc' },
     });

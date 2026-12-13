@@ -302,7 +302,7 @@ describe('SalesReturnsService', () => {
       expect(result.meta).toEqual({ page: 1, limit: 20, total: 1, totalPages: 1 });
       expect(prisma.salesReturn.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: expect.objectContaining({ OR: expect.any(Array) }),
+          where: expect.objectContaining({ AND: expect.any(Object) }),
         }),
       );
     });

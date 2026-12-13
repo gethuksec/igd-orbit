@@ -17,6 +17,7 @@ import {
   rackDefaultCapacity,
   removeFromRacks,
 } from '../warehouses/rack-codegen';
+import { buildPerWordSearch, rankByPhrase } from '../../shared/services/search.utils';
 
 interface MergedLine {
   productId: string;
@@ -970,11 +971,7 @@ export class MutasiService {
       deletedAt: null,
     };
     if (q && q.trim().length > 0) {
-      where.OR = [
-        { name: { contains: q.trim(), mode: 'insensitive' } },
-        { sku: { contains: q.trim(), mode: 'insensitive' } },
-        { barcode: { contains: q.trim(), mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(q, ['name', 'sku', 'barcode']);
     }
     const products = await this.prisma.product.findMany({
       where,
@@ -989,6 +986,8 @@ export class MutasiService {
       orderBy: { name: 'asc' },
       take: Math.min(limit, 50),
     });
+    // IGDERP-392: exact-phrase hits float to the top.
+    const rankedProducts = rankByPhrase(products, q, (p: any) => [p.name, p.sku, p.barcode]);
 
     let stockMap = new Map<string, number>();
     if (warehouseId) {
@@ -1004,7 +1003,7 @@ export class MutasiService {
       );
     }
 
-    return products.map((p) => ({
+    return rankedProducts.map((p: any) => ({
       ...p,
       availableQuantity: stockMap.get(p.id) ?? 0,
     }));

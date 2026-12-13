@@ -11,6 +11,7 @@ import { ListPayrollComponentsDto } from '../dto/list-payroll-components.dto';
 import { Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { Decimal } from '@prisma/client/runtime/library';
+import { buildPerWordSearch } from '../../../shared/services/search.utils';
 
 /**
  * Payroll Components Service (IGDERP-284)
@@ -69,10 +70,10 @@ export class PayrollComponentsService {
     }
 
     if (search) {
-      where.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { code: { contains: search, mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(search, [
+        'name',
+        'code',
+      ]);
     }
 
     const [data, total] = await Promise.all([

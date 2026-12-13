@@ -351,13 +351,30 @@ describe('CustomersService.getTransactionHistory (IGDERP-375)', () => {
 
   const setup = async (salesRows: any[], svcRows: any[]) => {
     // Emulate the prisma where clause so filter tests are meaningful:
-    // number contains (case-insensitive) + createdAt range.
+    // number contains (case-insensitive, token-AND across AND/OR nesting)
+    // + createdAt range.
+    const collectContains = (node: any, numKey: string, out: string[] = []): string[] => {
+      if (!node || typeof node !== 'object') return out;
+      for (const [k, v] of Object.entries(node)) {
+        if (
+          k === numKey &&
+          v &&
+          typeof v === 'object' &&
+          'contains' in (v as Record<string, unknown>)
+        ) {
+          out.push(String((v as Record<string, unknown>).contains));
+        } else {
+          collectContains(v, numKey, out);
+        }
+      }
+      return out;
+    };
     const applyWhere = (rows: any[], where: any, numKey: string) =>
       rows.filter((r: any) => {
-        const contains = where?.[numKey]?.contains;
+        const needles = collectContains(where, numKey);
         if (
-          contains &&
-          !String(r[numKey]).toLowerCase().includes(String(contains).toLowerCase())
+          needles.length > 0 &&
+          !needles.every((n) => String(r[numKey]).toLowerCase().includes(n.toLowerCase()))
         )
           return false;
         const range = where?.createdAt;

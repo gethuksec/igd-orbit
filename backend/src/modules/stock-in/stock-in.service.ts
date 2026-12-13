@@ -17,6 +17,7 @@ import {
   RawImportRow,
 } from '../../shared/utils/stock-import-template';
 import { Decimal } from '@prisma/client/runtime/library';
+import { buildPerWordSearch, rankByPhrase } from '../../shared/services/search.utils';
 
 /** IGDERP-97 (I4) — one merged preview row (read-only, pre-confirm). */
 export interface ImportPreviewRow {
@@ -324,10 +325,7 @@ export class StockInService {
     if (query.operator?.trim()) {
       const operators = await this.prisma.user.findMany({
         where: {
-          OR: [
-            { fullName: { contains: query.operator.trim(), mode: 'insensitive' } },
-            { username: { contains: query.operator.trim(), mode: 'insensitive' } },
-          ],
+          ...(buildPerWordSearch(query.operator, ['fullName', 'username']) ?? {}),
         },
         select: { id: true },
       });
@@ -443,11 +441,7 @@ export class StockInService {
       deletedAt: null,
     };
     if (q && q.trim().length > 0) {
-      where.OR = [
-        { name: { contains: q.trim(), mode: 'insensitive' } },
-        { sku: { contains: q.trim(), mode: 'insensitive' } },
-        { barcode: { contains: q.trim(), mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(q, ['name', 'sku', 'barcode']);
     }
     const products = await this.prisma.product.findMany({
       where,
@@ -465,7 +459,9 @@ export class StockInService {
       orderBy: { name: 'asc' },
       take: Math.min(limit, 50),
     });
-    return products.map((p) => {
+    // IGDERP-392: exact-phrase hits float to the top.
+    const rankedProducts = rankByPhrase(products, q, (p: any) => [p.name, p.sku, p.barcode]);
+    return rankedProducts.map((p: any) => {
       // Pivot rework: API-compat memberPricing map ({tierId: {price}}).
       const memberPricing: Record<string, { price: number }> = {};
       for (const r of (p as any).tierPrices ?? []) {

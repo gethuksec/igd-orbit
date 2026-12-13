@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { PrismaService } from '../../../shared/services/prisma.service';
 import { CreateDepartmentDto } from '../dto/create-department.dto';
 import { UpdateDepartmentDto } from '../dto/update-department.dto';
+import { buildPerWordSearch } from '../../../shared/services/search.utils';
 
 @Injectable()
 export class DepartmentsService {
@@ -24,10 +25,10 @@ export class DepartmentsService {
     const skip = (page - 1) * limit;
     const where: any = {};
     if (search) {
-      where.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { code: { contains: search, mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(search, [
+        'name',
+        'code',
+      ]);
     }
     const [departments, total] = await Promise.all([
       this.prisma.department.findMany({

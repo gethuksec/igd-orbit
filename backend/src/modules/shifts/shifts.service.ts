@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../../shared/services';
 import { CreateShiftDto, UpdateShiftDto, ListShiftsDto, HH_MM_REGEX, UpsertShiftSettingDto } from './dto';
 import { Prisma } from '@prisma/client';
+import { buildPerWordSearch } from '../../shared/services/search.utils';
 import { randomBytes } from 'crypto';
 
 /** Fallback when no ShiftSetting row exists (matches migration + DTO defaults). */
@@ -79,10 +80,7 @@ export class ShiftsService {
     }
 
     if (search) {
-      (where as any).OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { code: { contains: search, mode: 'insensitive' } },
-      ];
+      (where as any).AND = buildPerWordSearch(search, ['name', 'code']);
     }
 
     const [rows, total] = await Promise.all([

@@ -40,14 +40,28 @@ describe('ServiceOrdersService — list filters', () => {
     expect(lastWhere().customerId).toBe('cust-1');
   });
 
-  it('maps penerima to pickedUpBy contains', async () => {
+  it('maps penerima to pickedUpBy token-AND (AND clause)', async () => {
     await service.findAll(undefined, undefined, undefined, undefined, { penerima: 'Siti' });
-    expect(lastWhere().pickedUpBy).toEqual({ contains: 'Siti', mode: 'insensitive' });
+    expect(lastWhere().pickedUpBy).toBeUndefined();
+    expect(lastWhere().AND).toEqual(
+      expect.arrayContaining([
+        {
+          OR: [{ pickedUpBy: { contains: 'Siti', mode: 'insensitive' } }],
+        },
+      ]),
+    );
   });
 
-  it('maps deviceUnit to contains', async () => {
+  it('maps deviceUnit to token-AND (AND clause)', async () => {
     await service.findAll(undefined, undefined, undefined, undefined, { deviceUnit: 'A52' });
-    expect(lastWhere().deviceUnit).toEqual({ contains: 'A52', mode: 'insensitive' });
+    expect(lastWhere().deviceUnit).toBeUndefined();
+    expect(lastWhere().AND).toEqual(
+      expect.arrayContaining([
+        {
+          OR: [{ deviceUnit: { contains: 'A52', mode: 'insensitive' } }],
+        },
+      ]),
+    );
   });
 
   it('maps partSearch to partsUsed product barcode/sku/name', async () => {
@@ -79,12 +93,22 @@ describe('ServiceOrdersService — list filters', () => {
     );
   });
 
-  it('free search actually filters (per-word OR across fields)', async () => {
+  it('free search actually filters (per-word AND across fields)', async () => {
     await service.findAll(undefined, undefined, undefined, 'Ahmad');
     const and = lastWhere().AND;
     expect(and).toBeDefined();
     expect(JSON.stringify(and)).toContain('Ahmad');
     expect(JSON.stringify(and)).toContain('customerName');
+  });
+
+  it('free search with two words requires BOTH words (AND, not OR)', async () => {
+    await service.findAll(undefined, undefined, undefined, 'Ahmad Jember');
+    const and = lastWhere().AND;
+    expect(JSON.stringify(and)).toContain('Ahmad');
+    expect(JSON.stringify(and)).toContain('Jember');
+    // AND-of-ORs: two per-word blocks, so no single OR matches either word alone.
+    const blocks = Array.isArray(and) ? and : [and];
+    expect(JSON.stringify(blocks)).toMatch(/AND/);
   });
 
   it('maps createdBy to exact user-id match (penerima awal)', async () => {
@@ -130,7 +154,7 @@ describe('ServiceOrdersService — list filters', () => {
     expect(where.branchId).toBe('br-1');
     expect(where.status).toBe('ready');
     expect(where.assignedTechnicianId).toBe('tech-1');
-    expect(where.pickedUpBy).toEqual({ contains: 'Siti', mode: 'insensitive' });
+    expect(where.pickedUpBy).toBeUndefined();
     expect(where.AND).toBeDefined();
   });
 });

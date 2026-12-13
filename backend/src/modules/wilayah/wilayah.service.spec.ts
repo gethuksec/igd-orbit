@@ -36,7 +36,7 @@ describe('WilayahService', () => {
     expect(prisma.regency.findMany).toHaveBeenCalledWith({
       where: {
         provinceId: '35',
-        name: { contains: 'jem', mode: 'insensitive' },
+        OR: [{ name: { contains: 'jem', mode: 'insensitive' } }],
       },
       orderBy: { name: 'asc' },
     });
@@ -61,7 +61,9 @@ describe('WilayahService', () => {
     ]);
     const res = await service.searchDistricts('suko');
     expect(prisma.district.findMany).toHaveBeenCalledWith({
-      where: { name: { contains: 'suko', mode: 'insensitive' } },
+      where: {
+        OR: [{ name: { contains: 'suko', mode: 'insensitive' } }],
+      },
       include: { regency: { include: { province: true } } },
       orderBy: { name: 'asc' },
       take: 20,

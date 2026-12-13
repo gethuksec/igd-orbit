@@ -9,6 +9,7 @@ import { PrismaService } from '../../shared/services/prisma.service';
 import { CreateBranchDto } from './dto/create-branch.dto';
 import { UpdateBranchDto } from './dto/update-branch.dto';
 import { randomBytes } from 'crypto';
+import { buildPerWordSearch } from '../../shared/services/search.utils';
 
 /** URL-safe base slug from a branch name, e.g. "Jember Pusat" -> "jember-pusat". */
 export function slugifyBranchName(name: string): string {
@@ -142,13 +143,13 @@ export class BranchesService {
     }
 
     if (search && search.trim().length > 0) {
-      where.OR = [
-        { name: { contains: search.trim(), mode: 'insensitive' } },
-        { code: { contains: search.trim(), mode: 'insensitive' } },
-        { subdistrict: { contains: search.trim(), mode: 'insensitive' } },
-        { city: { contains: search.trim(), mode: 'insensitive' } },
-        { province: { contains: search.trim(), mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(search, [
+        'name',
+        'code',
+        'subdistrict',
+        'city',
+        'province',
+      ]);
     }
 
     const [branches, total] = await Promise.all([

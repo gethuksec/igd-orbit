@@ -8,6 +8,7 @@ import { PrismaService } from '../../shared/services';
 import { CreatePaymentTermDto, UpdatePaymentTermDto, ListPaymentTermsDto } from './dto';
 import { Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
+import { buildPerWordSearch } from '../../shared/services/search.utils';
 
 /**
  * IGDERP-387 follow-up: SUPERADMIN and OWNER are implicitly all-access and
@@ -89,10 +90,10 @@ export class PaymentTermsService {
 
     // Search filter
     if (search) {
-      where.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { code: { contains: search, mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(search, [
+        'name',
+        'code',
+      ]);
     }
 
     const [data, total] = await Promise.all([

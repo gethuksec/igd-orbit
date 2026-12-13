@@ -6,6 +6,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services';
+import { buildPerWordOrSearch } from '../../shared/services/search.utils';
 import { ShiftsService } from '../shifts/shifts.service';
 import { assertN1Approver } from '../hr/services/n1-approver';
 import {
@@ -100,10 +101,11 @@ export class LiburService {
 
     const where: any = { deletedAt: null };
     if (query.search) {
-      where.OR = [
-        { nik: { contains: query.search, mode: 'insensitive' } },
-        { user: { fullName: { contains: query.search, mode: 'insensitive' } } },
-      ];
+      const liburFilter = buildPerWordOrSearch(query.search, (word) => [
+        { nik: { contains: word, mode: 'insensitive' } },
+        { user: { fullName: { contains: word, mode: 'insensitive' } } },
+      ]);
+      if (liburFilter) where.AND = liburFilter;
     }
 
     const [employees, total, counts] = await Promise.all([
@@ -207,12 +209,11 @@ export class LiburService {
     if (query.status) where.status = query.status;
     if (query.kind) where.kind = query.kind;
     if (query.search) {
-      where.employee = {
-        OR: [
-          { nik: { contains: query.search, mode: 'insensitive' } },
-          { user: { fullName: { contains: query.search, mode: 'insensitive' } } },
-        ],
-      };
+      const reqFilter = buildPerWordOrSearch(query.search, (word) => [
+        { employee: { nik: { contains: word, mode: 'insensitive' } } },
+        { employee: { user: { fullName: { contains: word, mode: 'insensitive' } } } },
+      ]);
+      if (reqFilter) where.AND = reqFilter;
     }
 
     const [data, total] = await Promise.all([

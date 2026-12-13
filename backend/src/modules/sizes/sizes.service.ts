@@ -8,6 +8,7 @@ import { PrismaService } from '../../shared/services';
 import { CreateSizeDto, UpdateSizeDto, ListSizesDto } from './dto';
 import { Prisma } from '@prisma/client';
 import { generateMasterCode } from '../../common/master-code.util';
+import { buildPerWordSearch } from '../../shared/services/search.utils';
 
 /**
  * Sizes Service
@@ -87,10 +88,10 @@ export class SizesService {
 
     // Search filter
     if (search) {
-      where.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { code: { contains: search, mode: 'insensitive' } },
-      ];
+      where.AND = buildPerWordSearch(search, [
+        'name',
+        'code',
+      ]);
     }
 
     const [sizes, total] = await Promise.all([
