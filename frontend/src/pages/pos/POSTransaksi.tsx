@@ -1373,7 +1373,7 @@ export default function POSTransaksi() {
             </div>
             {/* Quick search results — Stitch design 1:1, labels use membership tier name */}
             {quickClean.length >= 2 && (
-              <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl overflow-hidden mt-1">
+              <div className="absolute left-0 right-0 top-full z-40 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl overflow-hidden mt-1">
                 <div className="px-4 py-2 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 flex items-center justify-between">
                   <span className="text-xs text-gray-500 dark:text-gray-400">Hasil Pencarian Produk</span>
                   <span className="text-xs text-gray-500 dark:text-gray-400">
