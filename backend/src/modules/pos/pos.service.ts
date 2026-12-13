@@ -4,6 +4,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services';
+import { resolveProductPriceView } from '../../shared/utils/tier-pricing';
 import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
 import { assertNoFreezeOpname, FREEZE_BLOCKED_STATUSES } from '../inventory/opname-freeze.guard';
 import { recordOpenOpnameMovements } from '../inventory/opname-movement.recorder';
@@ -329,10 +330,9 @@ export class PosService {
         name: true,
         sku: true,
         barcode: true,
-        sellingPrice: true,
         tierPrices: tierId
-          ? { where: { tierId }, select: { tierId: true, price: true } }
-          : { select: { tierId: true, price: true } },
+          ? { where: { tierId }, include: { tier: { select: { level: true, code: true } } } }
+          : { include: { tier: { select: { level: true, code: true } } } },
         unitId: true,
         productStocks: warehouseId
           ? { where: { warehouseId }, select: { quantityAvailable: true } }
@@ -346,7 +346,7 @@ export class PosService {
     // D1: pivot price resolves against the selected customer tier (sparse → T0 fallback client-side).
     const ranked = rankByPhrase(rows, query, (r: any) => [r.name, r.sku, r.barcode]);
     return ranked.map((r: any) => {
-      const t0 = this.num(r.sellingPrice);
+      const t0 = resolveProductPriceView(r).sellingPrice;
       const t1 = this.pivotPrice(r.tierPrices, tierId);
       return {
         ...r,
@@ -545,8 +545,7 @@ export class PosService {
         name: true,
         sku: true,
         barcode: true,
-        sellingPrice: true,
-        tierPrices: { select: { tierId: true, price: true } },
+        tierPrices: { include: { tier: { select: { level: true, code: true } } } },
         unitId: true,
         productStocks: warehouseId
           ? { where: { warehouseId }, select: { quantityAvailable: true } }
@@ -575,7 +574,7 @@ export class PosService {
     return {
       products: products.map((r: any) => ({
         ...r,
-        t0: this.num(r.sellingPrice),
+        t0: resolveProductPriceView(r).sellingPrice,
         // t1 resolved client-side against the selected customer tier
         // (catalog is tier-agnostic); pivot rows ship raw for offline.
         t1: null,

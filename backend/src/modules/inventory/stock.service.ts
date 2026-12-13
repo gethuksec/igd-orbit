@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { resolveProductPriceView } from '../../shared/utils/tier-pricing';
 import { StockAdjustmentDto } from './dto/stock-adjustment.dto';
 import { ListStockDto } from './dto/list-stock.dto';
 import { ListMovementsDto } from './dto/list-movements.dto';
@@ -515,11 +516,14 @@ export class StockService {
     available: { header: 'Stok Tersedia', pick: (r) => String(r.totalStock ?? r.quantityAvailable ?? 0) },
     minStock: { header: 'Min Stock', pick: (r) => String(r.minStock ?? 0) },
     reorderPoint: { header: 'Reorder Point', pick: (r) => (r.reorderPoint ?? '') as string },
-    regularPrice: { header: 'Harga Reguler', pick: (r) => String(r.product?.sellingPrice ?? 0) },
+    regularPrice: {
+      header: 'Harga Reguler',
+      pick: (r) => String(resolveProductPriceView(r.product).sellingPrice),
+    },
     memberPrice: {
       header: 'Harga Member (rank 1)',
       pick: (r, tiers) => {
-        const base = Number(r.product?.sellingPrice ?? 0);
+        const base = resolveProductPriceView(r.product).sellingPrice;
         // Rank-1 tier price from the row's pivot rows; fallback = base price.
         const ranked = [...(tiers ?? [])].sort((a: any, b: any) => Number(a.level ?? 0) - Number(b.level ?? 0));
         const rank1 = ranked[1] ?? ranked[0];

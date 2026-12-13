@@ -11,7 +11,10 @@ describe('PosService.getCatalog (IGDERP-244)', () => {
       sku: 'SPR-007',
       barcode: '8999999014001',
       sellingPrice: { toNumber: () => 450000 },
-      tierPrices: [{ tierId: 't-silver', price: { toNumber: () => 400000 } }],
+      tierPrices: [
+        { tierId: 't-user', price: 450000, tier: { level: 0, code: 'USER' } },
+        { tierId: 't-silver', price: 400000, tier: { level: 1, code: 'SILVER' } },
+      ],
       unitId: 'u1',
       productStocks: [{ quantityAvailable: { toNumber: () => 14, valueOf: () => 14 } }],
     },
@@ -64,7 +67,8 @@ describe('PosService.getCatalog (IGDERP-244)', () => {
     // D1: catalog ships T0 + raw pivot rows (T1 resolved client-side)
     expect(res.products[0].t0).toBe(450000);
     expect(res.products[0].tierPrices).toEqual([
-      { tierId: 't-silver', price: { toNumber: expect.any(Function) } },
+      { tierId: 't-user', price: 450000, tier: { level: 0, code: 'USER' } },
+      { tierId: 't-silver', price: 400000, tier: { level: 1, code: 'SILVER' } },
     ]);
     // no stock row for this warehouse → null (same as searchProducts)
     expect(res.products[1].available).toBeNull();
@@ -121,7 +125,10 @@ describe('PosService.searchProducts tier pricing (D1, pivot)', () => {
       sku: 'ACC-003',
       barcode: '8999999014003',
       sellingPrice: { toNumber: () => 150000 },
-      tierPrices: [{ tierId: 'tier-silver-id', price: { toNumber: () => 135000 } }],
+      tierPrices: [
+        { tierId: 'tier-user-id', price: 150000, tier: { level: 0, code: 'USER' } },
+        { tierId: 'tier-silver-id', price: 135000, tier: { level: 1, code: 'SILVER' } },
+      ],
       unitId: 'u1',
       productStocks: [{ quantityAvailable: 24 }],
     };
@@ -133,7 +140,7 @@ describe('PosService.searchProducts tier pricing (D1, pivot)', () => {
     // tier-scoped pivot select keeps the payload small
     expect(prisma.product.findMany.mock.calls[0][0].select.tierPrices).toEqual({
       where: { tierId: 'tier-silver-id' },
-      select: { tierId: true, price: true },
+      include: { tier: { select: { level: true, code: true } } },
     });
     expect(res[0].t0).toBe(150000);
     expect(res[0].t1).toBe(135000);
@@ -147,7 +154,10 @@ describe('PosService.searchProducts tier pricing (D1, pivot)', () => {
       sku: 'ACC-003',
       barcode: '8999999014003',
       sellingPrice: { toNumber: () => 150000 },
-      tierPrices: [{ tierId: 'tier-silver-id', price: { toNumber: () => 135000 } }],
+      tierPrices: [
+        { tierId: 'tier-user-id', price: 150000, tier: { level: 0, code: 'USER' } },
+        { tierId: 'tier-silver-id', price: 135000, tier: { level: 1, code: 'SILVER' } },
+      ],
       unitId: 'u1',
       productStocks: [{ quantityAvailable: 24 }],
     };

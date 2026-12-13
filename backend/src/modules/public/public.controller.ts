@@ -2,6 +2,7 @@ import { Controller, Get, Param, HttpException, HttpStatus } from '@nestjs/commo
 import { ServiceTypesService } from '../service/service-types.service';
 import { ServiceOrdersService } from '../service/service-orders.service';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { resolveProductPriceView } from '../../shared/utils/tier-pricing';
 import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
 import { Public } from '../../shared/decorators/public.decorator';
 
@@ -119,7 +120,7 @@ export class PublicController {
             id: true,
             name: true,
             sku: true,
-            sellingPrice: true,
+            tierPrices: { include: { tier: { select: { level: true, code: true } } } },
             brand: { select: { name: true } },
             category: { select: { name: true } },
           },
@@ -152,7 +153,7 @@ export class PublicController {
           id: item.product.id,
           name: item.product.name,
           sku: item.product.sku,
-          sellingPrice: Number(item.product.sellingPrice ?? 0),
+          sellingPrice: resolveProductPriceView(item.product).sellingPrice,
           brandName: item.product.brand?.name ?? null,
           categoryName: item.product.category?.name ?? null,
           totalSold: 0,

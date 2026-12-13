@@ -71,16 +71,6 @@ export class CreateProductDto {
   @IsNotEmpty({ message: 'Cost price is required' })
   costPrice!: number;
 
-  @IsNumber({}, { message: 'Selling price must be a number' })
-  @Min(0, { message: 'Selling price must be greater than or equal to 0' })
-  @IsNotEmpty({ message: 'Selling price is required' })
-  sellingPrice!: number;
-
-  @IsNumber({}, { message: 'Minimum selling price must be a number' })
-  @Min(0, { message: 'Minimum selling price must be greater than or equal to 0' })
-  @IsOptional()
-  minSellingPrice?: number;
-
   @IsNumber({}, { message: 'Discount percentage must be a number' })
   @Min(0, { message: 'Discount percentage must be greater than or equal to 0' })
   @Max(100, { message: 'Discount percentage must be less than or equal to 100' })

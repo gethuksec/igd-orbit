@@ -18,6 +18,7 @@ import { CustomersService } from '../customers/customers.service';
 import { CustomerDepositsService } from './customer-deposits.service';
 import { JournalEntriesService } from '../finance/services/journal-entries.service';
 import { MandatoryRulesService } from '../mandatory-rules/mandatory-rules.service';
+import { CostingService } from '../costing/costing.service';
 import { resolvePaymentMethodOrThrow } from '../payment-methods/payment-methods.service';
 import { randomBytes } from 'crypto';
 import { Decimal } from '@prisma/client/runtime/library';
@@ -46,6 +47,7 @@ export class SalesTransactionsService {
     @Inject(forwardRef(() => JournalEntriesService))
     private journalEntriesService?: JournalEntriesService,
     @Optional() private readonly mandatoryRules?: MandatoryRulesService,
+    @Optional() private readonly costing?: CostingService,
   ) {}
 
   /**
@@ -464,6 +466,8 @@ export class SalesTransactionsService {
 
       // Create transaction items
       const items = [];
+      // IGDERP-385: per-item FIFO cost booked for COGS (falls back to Harga Modal).
+      const consumedCosts: Array<{ itemId: string; unitCost: number }> = [];
       // IGDERP-235 (OP3): collect outlet movements for OPEN opname sessions
       const openMovements: OpenMovementEntry[] = [];
       for (const itemDto of createDto.items) {
@@ -531,6 +535,21 @@ export class SalesTransactionsService {
           },
         });
 
+        // IGDERP-385: consume oldest cost lots for this sale line.
+        const fifo = this.costing
+          ? await this.costing.consumeFifo(tx as any, {
+              productId: itemDto.productId,
+              warehouseId: (stock as any).warehouseId,
+              quantity: itemDto.quantity,
+              referenceType: 'SALE',
+              referenceId: transaction.id,
+              fallbackUnitCost: (product as any).costPrice ?? 0,
+            })
+          : null;
+        if (fifo) {
+          consumedCosts.push({ itemId: item.id, unitCost: Number(fifo.unitCost) });
+        }
+
         // Create stock movement
         await tx.stockMovement.create({
           data: {
@@ -543,6 +562,7 @@ export class SalesTransactionsService {
             quantityChange: -itemDto.quantity,
             quantityBefore,
             quantityAfter,
+            unitCost: fifo ? fifo.unitCost : null,
             batchNumber: itemDto.batchNumber || null,
             serialNumber: itemDto.serialNumber || null,
             notes: `Sale: ${transaction.transactionNumber} - ${product.name} (${itemDto.quantity} unit)`,
@@ -661,7 +681,10 @@ export class SalesTransactionsService {
           const journalItems = items.map((item) => ({
             productId: item.productId,
             quantity: item.quantity.toNumber(),
-            costPrice: products.find((p) => p.id === item.productId)?.costPrice?.toNumber() || 0,
+            costPrice:
+              consumedCosts.find((c) => c.itemId === item.id)?.unitCost ??
+              products.find((p) => p.id === item.productId)?.costPrice?.toNumber() ??
+              0,
           }));
 
           await this.journalEntriesService.autoGenerateFromSalesTransaction(

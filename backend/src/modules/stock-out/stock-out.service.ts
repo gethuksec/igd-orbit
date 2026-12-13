@@ -2,8 +2,11 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { CostingService } from '../costing/costing.service';
+import { resolveProductPriceView } from '../../shared/utils/tier-pricing';
 import { assertNoFreezeOpname } from '../inventory/opname-freeze.guard';
 import { recordOpenOpnameMovements } from '../inventory/opname-movement.recorder';
 import type { OpenMovementEntry } from '../inventory/opname-movement.recorder';
@@ -30,7 +33,10 @@ interface MergedLine {
 
 @Injectable()
 export class StockOutService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private costing?: CostingService,
+  ) {}
 
   private generateDocumentNumber(): string {
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -123,7 +129,7 @@ export class StockOutService {
       );
     }
 
-    // ── Products + stock value defaults (Product.minSellingPrice) ──
+    // ── Products + stock value defaults (FIFO cost, legacy → Harga Modal) ──
     const productIds = lines.map((l) => l.productId);
     const products = await this.prisma.product.findMany({
       where: { id: { in: productIds } },
@@ -147,9 +153,7 @@ export class StockOutService {
       const stockValue =
         line.stockValue !== undefined
           ? line.stockValue
-          : product.minSellingPrice !== null && product.minSellingPrice !== undefined
-            ? Number(product.minSellingPrice)
-            : Number(product.sellingPrice);
+          : Number(product.costPrice ?? 0);
       const unitId = line.unitId || product.unitId || undefined;
       const unitName = unitId ? unitMap.get(unitId)?.name || null : null;
       return {
@@ -160,6 +164,8 @@ export class StockOutService {
         unitId,
         unitName,
         stockValue,
+        explicitValue: line.stockValue !== undefined,
+        costPrice: Number(product.costPrice ?? 0),
       };
     });
 
@@ -177,9 +183,12 @@ export class StockOutService {
           createdBy: userId,
           items: {
             create: resolvedLines.map((line) => {
-              const lineTotal = new Decimal(line.quantity)
-                .mul(new Decimal(line.stockValue))
-                .toDecimalPlaces(2);
+              const knownValue = line.stockValue !== undefined;
+              const lineTotal = knownValue
+                ? new Decimal(line.quantity)
+                    .mul(new Decimal(line.stockValue as number))
+                    .toDecimalPlaces(2)
+                : new Decimal(0);
               return {
                 productId: line.productId,
                 productName: line.productName,
@@ -187,7 +196,7 @@ export class StockOutService {
                 quantity: new Decimal(line.quantity),
                 unitId: line.unitId,
                 unitName: line.unitName,
-                stockValue: new Decimal(line.stockValue),
+                stockValue: new Decimal(knownValue ? (line.stockValue as number) : 0),
                 lineTotal,
               };
             }),
@@ -217,6 +226,31 @@ export class StockOutService {
         }
         const quantityAfter = quantityBefore - line.quantity;
 
+        // IGDERP-385: FIFO cost of the outgoing units (falls back to Harga Modal
+        // for legacy stock). An explicit stockValue from the form still wins.
+        const fifo = this.costing
+          ? await this.costing.consumeFifo(tx as any, {
+              productId: line.productId,
+              warehouseId: warehouse.id,
+              quantity: line.quantity,
+              referenceType: 'STOCK_OUT',
+              referenceId: stockOut.id,
+              fallbackUnitCost: line.costPrice ?? 0,
+            })
+          : null;
+        if (!line.explicitValue && fifo) {
+          line.stockValue = Number(fifo.unitCost);
+          await (tx as any).stockOutItem?.updateMany?.({
+            where: { stockOutId: stockOut.id, productId: line.productId },
+            data: {
+              stockValue: new Decimal(line.stockValue),
+              lineTotal: new Decimal(line.quantity)
+                .mul(new Decimal(line.stockValue))
+                .toDecimalPlaces(2),
+            },
+          });
+        }
+
         await tx.productStock.update({
           where: {
             productId_warehouseId: {
@@ -240,6 +274,7 @@ export class StockOutService {
             quantityChange: new Decimal(-line.quantity),
             quantityBefore: new Decimal(quantityBefore),
             quantityAfter: new Decimal(quantityAfter),
+            unitCost: fifo ? fifo.unitCost : null,
             notes: `Stock Out: ${documentNumber} - ${dto.reason}`,
             createdBy: userId,
           },
@@ -273,7 +308,7 @@ export class StockOutService {
       await recordOpenOpnameMovements(tx, openMovements);
 
       const totalValue = resolvedLines.reduce(
-        (sum, line) => sum.add(new Decimal(line.quantity).mul(new Decimal(line.stockValue))),
+        (sum, line) => sum.add(new Decimal(line.quantity).mul(new Decimal(line.stockValue ?? 0))),
         new Decimal(0),
       );
 
@@ -451,9 +486,7 @@ export class StockOutService {
         name: true,
         sku: true,
         barcode: true,
-        sellingPrice: true,
-        minSellingPrice: true,
-        tierPrices: { include: { tier: { select: { id: true, code: true } } } },
+        tierPrices: { include: { tier: { select: { id: true, code: true, level: true } } } },
         unitId: true,
         unit: { select: { id: true, name: true } },
       },
@@ -485,11 +518,12 @@ export class StockOutService {
         if (r.tierId && Number.isFinite(pv) && pv > 0) memberPricing[String(r.tierId)] = { price: pv };
       }
       const { tierPrices, ...rest } = p as any;
+      const priceView = resolveProductPriceView(p);
       return {
         ...rest,
         memberPricing,
-        sellingPrice: Number(p.sellingPrice),
-        minSellingPrice: p.minSellingPrice !== null ? Number(p.minSellingPrice) : null,
+        sellingPrice: priceView.sellingPrice,
+        minSellingPrice: priceView.minSellingPrice,
         availableQuantity: stockMap.get(p.id) ?? 0,
       };
     });
@@ -739,18 +773,20 @@ export class StockOutService {
 
     const products = await this.prisma.product.findMany({
       where: { id: { in: rows.map((r) => r.productId) } },
-      include: { unit: true },
+      include: {
+        unit: true,
+        tierPrices: { include: { tier: { select: { level: true, code: true } } } },
+      },
     });
     const productMap = new Map(products.map((p) => [p.id, p]));
     const resolved = rows.map((r) => {
       const product = productMap.get(r.productId);
       if (!product) throw new NotFoundException(`Product ${r.productId} not found`);
+      const view = resolveProductPriceView(product);
       const stockValue =
         r.stockValue !== undefined
           ? r.stockValue
-          : product.minSellingPrice !== null && product.minSellingPrice !== undefined
-            ? Number(product.minSellingPrice)
-            : Number(product.sellingPrice);
+          : view.minSellingPrice || Number(product.costPrice ?? 0);
       return {
         productId: r.productId,
         productName: product.name,
@@ -890,7 +926,11 @@ export class StockOutService {
     if (!warehouse) throw new NotFoundException('Warehouse not found');
     const stocks = await this.prisma.productStock.findMany({
       where: { warehouseId },
-      include: { product: true },
+      include: {
+        product: {
+          include: { tierPrices: { include: { tier: { select: { level: true, code: true } } } } },
+        },
+      },
       orderBy: { product: { name: 'asc' } },
     });
     const buffer = await buildSnapshotWorkbook(
@@ -899,10 +939,10 @@ export class StockOutService {
         barcode: s.product.barcode,
         name: s.product.name,
         quantity: Number(s.quantityAvailable),
-        stockValue:
-          s.product.minSellingPrice !== null && s.product.minSellingPrice !== undefined
-            ? Number(s.product.minSellingPrice)
-            : Number(s.product.sellingPrice),
+        stockValue: (() => {
+          const view = resolveProductPriceView(s.product);
+          return view.minSellingPrice || Number(s.product.costPrice ?? 0);
+        })(),
       })),
     );
     const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');

@@ -68,9 +68,9 @@ describe('fixated template contract', () => {
     }
     expect(dupes).toEqual([]);
   });
-  it('builds dynamic headers: base 14 + tiers + branches + warranty v3 + warehouses', () => {
+  it('builds dynamic headers: base 13 + tiers + branches + warranty v4 + warehouses', () => {
     const headers = buildProductImportHeaders(MASTERS);
-    expect(headers.slice(0, 14)).toEqual([
+    expect(headers.slice(0, 13)).toEqual([
       'Barcode',
       'Item',
       'Nama Tercetak',
@@ -80,7 +80,6 @@ describe('fixated template contract', () => {
       'Merek',
       'Ukuran',
       'Warna',
-      'Harga Reguler',
       'Jasa(Y/N)',
       'SN(1)/Bahan(2)',
       'Harga Modal',
@@ -120,7 +119,7 @@ describe('fixated template contract', () => {
     const buf = await buildProductImportTemplate(MASTERS);
     const info = await readProductImportHeaderInfo(buf);
     expect(info.headers).toEqual(buildProductImportHeaders(MASTERS));
-    expect(info.meta.version).toBe('3'); // IGDERP-359 v3
+    expect(info.meta.version).toBe('4'); // IGDERP-385 v4 (Harga Reguler removed)
     expect(JSON.parse(info.meta.tiers)).toEqual(MASTERS.tiers);
     expect(JSON.parse(info.meta.warehouses)).toEqual(MASTERS.warehouses);
   });
@@ -141,7 +140,6 @@ describe('fixated template contract', () => {
     expect(fillOf('Satuan')).toBe('FFFF0000');
     expect(fillOf('Kategori')).toBe('FFFF0000');
     expect(fillOf('Grade')).toBe('FFFF0000');
-    expect(fillOf('Harga Reguler')).toBe('FFFF0000');
     expect(fillOf('Harga Modal')).toBe('FFFF0000');
     expect(fillOf('Merek')).toBe('FFFFFF00');
     expect(fillOf('Warna')).toBe('FFFFFF00');
@@ -163,8 +161,7 @@ describe('fixated template contract', () => {
     const row = Array(headers.length).fill('');
     row[0] = 'B-001';
     row[1] = 'Produk A';
-    row[9] = 150000;
-    row[13] = 100000;
+    row[11] = 100000;
     row[headers.indexOf('Stok Gudang Pusat')] = 10;
     // Legacy pre-pivot header spells USER.
     headers.push('Harga REGULAR');
@@ -183,8 +180,7 @@ describe('fixated template contract', () => {
     const row = Array(headers.length).fill('');
     row[0] = 'B-001';
     row[1] = 'Produk A';
-    row[9] = 150000;
-    row[13] = 100000;
+    row[11] = 100000;
     // Legacy pre-pivot warranty header spells USER.
     headers.push('Masa Garansi REGULAR');
     row.push(30);
@@ -221,15 +217,15 @@ describe('fixated template contract', () => {
 
   it('matches aliases (kode produk / jumlah style tolerance)', async () => {
     const buf = await toBuffer(
-      ['Barcode *', 'ITEM', 'Harga Reguler (wajib)', 'harga_modal', 'JASA(Y/N)', 'SN(1)/Bahan(2)'],
-      [['B-1', 'Produk X', 5000, 3000, 'Y', '1']],
+      ['Barcode *', 'ITEM', 'harga_modal', 'JASA(Y/N)', 'SN(1)/Bahan(2)'],
+      [['B-1', 'Produk X', 3000, 'Y', '1']],
     );
     const rows = await parseProductImportBuffer(buf);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       barcode: 'B-1',
       name: 'Produk X',
-      sellingPriceRaw: '5000',
+      costPriceRaw: '3000',
       isServiceRaw: 'Y',
       trackSerialRaw: '1',
     });

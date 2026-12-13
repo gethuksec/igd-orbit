@@ -474,8 +474,8 @@ describe('StockInService', () => {
           }),
         }),
       );
-      expect(results[0].sellingPrice).toBe(12000);
-      expect(results[0].minSellingPrice).toBe(10000);
+      expect(results[0].sellingPrice).toBe(11000);
+      expect(results[0].minSellingPrice).toBe(11000);
       expect(results[0].memberPricing).toEqual({ 'tier-1': { price: 11000 } });
     });
 

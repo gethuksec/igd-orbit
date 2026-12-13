@@ -13,7 +13,7 @@
  * - KATEGORI + GRADE never auto-create — must match anchor sheets.
  * - WARNA + MEREK auto-create yes, reported in preview (`willCreate*`).
  * - Tier/outlet/supplier must pre-exist.
- * - Red mandatory: ITEM, SATUAN, KATEGORI, GRADE, HARGA REGULER, HARGA MODAL.
+ * - Red mandatory: ITEM, SATUAN, KATEGORI, GRADE, HARGA MODAL.
  * v3 (IGDERP-359): `Masa Garansi {TIER}` cols in days, optional, header locked
  * `masa garansi`; parser + preview support; auto-detect warranty on
  * transaction from product + customer tier (30d fallback).
@@ -73,11 +73,12 @@ export function resolveProductImportMasters(m?: ProductImportMasters): Required<
 }
 
 /** Fixated template version — bump when the layout contract changes. */
-export const PRODUCT_IMPORT_TEMPLATE_VERSION = 3;
+export const PRODUCT_IMPORT_TEMPLATE_VERSION = 4;
 
 /** Base columns: Barcode, Item*, Nama Tercetak, Satuan*, Kategori*, Grade*,
- * Merek, Ukuran, Warna, Harga Reguler*, Jasa(Y/N), SN(1)/Bahan(2),
- * Harga Modal*, Supplier. HARGA MEMBER T1 and HARGA PACK are dropped. */
+ * Merek, Ukuran, Warna, Jasa(Y/N), SN(1)/Bahan(2),
+ * Harga Modal*, Supplier. HARGA MEMBER T1 and HARGA PACK are dropped.
+ * IGDERP-385: `Harga Reguler` removed — USER tier (`Harga USER`) is the base price. */
 const BASE_LABELS = [
   'Barcode',
   'Item',
@@ -88,7 +89,6 @@ const BASE_LABELS = [
   'Merek',
   'Ukuran',
   'Warna',
-  'Harga Reguler',
   'Jasa(Y/N)',
   'SN(1)/Bahan(2)',
   'Harga Modal',
@@ -96,8 +96,8 @@ const BASE_LABELS = [
 ];
 
 /**
- * Build the dynamic Data header row from live masters (IGDERP-359 v3):
- * base 14 + `Harga {TIER}` per tier + `Harga {Branch}` per branch
+ * Build the dynamic Data header row from live masters (IGDERP-359 v3, IGDERP-385 v4):
+ * base 13 + `Harga {TIER}` per tier + `Harga {Branch}` per branch
  * + `Masa Garansi {TIER}` per tier (days, optional) + `Stok {Warehouse}` per warehouse.
  */
 export function buildProductImportHeaders(masters?: ProductImportMasters): string[] {
@@ -160,7 +160,6 @@ export const PRODUCT_IMPORT_COLUMNS: ProductImportColumnDef[] = [
   { key: 'brand', label: 'Merek', aliases: ['merek', 'brand', 'merk'], required: false },
   { key: 'size', label: 'Ukuran', aliases: ['ukuran', 'size'], required: false },
   { key: 'color', label: 'Warna', aliases: ['warna', 'color', 'colour'], required: false },
-  { key: 'sellingPrice', label: 'Harga Reguler', aliases: ['hargareguler', 'hargajual', 'sellingprice'], required: true },
   { key: 'memberT1', label: 'Harga Member T1', aliases: ['hargamembert1', 'membert1'], required: false },
   { key: 'isService', label: 'Jasa(Y/N)', aliases: ['jasa', 'jasayn', 'isservice'], required: false },
   { key: 'trackSerial', label: 'SN(1)/Bahan(2)', aliases: ['sn', 'sn/bahan', 'snbahan', 'trackserial'], required: false },
@@ -191,7 +190,6 @@ export interface RawProductImportRow {
   brand?: string;
   size?: string;
   color?: string;
-  sellingPriceRaw: any;
   memberT1Raw: any;
   isServiceRaw: any;
   trackSerialRaw: any;
@@ -242,8 +240,9 @@ export async function parseProductImportBuffer(buffer: Buffer): Promise<RawProdu
     // A known tier name always resolves as tier — a repeat is a duplicate,
     // never silently a branch price column.
     if (h.startsWith('harga')) {
-      // Legacy 'regular' spells the USER tier (pre-pivot templates).
-      const tier = h.slice('harga'.length) === 'regular' ? 'user' : h.slice('harga'.length);
+      // Legacy 'regular'/'reguler' spells the USER tier (pre-pivot templates).
+      const rawTier = h.slice('harga'.length);
+      const tier = rawTier === 'regular' || rawTier === 'reguler' ? 'user' : rawTier;
       const tierDef = PRODUCT_IMPORT_COLUMNS.find(
         (c) => ['platinum', 'gold', 'silver', 'user'].includes(c.key) && c.aliases.includes(tier),
       );
@@ -383,7 +382,6 @@ export async function parseProductImportBuffer(buffer: Buffer): Promise<RawProdu
       brand: opt('brand') || undefined,
       size: opt('size') || undefined,
       color: opt('color') || undefined,
-      sellingPriceRaw: get('sellingPrice'),
       memberT1Raw: get('memberT1'),
       isServiceRaw: get('isService'),
       trackSerialRaw: get('trackSerial'),
@@ -457,9 +455,9 @@ function styleHeaderRow(row: any, header: string[]) {
   row.font = { bold: true, color: { argb: 'FF000000' } };
   row.fill = WHITE_FILL;
   row.alignment = { vertical: 'middle', wrapText: true };
-  // Mandatory red: ITEM, SATUAN, KATEGORI, GRADE, HARGA REGULER, HARGA MODAL.
+  // Mandatory red: ITEM, SATUAN, KATEGORI, GRADE, HARGA MODAL.
   // Auto-create yellow: MEREK, WARNA.
-  const red = new Set(['Item', 'Satuan', 'Kategori', 'Grade', 'Harga Reguler', 'Harga Modal']);
+  const red = new Set(['Item', 'Satuan', 'Kategori', 'Grade', 'Harga Modal']);
   const yellow = new Set(['Merek', 'Warna']);
   row.eachCell((cell: any, col: number) => {
     const label = header[col - 1];
@@ -482,7 +480,7 @@ function addAnchorSheet(wb: any, title: string, values: string[]) {
 const CATATAN_LINES = [
   'TEMPLATE PRODUK — aturan fixated (IGDERP-327/328):',
   '1. Isi hanya sheet Data. Sheet lain (_KATEGORI, _GRADE, dst) adalah acuan dari master Orbit — JANGAN diubah.',
-  '2. Kolom header MERAH wajib diisi: ITEM, SATUAN, KATEGORI, GRADE, HARGA REGULER, HARGA MODAL.',
+  '2. Kolom header MERAH wajib diisi: ITEM, SATUAN, KATEGORI, GRADE, HARGA MODAL + Harga USER (tier dasar).',
   '3. KATEGORI + GRADE tidak auto-create — pilih dari dropdown (sumber _KATEGORI/_GRADE). Nilai baru DITOLAK.',
   '4. MEREK + WARNA auto-create (header kuning) — nilai baru dibuat saat import dan dilaporkan.',
   '5. Harga tier/outlet + stok gudang di-generate dari master Orbit saat unduh — nama harus sama dengan master.',
@@ -511,7 +509,6 @@ export async function buildProductImportTemplate(masters?: ProductImportMasters)
     grade: string,
     merek: string,
     warna: string,
-    reguler: number,
     modal: number,
   ) => [
     barcode,
@@ -523,7 +520,6 @@ export async function buildProductImportTemplate(masters?: ProductImportMasters)
     merek,
     '-',
     warna,
-    reguler,
     'N',
     '2',
     modal,
@@ -533,8 +529,8 @@ export async function buildProductImportTemplate(masters?: ProductImportMasters)
     ...m.tiers.map(() => 30),
     ...m.warehouses.map(() => 0),
   ];
-  data.addRow(ex('899000000001', 'Contoh Produk A', m.units[0] ?? 'pcs', m.categories[0] ?? '', m.grades[0] ?? '', m.brands[0] ?? 'Contoh Merek', m.colors[0] ?? 'Hitam', 150000, 100000));
-  data.addRow(ex('899000000002', 'Contoh Produk B', m.units[0] ?? 'pcs', m.categories[0] ?? '', m.grades[0] ?? '', m.brands[0] ?? 'Contoh Merek', m.colors[0] ?? 'Putih', 200000, 140000));
+  data.addRow(ex('899000000001', 'Contoh Produk A', m.units[0] ?? 'pcs', m.categories[0] ?? '', m.grades[0] ?? '', m.brands[0] ?? 'Contoh Merek', m.colors[0] ?? 'Hitam', 100000));
+  data.addRow(ex('899000000002', 'Contoh Produk B', m.units[0] ?? 'pcs', m.categories[0] ?? '', m.grades[0] ?? '', m.brands[0] ?? 'Contoh Merek', m.colors[0] ?? 'Putih', 140000));
   void tierCount;
   void branchCount;
   void whCount;

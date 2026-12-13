@@ -3,11 +3,13 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../../shared/services/prisma.service';
 import { buildPerWordOrSearch } from '../../../shared/services/search.utils';
 import { ApprovalSettingsService } from '../../approval-settings/approval-settings.service';
 import { LabelPrintingService } from '../../label-printing/label-printing.service';
+import { CostingService } from '../../costing/costing.service';
 import { CreateGoodsReceiptDto } from '../dto/create-goods-receipt.dto';
 import { ApproveGoodsReceiptDto } from '../dto/approve-goods-receipt.dto';
 import { RevisitGoodsReceiptDto, UpdateReceivingDto } from '../dto/receiving.dto';
@@ -21,6 +23,7 @@ export class GoodsReceiptsService {
     private prisma: PrismaService,
     private approval: ApprovalSettingsService,
     private labelPrinting: LabelPrintingService,
+    @Optional() private costing?: CostingService,
   ) {}
 
   /** Append-only lifecycle event row (IGDERP-80 audit trail). */
@@ -377,7 +380,9 @@ export class GoodsReceiptsService {
         },
         items: {
           include: {
-            product: true,
+            product: {
+              include: { tierPrices: { include: { tier: { select: { level: true, code: true } } } } },
+            },
             purchaseOrderItem: true,
           },
         },
@@ -527,11 +532,25 @@ export class GoodsReceiptsService {
             quantityChange: item.quantityAccepted,
             quantityBefore: new Decimal(quantityBefore),
             quantityAfter: new Decimal(quantityAfter),
+            unitCost: item.unitPrice, // IGDERP-385: received cost on the ledger
             batchNumber: item.batchNumber,
             serialNumber: item.serialNumber,
             notes: `Goods receipt ${gr.grNumber} - ${item.product.name} (${item.quantityAccepted.toNumber()} unit)`,
             createdBy: userId,
           },
+        });
+
+        // IGDERP-385: one FIFO cost lot per received line (GR price wins over PO).
+        await this.costing?.createLot(tx as any, {
+          productId: item.productId,
+          warehouseId: warehouse.id,
+          sourceType: 'GR',
+          sourceId: gr.id,
+          sourceNumber: gr.grNumber,
+          supplierId: gr.purchaseOrder?.supplierId ?? null,
+          unitCost: item.unitPrice,
+          quantity: item.quantityAccepted,
+          receivedAt: gr.receiptDate,
         });
 
         // IGDERP-324 R1: auto-create + FIFO-fill good-stock racks for accepted qty.

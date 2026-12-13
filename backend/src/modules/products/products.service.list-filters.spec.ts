@@ -80,7 +80,7 @@ describe('ProductsService — list filters', () => {
 
   it('applies price/cost compare operators', async () => {
     await service.findAll({ 'filter[priceOp]': 'lt', 'filter[priceValue]': 500000 } as any);
-    expect(lastFindWhere().sellingPrice).toEqual({ lt: 500000 });
+    expect(lastFindWhere().tierPrices).toEqual({ some: { tier: { level: 0, deletedAt: null }, price: { lt: 500000 } } });
 
     await service.findAll({ 'filter[costOp]': 'gt', 'filter[costValue]': 100000 } as any);
     expect(lastFindWhere().costPrice).toEqual({ gt: 100000 });

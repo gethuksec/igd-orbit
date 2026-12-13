@@ -150,6 +150,18 @@ export class ProductsController {
   }
 
   /**
+   * FIFO cost-origin detail for the product-detail tab
+   * GET /api/v1/products/:id/cost-origin
+   * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
+   */
+  @Get(':id/cost-origin')
+  @UseGuards(RolesGuard)
+  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  async getCostOrigin(@Param('id') id: string) {
+    return this.productsService.getCostOrigin(id);
+  }
+
+  /**
    * Get product detail with stock info
    * GET /api/v1/products/:id
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA

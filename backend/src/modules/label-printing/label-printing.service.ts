@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { resolveProductPriceView } from '../../shared/utils/tier-pricing';
 import { MarkLabelsPrintedDto, UpdateLabelSettingDto } from './dto/label-printing.dto';
 
 /** Built-in template used until a profile row is saved (client label format still pending). */
@@ -28,7 +29,7 @@ type GrLineForLabels = {
     sku: string;
     name: string;
     printedName: string | null;
-    sellingPrice: Prisma.Decimal | number;
+    tierPrices?: Array<{ price: Prisma.Decimal | number; tier?: { level?: number | null } | null }>;
   };
 };
 
@@ -120,7 +121,7 @@ export class LabelPrintingService {
           sku: item.product.sku,
           name: item.product.name,
           printedName: item.product.printedName || item.product.name,
-          price: Number(item.product.sellingPrice),
+          price: resolveProductPriceView(item.product).sellingPrice,
           grNumber: gr.grNumber,
           batchNumber: item.batchNumber ?? null,
           serialNumber: item.serialNumber ?? null,
