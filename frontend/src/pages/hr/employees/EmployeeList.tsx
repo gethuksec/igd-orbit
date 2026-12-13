@@ -121,11 +121,15 @@ export default function EmployeeList() {
     if (statusFilter === 'inactive' && user.employee?.isActive) {
       return false;
     }
+    if (statusFilter === 'nonip' && user.employee?.nip) {
+      return false;
+    }
     return true;
   });
 
   const activeCount = employees.filter((u: any) => u.employee?.isActive).length;
   const inactiveCount = employees.filter((u: any) => !u.employee?.isActive).length;
+  const noNipCount = employees.filter((u: any) => !u.employee?.nip).length;
 
   useEffect(() => {
     const debounce = setTimeout(() => {
@@ -226,6 +230,7 @@ export default function EmployeeList() {
             options: [
               { value: 'active', label: 'Aktif' },
               { value: 'inactive', label: 'Tidak Aktif' },
+              { value: 'nonip', label: 'NIP Belum Diisi' },
             ],
           },
         ]}
@@ -246,10 +251,11 @@ export default function EmployeeList() {
       />
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <StatCard icon={<Users className="h-5 w-5" />} label="Total Karyawan" value={employees.length} />
         <StatCard icon={<CheckCircle className="h-5 w-5" />} label="Aktif" value={activeCount} />
         <StatCard icon={<XCircle className="h-5 w-5" />} label="Tidak Aktif" value={inactiveCount} />
+        <StatCard icon={<AlertCircle className="h-5 w-5" />} label="NIP Belum Diisi" value={noNipCount} />
       </div>
 
       {/* Table */}
@@ -301,17 +307,13 @@ export default function EmployeeList() {
                         </Link>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
-                        {/* NIP: payroll identity mirrored into nip (IGDERP-298); internal
-                            EMP-xxxx accounts show the code muted instead. */}
+                        {/* NIP optional — empty shows a follow-up badge until HR fills it. */}
                         {user.employee?.nip ? (
                           <span className="font-mono text-sm font-semibold text-gray-900 dark:text-gray-100">{user.employee.nip}</span>
-                        ) : user.employee?.nip ? (
-                          <div>
-                            <span className="text-sm text-gray-400 dark:text-gray-500">-</span>
-                            <div className="font-mono text-[11px] text-gray-500 dark:text-gray-400">{user.employee.nip}</div>
-                          </div>
                         ) : (
-                          <span className="text-sm text-gray-400 dark:text-gray-500">-</span>
+                          <span className="rounded bg-amber-100 dark:bg-amber-900 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+                            belum diisi
+                          </span>
                         )}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">

@@ -194,7 +194,7 @@ export default function ContractImportDialog({
           </div>
           <ImportNotice>
             Hasil import selalu <strong>draft</strong> — caps diberlakukan saat aktivasi. NIP baru
-            membuat akun + karyawan sekaligus (password sementara dibuat sistem, wajib diganti saat login
+            membuat akun + karyawan sekaligus (karyawan membuat password sendiri saat login
             pertama). Baris menyentuh karyawan berkontrak aktif ditolak.
           </ImportNotice>
         </>
@@ -298,8 +298,8 @@ export default function ContractImportDialog({
               </p>
               <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
                 Nomor kontrak dibuat otomatis (CTR-YYYYMM-XXXXXX). Baris error dilewati. Caps + kelengkapan
-                diperiksa saat aktivasi per kontrak. NIP baru ikut membuat akun login (password sementara
-                tampil sekali setelah import — salin dan teruskan ke karyawan).
+                diperiksa saat aktivasi per kontrak. NIP baru ikut membuat akun login (karyawan membuat
+                password sendiri saat login pertama).
               </p>
               <p className="text-xs text-amber-700 dark:text-amber-300 mt-2 font-medium">
                 Import berjalan di background dan tidak dapat dibatalkan — menutup dialog tidak menghentikannya.
@@ -338,8 +338,7 @@ export default function ContractImportDialog({
               Lengkapi working location, posisi, gaji, dan penempatan lalu aktifkan per kontrak.
               {created.some((c) => c.isNew) && (
                 <span className="block mt-1 font-medium">
-                  Password sementara di bawah tampil sekali saja — salin sekarang dan teruskan ke karyawan.
-                  Karyawan wajib menggantinya saat login pertama.
+                  Akun baru tidak punya password — karyawan membuatnya sendiri saat login pertama.
                 </span>
               )}
             </p>
@@ -352,7 +351,7 @@ export default function ContractImportDialog({
                     <th className="px-3 py-2">Baris</th>
                     <th className="px-3 py-2">Nomor</th>
                     <th className="px-3 py-2">NIP</th>
-                    <th className="px-3 py-2">Password sementara</th>
+                    <th className="px-3 py-2">Akun</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
@@ -371,7 +370,9 @@ export default function ContractImportDialog({
                           <span className="block text-[11px] text-amber-700 dark:text-amber-300">{c.note}</span>
                         )}
                       </td>
-                      <td className="px-3 py-2 font-mono text-xs">{c.tempPassword ?? "—"}</td>
+                      <td className="px-3 py-2 text-xs text-gray-500 dark:text-gray-400">
+                        {c.isNew ? 'buat password saat login pertama' : '—'}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

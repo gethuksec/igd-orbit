@@ -256,7 +256,10 @@ describe('buildContractImportTemplate', () => {
     const payroll = wb.getWorksheet('Payroll');
     expect(payroll).toBeDefined();
     const labels = CONTRACT_IMPORT_COLUMNS.map((c) => c.label);
-    expect(labels.filter((l) => l.endsWith('*'))).toHaveLength(8);
+    // NIP went optional: 7 starred columns, NIP plain.
+    expect(labels.filter((l) => l.endsWith('*'))).toHaveLength(7);
+    expect(labels).toContain('NIP');
+    expect(labels).not.toContain('NIP*');
     const headerCells: string[] = [];
     payroll!.getRow(1).eachCell((cell: any) => headerCells.push(String(cell.value)));
     expect(headerCells).toEqual(labels);

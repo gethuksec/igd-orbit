@@ -15,6 +15,7 @@ import {
   ForgotPasswordDto,
   ResetPasswordDto,
   ChangePasswordDto,
+  SetFirstPasswordDto,
 } from './dto';
 import { JwtPayload } from './strategies/jwt.strategy';
 import {
@@ -305,6 +306,90 @@ export class AuthService {
         branchIds: branchIds && branchIds.length > 0 ? branchIds : null,
       },
     };
+  }
+
+  /**
+   * First-login status check (email-first login step 1).
+   * Tells the login page whether this account still has to set its own
+   * password (mustChangePassword) or goes through the normal password step.
+   * Unknown and deleted emails 404 as 'Email tidak terdaftar' — the
+   * enumeration is accepted (onboarding is in-person, operator verifies
+   * identity physically).
+   */
+  async getFirstLoginStatus(email: string): Promise<{ isFirstLogin: boolean }> {
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (!user || (user as any).deletedAt) {
+      throw new NotFoundException('Email tidak terdaftar');
+    }
+    return { isFirstLogin: (user as any).mustChangePassword === true };
+  }
+
+  /**
+   * First-time password setup (email-first login step 2a).
+   * Unauthenticated — gated on mustChangePassword=true, no current password
+   * needed (the account has no usable password yet). Enforces the same
+   * account gates as login (banned/inactive/locked/contract), validates
+   * strength, clears the flag, then issues tokens through the normal login
+   * path (auto-login).
+   */
+  async setFirstPassword(dto: SetFirstPasswordDto) {
+    const user = await this.prisma.user.findUnique({
+      where: { email: dto.email },
+      include: {
+        userBranches: {
+          include: {
+            role: true,
+          },
+        },
+      },
+    });
+
+    if (!user || (user as any).deletedAt) {
+      throw new NotFoundException('Email tidak terdaftar');
+    }
+
+    if ((user as any).mustChangePassword !== true) {
+      throw new BadRequestException(
+        'Akun ini sudah memiliki password. Silakan login seperti biasa.',
+      );
+    }
+
+    if (!user.isActive && (user as any).banReason === 'failed_logins') {
+      throw new UnauthorizedException(
+        'Account banned due to 3 failed login attempts. Contact your supervisor to reactivate.',
+      );
+    }
+
+    if (!user.isActive) {
+      throw new UnauthorizedException('Account is inactive or deleted');
+    }
+
+    if ((user as any).lockedUntil && (user as any).lockedUntil > new Date()) {
+      throw new UnauthorizedException(
+        `Account is locked until ${((user as any).lockedUntil as Date).toISOString()}`,
+      );
+    }
+
+    await this.assertActiveContract(user as any);
+
+    const strength = this.passwordService.validatePasswordStrength(dto.newPassword);
+    if (!strength.isValid) {
+      throw new BadRequestException(strength.error);
+    }
+
+    const passwordHash = await this.passwordService.hashPassword(dto.newPassword);
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        passwordHash,
+        mustChangePassword: false,
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+        lastLoginAt: new Date(),
+      } as any,
+    });
+
+    return this.login({ email: dto.email, password: dto.newPassword });
   }
 
   /**

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { LogIn, Mail, Lock, AlertCircle, Crown } from 'lucide-react';
+import { LogIn, Mail, Lock, AlertCircle, Crown, ArrowLeft, KeyRound } from 'lucide-react';
 import { api } from '../../services/api';
 
 const getDefaultRouteForUser = (user: any): string => {
@@ -29,9 +29,14 @@ const getNextPath = (search: string): string | null => {
   return null;
 };
 
+type Step = 'email' | 'password' | 'setup';
+
 export default function Login() {
+  const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const navigate = useNavigate();
@@ -56,6 +61,48 @@ export default function Login() {
     }
   }, [navigate, location.search]);
 
+  const storeSessionAndGo = (data: any) => {
+    const token = data.accessToken || data.access_token;
+    if (token) {
+      localStorage.setItem('access_token', token);
+    }
+    if (data.refreshToken) {
+      localStorage.setItem('refresh_token', data.refreshToken);
+    }
+    if (data.user) {
+      localStorage.setItem('user', JSON.stringify(data.user));
+    }
+
+    const target =
+      (data.user as any)?.mustChangePassword === true
+        ? // Safety net — set-first-password clears the flag, so this
+          // normally never hits. Kept for accounts predating the flow.
+          '/profile'
+        : getNextPath(location.search) || getDefaultRouteForUser(data.user);
+    navigate(target, { replace: true });
+  };
+
+  // Step 1: email → is this a first login?
+  const handleEmailNext = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setIsLoading(true);
+    try {
+      const response = await api.post('/auth/first-login-status', { email });
+      const data = response.data.data || response.data;
+      setStep(data.isFirstLogin ? 'setup' : 'password');
+    } catch (err: any) {
+      const status = err.response?.status;
+      setError(
+        status === 404
+          ? 'Email tidak terdaftar'
+          : err.response?.data?.message || err.message || 'Email tidak valid',
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
@@ -64,25 +111,7 @@ export default function Login() {
     try {
       const response = await api.post('/auth/login', { email, password });
       const data = response.data.data || response.data;
-      
-      // Store token and user info
-      const token = data.accessToken || data.access_token;
-      if (token) {
-        localStorage.setItem('access_token', token);
-      }
-      if (data.refreshToken) {
-        localStorage.setItem('refresh_token', data.refreshToken);
-      }
-      if (data.user) {
-        localStorage.setItem('user', JSON.stringify(data.user));
-      }
-
-      const target =
-        (data.user as any)?.mustChangePassword === true
-          ? // IGDERP-298: generated-password accounts rotate first.
-            '/profile'
-          : getNextPath(location.search) || getDefaultRouteForUser(data.user);
-      navigate(target, { replace: true });
+      storeSessionAndGo(data);
     } catch (err: any) {
       console.error('Login error:', err);
       const errorMessage = err.response?.data?.message || err.message || 'Email atau password salah';
@@ -90,6 +119,41 @@ export default function Login() {
     } finally {
       setIsLoading(false);
     }
+  };
+
+  // Step 2a: first login — employee sets their own password (auto-login).
+  const handleSetup = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (newPassword !== confirmPassword) {
+      setError('Konfirmasi password tidak sama');
+      return;
+    }
+    if (newPassword.length < 8) {
+      setError('Password minimal 8 karakter');
+      return;
+    }
+    setIsLoading(true);
+
+    try {
+      const response = await api.post('/auth/set-first-password', { email, newPassword });
+      const data = response.data.data || response.data;
+      storeSessionAndGo(data);
+    } catch (err: any) {
+      console.error('Set password error:', err);
+      const errorMessage = err.response?.data?.message || err.message || 'Gagal membuat password';
+      setError(errorMessage);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const backToEmail = () => {
+    setStep('email');
+    setError('');
+    setPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
   };
 
   return (
@@ -130,74 +194,192 @@ export default function Login() {
             </div>
           )}
 
-          <form onSubmit={handleLogin} className="space-y-6">
-            {/* Email Input */}
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Email</label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Mail className="h-5 w-5 text-gray-400 dark:text-gray-500" />
+          {step === 'email' && (
+            <form onSubmit={handleEmailNext} className="space-y-6">
+              {/* Email Input */}
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Email</label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                    <Mail className="h-5 w-5 text-gray-400 dark:text-gray-500" />
+                  </div>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="block w-full pl-10 pr-3 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-colors"
+                    placeholder="admin@igd.com"
+                    required
+                  />
                 </div>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="block w-full pl-10 pr-3 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-colors"
-                  placeholder="admin@igd.com"
-                  required
-                />
               </div>
-            </div>
 
-            {/* Password Input */}
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Password</label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Lock className="h-5 w-5 text-gray-400 dark:text-gray-500" />
+              {/* Continue Button */}
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-primary-600 text-white rounded-lg font-semibold hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 shadow-lg transition-colors disabled:opacity-50"
+              >
+                {isLoading ? (
+                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                ) : (
+                  <>
+                    <LogIn className="w-5 h-5" />
+                    <span>Lanjut</span>
+                  </>
+                )}
+              </button>
+            </form>
+          )}
+
+          {step === 'password' && (
+            <form onSubmit={handleLogin} className="space-y-6">
+              {/* Email recap */}
+              <div className="flex items-center justify-between gap-2 rounded-lg bg-gray-50 dark:bg-gray-950 px-3 py-2.5 border border-gray-200 dark:border-gray-700">
+                <p className="text-sm font-medium text-gray-700 dark:text-gray-300 truncate">{email}</p>
+                <button
+                  type="button"
+                  onClick={backToEmail}
+                  className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary-600 dark:text-primary-400 hover:text-primary-700"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  Ganti
+                </button>
+              </div>
+
+              {/* Password Input */}
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Password</label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                    <Lock className="h-5 w-5 text-gray-400 dark:text-gray-500" />
+                  </div>
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="block w-full pl-10 pr-3 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-colors"
+                    placeholder="••••••••"
+                    required
+                    autoFocus
+                  />
                 </div>
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="block w-full pl-10 pr-3 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-colors"
-                  placeholder="••••••••"
-                  required
-                />
               </div>
-            </div>
 
-            {/* Remember (no forgot password for internal login) */}
-            <div className="flex items-center justify-between">
-              <label className="flex items-center">
-                <input
-                  type="checkbox"
-                  className="w-4 h-4 text-primary-600 dark:text-primary-400 border-gray-300 dark:border-gray-600 rounded focus:ring-primary-500"
-                />
-                <span className="ml-2 text-sm text-gray-600 dark:text-gray-400">Ingat saya</span>
-              </label>
-            </div>
+              {/* Remember (no forgot password for internal login) */}
+              <div className="flex items-center justify-between">
+                <label className="flex items-center">
+                  <input
+                    type="checkbox"
+                    className="w-4 h-4 text-primary-600 dark:text-primary-400 border-gray-300 dark:border-gray-600 rounded focus:ring-primary-500"
+                  />
+                  <span className="ml-2 text-sm text-gray-600 dark:text-gray-400">Ingat saya</span>
+                </label>
+              </div>
 
-            {/* Login Button */}
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-primary-600 text-white rounded-lg font-semibold hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 shadow-lg transition-colors disabled:opacity-50"
-            >
-              {isLoading ? (
-                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-              ) : (
-                <>
-                  <LogIn className="w-5 h-5" />
-                  <span>Masuk</span>
-                </>
-              )}
-            </button>
-          </form>
+              {/* Login Button */}
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-primary-600 text-white rounded-lg font-semibold hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 shadow-lg transition-colors disabled:opacity-50"
+              >
+                {isLoading ? (
+                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                ) : (
+                  <>
+                    <LogIn className="w-5 h-5" />
+                    <span>Masuk</span>
+                  </>
+                )}
+              </button>
+            </form>
+          )}
+
+          {step === 'setup' && (
+            <form onSubmit={handleSetup} className="space-y-6">
+              {/* Email recap */}
+              <div className="flex items-center justify-between gap-2 rounded-lg bg-gray-50 dark:bg-gray-950 px-3 py-2.5 border border-gray-200 dark:border-gray-700">
+                <p className="text-sm font-medium text-gray-700 dark:text-gray-300 truncate">{email}</p>
+                <button
+                  type="button"
+                  onClick={backToEmail}
+                  className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary-600 dark:text-primary-400 hover:text-primary-700"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  Ganti
+                </button>
+              </div>
+
+              {/* First-login notice */}
+              <div className="p-4 bg-primary-50 dark:bg-primary-950 border border-primary-200 dark:border-primary-800 rounded-lg flex items-start gap-3">
+                <KeyRound className="w-5 h-5 text-primary-600 dark:text-primary-400 flex-shrink-0 mt-0.5" />
+                <p className="text-sm text-primary-800 dark:text-primary-200">
+                  Akun baru — buat password kamu untuk login pertama kali.
+                </p>
+              </div>
+
+              {/* New password */}
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Password baru</label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                    <Lock className="h-5 w-5 text-gray-400 dark:text-gray-500" />
+                  </div>
+                  <input
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="block w-full pl-10 pr-3 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-colors"
+                    placeholder="Minimal 8 karakter"
+                    required
+                    minLength={8}
+                    autoFocus
+                  />
+                </div>
+                <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+                  Huruf besar + kecil + angka + karakter khusus.
+                </p>
+              </div>
+
+              {/* Confirm password */}
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Konfirmasi password</label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                    <Lock className="h-5 w-5 text-gray-400 dark:text-gray-500" />
+                  </div>
+                  <input
+                    type="password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="block w-full pl-10 pr-3 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-colors"
+                    placeholder="Ulangi password"
+                    required
+                  />
+                </div>
+              </div>
+
+              {/* Setup Button */}
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-primary-600 text-white rounded-lg font-semibold hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 shadow-lg transition-colors disabled:opacity-50"
+              >
+                {isLoading ? (
+                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                ) : (
+                  <>
+                    <KeyRound className="w-5 h-5" />
+                    <span>Buat password & masuk</span>
+                  </>
+                )}
+              </button>
+            </form>
+          )}
 
           {/* Demo credentials (ORG-REAL, IGDERP-237) — bootstrap accounts only.
               Rendered only when VITE_SHOW_DEMO_LOGIN=true. Never enable in production. */}
-          {import.meta.env.VITE_SHOW_DEMO_LOGIN === 'true' && (
+          {import.meta.env.VITE_SHOW_DEMO_LOGIN === 'true' && step === 'email' && (
             <>
               {/* Divider */}
               <div className="relative my-6">
@@ -217,6 +399,7 @@ export default function Login() {
                   onClick={() => {
                     setEmail('superadmin@igdgroup.com');
                     setPassword('SuperAdmin@1234');
+                    setStep('password');
                   }}
                   className="w-full text-left px-3 py-2.5 bg-gray-50 dark:bg-gray-950 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700 rounded-lg transition-colors"
                 >
@@ -234,6 +417,7 @@ export default function Login() {
                   onClick={() => {
                     setEmail('owner@igdgroup.com');
                     setPassword('Owner@1234');
+                    setStep('password');
                   }}
                   className="w-full text-left px-3 py-2.5 bg-gray-50 dark:bg-gray-950 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-800 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700 rounded-lg transition-colors"
                 >
@@ -266,4 +450,3 @@ export default function Login() {
     </div>
   );
 }
-

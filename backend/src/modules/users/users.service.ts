@@ -576,15 +576,14 @@ export class UsersService {
     if (updatedUser.employee) {
       const employeeUpdateData: any = {};
       if (updateUserDto.nip !== undefined) {
-        // IGDERP-298 (C): NIP is the employee number — it can be corrected but
-        // never cleared, and must stay unique across employees.
+        // NIP optional: empty clears it back to null (filled later), provided
+        // values stay unique across employees.
         const nip = updateUserDto.nip?.trim() || null;
-        if (!nip) {
-          throw new BadRequestException('NIP wajib diisi untuk karyawan');
-        }
-        const dup = await this.prisma.employee.findUnique({ where: { nip } });
-        if (dup && dup.id !== updatedUser.employee.id) {
-          throw new ConflictException('NIP sudah dipakai karyawan lain');
+        if (nip) {
+          const dup = await this.prisma.employee.findUnique({ where: { nip } });
+          if (dup && dup.id !== updatedUser.employee.id) {
+            throw new ConflictException('NIP sudah dipakai karyawan lain');
+          }
         }
         employeeUpdateData.nip = nip;
       }
