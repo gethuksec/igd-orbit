@@ -84,13 +84,13 @@ describe('LiburService', () => {
       prisma.employee.findMany.mockResolvedValue([
         {
           id: 'e1',
-          employeeCode: 'EMP-001',
+          nik: 'EMP-001',
           user: { fullName: 'Andi' },
           liburQuotaConfig: { id: 'o1', employeeId: 'e1', quotaDays: 6 },
         },
         {
           id: 'e2',
-          employeeCode: 'EMP-002',
+          nik: 'EMP-002',
           user: { fullName: 'Budi' },
           liburQuotaConfig: null,
         },
@@ -108,7 +108,7 @@ describe('LiburService', () => {
       const [a, b] = res.data;
       expect(a).toMatchObject({
         employeeId: 'e1',
-        employeeCode: 'EMP-001',
+        nik: 'EMP-001',
         fullName: 'Andi',
         quotaDays: 6,
         quotaSource: 'khusus',
@@ -131,7 +131,7 @@ describe('LiburService', () => {
     it('flags over-quota employees', async () => {
       prisma.liburQuotaConfig.findFirst.mockResolvedValue({ id: 'g1', employeeId: null, quotaDays: 2 });
       prisma.employee.findMany.mockResolvedValue([
-        { id: 'e1', employeeCode: 'EMP-001', user: { fullName: 'Cici' }, liburQuotaConfig: null },
+        { id: 'e1', nik: 'EMP-001', user: { fullName: 'Cici' }, liburQuotaConfig: null },
       ]);
       prisma.employee.count.mockResolvedValue(1);
       prisma.liburRequest.findMany.mockResolvedValue([

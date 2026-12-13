@@ -65,7 +65,7 @@ export class MobileDetailService {
     return roles.some((r) => PO_APPROVER_ROLES.includes(String(r).toUpperCase()));
   }
   private empName(e: any) {
-    return e?.fullName || e?.name || e?.employeeCode || 'Karyawan';
+    return e?.fullName || e?.name || e?.nik || 'Karyawan';
   }
   private empRole(e: any) {
     const parts = [e?.division?.name, e?.position?.name].filter(Boolean);

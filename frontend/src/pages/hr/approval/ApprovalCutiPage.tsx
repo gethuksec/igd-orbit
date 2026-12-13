@@ -66,7 +66,7 @@ export default function ApprovalCutiPage() {
     const s = searchTerm.toLowerCase();
     return (
       r.employee?.user?.fullName?.toLowerCase().includes(s) ||
-      r.employee?.employeeCode?.toLowerCase().includes(s) ||
+      r.employee?.nik?.toLowerCase().includes(s) ||
       leaveTypeName(r.leaveType).toLowerCase().includes(s)
     );
   });
@@ -128,8 +128,8 @@ export default function ApprovalCutiPage() {
       header: "Karyawan",
       cell: (r) => (
         <span>
-          <span className="block font-medium">{r.employee?.user?.fullName || r.employee?.employeeCode || "-"}</span>
-          <span className="block text-xs text-muted-foreground font-mono">{r.employee?.employeeCode}</span>
+          <span className="block font-medium">{r.employee?.user?.fullName || r.employee?.nik || "-"}</span>
+          <span className="block text-xs text-muted-foreground font-mono">{r.employee?.nik}</span>
         </span>
       ),
     },

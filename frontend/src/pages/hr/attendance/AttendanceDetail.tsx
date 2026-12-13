@@ -76,7 +76,7 @@ export default function AttendanceDetail() {
   return (
     <div className="w-full space-y-6">
       {/* Header */}
-      <BreadcrumbHeader title="Detail Absensi" subtitle={<>{attendance.employee?.user?.fullName || attendance.employee?.employeeCode || 'N/A'} -{' '} {formatDate(attendance.date)}</>} />
+      <BreadcrumbHeader title="Detail Absensi" subtitle={<>{attendance.employee?.user?.fullName || attendance.employee?.nik || 'N/A'} -{' '} {formatDate(attendance.date)}</>} />
 
       {/* Info Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -91,8 +91,8 @@ export default function AttendanceDetail() {
               </p>
             </div>
             <div>
-              <p className="text-sm text-gray-600 dark:text-gray-400">Employee Code</p>
-              <p className="text-base font-semibold text-gray-900 dark:text-gray-100">{attendance.employee?.employeeCode || 'N/A'}</p>
+              <p className="text-sm text-gray-600 dark:text-gray-400">NIP</p>
+              <p className="text-base font-semibold text-gray-900 dark:text-gray-100">{attendance.employee?.nik || 'N/A'}</p>
             </div>
             <div>
               <p className="text-sm text-gray-600 dark:text-gray-400">Cabang</p>

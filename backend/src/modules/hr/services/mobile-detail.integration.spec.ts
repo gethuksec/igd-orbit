@@ -13,7 +13,7 @@ describe('MobileDetailService (IGDERP-373)', () => {
   let prisma: any;
   const emp = {
     fullName: 'Budi Santoso',
-    employeeCode: 'EMP001',
+    nik: 'EMP001',
     position: { name: 'Staf Operasional' },
     division: { name: 'Operasional' },
   };

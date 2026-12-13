@@ -123,8 +123,8 @@ export default function EmployeeDetail() {
           <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100 mb-4">Informasi Karyawan</h2>
           <div className="space-y-4">
             <div>
-              <p className="text-sm text-gray-600 dark:text-gray-400">Employee Code</p>
-              <p className="text-base font-mono font-semibold text-gray-900 dark:text-gray-100">{employee.employeeCode}</p>
+              <p className="text-sm text-gray-600 dark:text-gray-400">NIP</p>
+              <p className="text-base font-mono font-semibold text-gray-900 dark:text-gray-100">{employee.nik}</p>
             </div>
             {(employee.position || (employee as any).positionDetail) && (
               <div>

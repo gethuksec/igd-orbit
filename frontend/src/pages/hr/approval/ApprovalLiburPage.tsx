@@ -36,7 +36,7 @@ function statusPill(status: string) {
 
 interface EmployeeOption {
   id: string;
-  employeeCode: string;
+  nik: string;
   user?: { fullName?: string };
 }
 
@@ -111,8 +111,8 @@ export default function ApprovalLiburPage() {
       header: "Karyawan",
       cell: (r) => (
         <span>
-          <span className="block font-medium">{r.employee?.user?.fullName || r.employee?.employeeCode}</span>
-          <span className="block text-xs text-muted-foreground font-mono">{r.employee?.employeeCode}</span>
+          <span className="block font-medium">{r.employee?.user?.fullName || r.employee?.nik}</span>
+          <span className="block text-xs text-muted-foreground font-mono">{r.employee?.nik}</span>
         </span>
       ),
     },
@@ -261,7 +261,7 @@ export default function ApprovalLiburPage() {
                 <option value="">Pilih karyawan</option>
                 {(employees ?? []).map((e) => (
                   <option key={e.id} value={e.id}>
-                    {e.user?.fullName || e.employeeCode} ({e.employeeCode})
+                    {e.user?.fullName || e.nik} ({e.nik})
                   </option>
                 ))}
               </FormSelect>

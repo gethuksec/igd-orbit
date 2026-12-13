@@ -41,7 +41,7 @@ export default function LeaveList() {
     const search = searchTerm.toLowerCase();
     return (
       request.employee?.user?.fullName?.toLowerCase().includes(search) ||
-      request.employee?.employeeCode?.toLowerCase().includes(search) ||
+      request.employee?.nik?.toLowerCase().includes(search) ||
       leaveTypeName(request.leaveType).toLowerCase().includes(search) ||
       request.reason.toLowerCase().includes(search)
     );
@@ -196,7 +196,7 @@ export default function LeaveList() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-gray-900 dark:text-gray-100 truncate">
-                        {request.employee?.user?.fullName || request.employee?.employeeCode || 'N/A'}
+                        {request.employee?.user?.fullName || request.employee?.nik || 'N/A'}
                       </p>
                       <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                         {getLeaveTypeLabel(request)} · {request.totalDays} hari
@@ -244,9 +244,9 @@ export default function LeaveList() {
                           </div>
                           <div>
                             <div className="text-[15px] font-medium text-gray-900 dark:text-gray-100">
-                              {request.employee?.user?.fullName || request.employee?.employeeCode || 'N/A'}
+                              {request.employee?.user?.fullName || request.employee?.nik || 'N/A'}
                             </div>
-                            <div className="text-xs text-gray-500 dark:text-gray-400">{request.employee?.employeeCode}</div>
+                            <div className="text-xs text-gray-500 dark:text-gray-400">{request.employee?.nik}</div>
                           </div>
                         </div>
                       </td>

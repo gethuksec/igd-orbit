@@ -15,7 +15,6 @@ describe('ApprovalsService inbox (N+1 integration)', () => {
   const emp = (id: string, positionId: string, parentPositionId: string | null, branchId: string) => ({
     id,
     branchId,
-    employeeCode: `EMP-${id}`,
     nik: `NIK-${id}`,
     user: { fullName: `Name ${id}` },
     position: { id: positionId, parentPositionId },

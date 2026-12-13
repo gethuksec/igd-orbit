@@ -23,7 +23,6 @@ describe('UserTransformer employee NIP identity', () => {
     userBranches: [],
     employee: {
       id: 'emp-1',
-      employeeCode: 'IGD.26-0001',
       nik: 'IGD.26-0001',
       branchId: null,
       departmentId: null,
@@ -44,7 +43,6 @@ describe('UserTransformer employee NIP identity', () => {
   it('exposes nik on the employee block', () => {
     const out = UserTransformer.transform(baseUser);
     expect(out.employee).toMatchObject({
-      employeeCode: 'IGD.26-0001',
       nik: 'IGD.26-0001',
     });
   });

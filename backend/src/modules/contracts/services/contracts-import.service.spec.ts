@@ -1,6 +1,6 @@
 /**
  * IGDERP-271 + IGDERP-298 — contract bulk import-as-intake specs.
- * New 13-column shape: NIP = employeeCode, JABATAN + GRADE split,
+ * New 13-column shape: NIP = nik, JABATAN + GRADE split,
  * TGL MULAI/SELESAI, EMAIL/NO HP (new NIP), GAJI + PENDIDIKAN required.
  * Unknown NIP runs the intake transaction; active-contract rows are
  * rejected (D1); valid rows commit as caps-deferred drafts.
@@ -100,7 +100,7 @@ async function boot() {
 
 /** Masters matching the dummy rows. */
 function stubMasters(prisma: any) {
-  prisma.employee.findMany.mockResolvedValue([{ id: 'emp-1', employeeCode: 'IGD.23-0008' }]);
+  prisma.employee.findMany.mockResolvedValue([{ id: 'emp-1', nik: 'IGD.23-0008' }]);
   prisma.user.findMany.mockResolvedValue([]);
   prisma.position.findMany.mockResolvedValue([
     { id: 'pos-tc', code: 'TC', rank: 6, departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true },
@@ -135,7 +135,7 @@ function stubMasters(prisma: any) {
   prisma.branch.findMany.mockResolvedValue([{ id: 'b-1', code: 'BR-001', name: 'IGD Jember Pusat', isActive: true }]);
   prisma.contract.findMany.mockResolvedValue([]); // no active contracts
   prisma.employee.findUnique.mockImplementation(async (a: any) =>
-    a.where.employeeCode === 'IGD.23-0008' || a.where.id === 'emp-1' ? { id: 'emp-1' } : null,
+    a.where.nik === 'IGD.23-0008' || a.where.id === 'emp-1' ? { id: 'emp-1' } : null,
   );
   prisma.position.findUnique.mockImplementation(async (a: any) =>
     a.where.code === 'TC' || a.where.id === 'pos-tc'
@@ -530,8 +530,7 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
     });
     const empData = tx.employee.create.mock.calls[0][0].data;
     expect(empData).toMatchObject({
-      employeeCode: 'IGD.26-0001',
-      nik: 'IGD.26-0001', // payroll NIP mirrored so NIK views never render blank
+      nik: 'IGD.26-0001', // payroll NIP is the employee number
       education: 'S1',
       familyStatus: 'K-2',
     });
@@ -676,7 +675,7 @@ describe('buildImportTemplate', () => {
     const { imports, prisma }: any = await boot();
     prisma.employee.findMany.mockResolvedValue([
       {
-        employeeCode: 'IGD.23-0008',
+        nik: 'IGD.23-0008',
         hireDate: new Date('2023-10-01'),
         basicSalary: '1400000.00',
         user: { fullName: 'BINTANG PERMATA', email: 'bintang@igd.local', phone: '0811' },
@@ -685,7 +684,7 @@ describe('buildImportTemplate', () => {
         branch: { code: 'BR-001' },
       },
       {
-        employeeCode: 'IGD.19-0004',
+        nik: 'IGD.19-0004',
         hireDate: new Date('2019-01-01'),
         basicSalary: null,
         user: { fullName: null },

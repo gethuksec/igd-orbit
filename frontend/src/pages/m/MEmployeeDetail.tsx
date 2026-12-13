@@ -24,7 +24,7 @@ export default function MEmployeeDetail() {
   const rows: Array<[string, string]> = [
     ['Nama lengkap', name],
     ['Jabatan', jabatan],
-    ['Kode karyawan', emp?.employee?.employeeCode || '-'],
+    ['NIP', emp?.employee?.nik || '-'],
     ['Email', emp?.email || '-'],
     ['Telepon', emp?.employee?.phone || emp?.phone || '-'],
     ['Outlet', outlet],

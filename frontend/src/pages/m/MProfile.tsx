@@ -18,7 +18,7 @@ export default function MProfile() {
 
   const name = me?.employee?.fullName || me?.fullName || me?.email || '-';
   const outlet = me?.employee?.branch || me?.userBranches?.[0]?.branch?.name || '';
-  const nik = me?.employee?.nik || me?.employee?.employeeCode || '';
+  const nik = me?.employee?.nik || '';
   const emp = me?.employee;
   const hireDate = emp?.hireDate
     ? new Date(emp.hireDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })

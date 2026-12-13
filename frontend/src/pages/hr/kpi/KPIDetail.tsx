@@ -52,7 +52,7 @@ export default function KPIDetail() {
 
   return (
     <div className="w-full space-y-6">
-      <BreadcrumbHeader title="KPI saya" subtitle={data.employee?.employeeCode || ''} />
+      <BreadcrumbHeader title="KPI saya" subtitle={data.employee?.nik || ''} />
       {periods.length === 0 ? (
         <Card>
           <CardContent className="p-12 text-center">

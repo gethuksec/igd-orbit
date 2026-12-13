@@ -619,7 +619,6 @@ export class AuthService {
       employee: ((user as any).employee as any)
         ? {
             id: (user as any).employee.id,
-            employeeCode: (user as any).employee.employeeCode,
             nik: (user as any).employee.nik ?? undefined,
             phone: user.phone ?? undefined,
             position: (user as any).employee.position?.name ?? undefined,

@@ -439,6 +439,7 @@ describe('ContractsService intake (IGDERP-270)', () => {
 
     const res: any = await service.intake({
       fullName: 'Eka Putri',
+      nik: 'IGD.26-0001',
       email: 'eka@igdgroup.com',
       password: 'Secret123!',
       type: 'trial',
@@ -447,6 +448,8 @@ describe('ContractsService intake (IGDERP-270)', () => {
       positionId: 'pos-1',
       branchIds: ['b-1'],
     } as any);
+    // IGDERP-298 (C): the typed NIP is the employee number — nothing invented.
+    expect(tx.employee.create.mock.calls[0][0].data.nik).toBe('IGD.26-0001');
 
     expect(res.id).toBe('u-1');
     expect(tx.contract.create).toHaveBeenCalled();
@@ -471,12 +474,27 @@ describe('ContractsService intake (IGDERP-270)', () => {
     await expect(
       service.intake({
         fullName: 'X',
+        nik: 'IGD.26-0002',
         email: 'x@igdgroup.com',
         password: 'Secret123!',
         type: 'trial',
         startDate: '2026-12-01',
         endDate: '2026-12-31',
         positionId: 'pos-2',
+      } as any),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects intake without a NIP (no invented employee number)', async () => {
+    const { service }: any = await boot();
+    await expect(
+      service.intake({
+        fullName: 'X',
+        email: 'x@igdgroup.com',
+        password: 'Secret123!',
+        type: 'trial',
+        startDate: '2026-12-01',
+        endDate: '2026-12-31',
       } as any),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
@@ -505,7 +523,7 @@ describe('ContractsService intakeFromImport NIP identity (IGDERP-298)', () => {
     fullName: 'AYU LESTARI',
     email: 'ayu@igd.local',
     phone: '0811',
-    employeeCode: 'IGD.26-0001',
+    nik: 'IGD.26-0001',
     education: 'S1',
     familyStatus: 'K-2',
     type: 'trial',
@@ -515,7 +533,7 @@ describe('ContractsService intakeFromImport NIP identity (IGDERP-298)', () => {
     passwordHash: 'hashed',
   } as any;
 
-  it('stores the payroll NIP in both employeeCode and nik', async () => {
+  it('stores the payroll NIP in both nik and nik', async () => {
     const tx = txBoot();
     const { service, prisma }: any = await boot({
       $transaction: jest.fn(async (cb: any) => cb(tx)),
@@ -531,7 +549,7 @@ describe('ContractsService intakeFromImport NIP identity (IGDERP-298)', () => {
     await service.intakeFromImport(dto);
 
     const empData = tx.employee.create.mock.calls[0][0].data;
-    expect(empData.employeeCode).toBe('IGD.26-0001');
+    expect(empData.nik).toBe('IGD.26-0001');
     expect(empData.nik).toBe('IGD.26-0001');
     // The import never rewrites HR-entered identity: NIK conflict aborts intake.
     expect(prisma.employee.findUnique).toHaveBeenCalledWith({ where: { nik: 'IGD.26-0001' } });

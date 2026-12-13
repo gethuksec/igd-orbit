@@ -11,7 +11,7 @@ describe('ShiftRosterService', () => {
 
   const emp = (id: string, divisionId: string | null, departmentId = 'dept-1') => ({
     id,
-    employeeCode: `EMP-${id}`,
+    nik: `EMP-${id}`,
     divisionId,
     departmentId,
     user: { fullName: `Name ${id}` },

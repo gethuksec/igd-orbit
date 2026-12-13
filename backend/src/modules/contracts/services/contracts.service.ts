@@ -91,7 +91,7 @@ export class ContractsService {
   ) {}
 
   private include = {
-    employee: { select: { id: true, userId: true, employeeCode: true } },
+    employee: { select: { id: true, userId: true, nik: true } },
     contractWorkingLocations: {
       include: { workingLocation: { select: { id: true, code: true, name: true } } },
     },
@@ -712,13 +712,11 @@ export class ContractsService {
 
     const passwordHash = await this.passwordService.hashPassword(dto.password);
     const contractNumber = await this.generateContractNumber(new Date());
-    const lastEmployee = await this.prisma.employee.findFirst({
-      orderBy: { employeeCode: 'desc' },
-      where: { employeeCode: { startsWith: 'EMP-' } },
-    });
-    const employeeCode = lastEmployee
-      ? `EMP-${String(parseInt(lastEmployee.employeeCode.replace('EMP-', ''), 10) + 1).padStart(4, '0')}`
-      : 'EMP-0001';
+    // IGDERP-298 (C): NIP is the only employee number — no EMP-xxxx fallback.
+    const nik = dto.nik?.trim();
+    if (!nik) throw new BadRequestException('NIP wajib diisi untuk karyawan baru');
+    const takenNik = await this.prisma.employee.findUnique({ where: { nik } });
+    if (takenNik) throw new ConflictException(`NIP ${nik} sudah terdaftar`);
 
     return this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
@@ -736,7 +734,7 @@ export class ContractsService {
       await tx.employee.create({
         data: {
           userId: user.id,
-          employeeCode,
+          nik,
           branchId: primaryBranchId,
           departmentId: dto.departmentId ?? null,
           divisionId: dto.divisionId ?? null,
@@ -800,7 +798,7 @@ export class ContractsService {
 
   /**
    * Import-as-intake row (IGDERP-298): writes the User (server-generated
-   * password hash, mustChangePassword=true) + Employee (employeeCode = NIP,
+   * password hash, mustChangePassword=true) + Employee (nik = NIP,
    * education snapshot) + first Contract (draft) + ContractBranch rows in
    * ONE transaction. Caps are deferred to activation like the draft import.
    * Unlike single intake the role is optional — without a suggested role
@@ -811,7 +809,7 @@ export class ContractsService {
     fullName: string;
     email: string;
     phone?: string | null;
-    employeeCode: string;
+    nik: string;
     education?: string | null;
     familyStatus?: string | null;
     type: string;
@@ -840,13 +838,12 @@ export class ContractsService {
     }
     const takenEmail = await this.prisma.user.findUnique({ where: { email: dto.email } });
     if (takenEmail) throw new ConflictException('Email already registered');
-    const takenCode = await this.prisma.employee.findUnique({ where: { employeeCode: dto.employeeCode } });
-    if (takenCode) throw new ConflictException(`NIP ${dto.employeeCode} sudah terdaftar`);
-    // The payroll NIP is the employee's identity on every surface (admin list,
-    // approval payloads, employee PWA header). employee_code carries it, and
-    // `nik` mirrors it so views that read the NIK field never render blank.
-    const takenNik = await this.prisma.employee.findUnique({ where: { nik: dto.employeeCode } });
-    if (takenNik) throw new ConflictException(`NIP ${dto.employeeCode} sudah dipakai sebagai NIK karyawan lain`);
+    // NIP is the employee's only number on every surface (admin list,
+    // approval payloads, employee PWA header, contract-import matching).
+    const nikValue = dto.nik?.trim();
+    if (!nikValue) throw new BadRequestException('NIP wajib diisi untuk karyawan baru');
+    const takenNik = await this.prisma.employee.findUnique({ where: { nik: nikValue } });
+    if (takenNik) throw new ConflictException(`NIP ${nikValue} sudah terdaftar`);
     let roleId: string | null = null;
     if (dto.positionId) {
       const position = await this.prisma.position.findUnique({ where: { id: dto.positionId } });
@@ -878,8 +875,7 @@ export class ContractsService {
       await tx.employee.create({
         data: {
           userId: user.id,
-          employeeCode: dto.employeeCode,
-          nik: dto.employeeCode,
+          nik: nikValue,
           branchId: primaryBranchId,
           departmentId: dto.departmentId ?? null,
           divisionId: dto.divisionId ?? null,

@@ -1364,8 +1364,10 @@ model HeldTransaction {
 model Employee {
   id             String    @id @default(uuid())
   userId         String    @unique @map("user_id")
-  employeeCode   String    @unique @map("employee_code") // EMP-XXXX
-  nik            String?   @unique // IGDERP-275: Nomor Induk Karyawan (login + PWA identity)
+  // NIP is the ONLY employee number (IGDERP-298 C): no auto-generated
+  // EMP-xxxx code. Nullable only while legacy rows are still being filled;
+  // the API rejects employee creation without a NIP.
+  nik            String?   @unique
   branchId       String?   @map("branch_id")
   departmentId   String?   @map("department_id")
   divisionId     String?   @map("division_id") // IGDERP-277: division below department
@@ -1412,7 +1414,6 @@ model Employee {
   contracts        Contract[]
 
   @@index([userId])
-  @@index([employeeCode])
   @@index([branchId])
   @@index([departmentId])
   @@index([divisionId])

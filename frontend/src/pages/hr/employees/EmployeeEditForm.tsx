@@ -19,7 +19,6 @@ export default function EmployeeEditForm() {
     fullName: '',
     email: '',
     phone: '',
-    employeeCode: '',
     nik: '',
     branchId: '',
     departmentId: '',
@@ -91,7 +90,6 @@ export default function EmployeeEditForm() {
         fullName: user.fullName || '',
         email: user.email || '',
         phone: user.phone || '',
-        employeeCode: user.employee.employeeCode || '',
         nik: user.employee.nik || '',
         branchId: user.employee.branchId || '',
         departmentId: user.employee.departmentId || '',
@@ -261,26 +259,13 @@ export default function EmployeeEditForm() {
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Employee Code</label>
+              <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">NIP</label>
               <input
                 type="text"
-                value={formData.employeeCode}
-                onChange={(e) => setFormData({ ...formData, employeeCode: e.target.value })}
+                value={formData.nik}
+                onChange={(e) => setFormData({ ...formData, nik: e.target.value })}
                 className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent font-mono"
-                placeholder="EMP-0001"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
-                NIK
-              </label>
-              <input
-                type="text"
-                value={(formData as any).nik || ''}
-                onChange={(e) => setFormData({ ...formData, nik: e.target.value } as any)}
-                className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent font-mono"
-                placeholder="Nomor Induk Karyawan"
+                placeholder="IGD.26-0001"
               />
             </div>
 

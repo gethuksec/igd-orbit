@@ -178,7 +178,7 @@ export default function PayrollDetail() {
   return (
     <div className="w-full space-y-6">
       {/* Header */}
-      <BreadcrumbHeader title="Detail Payroll" subtitle={<>{payroll.payrollNumber} - {payroll.employee?.user?.fullName || payroll.employee?.employeeCode || 'N/A'}</>}>
+      <BreadcrumbHeader title="Detail Payroll" subtitle={<>{payroll.payrollNumber} - {payroll.employee?.user?.fullName || payroll.employee?.nik || 'N/A'}</>}>
         <div className="flex items-center gap-2">
             {canApprove && (
               <button
@@ -262,8 +262,8 @@ export default function PayrollDetail() {
               </p>
             </div>
             <div>
-              <p className="text-sm text-gray-600 dark:text-gray-400">Employee Code</p>
-              <p className="text-base font-semibold text-gray-900 dark:text-gray-100">{payroll.employee?.employeeCode || 'N/A'}</p>
+              <p className="text-sm text-gray-600 dark:text-gray-400">NIP</p>
+              <p className="text-base font-semibold text-gray-900 dark:text-gray-100">{payroll.employee?.nik || 'N/A'}</p>
             </div>
           </div>
         </div>
