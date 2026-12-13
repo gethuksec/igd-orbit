@@ -166,7 +166,12 @@ describe('ProductsService — list annotations (IGDERP-310)', () => {
           ],
         },
       ]);
-      prisma.$queryRaw.mockResolvedValue([{ product_id: 'prod-1', avg_price: 800 }]);
+      prisma.$queryRaw
+        .mockResolvedValueOnce([{ product_id: 'prod-1', avg_price: 800 }])
+        .mockResolvedValueOnce([
+          { level: 0, total: 15000 },
+          { level: 1, total: 12000 },
+        ]);
 
       const stats = await service.getStatistics();
       expect(stats.totalStockValue).toBe(4000); // 5 * avg 800, not cost 1000

@@ -1,5 +1,6 @@
 import { Product, Category, Brand, ProductStock } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
+import { priceViewFromTierRows } from '../../../shared/utils/tier-pricing';
 
 /**
  * Product with relations type
@@ -253,8 +254,19 @@ export class ProductTransformer {
     );
     const totalStock = totalAvailable - totalReserved;
 
-    // Calculate discount amount and effective price
-    const sellingPrice = this.toNumber(product.sellingPrice);
+    // Calculate discount amount and effective price.
+    // IGDERP-385: selling/minimum derive from tier rows (rank0 USER / rank1 SILVER).
+    // Mock/legacy rows without tierPrices fall back to the old scalar field.
+    const tierRows = (product as any).tierPrices;
+    const priceView = priceViewFromTierRows(tierRows);
+    const sellingPrice =
+      Array.isArray(tierRows) && tierRows.length
+        ? priceView.sellingPrice
+        : this.toNumber((product as any).sellingPrice ?? 0);
+    const minSellingPrice =
+      Array.isArray(tierRows) && tierRows.length
+        ? priceView.minSellingPrice
+        : this.toNumber((product as any).minSellingPrice ?? 0);
     const discountPercentage = (product as any).discountPercentage || 0;
     const discountAmount = (sellingPrice * discountPercentage) / 100;
     const effectivePrice = sellingPrice - discountAmount;
@@ -347,7 +359,7 @@ export class ProductTransformer {
         : null,
       costPrice: this.toNumber(product.costPrice),
       sellingPrice,
-      minSellingPrice: (product as any).minSellingPrice ? this.toNumber((product as any).minSellingPrice) : null,
+      minSellingPrice,
       discountPercentage: discountPercentage > 0 ? discountPercentage : null,
       discountAmount: discountAmount > 0 ? discountAmount : null,
       effectivePrice,

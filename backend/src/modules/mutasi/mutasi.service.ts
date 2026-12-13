@@ -2,8 +2,10 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { CostingService } from '../costing/costing.service';
 import { assertNoFreezeOpname } from '../inventory/opname-freeze.guard';
 import { recordOpenOpnameMovements } from '../inventory/opname-movement.recorder';
 import type { OpenMovementEntry } from '../inventory/opname-movement.recorder';
@@ -49,7 +51,10 @@ type WarehouseRow = {
  */
 @Injectable()
 export class MutasiService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private costing?: CostingService,
+  ) {}
 
   private generateDocumentNumber(): string {
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -234,6 +239,11 @@ export class MutasiService {
       },
     });
     const srcBefore = srcStock ? Number(srcStock.quantityAvailable) : 0;
+    const productCostRow = await tx.product?.findUnique?.({
+      where: { id: productId },
+      select: { costPrice: true },
+    });
+    const fallbackCost = Number(productCostRow?.costPrice ?? 0);
     if (!srcStock || srcBefore < qty) {
       throw new BadRequestException(
         `Insufficient stock for "${productName}" at ${fromWarehouse.name} (available: ${srcBefore}, needed: ${qty})`,
@@ -246,6 +256,19 @@ export class MutasiService {
       },
       data: { quantityAvailable: new Decimal(srcAfter) },
     });
+    // IGDERP-385: carry cost layers across the transfer (FIFO at source).
+    const lotMove = this.costing
+      ? await this.costing.transferLots(tx, {
+          productId,
+          fromWarehouseId: fromWarehouse.id,
+          toWarehouseId: toWarehouse.id,
+          quantity: qty,
+          referenceType: 'TRANSFER',
+          referenceId: args.referenceId,
+          sourceNumber: args.referenceId,
+          fallbackUnitCost: fallbackCost,
+        })
+      : null;
     await tx.stockMovement.create({
       data: {
         productId,
@@ -257,6 +280,7 @@ export class MutasiService {
         quantityChange: new Decimal(-qty),
         quantityBefore: new Decimal(srcBefore),
         quantityAfter: new Decimal(srcAfter),
+        unitCost: lotMove ? lotMove.unitCost : null,
         notes: args.note,
         createdBy: args.userId,
       },
@@ -326,6 +350,7 @@ export class MutasiService {
         quantityChange: new Decimal(qty),
         quantityBefore: new Decimal(dstBefore),
         quantityAfter: new Decimal(dstAfter),
+        unitCost: lotMove ? lotMove.unitCost : null,
         notes: args.note,
         createdBy: args.userId,
       },

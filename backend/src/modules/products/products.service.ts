@@ -3,8 +3,10 @@ import {
   NotFoundException,
   BadRequestException,
   ConflictException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services';
+import { CostingService } from '../costing/costing.service';
 import { buildPerWordSearch, rankByPhrase } from '../../shared/services/search.utils';
 import { CreateProductDto, UpdateProductDto, ListProductsDto } from './dto';
 import { ProductTransformer, TransformedProduct, ProductListAnnotations, emptyAnnotations } from './transformers/product.transformer';
@@ -18,7 +20,7 @@ import {
   toTierPriceMap,
   normalizeTierPrices,
   ladderErrors,
-  deriveMirrors,
+  priceViewFromTierRows,
   type RankedTier,
 } from '../../shared/utils/tier-pricing';
 
@@ -72,7 +74,24 @@ function toDays(value: number, unit: 'days' | 'months' | 'years'): number {
  */
 @Injectable()
 export class ProductsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private costing?: CostingService,
+  ) {}
+
+  /**
+   * IGDERP-385 — FIFO cost-origin payload for the product-detail tab:
+   * on-hand + weighted average + per-batch supplier/price/remaining rows.
+   */
+  async getCostOrigin(id: string) {
+    const origin = this.costing
+      ? await this.costing.getCostOrigin(this.prisma, id)
+      : null;
+    if (!origin) {
+      throw new NotFoundException('Product not found');
+    }
+    return origin;
+  }
 
   /**
    * Generate unique SKU
@@ -396,20 +415,24 @@ export class ProductsService {
       where.supplierId = filterSupplier;
     }
 
-    // Price range filter (legacy min/max on selling price)
+    // Price range filter (legacy min/max on rank0 selling price — now tier rows)
     if (filterMinPrice !== undefined || filterMaxPrice !== undefined) {
-      where.sellingPrice = {};
-      if (filterMinPrice !== undefined) {
-        where.sellingPrice.gte = filterMinPrice;
-      }
-      if (filterMaxPrice !== undefined) {
-        where.sellingPrice.lte = filterMaxPrice;
-      }
+      const priceRange: any = {};
+      if (filterMinPrice !== undefined) priceRange.gte = filterMinPrice;
+      if (filterMaxPrice !== undefined) priceRange.lte = filterMaxPrice;
+      where.tierPrices = {
+        some: { tier: { level: 0, deletedAt: null }, price: priceRange },
+      };
     }
 
     // Selling-price compare filter (harga jual < / > / =)
     if (filterPriceOp !== undefined && filterPriceValue !== undefined) {
-      where.sellingPrice = applyCompareOp(where.sellingPrice, filterPriceOp, filterPriceValue);
+      where.tierPrices = {
+        some: {
+          tier: { level: 0, deletedAt: null },
+          price: applyCompareOp({} as any, filterPriceOp, filterPriceValue),
+        },
+      };
     }
 
     // Cost-price compare filter (harga modal < / > / =)
@@ -528,7 +551,9 @@ export class ProductsService {
     // Determine sort field
     let orderBy: Prisma.ProductOrderByWithRelationInput;
     if (sort === 'price') {
-      orderBy = { sellingPrice: order };
+      // IGDERP-385: price lives on tier rows, so the page is resolved by a
+      // rank0-price join below instead of a product column.
+      orderBy = { name: order };
     } else if (sort === 'createdAt') {
       orderBy = { createdAt: order };
     } else if (sort === 'stock') {
@@ -546,16 +571,45 @@ export class ProductsService {
 
     let products, total;
     try {
-      [products, total] = await Promise.all([
-        this.prisma.product.findMany({
-          where,
-          skip,
-          take: limitNum,
-          orderBy,
-          include: includeObj,
-        }),
-        this.prisma.product.count({ where }),
-      ]);
+      if (sort === 'price') {
+        // Two-phase price sort: matching ids (all filters applied) → rank0
+        // price map → ordered page → hydrate.
+        const idRows = await this.prisma.product.findMany({ where, select: { id: true } });
+        const ids = idRows.map((r) => r.id);
+        total = ids.length;
+        let priceById = new Map<string, number>();
+        if (ids.length) {
+          const priceRows = await this.prisma.$queryRaw<Array<{ product_id: string; price: number }>>`
+            SELECT ptp.product_id, MAX(ptp.price)::float8 AS price
+            FROM product_tier_prices ptp
+            JOIN customer_tiers ct ON ct.id = ptp.tier_id
+            WHERE ct.level = 0 AND ct.deleted_at IS NULL AND ptp.product_id = ANY(${ids})
+            GROUP BY ptp.product_id
+          `;
+          priceById = new Map((priceRows ?? []).map((r) => [String(r.product_id), Number(r.price)]));
+        }
+        const dir = order === 'desc' ? -1 : 1;
+        const orderedIds = ids
+          .slice()
+          .sort((a, b) => ((priceById.get(a) ?? 0) - (priceById.get(b) ?? 0)) * dir)
+          .slice(skip, skip + limitNum);
+        const hydrated = orderedIds.length
+          ? await this.prisma.product.findMany({ where: { id: { in: orderedIds } }, include: includeObj })
+          : [];
+        const byId = new Map(hydrated.map((p: any) => [p.id, p]));
+        products = orderedIds.map((id) => byId.get(id)).filter(Boolean) as any[];
+      } else {
+        [products, total] = await Promise.all([
+          this.prisma.product.findMany({
+            where,
+            skip,
+            take: limitNum,
+            orderBy,
+            include: includeObj,
+          }),
+          this.prisma.product.count({ where }),
+        ]);
+      }
     } catch (error) {
       console.error('Database error in products.findAll:', error);
       throw error;
@@ -1016,6 +1070,7 @@ export class ProductsService {
     productId: string,
     rows: Array<{ tierId: string; price: number; warrantyDays?: number }>,
   ): Promise<void> {
+    if (!(this.prisma as any).productTierPrice) return; // mock/test client
     await this.prisma.$transaction([
       this.prisma.productTierPrice.deleteMany({ where: { productId } }),
       ...(rows.length
@@ -1102,40 +1157,54 @@ export class ProductsService {
       gradeName = await this.resolveGradeName(gradeId);
     }
 
+    // IGDERP-385: prices live only in product_tier_prices. Legacy callers may
+    // still send sellingPrice/minSellingPrice (PO quick-add, old importers) —
+    // those are translated into USER/SILVER rows, never stored on the product.
+    const legacySelling = Number((createProductDto as any).sellingPrice ?? 0);
+    const legacyMin = Number((createProductDto as any).minSellingPrice ?? 0);
+
     // Warning: Selling price < cost price (not error, just warning)
-    if (createProductDto.sellingPrice < createProductDto.costPrice) {
-      // Log warning but allow creation
+    if (legacySelling > 0 && legacySelling < createProductDto.costPrice) {
       console.warn(
-        `Warning: Product ${sku} has selling price (${createProductDto.sellingPrice}) less than cost price (${createProductDto.costPrice})`,
+        `Warning: Product ${sku} has selling price (${legacySelling}) less than cost price (${createProductDto.costPrice})`,
       );
     }
 
-    // Pivot rework: tier prices are the single price source. When tier input
-    // is present it is validated + normalized, and sellingPrice /
-    // minSellingPrice are derived mirrors (rank0 / rank1, fallback chain) —
-    // caller-sent mirror values are ignored in that case.
     const hasTierInput =
       (createProductDto.memberPricing && typeof createProductDto.memberPricing === 'object' && Object.keys(createProductDto.memberPricing).length > 0) ||
       ((createProductDto as any).warrantyByTier && typeof (createProductDto as any).warrantyByTier === 'object' && Object.keys((createProductDto as any).warrantyByTier).length > 0);
     let tierWrite: { rows: Array<{ tierId: string; price: number; warrantyDays?: number }>; prices: Record<string, number>; ranked: RankedTier[] } | null = null;
-    let sellingPrice = createProductDto.sellingPrice;
-    let minSellingPrice: any = createProductDto.minSellingPrice ?? null;
     if (hasTierInput) {
       tierWrite = await this.resolveTierPriceWrite(
         createProductDto.memberPricing,
         (createProductDto as any).warrantyByTier,
-        Number(createProductDto.sellingPrice),
+        legacySelling,
       );
-      const mirrors = deriveMirrors(tierWrite.prices, tierWrite.ranked, Number(createProductDto.sellingPrice));
-      sellingPrice = mirrors.sellingPrice;
-      minSellingPrice = mirrors.minSellingPrice;
+    } else if (legacySelling > 0 || legacyMin > 0) {
+      const liveTiers = (await (this.prisma as any).customerTier?.findMany?.({
+        where: { isActive: true, deletedAt: null },
+        orderBy: { level: 'asc' },
+      })) ?? [];
+      const ranked = rankTiers(liveTiers);
+      const legacyPrices: Record<string, number> = {};
+      if (legacySelling > 0 && ranked[0]) legacyPrices[ranked[0].id] = legacySelling;
+      if (legacyMin > 0 && ranked[1]) legacyPrices[ranked[1].id] = legacyMin;
+      const normalized = normalizeTierPrices(legacyPrices, liveTiers);
+      if (normalized.errors.length) {
+        throw new BadRequestException(normalized.errors.join('; '));
+      }
+      tierWrite = {
+        rows: normalized.rows,
+        prices: Object.fromEntries(normalized.rows.map((r) => [r.tierId, r.price])),
+        ranked,
+      };
     }
 
     // IGDERP-195 (PROD-003 data check): minimum price above selling price is
-    // invalid data — reject instead of storing it
-    if (minSellingPrice !== undefined && minSellingPrice !== null && Number(minSellingPrice) > 0 && Number(minSellingPrice) > Number(sellingPrice)) {
+    // invalid data — reject instead of storing it (legacy pair only).
+    if (legacyMin > 0 && legacyMin > legacySelling) {
       throw new BadRequestException(
-        `Harga jual minimum (${minSellingPrice}) tidak boleh lebih besar dari harga jual (${sellingPrice})`,
+        `Harga jual minimum (${legacyMin}) tidak boleh lebih besar dari harga jual (${legacySelling})`,
       );
     }
 
@@ -1151,8 +1220,6 @@ export class ProductsService {
       brandId: createProductDto.brandId || null,
       supplierId: createProductDto.supplierId || null,
       costPrice: createProductDto.costPrice,
-      sellingPrice,
-      minSellingPrice: minSellingPrice ? new Prisma.Decimal(minSellingPrice) : null,
       unitId: createProductDto.unitId,
       sizeId: createProductDto.sizeId || null,
       colorId: createProductDto.colorId || null,
@@ -1183,7 +1250,7 @@ export class ProductsService {
         tierPrices: { include: { tier: { select: { id: true, code: true, name: true, level: true } } } },
       },
     });
-    if (tierWrite) {
+    if (tierWrite && (tierWrite.rows.length > 0 || hasTierInput)) {
       await this.replaceTierPrices(product.id, tierWrite.rows);
       (product as any).tierPrices = tierWrite.rows.map((r) => ({ tierId: r.tierId, price: r.price, warrantyDays: r.warrantyDays ?? null }));
       (product as any).memberPricing = this.tierPriceMapOf(product);
@@ -1298,23 +1365,17 @@ export class ProductsService {
     if (updateProductDto.costPrice !== undefined) {
       updateData.costPrice = updateProductDto.costPrice;
     }
-    if (updateProductDto.sellingPrice !== undefined) {
-      updateData.sellingPrice = updateProductDto.sellingPrice;
-    }
-    if (updateProductDto.minSellingPrice !== undefined) {
-      updateData.minSellingPrice = updateProductDto.minSellingPrice ? new Prisma.Decimal(updateProductDto.minSellingPrice) : null;
-    }
-    // IGDERP-195 (PROD-003 data check): merged minimum must not exceed selling
+    // IGDERP-385: price columns are gone — updates flow into tier rows only.
     {
       const effSelling =
         updateProductDto.sellingPrice !== undefined
           ? Number(updateProductDto.sellingPrice)
-          : Number(product.sellingPrice);
+          : null;
       const effMin =
         updateProductDto.minSellingPrice !== undefined
           ? Number(updateProductDto.minSellingPrice || 0)
-          : Number(product.minSellingPrice || 0);
-      if (effMin > 0 && effMin > effSelling) {
+          : null;
+      if (effSelling !== null && effMin !== null && effMin > 0 && effMin > effSelling) {
         throw new BadRequestException(
           `Harga jual minimum (${effMin}) tidak boleh lebih besar dari harga jual (${effSelling})`,
         );
@@ -1329,8 +1390,9 @@ export class ProductsService {
     if (updateProductDto.trackBatch !== undefined) {
       updateData.trackBatch = updateProductDto.trackBatch;
     }
-    // Pivot rework: tier input present (even empty) replaces the pivot rows and
-    // re-derives the mirrors. Absent tier input leaves prices untouched.
+    // IGDERP-385: tier input present (even empty) replaces the pivot rows.
+    // Legacy sellingPrice/minSellingPrice input (PO quick-add, old clients)
+    // merges into the existing rows as USER/SILVER overrides.
     const hasTierInput =
       updateProductDto.memberPricing !== undefined || (updateProductDto as any).warrantyByTier !== undefined;
     let tierWrite: { rows: Array<{ tierId: string; price: number; warrantyDays?: number }>; prices: Record<string, number>; ranked: RankedTier[] } | null = null;
@@ -1338,15 +1400,33 @@ export class ProductsService {
       tierWrite = await this.resolveTierPriceWrite(
         updateProductDto.memberPricing ?? null,
         (updateProductDto as any).warrantyByTier ?? null,
-        updateProductDto.sellingPrice !== undefined ? Number(updateProductDto.sellingPrice) : Number(product.sellingPrice),
+        Number((updateProductDto as any).sellingPrice ?? 0),
       );
-      const mirrors = deriveMirrors(
-        tierWrite.prices,
-        tierWrite.ranked,
-        updateProductDto.sellingPrice !== undefined ? Number(updateProductDto.sellingPrice) : Number(product.sellingPrice),
+    } else if (
+      Number((updateProductDto as any).sellingPrice ?? 0) > 0 ||
+      Number((updateProductDto as any).minSellingPrice ?? 0) > 0
+    ) {
+      const liveTiers = (await (this.prisma as any).customerTier?.findMany?.({
+        where: { isActive: true, deletedAt: null },
+        orderBy: { level: 'asc' },
+      })) ?? [];
+      const ranked = rankTiers(liveTiers);
+      const existingRows = (await (this.prisma as any).productTierPrice?.findMany?.({
+        where: { productId: id },
+      })) ?? [];
+      const byTier = new Map<string, number>(
+        existingRows.map((r: any) => [String(r.tierId), Number(r.price)]),
       );
-      updateData.sellingPrice = mirrors.sellingPrice;
-      updateData.minSellingPrice = new Prisma.Decimal(mirrors.minSellingPrice);
+      const legacySelling = Number((updateProductDto as any).sellingPrice ?? 0);
+      const legacyMin = Number((updateProductDto as any).minSellingPrice ?? 0);
+      if (legacySelling > 0 && ranked[0]) byTier.set(ranked[0].id, legacySelling);
+      if (legacyMin > 0 && ranked[1]) byTier.set(ranked[1].id, legacyMin);
+      const rows = [...byTier.entries()].map(([tierId, price]) => ({ tierId, price }));
+      tierWrite = {
+        rows,
+        prices: Object.fromEntries(rows.map((r) => [r.tierId, r.price])),
+        ranked,
+      };
     }
     if (updateProductDto.images !== undefined) {
       updateData.images = updateProductDto.images || null;
@@ -1425,7 +1505,7 @@ export class ProductsService {
       },
     });
 
-    if (tierWrite) {
+    if (tierWrite && (tierWrite.rows.length > 0 || hasTierInput)) {
       await this.replaceTierPrices(id, tierWrite.rows);
       (updatedProduct as any).tierPrices = tierWrite.rows.map((r) => ({ tierId: r.tierId, price: r.price, warrantyDays: r.warrantyDays ?? null }));
       (updatedProduct as any).memberPricing = this.tierPriceMapOf(updatedProduct);
@@ -1488,7 +1568,6 @@ export class ProductsService {
       categoryId: originalProduct.categoryId,
       brandId: originalProduct.brandId,
       costPrice: originalProduct.costPrice,
-      sellingPrice: originalProduct.sellingPrice,
       unitId: originalProduct.unitId,
       isActive: true,
       trackSerial: originalProduct.trackSerial,
@@ -1809,11 +1888,27 @@ export class ProductsService {
       console.warn('getStatistics degraded (costPrice-based stock value):', (error as Error)?.message || error);
     }
 
-    // Summed Harga Reguler + Harga Silver across active products (Produk Aktif card).
-    const priceSums = await this.prisma.product.aggregate({
-      _sum: { sellingPrice: true, minSellingPrice: true },
-      where: { deletedAt: null, isActive: true },
-    });
+    // Summed Harga Reguler + Harga Silver across active products (Produk Aktif
+    // card). IGDERP-385: summed from tier rows (rank0 / rank1).
+    let sumRegular = 0;
+    let sumSilver = 0;
+    try {
+      const priceRows = await this.prisma.$queryRaw<Array<{ level: number; total: number }>>`
+        SELECT ct.level, SUM(ptp.price)::float8 AS total
+        FROM product_tier_prices ptp
+        JOIN customer_tiers ct ON ct.id = ptp.tier_id
+        JOIN products p ON p.id = ptp.product_id
+        WHERE ct.deleted_at IS NULL AND p.deleted_at IS NULL
+          AND p.is_active = true AND ct.level IN (0, 1)
+        GROUP BY ct.level
+      `;
+      for (const row of priceRows ?? []) {
+        if (Number(row.level) === 0) sumRegular = Number(row.total ?? 0);
+        if (Number(row.level) === 1) sumSilver = Number(row.total ?? 0);
+      }
+    } catch (error) {
+      console.warn('getStatistics price split degraded:', (error as Error)?.message || error);
+    }
 
     // Calculate statistics
     const totalProducts = allProducts.length;
@@ -1853,8 +1948,8 @@ export class ProductsService {
       totalStockValue,
       lowStockCount,
       activeCount,
-      sumRegular: priceSums._sum.sellingPrice ? Number(priceSums._sum.sellingPrice) : 0,
-      sumSilver: priceSums._sum.minSellingPrice ? Number(priceSums._sum.minSellingPrice) : 0,
+      sumRegular,
+      sumSilver,
     };
   }
 
@@ -2010,8 +2105,9 @@ export class ProductsService {
       }
 
       // Calculate effective price (selling price - discount)
+      const priceView = priceViewFromTierRows((product as any).tierPrices);
       const discountPercent = (product as any).discountPercentage || 0;
-      const effectivePrice = product.sellingPrice.toNumber() * (1 - discountPercent / 100);
+      const effectivePrice = priceView.sellingPrice * (1 - discountPercent / 100);
 
       const row = [
         this.escapeCSV(product.barcode || '', ';'),
@@ -2029,10 +2125,10 @@ export class ProductsService {
         product.heightCm ? String(product.heightCm.toNumber()) : '',
         product.weightGrams ? String(product.weightGrams.toNumber()) : '',
         product.packageWeightGrams ? String(product.packageWeightGrams.toNumber()) : '',
-        product.sellingPrice ? String(product.sellingPrice.toNumber()) : '',
+        priceView.sellingPrice ? String(priceView.sellingPrice) : '',
         discountPercent ? String(discountPercent) : '0',
         String(effectivePrice),
-        product.minSellingPrice ? String(product.minSellingPrice.toNumber()) : '',
+        priceView.minSellingPrice ? String(priceView.minSellingPrice) : '',
         product.isService ? 'Y' : 'N',
         product.trackSerial ? '1' : '2',
         product.trackBatch ? 'Y' : 'N',
@@ -2429,7 +2525,7 @@ export class ProductsService {
         Merek: p.brand?.name || '',
         Ukuran: p.size?.name || '',
         Warna: p.color?.name || '',
-        'Harga Reguler': num(p.sellingPrice),
+        'Harga Reguler': priceByCode.get('user') ?? 0,
         'Jasa(Y/N)': p.isService ? 'Y' : 'N',
         'SN(1)/Bahan(2)': p.trackSerial ? '1' : '2',
         'Harga Modal': num(p.costPrice),

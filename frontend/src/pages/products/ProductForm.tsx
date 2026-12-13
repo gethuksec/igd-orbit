@@ -590,38 +590,6 @@ export default function ProductForm() {
                     step="1000"
                   />
                 </div>
-
-                <div>
-                  <Label htmlFor="sellingPrice" className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">
-                    Harga Reguler <span className="text-red-500 dark:text-red-400">*</span>
-                  </Label>
-                  <Input
-                    id="sellingPrice"
-                    type="number"
-                    value={formData.sellingPrice}
-                    readOnly
-                    title={`Sama dengan harga tier ${rank0Tier?.name ?? 'USER'} (rank 0) — ubah lewat tabel Harga per Tipe Pelanggan di bawah`}
-                    required
-                    min="0"
-                    step="1000"
-                    className="bg-muted"
-                  />
-                </div>
-
-                <div>
-                  <Label htmlFor="minSellingPrice" className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Harga Minimum <span className="text-red-500 dark:text-red-400">*</span></Label>
-                  <Input
-                    id="minSellingPrice"
-                    type="number"
-                    value={formData.minSellingPrice}
-                    readOnly
-                    title={`Sama dengan harga tier ${rank1Tier?.name ?? 'SILVER'} (rank 1) — ubah lewat tabel Harga per Tipe Pelanggan di bawah`}
-                    required
-                    min="0"
-                    step="1000"
-                    className="bg-muted"
-                  />
-                </div>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">

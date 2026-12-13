@@ -71,11 +71,17 @@ export class CreateProductDto {
   @IsNotEmpty({ message: 'Cost price is required' })
   costPrice!: number;
 
+  /**
+   * @deprecated IGDERP-385 — product price columns are gone; prices live in
+   * product_tier_prices. Kept only so older clients/importers still work:
+   * the value is translated into the rank0 (USER) tier row.
+   */
   @IsNumber({}, { message: 'Selling price must be a number' })
   @Min(0, { message: 'Selling price must be greater than or equal to 0' })
-  @IsNotEmpty({ message: 'Selling price is required' })
-  sellingPrice!: number;
+  @IsOptional()
+  sellingPrice?: number;
 
+  /** @deprecated IGDERP-385 — translated into the rank1 (SILVER) tier row. */
   @IsNumber({}, { message: 'Minimum selling price must be a number' })
   @Min(0, { message: 'Minimum selling price must be greater than or equal to 0' })
   @IsOptional()

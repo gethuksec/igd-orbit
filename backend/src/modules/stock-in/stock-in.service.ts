@@ -2,8 +2,11 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { CostingService } from '../costing/costing.service';
+import { resolveProductPriceView } from '../../shared/utils/tier-pricing';
 import { assertNoFreezeOpname } from '../inventory/opname-freeze.guard';
 import { recordOpenOpnameMovements } from '../inventory/opname-movement.recorder';
 import type { OpenMovementEntry } from '../inventory/opname-movement.recorder';
@@ -47,7 +50,10 @@ interface MergedLine {
 
 @Injectable()
 export class StockInService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private costing?: CostingService,
+  ) {}
 
   private generateDocumentNumber(): string {
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -145,7 +151,10 @@ export class StockInService {
     const productIds = lines.map((l) => l.productId);
     const products = await this.prisma.product.findMany({
       where: { id: { in: productIds } },
-      include: { unit: true },
+      include: {
+        unit: true,
+        tierPrices: { include: { tier: { select: { level: true, code: true } } } },
+      },
     });
     const productMap = new Map(products.map((p) => [p.id, p]));
 
@@ -162,12 +171,11 @@ export class StockInService {
       if (!product) {
         throw new NotFoundException(`Product ${line.productId} not found`);
       }
+      const view = resolveProductPriceView(product);
       const stockValue =
         line.stockValue !== undefined
           ? line.stockValue
-          : product.minSellingPrice !== null && product.minSellingPrice !== undefined
-            ? Number(product.minSellingPrice)
-            : Number(product.sellingPrice);
+          : view.minSellingPrice || Number(product.costPrice ?? 0);
       const unitId = line.unitId || product.unitId || undefined;
       const unitName = unitId ? unitMap.get(unitId)?.name || null : null;
       return {
@@ -273,6 +281,18 @@ export class StockInService {
             notes: `Stock In: ${documentNumber} - ${dto.reason}`,
             createdBy: userId,
           },
+        });
+
+        // IGDERP-385: stock-in lines are costed batches too.
+        await this.costing?.createLot(tx as any, {
+          productId: line.productId,
+          warehouseId: warehouse.id,
+          sourceType: 'STOCK_IN',
+          sourceId: stockIn.id,
+          sourceNumber: documentNumber,
+          unitCost: line.stockValue,
+          quantity: line.quantity,
+          receivedAt: new Date(),
         });
 
         openMovements.push({
@@ -450,9 +470,7 @@ export class StockInService {
         name: true,
         sku: true,
         barcode: true,
-        sellingPrice: true,
-        minSellingPrice: true,
-        tierPrices: { include: { tier: { select: { id: true, code: true } } } },
+        tierPrices: { include: { tier: { select: { id: true, code: true, level: true } } } },
         unitId: true,
         unit: { select: { id: true, name: true } },
       },
@@ -469,11 +487,12 @@ export class StockInService {
         if (r.tierId && Number.isFinite(pv) && pv > 0) memberPricing[String(r.tierId)] = { price: pv };
       }
       const { tierPrices, ...rest } = p as any;
+      const priceView = resolveProductPriceView(p);
       return {
         ...rest,
         memberPricing,
-        sellingPrice: Number(p.sellingPrice),
-        minSellingPrice: p.minSellingPrice !== null ? Number(p.minSellingPrice) : null,
+        sellingPrice: priceView.sellingPrice,
+        minSellingPrice: priceView.minSellingPrice,
       };
     });
   }
@@ -662,18 +681,20 @@ export class StockInService {
 
     const products = await this.prisma.product.findMany({
       where: { id: { in: dto.rows.map((r) => r.productId) } },
-      include: { unit: true },
+      include: {
+        unit: true,
+        tierPrices: { include: { tier: { select: { level: true, code: true } } } },
+      },
     });
     const productMap = new Map(products.map((p) => [p.id, p]));
     const resolved = dto.rows.map((r) => {
       const product = productMap.get(r.productId);
       if (!product) throw new NotFoundException(`Product ${r.productId} not found`);
+      const view = resolveProductPriceView(product);
       const stockValue =
         r.stockValue !== undefined
           ? r.stockValue
-          : product.minSellingPrice !== null && product.minSellingPrice !== undefined
-            ? Number(product.minSellingPrice)
-            : Number(product.sellingPrice);
+          : view.minSellingPrice || Number(product.costPrice ?? 0);
       return {
         productId: r.productId,
         productName: product.name,
@@ -766,6 +787,18 @@ export class StockInService {
           },
         });
 
+        // IGDERP-385: REPLACE-import increments are costed batches as well.
+        await this.costing?.createLot(tx as any, {
+          productId: line.productId,
+          warehouseId: warehouse.id,
+          sourceType: 'STOCK_IN',
+          sourceId: stockIn.id,
+          sourceNumber: documentNumber,
+          unitCost: line.stockValue,
+          quantity: quantityAfter - quantityBefore,
+          receivedAt: new Date(),
+        });
+
         replaceMovements.push({
           warehouseId: warehouse.id,
           productId: line.productId,
@@ -828,7 +861,11 @@ export class StockInService {
     if (!warehouse) throw new NotFoundException('Warehouse not found');
     const stocks = await this.prisma.productStock.findMany({
       where: { warehouseId },
-      include: { product: true },
+      include: {
+        product: {
+          include: { tierPrices: { include: { tier: { select: { level: true, code: true } } } } },
+        },
+      },
       orderBy: { product: { name: 'asc' } },
     });
     const buffer = await buildSnapshotWorkbook(
@@ -837,10 +874,10 @@ export class StockInService {
         barcode: s.product.barcode,
         name: s.product.name,
         quantity: Number(s.quantityAvailable),
-        stockValue:
-          s.product.minSellingPrice !== null && s.product.minSellingPrice !== undefined
-            ? Number(s.product.minSellingPrice)
-            : Number(s.product.sellingPrice),
+        stockValue: (() => {
+          const view = resolveProductPriceView(s.product);
+          return view.minSellingPrice || Number(s.product.costPrice ?? 0);
+        })(),
       })),
     );
     const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');

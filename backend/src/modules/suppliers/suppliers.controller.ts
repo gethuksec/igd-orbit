@@ -15,6 +15,7 @@ import {
 import { Request as ExpressRequest } from 'express';
 import { SuppliersService } from './suppliers.service';
 import { PrismaService } from '../../shared/services';
+import { resolveProductPriceView } from '../../shared/utils/tier-pricing';
 import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
 import { Roles } from '../../shared/decorators';
 import {
@@ -72,6 +73,7 @@ export class SuppliersController {
         deletedAt: null,
       },
       include: {
+        tierPrices: { include: { tier: { select: { level: true, code: true } } } },
         category: {
           select: {
             id: true,
@@ -112,7 +114,7 @@ export class SuppliersController {
         category: p.category,
         brand: p.brand,
         costPrice: p.costPrice.toNumber(),
-        sellingPrice: p.sellingPrice.toNumber(),
+        sellingPrice: resolveProductPriceView(p).sellingPrice,
         totalStock: p.productStocks.reduce(
           (sum, stock) => sum + stock.quantityAvailable.toNumber() - stock.quantityReserved.toNumber(),
           0,

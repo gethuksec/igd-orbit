@@ -2,8 +2,10 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../../shared/services/prisma.service';
+import { CostingService } from '../../costing/costing.service';
 import { buildPerWordOrSearch } from '../../../shared/services/search.utils';
 import { CreatePurchaseReturnDto } from '../dto/create-purchase-return.dto';
 import { Decimal } from '@prisma/client/runtime/library';
@@ -25,7 +27,10 @@ import { placeIntoRacks, removeFromRacks, rackDefaultCapacity } from '../../ware
  */
 @Injectable()
 export class PurchaseReturnsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private costing?: CostingService,
+  ) {}
 
   /** Generate return number: RTP-YYYYMMDD-XXXXXX. */
   private generateReturnNumber(): string {
@@ -267,6 +272,18 @@ export class PurchaseReturnsService {
           );
         }
         const goodAfter = goodBefore - qty;
+        // IGDERP-385: consume FIFO at central-good; the parked bad-stock lot
+        // inherits the same cost so valuation survives the return.
+        const fifo = this.costing
+          ? await this.costing.consumeFifo(tx as any, {
+              productId: line.productId,
+              warehouseId: goodWarehouse.id,
+              quantity: qty,
+              referenceType: 'PURCHASE_RETURN',
+              referenceId: created.id,
+              fallbackUnitCost: (line as any).costPrice ?? (line as any).unitPrice ?? 0,
+            })
+          : null;
         await tx.productStock.update({
           where: {
             productId_warehouseId: {
@@ -287,6 +304,7 @@ export class PurchaseReturnsService {
             quantityChange: new Decimal(-qty),
             quantityBefore: new Decimal(goodBefore),
             quantityAfter: new Decimal(goodAfter),
+            unitCost: fifo ? fifo.unitCost : null,
             notes: `Retur pembelian ${returnNumber} — ${line.productName} (${qty} unit)`,
             createdBy: userId,
           },
@@ -346,9 +364,22 @@ export class PurchaseReturnsService {
             quantityChange: new Decimal(qty),
             quantityBefore: new Decimal(badBefore),
             quantityAfter: new Decimal(badAfter),
+            unitCost: fifo ? fifo.unitCost : null,
             notes: `Retur pembelian ${returnNumber} — parkir central-bad (menunggu dikirim ke supplier)`,
             createdBy: userId,
           },
+        });
+
+        // IGDERP-385: parked units keep their FIFO cost in central-bad.
+        await this.costing?.createLot(tx as any, {
+          productId: line.productId,
+          warehouseId: badWarehouse.id,
+          sourceType: 'PURCHASE_RETURN',
+          sourceId: created.id,
+          sourceNumber: returnNumber,
+          unitCost: fifo ? fifo.unitCost : Number((line as any).costPrice ?? 0),
+          quantity: qty,
+          receivedAt: new Date(),
         });
 
         // IGDERP-326 R2: parked units land in -B bad racks.

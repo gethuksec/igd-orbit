@@ -4,8 +4,10 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { CostingService } from '../costing/costing.service';
 import { StartOpnameDto } from './dto/start-opname.dto';
 import { RecordCountDto, OpnameItemDto } from './dto/record-count.dto';
 import { AddAssignmentDto } from './dto/add-assignment.dto';
@@ -28,7 +30,10 @@ type ActiveStatus = (typeof ACTIVE_STATUSES)[number];
 
 @Injectable()
 export class StockOpnameService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private costing?: CostingService,
+  ) {}
 
   private generateOpnameNumber(): string {
     const date = new Date();
@@ -1596,6 +1601,25 @@ export class StockOpnameService {
           : Number(stock.quantityDamaged);
 
         const quantityChange = availableAfter - liveNow;
+
+        // IGDERP-385: surplus becomes a lot at Harga Modal; shrink eats FIFO.
+        if (this.costing && quantityChange !== 0) {
+          const costRow = await tx.product.findUnique({
+            where: { id: item.productId },
+            select: { costPrice: true },
+          });
+          const fallbackCost = Number(costRow?.costPrice ?? 0);
+          await this.costing.adjustLots(tx as any, {
+            productId: item.productId,
+            warehouseId: opname.warehouseId,
+            quantityChange,
+            referenceType: 'OPNAME',
+            referenceId: opnameId,
+            sourceNumber: (opname as any).opnameNumber ?? null,
+            unitCost: fallbackCost,
+            fallbackUnitCost: fallbackCost,
+          });
+        }
 
         // Movement only when stock actually changes (incl. pure reclassification)
         if (quantityChange !== 0 || (isDamaged && physical > 0)) {

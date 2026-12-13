@@ -10,6 +10,7 @@ import {
   Search,
   Save,
   X,
+  Coins,
 } from 'lucide-react';
 import { productsService } from '../../services/products.service';
 import { suppliersService } from '../../services/suppliers.service';
@@ -18,6 +19,7 @@ import { unitsService } from '../../services/units.service';
 import { colorsService } from '../../services/colors.service';
 import { productGradesService } from '../../services/productGrades.service';
 import { api } from '../../services/api';
+import { formatCurrency } from '../../utils/format';
 import { FormSelect } from '@/components/ui/form-select';
 
 // IGDERP-374: Stitch rework — /products/:id is a single editable page with
@@ -138,7 +140,7 @@ export default function ProductDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<'detail' | 'stock'>('detail');
+  const [activeTab, setActiveTab] = useState<'detail' | 'stock' | 'cost'>('detail');
   const [form, setForm] = useState<DetailForm>(emptyForm);
   const [formReady, setFormReady] = useState(false);
   const initialRef = useRef<DetailForm>(emptyForm());
@@ -273,18 +275,7 @@ export default function ProductDetail() {
     setSaveError(null);
   };
 
-  // Pivot rework: the two price fields mirror the tier table (read-only).
-  // rank0 → Harga Reguler, rank1 (fallback rank0) → Harga Minimum.
-  useEffect(() => {
-    if (!formReady || !activeTiers.length) return;
-    const v0 = parseNum(form.tierPrice[activeTiers[0]?.id] || '');
-    const v1 = parseNum(form.tierPrice[activeTiers[1]?.id] || '');
-    const m0 = v0 > 0 ? formatNum(v0) : form.sellingPrice;
-    const m1 = v1 > 0 ? formatNum(v1) : v0 > 0 ? formatNum(v0) : form.minSellingPrice;
-    if (m0 !== form.sellingPrice || m1 !== form.minSellingPrice) {
-      setForm((prev) => ({ ...prev, sellingPrice: m0, minSellingPrice: m1 }));
-    }
-  });
+  // IGDERP-385: price mirrors removed — the tier table is the only price input.
 
   const mutation = useMutation({
     mutationFn: (data: any) => productsService.update(id!, data),
@@ -307,14 +298,8 @@ export default function ProductDetail() {
       return;
     }
     const cost = parseNum(form.costPrice);
-    const sell = parseNum(form.sellingPrice);
-    const min = parseNum(form.minSellingPrice);
-    if (!cost || !sell || !min) {
-      setSaveError('Harga Beli, Harga Reguler, dan Harga Minimum wajib diisi');
-      return;
-    }
-    if (min > sell) {
-      setSaveError(`Harga jual minimum (${form.minSellingPrice}) tidak boleh lebih besar dari harga jual (${form.sellingPrice})`);
+    if (!cost) {
+      setSaveError('Harga Beli wajib diisi');
       return;
     }
     const memberPricing: Record<string, number> = {};
@@ -340,8 +325,6 @@ export default function ProductDetail() {
       colorId: form.colorId || null,
       gradeId: form.gradeId || null,
       costPrice: cost,
-      sellingPrice: sell,
-      minSellingPrice: min,
       lengthCm: numOrNull(form.lengthCm),
       widthCm: numOrNull(form.widthCm),
       heightCm: numOrNull(form.heightCm),
@@ -525,6 +508,20 @@ export default function ProductDetail() {
             <History className="w-4 h-4" />
             Aktifitas Stok
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'cost'}
+            onClick={() => setActiveTab('cost')}
+            className={`flex items-center gap-2 px-4 py-3 text-sm font-medium whitespace-nowrap transition-colors ${
+              activeTab === 'cost'
+                ? 'text-primary-600 dark:text-primary-400 border-b-2 border-primary-600 dark:border-primary-400'
+                : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100'
+            }`}
+          >
+            <Coins className="w-4 h-4" />
+            Asal Stok &amp; Harga Beli
+          </button>
         </div>
       </section>
 
@@ -635,21 +632,13 @@ export default function ProductDetail() {
             <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
               <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">Harga Dasar</h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Harga pokok, harga jual standar, dan batas bawah penjualan
+                Harga modal manual — harga jual mengikuti tabel tier di bawah
               </p>
             </header>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <label className="flex flex-col gap-1.5">
                 <span className={labelCls}>Harga Beli <span className="text-primary-500">*</span></span>
                 <input type="text" inputMode="numeric" value={form.costPrice} onChange={(e) => set({ costPrice: formatNum(e.target.value) })} className={`${inputCls} font-mono tabular-nums`} />
-              </label>
-              <label className="flex flex-col gap-1.5">
-                <span className={labelCls}>Harga Reguler <span className="text-primary-500">*</span></span>
-                <input type="text" inputMode="numeric" value={form.sellingPrice} readOnly title="Sama dengan harga tier rank 0 — ubah lewat tabel Harga & Garansi per Tier di bawah" className={`${inputCls} font-mono tabular-nums bg-muted`} />
-              </label>
-              <label className="flex flex-col gap-1.5">
-                <span className={labelCls}>Harga Minimum <span className="text-primary-500">*</span></span>
-                <input type="text" inputMode="numeric" value={form.minSellingPrice} readOnly title="Sama dengan harga tier rank 1 — ubah lewat tabel Harga & Garansi per Tier di bawah" className={`${inputCls} font-mono tabular-nums bg-muted`} />
               </label>
             </div>
           </section>
@@ -817,7 +806,7 @@ export default function ProductDetail() {
             </button>
           </footer>
         </div>
-      ) : (
+      ) : activeTab === 'stock' ? (
         <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 overflow-x-auto shadow-sm">
           <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-start justify-between gap-3">
             <div className="flex flex-col gap-1">
@@ -899,6 +888,8 @@ export default function ProductDetail() {
             </tbody>
           </table>
         </div>
+      ) : (
+        <CostOriginTab productId={id!} />
       )}
 
       {/* Filter modal */}
@@ -968,6 +959,162 @@ export default function ProductDetail() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// ── IGDERP-385: "Asal Stok & Harga Beli" tab ──
+// Batches are FIFO cost lots (one per receipt line); legacy stock with no lot
+// shows as a single Harga Modal row so valuation never reads 0.
+function CostOriginTab({ productId }: { productId: string }) {
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['product-cost-origin', productId],
+    queryFn: async () => {
+      const res = await api.get(`/products/${productId}/cost-origin`);
+      return res.data;
+    },
+    enabled: !!productId,
+  });
+
+  const fmtDate = (v: string | null | undefined) => {
+    if (!v) return '—';
+    const d = new Date(v);
+    if (Number.isNaN(d.getTime())) return '—';
+    return `${d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}, ${d
+      .toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false })
+      .replace(/\./g, ':')}`;
+  };
+
+  if (isLoading) {
+    return (
+      <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 py-16 flex justify-center">
+        <Loader2 className="w-6 h-6 text-primary-500 animate-spin" />
+      </div>
+    );
+  }
+  if (isError || !data) {
+    return (
+      <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 py-16 text-center text-sm text-gray-500 dark:text-gray-400">
+        Gagal memuat asal stok.
+      </div>
+    );
+  }
+
+  const batches: any[] = data.batches ?? [];
+  const showLegacy = Number(data.legacyQty ?? 0) > 0;
+  const rows = [...batches];
+  if (showLegacy) {
+    rows.push({
+      id: 'legacy',
+      unitCost: Number(data.costPrice ?? 0),
+      quantityRemaining: Number(data.legacyQty ?? 0),
+      value: Number(data.legacyValue ?? 0),
+      sourceType: 'HARGA_MODAL',
+      sourceNumber: null,
+      supplierName: null,
+      receivedAt: null,
+      lastMovedAt: null,
+    });
+  }
+
+  return (
+    <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-6 flex flex-col gap-6">
+      {rows.length === 0 && (
+        <div className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+          <b>Belum ada penerimaan PO/GR.</b> Nilai stok dihitung dari Harga Modal produk.
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-4">
+          <h4 className="text-xs font-semibold tracking-wide text-gray-500 dark:text-gray-400 uppercase mb-3">Harga Jual</h4>
+          <div className="flex items-baseline justify-between gap-3 py-1">
+            <span className="text-sm text-gray-500 dark:text-gray-400">Harga Jual (USER)</span>
+            <span className="text-lg font-semibold tabular-nums text-gray-900 dark:text-gray-100">{formatCurrency(Number(data.sellingPrice ?? 0))}</span>
+          </div>
+          <div className="flex items-baseline justify-between gap-3 py-1">
+            <span className="text-sm text-gray-500 dark:text-gray-400">Harga Minimum (SILVER)</span>
+            <span className="text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100">{formatCurrency(Number(data.minSellingPrice ?? 0))}</span>
+          </div>
+          <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-2">Diambil dari harga tier pelanggan</p>
+        </div>
+
+        <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-4">
+          <h4 className="text-xs font-semibold tracking-wide text-gray-500 dark:text-gray-400 uppercase mb-3">Harga Pokok &amp; Margin</h4>
+          <div className="flex items-baseline justify-between gap-3 py-1">
+            <span className="text-sm text-gray-500 dark:text-gray-400">Modal Rata-rata</span>
+            <span className="text-lg font-semibold tabular-nums text-gray-900 dark:text-gray-100">{formatCurrency(Number(data.avgCost ?? 0))}</span>
+          </div>
+          <div className="flex items-baseline justify-between gap-3 py-1">
+            <span className="text-sm text-gray-500 dark:text-gray-400">Margin</span>
+            <span className="text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100">
+              {formatCurrency(Number(data.margin ?? 0))}
+              <span className="ml-2 rounded bg-green-50 dark:bg-green-950 px-1.5 py-0.5 text-xs font-semibold text-green-700 dark:text-green-300">
+                {Number(data.marginPct ?? 0)}%
+              </span>
+            </span>
+          </div>
+          <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-2">
+            {rows.length === 0 ? 'Modal rata-rata memakai Harga Modal produk' : 'Persentase dihitung atas harga modal'}
+          </p>
+        </div>
+      </div>
+
+      <div>
+        <div className="flex items-baseline justify-between mb-3">
+          <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">Harga Supplier / Modal</h3>
+          <span className="text-xs text-gray-400 dark:text-gray-500">
+            {rows.length === 0 ? 'Belum ada batch penerimaan' : 'Batch tertua dipakai lebih dulu (FIFO)'}
+          </span>
+        </div>
+        <div className="rounded-lg border border-gray-200 dark:border-gray-700 overflow-x-auto">
+          <table className="w-full text-left">
+            <thead>
+              <tr className="bg-gray-50 dark:bg-gray-950">
+                <th className="h-11 px-4 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400">No</th>
+                <th className="h-11 px-4 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400 text-right">Harga Modal</th>
+                <th className="h-11 px-4 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400">Supplier</th>
+                <th className="h-11 px-4 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400">Sumber</th>
+                <th className="h-11 px-4 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400 text-right">Total Stok</th>
+                <th className="h-11 px-4 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400 text-right">Total</th>
+                <th className="h-11 px-4 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400">Diterima</th>
+                <th className="h-11 px-4 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400">Terakhir Bergerak</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+              {rows.map((r, i) => (
+                <tr key={r.id || i} className={Number(r.quantityRemaining) === 0 ? 'text-gray-400 dark:text-gray-600' : ''}>
+                  <td className="px-4 py-3 text-sm tabular-nums">{r.sourceType === 'HARGA_MODAL' ? '—' : i + 1}</td>
+                  <td className="px-4 py-3 text-sm font-semibold tabular-nums text-right">{formatCurrency(Number(r.unitCost ?? 0))}</td>
+                  <td className="px-4 py-3 text-sm">{r.supplierName || '—'}</td>
+                  <td className="px-4 py-3 text-sm font-mono text-gray-500 dark:text-gray-400">
+                    {r.sourceType === 'HARGA_MODAL'
+                      ? <span className="rounded border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-2 py-0.5 text-xs font-semibold">Harga Modal Produk</span>
+                      : r.sourceNumber || r.sourceType}
+                  </td>
+                  <td className="px-4 py-3 text-sm tabular-nums text-right">{Number(r.quantityRemaining ?? 0)}</td>
+                  <td className="px-4 py-3 text-sm tabular-nums text-right">{formatCurrency(Number(r.value ?? 0))}</td>
+                  <td className="px-4 py-3 text-sm whitespace-nowrap">{fmtDate(r.receivedAt)}</td>
+                  <td className="px-4 py-3 text-sm whitespace-nowrap">{fmtDate(r.lastMovedAt)}</td>
+                </tr>
+              ))}
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="px-4 py-8 text-center text-sm text-gray-400 dark:text-gray-500">Belum ada penerimaan PO/GR untuk produk ini</td>
+                </tr>
+              )}
+            </tbody>
+            <tfoot>
+              <tr className="bg-gray-50 dark:bg-gray-950">
+                <td colSpan={4} className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">Total Nilai Stok</td>
+                <td className="px-4 py-3 text-sm font-semibold tabular-nums text-right">{Number(data.onHand ?? 0)}</td>
+                <td className="px-4 py-3 text-sm font-semibold tabular-nums text-right">{formatCurrency(Number(data.totalValue ?? 0))}</td>
+                <td colSpan={2} />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
     </div>
   );
 }

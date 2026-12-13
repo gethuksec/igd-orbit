@@ -126,3 +126,49 @@ export function deriveMirrors(
     minSellingPrice: rank1 ?? rank0 ?? baseFallback,
   };
 }
+
+/**
+ * Product-level price view: prefer tier rows, fall back to the legacy scalar
+ * fields (mock fixtures / pre-migration snapshots) so callers stay tolerant.
+ */
+export function resolveProductPriceView(product: any): {
+  sellingPrice: number;
+  minSellingPrice: number;
+} {
+  const rows = product?.tierPrices;
+  if (Array.isArray(rows) && rows.length) return priceViewFromTierRows(rows);
+  const selling = Number(product?.sellingPrice ?? 0);
+  const min = Number(product?.minSellingPrice ?? selling);
+  return { sellingPrice: selling, minSellingPrice: min };
+}
+export function priceViewFromTierRows(
+  rows:
+    | Array<{
+        price: number | string | { toString(): string };
+        tier?: { level?: number | null; code?: string | null } | null;
+        tierId?: string | null;
+      }>
+    | null
+    | undefined,
+): { sellingPrice: number; minSellingPrice: number } {
+  const rankedRows = (rows ?? [])
+    .filter((r) => r && r.price !== null && r.price !== undefined)
+    .map((r) => ({
+      price: Number(r.price),
+      level: Number(r.tier?.level ?? 0),
+      code: String(r.tier?.code ?? ''),
+    }))
+    .filter((r) => Number.isFinite(r.price))
+    .sort(
+      (a, b) =>
+        a.level - b.level ||
+        canonicalIndex(a.code) - canonicalIndex(b.code) ||
+        (a.code < b.code ? -1 : a.code > b.code ? 1 : 0),
+    );
+  const rank0 = rankedRows[0]?.price;
+  const rank1 = rankedRows[1]?.price;
+  return {
+    sellingPrice: rank0 ?? 0,
+    minSellingPrice: rank1 ?? rank0 ?? 0,
+  };
+}

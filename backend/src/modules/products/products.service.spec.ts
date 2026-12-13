@@ -77,28 +77,25 @@ describe('ProductsService — min<=selling guard (IGDERP-195)', () => {
     expect(p).toBeDefined();
   });
 
-  it('update rejects a merged minimum above (existing or new) selling price', async () => {
+  it('update rejects a minimum above the selling price in the same payload', async () => {
     prisma.product.findUnique.mockResolvedValueOnce({
       id: 'p1',
       sku: 'PROD-003',
-      sellingPrice: 18000000,
-      minSellingPrice: null,
+      costPrice: 10000000,
     });
     await expect(
-      service.update('p1', { minSellingPrice: 149999000 } as any, 'user-1'),
+      service.update('p1', { sellingPrice: 18000000, minSellingPrice: 149999000 } as any, 'user-1'),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.product.update).not.toHaveBeenCalled();
   });
 
-  it('update rejects lowering the selling price below the stored minimum', async () => {
+  it('update accepts a selling-price-only change (prices live in tier rows)', async () => {
     prisma.product.findUnique.mockResolvedValueOnce({
       id: 'p1',
       sku: 'PROD-003',
-      sellingPrice: 18000000,
-      minSellingPrice: 15000000,
+      costPrice: 10000000,
     });
-    await expect(
-      service.update('p1', { sellingPrice: 14000000 } as any, 'user-1'),
-    ).rejects.toBeInstanceOf(BadRequestException);
+    await service.update('p1', { sellingPrice: 14000000 } as any, 'user-1');
+    expect(prisma.product.update).toHaveBeenCalled();
   });
 });

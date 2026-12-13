@@ -254,6 +254,7 @@ model Warehouse {
   stockCorrections   StockCorrection[] // IGDERP-339: per-avalon corrections
   physicalRacks      PhysicalRack[] // IGDERP-342: physical Rak rows (RAK-G/B/M, 7 avalon slots each)
   stockMovements     StockMovement[]
+  stockLots          StockLot[] // IGDERP-385: FIFO cost layers held at this warehouse
   stockTransfersFrom StockTransfer[]    @relation("StockTransferFromWarehouse")
   stockTransfersTo   StockTransfer[]    @relation("StockTransferToWarehouse")
   stockOpnames       StockOpname[]
@@ -783,9 +784,9 @@ model Product {
   subCategoryId         String?   @map("sub_category_id") // Sub Kategori
   brandId               String?   @map("brand_id")
   supplierId            String?   @map("supplier_id") // Supplier (buy-side party, suppliers table)
-  costPrice             Decimal   @map("cost_price") @db.Decimal(15, 2)
-  sellingPrice          Decimal   @map("selling_price") @db.Decimal(15, 2)
-  minSellingPrice       Decimal?  @map("min_selling_price") @db.Decimal(15, 2) // Harga Jual Minimum
+  costPrice             Decimal   @map("cost_price") @db.Decimal(15, 2) // Harga Modal — manual base cost (input via create/import/edit)
+  // selling_price / min_selling_price were dropped (IGDERP-385): both are
+  // derived from product_tier_prices (rank0 = USER, rank1 = SILVER).
   unitId                String?   @map("unit_id") // Relasi ke Unit
   sizeId                String?   @map("size_id") // Relasi ke Size
   colorId               String?   @map("color_id") // Relasi ke Color
@@ -835,6 +836,7 @@ model Product {
   rackStocks         RackStock[] // IGDERP-324: placement rows in auto-created racks
   stockCorrections   StockCorrection[] // IGDERP-339: per-avalon corrections
   tierPrices         ProductTierPrice[] // per-tier absolute prices (pivot; replaces member_pricing JSON)
+  stockLots          StockLot[] // IGDERP-385: FIFO cost layers (one per receipt line)
 
   @@index([barcode])
   @@index([sku])
@@ -847,10 +849,64 @@ model Product {
   @@map("products")
 }
 
+// IGDERP-385 — FIFO cost layers. One row per received batch (GR line,
+// stock-in line, transfer leg, or opname surplus). OUT paths consume the
+// oldest remaining lots first and record one StockLotConsumption per lot.
+// Σ quantity_remaining per (product, warehouse) reconciles with
+// product_stock.quantity_available for lot-backed stock; legacy stock has
+// no lots and is costed at Product.cost_price (Harga Modal).
+model StockLot {
+  id                String    @id @default(uuid())
+  productId         String    @map("product_id")
+  warehouseId       String    @map("warehouse_id")
+  sourceType        String    @map("source_type") // 'GR' | 'STOCK_IN' | 'TRANSFER' | 'OPNAME' | 'PURCHASE_RETURN'
+  sourceId          String?   @map("source_id") // goods_receipts.id / stock_ins.id / stock_transfers.id / opname id
+  sourceNumber      String?   @map("source_number") // human ref: GR-2026-021, SM-..., TRF-...
+  supplierId        String?   @map("supplier_id")
+  unitCost          Decimal   @map("unit_cost") @db.Decimal(15, 2)
+  quantityReceived  Decimal   @map("quantity_received") @db.Decimal(15, 3)
+  quantityRemaining Decimal   @map("quantity_remaining") @db.Decimal(15, 3)
+  receivedAt        DateTime  @map("received_at")
+  lastMovedAt       DateTime? @map("last_moved_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  product      Product               @relation(fields: [productId], references: [id], onDelete: Cascade)
+  warehouse    Warehouse             @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  supplier     Supplier?             @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  consumptions StockLotConsumption[]
+
+  @@index([productId, warehouseId, receivedAt])
+  @@index([warehouseId])
+  @@index([sourceType, sourceId])
+  @@map("stock_lots")
+}
+
+// Append-only audit of FIFO exits: which lot paid for which outgoing unit.
+model StockLotConsumption {
+  id            String   @id @default(uuid())
+  lotId         String   @map("lot_id")
+  productId     String   @map("product_id")
+  warehouseId   String   @map("warehouse_id")
+  quantity      Decimal  @db.Decimal(15, 3)
+  unitCost      Decimal  @map("unit_cost") @db.Decimal(15, 2)
+  referenceType String   @map("reference_type") // 'SALE' | 'STOCK_OUT' | 'TRANSFER' | 'OPNAME' | 'PURCHASE_RETURN'
+  referenceId   String?  @map("reference_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  lot StockLot @relation(fields: [lotId], references: [id], onDelete: Cascade)
+
+  @@index([lotId])
+  @@index([productId, warehouseId])
+  @@index([referenceType, referenceId])
+  @@map("stock_lot_consumptions")
+}
+
+// IGDERP-385 — FIFO cost layers. End.
+
 // Per-tier absolute selling prices (+ optional warranty days). One row per
-// (product, tier); no row = fallback to sellingPrice. Tier deletes are
-// RESTRICTed while price rows exist — deactivate instead; the tier delete
-// flow prunes rows first.
+// (product, tier); selling_price/min_selling_price are derived from these
+// rows (rank0 = USER, rank1 = SILVER) — the legacy product columns are gone.
 model ProductTierPrice {
   id            String   @id @default(uuid())
   productId     String   @map("product_id")
@@ -1166,6 +1222,7 @@ model Supplier {
   purchaseOrders  PurchaseOrder[]  @relation("PurchaseOrderSupplier")
   purchaseReturns PurchaseReturn[] @relation("PurchaseReturnSupplier")
   paymentTerm     PaymentTerm?     @relation("SupplierPaymentTerm", fields: [paymentTermId], references: [id], onDelete: SetNull)
+  stockLots       StockLot[] // IGDERP-385: provenance of FIFO cost layers
 
   @@index([supplierCode])
   @@index([legacyCustomerId])

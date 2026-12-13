@@ -47,6 +47,7 @@ describe('StockOutService', () => {
     id: 'prod-1',
     name: 'iPhone 15',
     sku: 'IP15-128',
+    costPrice: new Decimal(9000),
     sellingPrice: new Decimal(12000),
     minSellingPrice: new Decimal(10000),
     unitId: 'unit-1',
@@ -236,7 +237,7 @@ describe('StockOutService', () => {
       // Single stock movement with merged quantity
       expect(tx.stockMovement.create).toHaveBeenCalledTimes(1);
       expect(Number(tx.stockMovement.create.mock.calls[0][0].data.quantityChange)).toBe(-7);
-      expect(result.totalValue).toBe(70000);
+      expect(result.totalValue).toBe(63000);
     });
 
     it('keeps the first explicit stockValue when merging', async () => {
@@ -257,19 +258,19 @@ describe('StockOutService', () => {
   });
 
   describe('create — stock value defaults', () => {
-    it('defaults stockValue from Product.minSellingPrice', async () => {
+    it('defaults stockValue from Harga Modal when no FIFO lot exists', async () => {
       await service.create(baseDto, 'user-1');
       const createdItems = tx.stockOut.create.mock.calls[0][0].data.items.create;
-      expect(Number(createdItems[0].stockValue)).toBe(10000);
+      expect(Number(createdItems[0].stockValue)).toBe(9000);
     });
 
-    it('falls back to sellingPrice when minSellingPrice is null', async () => {
+    it('keeps using Harga Modal when legacy price fields are absent', async () => {
       prisma.product.findMany.mockResolvedValue([
-        { ...product, minSellingPrice: null },
+        { ...product, minSellingPrice: null, sellingPrice: null },
       ]);
       await service.create(baseDto, 'user-1');
       const createdItems = tx.stockOut.create.mock.calls[0][0].data.items.create;
-      expect(Number(createdItems[0].stockValue)).toBe(12000);
+      expect(Number(createdItems[0].stockValue)).toBe(9000);
     });
 
     it('keeps an explicit stockValue', async () => {
@@ -383,7 +384,7 @@ describe('StockOutService', () => {
         },
         'user-1',
       );
-      expect(result.totalValue).toBe(65000);
+      expect(result.totalValue).toBe(63000);
     });
 
     it('generates a SOUT-YYYYMMDD-XXXXXX document number', async () => {
@@ -522,8 +523,8 @@ describe('StockOutService', () => {
         { productId: 'prod-1', quantityAvailable: new Decimal(7) },
       ]);
       const results = await service.searchProducts('iphone', 15, 'wh-1');
-      expect(results[0].sellingPrice).toBe(12000);
-      expect(results[0].minSellingPrice).toBe(10000);
+      expect(results[0].sellingPrice).toBe(11000);
+      expect(results[0].minSellingPrice).toBe(11000);
       expect(results[0].availableQuantity).toBe(7);
       expect(prisma.productStock.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
