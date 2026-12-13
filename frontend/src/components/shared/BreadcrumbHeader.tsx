@@ -54,12 +54,12 @@ export function BreadcrumbHeader({ title, subtitle, children, trail, className }
           </BreadcrumbList>
         </Breadcrumb>
       )}
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 gap-y-2">
         <div className="min-w-0">
           <h1 className="text-2xl font-medium tracking-tight text-foreground">{title}</h1>
           {subtitle && <p className="mt-0.5 text-sm text-muted-foreground">{subtitle}</p>}
         </div>
-        {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
+        {children && <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>}
       </div>
     </header>
   );
