@@ -28,7 +28,6 @@ import {
 } from '@/services/pos-catalog.service';
 import {
   Search,
-  Plus,
   Trash2,
   Copy,
   RefreshCw,
@@ -392,10 +391,6 @@ export default function POSTransaksi() {
       }
       return next;
     });
-  };
-
-  const addRow = () => {
-    setRows((prev) => [...prev, createEmptyRow()]);
   };
 
   // ── Get today's date in Indonesian format for display ──
@@ -1535,21 +1530,6 @@ export default function POSTransaksi() {
                   ))}
                 </tbody>
               </table>
-            </div>
-
-            {/* Add Data Button */}
-            <div className="mt-2">
-              {hasPermission('action.pos.create') && (
-                <Button
-                  onClick={addRow}
-                  size="sm"
-                  disabled={locked('tambah_baris')}
-                  className="bg-primary text-primary-foreground hover:bg-primary-700 text-xs"
-                >
-                  <Plus className="w-3.5 h-3.5 mr-1" />
-                  Tambah Data
-                </Button>
-              )}
             </div>
           </div>
         </div>
