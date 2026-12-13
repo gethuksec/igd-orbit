@@ -41,6 +41,7 @@ async function boot(overrides: any = {}) {
   const passwordService = {
     validatePasswordStrength: jest.fn(() => ({ isValid: true })),
     hashPassword: jest.fn(async () => 'hashed'),
+    generateStrongPassword: jest.fn(() => 'Unused#1234'),
   };
   const module: TestingModule = await Test.createTestingModule({
     providers: [
@@ -441,7 +442,6 @@ describe('ContractsService intake (IGDERP-270)', () => {
       fullName: 'Eka Putri',
       nip: 'IGD.26-0001',
       email: 'eka@igdgroup.com',
-      password: 'Secret123!',
       type: 'trial',
       startDate: '2026-12-01',
       endDate: '2026-12-31',
@@ -450,6 +450,12 @@ describe('ContractsService intake (IGDERP-270)', () => {
     } as any);
     // IGDERP-298 (C): the typed NIP is the employee number — nothing invented.
     expect(tx.employee.create.mock.calls[0][0].data.nip).toBe('IGD.26-0001');
+    // First-login flow: unusable hash + must-change flag, no HR password.
+    expect(tx.user.create.mock.calls[0][0].data).toMatchObject({
+      email: 'eka@igdgroup.com',
+      passwordHash: 'hashed',
+      mustChangePassword: true,
+    });
 
     expect(res.id).toBe('u-1');
     expect(tx.contract.create).toHaveBeenCalled();
@@ -476,7 +482,6 @@ describe('ContractsService intake (IGDERP-270)', () => {
         fullName: 'X',
         nip: 'IGD.26-0002',
         email: 'x@igdgroup.com',
-        password: 'Secret123!',
         type: 'trial',
         startDate: '2026-12-01',
         endDate: '2026-12-31',
@@ -491,7 +496,6 @@ describe('ContractsService intake (IGDERP-270)', () => {
       service.intake({
         fullName: 'X',
         email: 'x@igdgroup.com',
-        password: 'Secret123!',
         type: 'trial',
         startDate: '2026-12-01',
         endDate: '2026-12-31',
@@ -503,7 +507,7 @@ describe('ContractsService intake (IGDERP-270)', () => {
     const { service, prisma }: any = await boot();
     prisma.user.findUnique.mockResolvedValue({ id: 'taken' });
     await expect(
-      service.intake({ fullName: 'X', email: 'x@igdgroup.com', password: 'Secret123!', type: 'trial', startDate: '2026-12-01', endDate: '2026-12-31' } as any),
+      service.intake({ fullName: 'X', email: 'x@igdgroup.com', type: 'trial', startDate: '2026-12-01', endDate: '2026-12-31' } as any),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 });

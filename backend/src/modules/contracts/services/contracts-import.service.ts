@@ -16,8 +16,9 @@ import { ContractsService } from './contracts.service';
 /**
  * Contract bulk import-as-intake (IGDERP-271 + IGDERP-298): payroll sheet
  * in, drafts out — plus new-NIP rows that run the single-intake
- * transaction (user with generated password + mustChangePassword, employee
- * with nip = NIP, first contract as draft).
+ * transaction (user with unusable random hash + mustChangePassword, employee
+ * with nip = NIP, first contract as draft). New accounts set their own
+ * password on first login (email-first flow) — no temp password is issued.
  *
  * Stateless two-step mirroring customers import — dry-run validates and
  * reports per row (zero writes), commit re-parses and creates rows for the
@@ -67,8 +68,8 @@ export interface ContractImportCommitResult extends ContractImportDryRunResult {
     nip: string;
     /** True when the row provisioned a new user + employee. */
     isNew?: boolean;
-    /** One-time generated password — shown once to HR, never persisted. */
-    tempPassword?: string;
+    /** First-login flow: the new account has no usable password yet — the
+     * employee sets it on first login. Nothing is returned to HR. */
     note?: string;
   }[];
   skipped: { rowNumber: number; nip?: string; errors: string[] }[];
@@ -639,8 +640,12 @@ export class ContractsImportService {
         const nipUpper = row.nip!.trim().toUpperCase();
         const refs = await this.refIdsFor(row.preview);
         if (row.preview.isNew && !provisioned.has(nipUpper)) {
-          const tempPassword = this.passwordService.generateStrongPassword();
-          const passwordHash = await this.passwordService.hashPassword(tempPassword);
+          // First-login flow: unusable random hash, nobody knows the
+          // password. The employee sets it on first login — nothing is
+          // returned to HR.
+          const passwordHash = await this.passwordService.hashPassword(
+            this.passwordService.generateStrongPassword(),
+          );
           const res = await this.contracts.intakeFromImport({
             fullName: row.name!,
             email: row.preview.email!,
@@ -666,7 +671,6 @@ export class ContractsImportService {
             contractNumber: res.contractNumber,
             nip: row.nip!,
             isNew: true,
-            tempPassword,
             note: res.accessNote,
           });
         } else {

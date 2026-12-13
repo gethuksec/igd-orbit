@@ -507,7 +507,7 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
     expect(res.created).toHaveLength(1);
   });
 
-  it('provisions user + employee + draft for new NIPs with one-time password', async () => {
+  it('provisions user + employee + draft for new NIPs without any temp password', async () => {
     const { imports, prisma }: any = await boot();
     stubMasters(prisma);
     prisma.contract.findUnique.mockResolvedValue(null);
@@ -519,7 +519,8 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
     );
     expect(res.created).toHaveLength(1);
     expect(res.created[0].isNew).toBe(true);
-    expect(res.created[0].tempPassword).toBe('Temp#1234');
+    // First-login flow: no temp password is issued — the key must be absent.
+    expect('tempPassword' in res.created[0]).toBe(false);
     const userData = tx.user.create.mock.calls[0][0].data;
     expect(userData).toMatchObject({
       email: 'ayu@igd.local',

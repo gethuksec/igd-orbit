@@ -22,10 +22,6 @@ export class IntakeContractDto {
   email!: string;
 
   @IsString()
-  @IsNotEmpty({ message: 'Password is required' })
-  password!: string;
-
-  @IsString()
   @IsOptional()
   username?: string;
 

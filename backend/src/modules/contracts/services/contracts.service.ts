@@ -661,8 +661,9 @@ export class ContractsService {
       const existingUsername = await this.prisma.user.findUnique({ where: { username: dto.username } });
       if (existingUsername) throw new ConflictException('Username already taken');
     }
-    const pwCheck = this.passwordService.validatePasswordStrength(dto.password);
-    if (!pwCheck.isValid) throw new BadRequestException(pwCheck.error);
+    // First-login flow: HR never sets a password. The account is created
+    // with an unusable random hash + mustChangePassword — the employee sets
+    // their own password on first login.
     if (dto.workingLocationIds && dto.workingLocationIds.length > 0) {
       const wls = await this.prisma.workingLocation.findMany({
         where: { id: { in: dto.workingLocationIds } },
@@ -709,7 +710,10 @@ export class ContractsService {
       }
     }
 
-    const passwordHash = await this.passwordService.hashPassword(dto.password);
+    // Unusable random hash — nobody (not even HR) knows the password.
+    const passwordHash = await this.passwordService.hashPassword(
+      this.passwordService.generateStrongPassword(),
+    );
     const contractNumber = await this.generateContractNumber(new Date());
     // IGDERP-298 (C): NIP is the only employee number — no EMP-xxxx fallback.
     const nip = dto.nip?.trim();
@@ -725,6 +729,7 @@ export class ContractsService {
           passwordHash,
           fullName: dto.fullName,
           phone: dto.phone,
+          mustChangePassword: true,
           isActive: true,
           isVerified: false,
         },
@@ -796,7 +801,7 @@ export class ContractsService {
   }
 
   /**
-   * Import-as-intake row (IGDERP-298): writes the User (server-generated
+   * Import-as-intake row (IGDERP-298): writes the User (unusable random
    * password hash, mustChangePassword=true) + Employee (nip = NIP,
    * education snapshot) + first Contract (draft) + ContractBranch rows in
    * ONE transaction. Caps are deferred to activation like the draft import.

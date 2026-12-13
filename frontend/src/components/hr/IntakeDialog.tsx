@@ -40,7 +40,6 @@ const emptyForm = {
   fullName: "",
   nip: "",
   email: "",
-  password: "",
   employeeId: "",
   previousContractId: "",
   positionId: "",
@@ -222,15 +221,14 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
     setSaving(true);
     try {
       if (mode === "karyawan") {
-        if (!form.fullName || !form.nip.trim() || !form.email || !form.password) {
-          toast.error("Nama, NIP, email, dan password wajib diisi");
+        if (!form.fullName || !form.nip.trim() || !form.email) {
+          toast.error("Nama, NIP, dan email wajib diisi");
           return;
         }
         await contractsService.intake({
           fullName: form.fullName,
           nip: form.nip.trim(),
           email: form.email,
-          password: form.password,
           type: form.type,
           startDate: form.startDate,
           endDate: norm(form.endDate),
@@ -353,11 +351,7 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Email login</label>
                 <input value={form.email} onChange={(e) => set("email", e.target.value)}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm" />
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Password</label>
-                <input type="password" value={form.password} onChange={(e) => set("password", e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm" />
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Karyawan membuat password sendiri saat login pertama.</p>
               </div>
               <div>
                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Role akses</label>

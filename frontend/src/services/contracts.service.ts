@@ -39,7 +39,6 @@ export interface IntakePayload {
   /** IGDERP-298 (C): NIP is the employee number — required for a new employee. */
   nip: string;
   email: string;
-  password: string;
   username?: string;
   phone?: string;
   type: ContractType;
@@ -217,7 +216,6 @@ export interface ContractImportCommit extends ContractImportDryRun {
     contractNumber: string;
     nip: string;
     isNew?: boolean;
-    tempPassword?: string;
     note?: string;
   }[];
   skipped: { rowNumber: number; nip?: string; errors: string[] }[];

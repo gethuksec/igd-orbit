@@ -18,6 +18,8 @@ import {
   ForgotPasswordDto,
   ResetPasswordDto,
   ChangePasswordDto,
+  FirstLoginStatusDto,
+  SetFirstPasswordDto,
 } from './dto';
 
 /**
@@ -98,6 +100,33 @@ export class AuthController {
   async resetPassword(@Body() resetPasswordDto: ResetPasswordDto) {
     await this.authService.resetPassword(resetPasswordDto);
     return { message: 'Password reset successfully' };
+  }
+
+  /**
+   * First-login status endpoint (email-first login step 1)
+   * POST /api/v1/auth/first-login-status
+   * Unauthenticated — 404 'Email tidak terdaftar' for unknown/deleted emails.
+   */
+  @Post('first-login-status')
+  @HttpCode(HttpStatus.OK)
+  async firstLoginStatus(@Body() dto: FirstLoginStatusDto) {
+    return this.authService.getFirstLoginStatus(dto.email);
+  }
+
+  /**
+   * Set-first-password endpoint (email-first login step 2a)
+   * POST /api/v1/auth/set-first-password
+   * Unauthenticated — gated on mustChangePassword, returns tokens (auto-login).
+   */
+  @Post('set-first-password')
+  @HttpCode(HttpStatus.OK)
+  async setFirstPassword(@Body() dto: SetFirstPasswordDto) {
+    try {
+      return await this.authService.setFirstPassword(dto);
+    } catch (error) {
+      console.error('Set-first-password error:', error);
+      throw error;
+    }
   }
 
   /**

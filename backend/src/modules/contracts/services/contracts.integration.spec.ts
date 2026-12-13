@@ -57,6 +57,7 @@ describe('HR contracts boundary (IGDERP-270 integration)', () => {
           useValue: {
             validatePasswordStrength: jest.fn(() => ({ isValid: true })),
             hashPassword: jest.fn(async () => 'hashed'),
+            generateStrongPassword: jest.fn(() => 'Unused#1234'),
           },
         },
       ],
@@ -120,7 +121,6 @@ describe('HR contracts boundary (IGDERP-270 integration)', () => {
       fullName: 'Eka Putri',
       nip: 'IGD.26-0001',
       email: 'eka@igdgroup.com',
-      password: 'Secret123!',
       type: 'trial',
       startDate: '2026-12-01',
       endDate: '2026-12-31',
