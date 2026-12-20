@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { CreateServiceReturnDto } from './dto/create-service-return.dto';
@@ -11,6 +12,8 @@ import { RejectServiceReturnDto } from './dto/reject-service-return.dto';
 import { CreateReServiceDto } from './dto/create-re-service.dto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { ServiceOrdersService } from './service-orders.service';
+import { JournalEntriesService } from '../finance/services/journal-entries.service';
+import { CoaResolverService } from '../finance/services/coa-resolver.service';
 import { buildPerWordOrSearch } from '../../shared/services/search.utils';
 
 @Injectable()
@@ -18,6 +21,10 @@ export class ServiceReturnsService {
   constructor(
     private prisma: PrismaService,
     private serviceOrdersService: ServiceOrdersService,
+    @Optional()
+    private readonly coaResolverService?: CoaResolverService,
+    @Optional()
+    private readonly journalEntriesService?: JournalEntriesService,
   ) {}
 
   /**
@@ -571,12 +578,221 @@ export class ServiceReturnsService {
     return updated;
   }
 
+  private toAmount(value: any): number {
+    if (value === null || value === undefined) return 0;
+    const n = typeof value === 'number' ? value : Number(value);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  private roundAmount(value: number): number {
+    return Math.round(value * 100) / 100;
+  }
+
+  private async postServiceReturnJournal(
+    tx: any,
+    serviceReturn: any,
+    userId: string,
+    entryDate: Date,
+  ) {
+    if (!this.journalEntriesService?.postAutoEntry || !this.coaResolverService) {
+      return null;
+    }
+    const order = serviceReturn.serviceOrder;
+    if (!order) return null;
+    const branchId = order.branchId;
+    const lines: Array<{
+      accountId: string;
+      debitAmount: number;
+      creditAmount: number;
+      lineDescription: string;
+      branchId: string;
+    }> = [];
+
+    const refundAmount = this.roundAmount(this.toAmount(serviceReturn.refundAmount));
+    if (refundAmount > 0) {
+      const refundAccount = await this.resolveServiceReturnRefundAccount(
+        tx,
+        serviceReturn,
+        order,
+      );
+      const serviceReturnAccount = await this.coaResolverService.resolve(
+        tx,
+        'SERVICE_RETURN',
+        { branchId },
+      );
+      lines.push(
+        {
+          accountId: serviceReturnAccount.id,
+          debitAmount: refundAmount,
+          creditAmount: 0,
+          lineDescription: `Service return ${serviceReturn.returnNumber || serviceReturn.id}`,
+          branchId,
+        },
+        {
+          accountId: refundAccount.id,
+          debitAmount: 0,
+          creditAmount: refundAmount,
+          lineDescription: `Service return refund ${serviceReturn.returnNumber || serviceReturn.id}`,
+          branchId,
+        },
+      );
+    }
+
+    const explicitRestock =
+      serviceReturn.restockParts ??
+      serviceReturn.restocked ??
+      serviceReturn.isRestocked;
+    const shouldRestock =
+      explicitRestock === undefined ? true : Boolean(explicitRestock);
+    let restockCost = 0;
+    if (shouldRestock) {
+      for (const part of order.partsUsed || []) {
+        if (String(part.purchaseType || '').toLowerCase() === 'external') continue;
+        const quantity = this.toAmount(part.quantity);
+        if (quantity <= 0) continue;
+        const unitCost = this.toAmount(part.unitCost);
+        const recordedTotal = this.toAmount(part.totalCost);
+        const cost = recordedTotal > 0 ? recordedTotal : quantity * unitCost;
+        if (cost <= 0) continue;
+        restockCost += cost;
+
+        const warehouseId = part.warehouseId || order.warehouseId;
+        if (
+          warehouseId &&
+          tx?.productStock?.findUnique &&
+          tx?.productStock?.update
+        ) {
+          const stock = await tx.productStock.findUnique({
+            where: {
+              productId_warehouseId: {
+                productId: part.productId,
+                warehouseId,
+              },
+            },
+          });
+          if (stock) {
+            const before = this.toAmount(stock.quantityAvailable);
+            const after = before + quantity;
+            await tx.productStock.update({
+              where: {
+                productId_warehouseId: {
+                  productId: part.productId,
+                  warehouseId,
+                },
+              },
+              data: { quantityAvailable: new Decimal(after) },
+            });
+            if (tx?.stockMovement?.create) {
+              await tx.stockMovement.create({
+                data: {
+                  productId: part.productId,
+                  warehouseId,
+                  movementType: 'IN',
+                  referenceType: 'SERVICE_RETURN',
+                  referenceId: serviceReturn.id,
+                  quantityChange: new Decimal(quantity),
+                  quantityBefore: new Decimal(before),
+                  quantityAfter: new Decimal(after),
+                  batchNumber: part.batchNumber,
+                  serialNumber: part.serialNumber,
+                  notes: `Service return restock ${serviceReturn.returnNumber || serviceReturn.id}`,
+                  createdBy: userId,
+                },
+              });
+            }
+          }
+        }
+      }
+    }
+
+    const roundedRestockCost = this.roundAmount(restockCost);
+    if (roundedRestockCost > 0) {
+      const inventoryAccount = await this.coaResolverService.resolve(
+        tx,
+        'INVENTORY',
+        { branchId },
+      );
+      const cogsAccount = await this.coaResolverService.resolve(tx, 'COGS', {
+        branchId,
+      });
+      lines.push(
+        {
+          accountId: inventoryAccount.id,
+          debitAmount: roundedRestockCost,
+          creditAmount: 0,
+          lineDescription: `Service return inventory restock ${serviceReturn.id}`,
+          branchId,
+        },
+        {
+          accountId: cogsAccount.id,
+          debitAmount: 0,
+          creditAmount: roundedRestockCost,
+          lineDescription: `Service return COGS reversal ${serviceReturn.id}`,
+          branchId,
+        },
+      );
+    }
+
+    if (lines.length < 2) return null;
+    return this.journalEntriesService.postAutoEntry(tx, {
+      entryDate,
+      description: `Service return ${serviceReturn.returnNumber || serviceReturn.id}`,
+      referenceType: 'service_return',
+      referenceId: serviceReturn.id,
+      createdBy: userId,
+      lines,
+    });
+  }
+
+  private async resolveServiceReturnRefundAccount(
+    tx: any,
+    serviceReturn: any,
+    order: any,
+  ) {
+    const branchId = order.branchId;
+    const rawMethod = String(
+      serviceReturn.refundMethod ||
+        serviceReturn.refundType ||
+        order.paymentMethod ||
+        '',
+    )
+      .trim()
+      .toLowerCase();
+    if (rawMethod === 'deposit' || rawMethod === 'deposit_srv') {
+      return this.coaResolverService!.resolve(tx, 'DEPOSIT_SRV', { branchId });
+    }
+    if (
+      rawMethod === 'ar' ||
+      rawMethod === 'credit' ||
+      rawMethod === 'piutang'
+    ) {
+      return this.coaResolverService!.resolve(tx, 'AR', { branchId });
+    }
+    if (!rawMethod && serviceReturn.resolutionType === 'discount') {
+      return this.coaResolverService!.resolve(tx, 'AR', { branchId });
+    }
+    const paymentMethod =
+      rawMethod === 'ar' ? 'credit' : rawMethod || 'cash';
+    return this.coaResolverService!.resolveSettlementAccount(tx, {
+      branchId,
+      line: 'SRV',
+      paymentMethod,
+    });
+  }
+
   /**
    * Resolve service return
    */
   async resolve(id: string, _userId: string) {
     const serviceReturn = await this.prisma.serviceReturn.findUnique({
       where: { id },
+      include: {
+        serviceOrder: {
+          include: {
+            partsUsed: true,
+          },
+        },
+      },
     });
 
     if (!serviceReturn) {
@@ -587,30 +803,35 @@ export class ServiceReturnsService {
       throw new BadRequestException('Return is already resolved');
     }
 
-    const updated = await this.prisma.serviceReturn.update({
-      where: { id },
-      data: {
-        status: 'resolved',
-        resolvedAt: new Date(),
-        updatedAt: new Date(),
-      },
-      include: {
-        serviceOrder: {
-          include: {
-            customer: true,
-            branch: true,
+    const resolvedAt = new Date();
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.serviceReturn.update({
+        where: { id },
+        data: {
+          status: 'resolved',
+          resolvedAt,
+          updatedAt: resolvedAt,
+        },
+        include: {
+          serviceOrder: {
+            include: {
+              customer: true,
+              branch: true,
+            },
+          },
+          newServiceOrder: {
+            include: {
+              customer: true,
+              branch: true,
+            },
           },
         },
-        newServiceOrder: {
-          include: {
-            customer: true,
-            branch: true,
-          },
-        },
-      },
-    });
+      });
 
-    return updated;
+      await this.postServiceReturnJournal(tx, serviceReturn, _userId, resolvedAt);
+
+      return updated;
+    });
   }
 }
 
