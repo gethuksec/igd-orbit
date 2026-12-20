@@ -25,10 +25,10 @@ export class AccountsReceivableController {
   /**
    * Get AR aging report
    * GET /api/v1/accounts-receivable
-   * Permissions: CFO, CMO, CS
+   * Permissions: SUPERADMIN, OWNER, MU, MS, SPV-FO, AO
    */
   @Get()
-  @Roles('CFO', 'CMO', 'CS', 'OWNER')
+  @Roles('SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'AO')
   async getAgingReport(@Query('asOfDate') asOfDate?: string) {
     return this.accountsReceivableService.getAgingReport(asOfDate);
   }
@@ -36,10 +36,10 @@ export class AccountsReceivableController {
   /**
    * Get customer AR detail
    * GET /api/v1/accounts-receivable/:customerId
-   * Permissions: CFO, CMO, CS
+   * Permissions: SUPERADMIN, OWNER, MU, MS, SPV-FO, AO
    */
   @Get(':customerId')
-  @Roles('CFO', 'CMO', 'CS', 'OWNER')
+  @Roles('SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'AO')
   async getCustomerAR(@Param('customerId') customerId: string) {
     return this.accountsReceivableService.getCustomerAR(customerId);
   }
@@ -47,10 +47,10 @@ export class AccountsReceivableController {
   /**
    * Record AR payment
    * POST /api/v1/accounts-receivable/:id/payment
-   * Permissions: CFO, Finance Staff
+   * Permissions: SUPERADMIN, OWNER, SPV-FO, AO
    */
   @Post(':id/payment')
-  @Roles('CFO', 'FINANCE')
+  @Roles('SUPERADMIN', 'OWNER', 'SPV-FO', 'AO')
   async recordPayment(
     @Param('id') id: string,
     @Body() dto: RecordARPaymentDto,
@@ -62,10 +62,10 @@ export class AccountsReceivableController {
   /**
    * Write off bad debt
    * POST /api/v1/accounts-receivable/:id/writeoff
-   * Permissions: CFO only
+   * Permissions: SUPERADMIN, OWNER, SPV-FO
    */
   @Post(':id/writeoff')
-  @Roles('CFO')
+  @Roles('SUPERADMIN', 'OWNER', 'SPV-FO')
   async writeOff(
     @Param('id') id: string,
     @Body() dto: WriteOffARDto,
