@@ -7,6 +7,8 @@ import {
 import { Decimal } from '@prisma/client/runtime/library';
 import { assertNoFreezeOpname } from '../inventory/opname-freeze.guard';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { CoaResolverService } from '../finance/services/coa-resolver.service';
+import { JournalEntriesService } from '../finance/services/journal-entries.service';
 import { resolvePaymentMethodOrThrow } from '../payment-methods/payment-methods.service';
 import { placeIntoRacks, rackDefaultCapacity } from '../warehouses/rack-codegen';
 import { CreateSalesReturnDto } from './dto';
@@ -21,7 +23,11 @@ export const CENTRAL_BAD_WAREHOUSE_ID = '00000000-0000-4000-8000-000000000001';
 
 @Injectable()
 export class SalesReturnsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private readonly coaResolver: CoaResolverService,
+    private readonly journalEntriesService: JournalEntriesService,
+  ) {}
 
   private generateReturnNumber(): string {
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -45,7 +51,11 @@ export class SalesReturnsService {
 
     const transaction = await this.prisma.salesTransaction.findUnique({
       where: { id: dto.transactionId },
-      include: { items: true, customer: true, payments: true },
+      include: {
+        items: { include: { product: true } },
+        customer: true,
+        payments: true,
+      },
     });
     if (!transaction) {
       throw new NotFoundException('Transaksi tidak ditemukan');
@@ -187,6 +197,127 @@ export class SalesReturnsService {
           });
         } catch (rackErr) {
           console.warn('[rack] bad placement skipped (sales return continues stock-only):', (rackErr as Error)?.message);
+        }
+      }
+
+      // CoA Wave 2: atomic sales-return journal inside the same Prisma tx.
+      const branchId = retur.branchId ?? transaction.branchId;
+      const returnDate = retur.createdAt ? new Date(retur.createdAt) : new Date();
+      const returnAmount = Number(retur.refundAmount ?? transaction.total ?? 0);
+      const taxAmount = Math.max(
+        0,
+        Math.min(Number(transaction.taxAmount ?? 0), returnAmount),
+      );
+      const netReturnAmount = returnAmount - taxAmount;
+
+      if (returnAmount > 0) {
+        const lines: Array<{
+          accountId: string;
+          debitAmount: number;
+          creditAmount: number;
+          lineDescription?: string;
+          branchId?: string | null;
+        }> = [];
+
+        // DR sales return (net of PPN when applicable)
+        if (netReturnAmount > 0) {
+          const returnAccount = await this.coaResolver.resolve(
+            tx as any,
+            'SALES_RETURN_SPP',
+            { branchId },
+          );
+          lines.push({
+            accountId: returnAccount.id,
+            debitAmount: netReturnAmount,
+            creditAmount: 0,
+            lineDescription: `Retur penjualan ${retur.returnNumber || retur.id}`,
+            branchId,
+          });
+        }
+
+        // DR PPN keluaran reversal (if any)
+        if (taxAmount > 0) {
+          const ppnAccount = await this.coaResolver.resolve(tx as any, 'PPN_OUT', {
+            branchId,
+          });
+          lines.push({
+            accountId: ppnAccount.id,
+            debitAmount: taxAmount,
+            creditAmount: 0,
+            lineDescription: `Pengembalian PPN keluaran ${retur.returnNumber || retur.id}`,
+            branchId,
+          });
+        }
+
+        // CR refund account
+        const refundMethod = (retur.refundMethod || '').toLowerCase();
+        let refundAccount: { id: string };
+        if (retur.coaId) {
+          refundAccount = await this.coaResolver.resolve(tx as any, 'SALES_RETURN_SPP', {
+            branchId,
+            explicitCoaId: retur.coaId,
+          });
+        } else if (refundMethod === 'deposit') {
+          refundAccount = await this.coaResolver.resolve(tx as any, 'DEPOSIT_SPP', {
+            branchId,
+          });
+        } else if (refundMethod === 'credit' || refundMethod === 'ar') {
+          refundAccount = await this.coaResolver.resolve(tx as any, 'AR', { branchId });
+        } else {
+          refundAccount = await this.coaResolver.resolveSettlementAccount(tx as any, {
+            branchId,
+            line: 'SPP',
+            paymentMethod: refundMethod || 'cash',
+          });
+        }
+        lines.push({
+          accountId: refundAccount.id,
+          debitAmount: 0,
+          creditAmount: returnAmount,
+          lineDescription: `Pengembalian dana retur ${retur.returnNumber || retur.id}`,
+          branchId,
+        });
+
+        // Restocked goods: DR INVENTORY / CR COGS (if cost > 0)
+        const restockCost = (transaction.items || []).reduce((sum: number, item: any) => {
+          const qty = Number(item.quantity ?? 0);
+          const unitCost = Number(
+            item.unitCost ?? item.costPrice ?? item.product?.costPrice ?? 0,
+          );
+          return sum + qty * (Number.isFinite(unitCost) ? unitCost : 0);
+        }, 0);
+        if (restockCost > 0) {
+          const [inventoryAccount, cogsAccount] = await Promise.all([
+            this.coaResolver.resolve(tx as any, 'INVENTORY', { branchId }),
+            this.coaResolver.resolve(tx as any, 'COGS', { branchId }),
+          ]);
+          lines.push(
+            {
+              accountId: inventoryAccount.id,
+              debitAmount: restockCost,
+              creditAmount: 0,
+              lineDescription: `Persediaan retur ${retur.returnNumber || retur.id}`,
+              branchId,
+            },
+            {
+              accountId: cogsAccount.id,
+              debitAmount: 0,
+              creditAmount: restockCost,
+              lineDescription: `Pengembalian HPP retur ${retur.returnNumber || retur.id}`,
+              branchId,
+            },
+          );
+        }
+
+        if (lines.length >= 2) {
+          await this.journalEntriesService.postAutoEntry(tx as any, {
+            entryDate: returnDate,
+            description: `Auto-generated from sales return ${retur.id}`,
+            referenceType: 'sales_return',
+            referenceId: retur.id,
+            createdBy: userId,
+            lines,
+          });
         }
       }
 

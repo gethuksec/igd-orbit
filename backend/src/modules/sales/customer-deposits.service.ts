@@ -5,8 +5,18 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services';
 import { Decimal } from '@prisma/client/runtime/library';
+import { CoaResolverService } from '../finance/services/coa-resolver.service';
+import { JournalEntriesService } from '../finance/services/journal-entries.service';
 import { CreateCustomerDepositDto } from './dto';
 import { splitSearchWords } from '../../shared/services/search.utils';
+
+interface DepositPostingOptions {
+  userId?: string;
+  branchId?: string | null;
+  depositLine?: 'SPP' | 'SRV';
+  paymentMethod?: string;
+  explicitCoaId?: string | null;
+}
 
 /**
  * Customer Deposits Service
@@ -14,7 +24,11 @@ import { splitSearchWords } from '../../shared/services/search.utils';
  */
 @Injectable()
 export class CustomerDepositsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private readonly coaResolver: CoaResolverService,
+    private readonly journalEntriesService: JournalEntriesService,
+  ) {}
 
   /**
    * Create a deposit entry (add to customer balance).
@@ -24,7 +38,11 @@ export class CustomerDepositsService {
    * transaction. Crediting a deposit is a ledger action only — the transaction
    * state change belongs to the refunder flow (IGDERP-85 uses status 'retur').
    */
-  async createReturnDeposit(dto: CreateCustomerDepositDto): Promise<any> {
+  async createReturnDeposit(
+    dto: CreateCustomerDepositDto,
+    userIdOrOptions?: string | DepositPostingOptions,
+    options?: DepositPostingOptions,
+  ): Promise<any> {
     if (dto.type !== 'return_credit') {
       throw new BadRequestException('Type must be return_credit for this operation');
     }
@@ -45,6 +63,22 @@ export class CustomerDepositsService {
         throw new NotFoundException('Transaction not found');
       }
     }
+
+    const resolvedOptions: DepositPostingOptions =
+      typeof userIdOrOptions === 'object' && userIdOrOptions !== null
+        ? { ...userIdOrOptions, ...(options ?? {}) }
+        : { ...(options ?? {}) };
+    const userId =
+      (typeof userIdOrOptions === 'string' ? userIdOrOptions : resolvedOptions.userId) ||
+      'system';
+    const branchId = (dto as any).branchId ?? resolvedOptions.branchId ?? null;
+    const depositLine = ((dto as any).depositLine ??
+      resolvedOptions.depositLine ??
+      'SPP') as 'SPP' | 'SRV';
+    const paymentMethod =
+      (dto as any).paymentMethod ?? resolvedOptions.paymentMethod ?? 'cash';
+    const explicitCoaId =
+      (dto as any).explicitCoaId ?? resolvedOptions.explicitCoaId ?? null;
 
     return this.prisma.$transaction(async (tx) => {
       // Create deposit record
@@ -67,6 +101,46 @@ export class CustomerDepositsService {
           },
         },
       });
+
+      // CoA Wave 2: atomic deposit-in journal inside the same Prisma tx.
+      if (dto.amount > 0) {
+        const [settlementAccount, depositAccount] = await Promise.all([
+          this.coaResolver.resolveSettlementAccount(tx as any, {
+            branchId,
+            line: depositLine,
+            paymentMethod,
+            explicitCoaId,
+          }),
+          this.coaResolver.resolve(
+            tx as any,
+            depositLine === 'SRV' ? 'DEPOSIT_SRV' : 'DEPOSIT_SPP',
+            { branchId },
+          ),
+        ]);
+        await this.journalEntriesService.postAutoEntry(tx as any, {
+          entryDate: deposit.createdAt ? new Date(deposit.createdAt) : new Date(),
+          description: `Auto-generated customer deposit in ${deposit.id}`,
+          referenceType: 'customer_deposit_in',
+          referenceId: deposit.id,
+          createdBy: userId,
+          lines: [
+            {
+              accountId: settlementAccount.id,
+              debitAmount: dto.amount,
+              creditAmount: 0,
+              lineDescription: `Deposit masuk pelanggan ${dto.customerId}`,
+              branchId,
+            },
+            {
+              accountId: depositAccount.id,
+              debitAmount: 0,
+              creditAmount: dto.amount,
+              lineDescription: `Saldo deposit pelanggan ${dto.customerId}`,
+              branchId,
+            },
+          ],
+        });
+      }
 
       return deposit;
     });
@@ -242,6 +316,8 @@ export class CustomerDepositsService {
     customerId: string,
     amount: number,
     notes?: string,
+    optionsOrPaymentMethod?: DepositPostingOptions | string,
+    userIdArg?: string,
   ): Promise<any> {
     const customer = await this.prisma.customer.findUnique({
       where: { id: customerId },
@@ -264,6 +340,21 @@ export class CustomerDepositsService {
       );
     }
 
+    const options: DepositPostingOptions =
+      typeof optionsOrPaymentMethod === 'object' && optionsOrPaymentMethod !== null
+        ? optionsOrPaymentMethod
+        : {
+            paymentMethod:
+              typeof optionsOrPaymentMethod === 'string'
+                ? optionsOrPaymentMethod
+                : undefined,
+          };
+    const userId = options.userId ?? userIdArg ?? 'system';
+    const branchId = options.branchId ?? null;
+    const depositLine = options.depositLine ?? 'SPP';
+    const paymentMethod = options.paymentMethod ?? 'cash';
+    const explicitCoaId = options.explicitCoaId ?? null;
+
     return this.prisma.$transaction(async (tx) => {
       const deposit = await tx.customerDeposit.create({
         data: {
@@ -282,6 +373,46 @@ export class CustomerDepositsService {
           },
         },
       });
+
+      // CoA Wave 2: atomic deposit-refund journal inside the same Prisma tx.
+      if (amount > 0) {
+        const [depositAccount, cashAccount] = await Promise.all([
+          this.coaResolver.resolve(
+            tx as any,
+            depositLine === 'SRV' ? 'DEPOSIT_SRV' : 'DEPOSIT_SPP',
+            { branchId },
+          ),
+          this.coaResolver.resolveSettlementAccount(tx as any, {
+            branchId,
+            line: depositLine,
+            paymentMethod,
+            explicitCoaId,
+          }),
+        ]);
+        await this.journalEntriesService.postAutoEntry(tx as any, {
+          entryDate: deposit.createdAt ? new Date(deposit.createdAt) : new Date(),
+          description: `Auto-generated customer deposit refund ${deposit.id}`,
+          referenceType: 'customer_deposit_refund',
+          referenceId: deposit.id,
+          createdBy: userId,
+          lines: [
+            {
+              accountId: depositAccount.id,
+              debitAmount: amount,
+              creditAmount: 0,
+              lineDescription: `Refund deposit pelanggan ${customerId}`,
+              branchId,
+            },
+            {
+              accountId: cashAccount.id,
+              debitAmount: 0,
+              creditAmount: amount,
+              lineDescription: `Kas/bank keluar refund deposit ${customerId}`,
+              branchId,
+            },
+          ],
+        });
+      }
 
       return deposit;
     });
