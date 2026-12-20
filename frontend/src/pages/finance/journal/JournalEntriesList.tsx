@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Plus,
   Eye,
@@ -10,18 +10,57 @@ import {
   XCircle,
   Clock,
   FileText,
+  Trash2,
 } from 'lucide-react';
 import { financeService, type JournalEntry } from '../../../services/finance.service';
 import { BreadcrumbHeader, FilterToolbar } from '@/components/shared';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+
+const JOURNAL_EDIT_ROLES = ['SUPERADMIN', 'OWNER', 'SPV-FO', 'AO'];
+
+function getCurrentUserRoles(): string[] {
+  try {
+    const raw = localStorage.getItem('user');
+    if (!raw) return [];
+    const user = JSON.parse(raw);
+    if (Array.isArray(user?.roles) && user.roles.length > 0) {
+      return user.roles
+        .map((role: unknown) => {
+          if (typeof role === 'string') return role;
+          const r = role as { code?: string; role?: { code?: string } };
+          return r?.role?.code || r?.code || '';
+        })
+        .filter(Boolean);
+    }
+    if (user?.role?.code) return [user.role.code];
+  } catch {
+    // Ignore malformed local storage
+  }
+  return [];
+}
 
 export default function JournalEntriesList() {
+  const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [selectedType, setSelectedType] = useState<string>('all');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [page, setPage] = useState(1);
+  const [deleteTarget, setDeleteTarget] = useState<JournalEntry | null>(null);
   const limit = 20;
+  const canManage = getCurrentUserRoles().some((role) =>
+    JOURNAL_EDIT_ROLES.includes(role.toUpperCase()),
+  );
 
   // Reset page when filters change
   useEffect(() => {
@@ -39,6 +78,18 @@ export default function JournalEntriesList() {
         startDate: startDate || undefined,
         endDate: endDate || undefined,
       }),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (entryId: string) => financeService.deleteJournalEntry(entryId),
+    onSuccess: () => {
+      toast.success('Jurnal berhasil dihapus');
+      queryClient.invalidateQueries({ queryKey: ['journal-entries'] });
+      setDeleteTarget(null);
+    },
+    onError: (error: any) => {
+      toast.error(error.response?.data?.message || 'Gagal menghapus jurnal');
+    },
   });
 
   const entries = data?.data || [];
@@ -59,8 +110,8 @@ export default function JournalEntriesList() {
         return 'bg-yellow-100 dark:bg-yellow-950 text-yellow-800 dark:text-yellow-200 border-yellow-200 dark:border-yellow-800';
       case 'posted':
         return 'bg-green-100 dark:bg-green-950 text-green-800 dark:text-green-200 border-green-200 dark:border-green-800';
-      case 'locked':
-        return 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 border-gray-200 dark:border-gray-700';
+      case 'reversed':
+        return 'bg-red-100 dark:bg-red-950 text-red-800 dark:text-red-200 border-red-200 dark:border-red-800';
       default:
         return 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 border-gray-200 dark:border-gray-700';
     }
@@ -72,7 +123,7 @@ export default function JournalEntriesList() {
         return <Clock className="w-4 h-4" />;
       case 'posted':
         return <CheckCircle className="w-4 h-4" />;
-      case 'locked':
+      case 'reversed':
         return <XCircle className="w-4 h-4" />;
       default:
         return <FileText className="w-4 h-4" />;
@@ -99,13 +150,15 @@ export default function JournalEntriesList() {
     <div className="w-full space-y-3">
       {/* Page Header */}
       <BreadcrumbHeader title="Jurnal Umum" subtitle="Kelola jurnal akuntansi">
-        <Link
+        {canManage && (
+          <Link
             to="/finance/journal/new"
             className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg transition-colors"
           >
             <Plus className="w-4 h-4" />
             <span>Buat Jurnal</span>
           </Link>
+        )}
       </BreadcrumbHeader>
 
       {/* Filters */}
@@ -121,7 +174,7 @@ export default function JournalEntriesList() {
             options: [
               { value: 'draft', label: 'Draft' },
               { value: 'posted', label: 'Posted' },
-              { value: 'locked', label: 'Locked' },
+              { value: 'reversed', label: 'Dibalik' },
             ],
           },
           {
@@ -276,17 +329,31 @@ export default function JournalEntriesList() {
                             ? 'Draft'
                             : entry.status === 'posted'
                               ? 'Posted'
-                              : 'Locked'}
+                              : entry.status === 'reversed'
+                                ? 'Dibalik'
+                                : entry.status}
                         </span>
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap text-right">
-                        <Link
-                          to={`/finance/journal/${entry.id}`}
-                          className="inline-flex items-center gap-1 text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 hover:underline"
-                        >
-                          <Eye className="w-4 h-4" />
-                          <span>Detail</span>
-                        </Link>
+                        <div className="flex items-center justify-end gap-3">
+                          <Link
+                            to={`/finance/journal/${entry.id}`}
+                            className="inline-flex items-center gap-1 text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 hover:underline"
+                          >
+                            <Eye className="w-4 h-4" />
+                            <span>Detail</span>
+                          </Link>
+                          {entry.status === 'draft' && canManage && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(entry)}
+                              className="inline-flex items-center gap-1 text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 hover:underline"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                              <span>Hapus</span>
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -327,6 +394,42 @@ export default function JournalEntriesList() {
           </div>
         )}
       </div>
+
+      <Dialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Hapus Jurnal?</DialogTitle>
+            <DialogDescription>
+              Jurnal {deleteTarget?.entryNumber} akan dihapus permanen. Tindakan ini tidak dapat
+              dibatalkan.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setDeleteTarget(null)}
+              disabled={deleteMutation.isPending}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
+              disabled={deleteMutation.isPending}
+            >
+              {deleteMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              Hapus
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
