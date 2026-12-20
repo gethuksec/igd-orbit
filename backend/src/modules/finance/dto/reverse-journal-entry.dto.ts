@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsOptional } from 'class-validator';
+import { IsDateString, IsNotEmpty, IsOptional } from 'class-validator';
 
 export class ReverseJournalEntryDto {
   @IsNotEmpty()
@@ -6,5 +6,9 @@ export class ReverseJournalEntryDto {
 
   @IsOptional()
   notes?: string;
+
+  @IsOptional()
+  @IsDateString()
+  reverse_date?: string;
 }
 

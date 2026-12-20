@@ -206,6 +206,7 @@ model Branch {
   stockOuts          StockOut[]
   serviceOrders      ServiceOrder[]
   journalEntryLines  JournalEntryLine[]
+  coaMappings        CoaMapping[]
   purchaseOrders     PurchaseOrder[]
   goodsReceipts      GoodsReceipt[]     @relation("GoodsReceiptBranch")
   expenses           Expense[]
@@ -2228,8 +2229,9 @@ model ChartOfAccount {
   id          String   @id @default(uuid())
   code        String   @unique // e.g., "10100", "40100"
   name        String
-  accountType String   @map("account_type") // 'ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE'
-  parentId    String?  @map("parent_id")
+  accountType    String   @map("account_type") // 'ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE'
+  accountSubType String?  @map("account_sub_type") // Tipe Akun (e.g. 'Kas/Bank', 'Beban')
+  parentId       String?  @map("parent_id")
   isHeader    Boolean  @default(false) @map("is_header") // Header account (no transactions)
   isActive    Boolean  @default(true) @map("is_active")
   description String?  @db.Text
@@ -2239,16 +2241,44 @@ model ChartOfAccount {
   // Relations
   parent       ChartOfAccount?    @relation("ChartOfAccountHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
   children     ChartOfAccount[]   @relation("ChartOfAccountHierarchy")
-  journalLines JournalEntryLine[]
-  expenses     Expense[]
-  arPayments   ARPayment[]
-  salesReturns SalesReturn[]
+  journalLines        JournalEntryLine[]
+  expenses            Expense[]          @relation("ExpenseGlAccount")
+  expenseBankAccounts Expense[]          @relation("ExpenseBankAccount")
+  coaMappings         CoaMapping[]
+  arPayments          ARPayment[]
+  salesReturns        SalesReturn[]
 
   @@index([code])
   @@index([accountType])
   @@index([parentId])
   @@index([isActive])
   @@map("chart_of_accounts")
+}
+
+model CoaMapping {
+  id                  String   @id @default(uuid())
+  mappingKey          String   @map("mapping_key")
+  scopeKey            String   @map("scope_key") // 'GLOBAL' or branchId
+  module              String
+  label               String
+  description         String?
+  branchId            String?  @map("branch_id")
+  coaId               String   @map("coa_id")
+  allowedAccountTypes String[] @map("allowed_account_types")
+  isSystem            Boolean  @default(true) @map("is_system")
+  updatedBy           String?  @map("updated_by")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  branch Branch?        @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  coa    ChartOfAccount @relation(fields: [coaId], references: [id], onDelete: Restrict)
+
+  @@unique([mappingKey, scopeKey])
+  @@index([module])
+  @@index([branchId])
+  @@index([coaId])
+  @@map("coa_mappings")
 }
 
 model JournalEntry {
@@ -2285,6 +2315,7 @@ model JournalEntry {
   @@index([entryDate])
   @@index([status])
   @@index([entryType])
+  @@unique([referenceType, referenceId])
   @@index([referenceType, referenceId])
   @@map("journal_entries")
 }
@@ -2344,7 +2375,8 @@ model Expense {
   // Relations
   branch       Branch?        @relation(fields: [branchId], references: [id], onDelete: SetNull)
   department   Department?    @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  glAccount    ChartOfAccount @relation(fields: [glAccountId], references: [id], onDelete: Restrict)
+  glAccount    ChartOfAccount @relation("ExpenseGlAccount", fields: [glAccountId], references: [id], onDelete: Restrict)
+  bankAccount  ChartOfAccount? @relation("ExpenseBankAccount", fields: [bankAccountId], references: [id], onDelete: SetNull)
   journalEntry JournalEntry?  @relation(fields: [journalEntryId], references: [id], onDelete: SetNull)
 
   @@index([expenseNumber])
