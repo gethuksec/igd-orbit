@@ -192,22 +192,25 @@ export default function ActivityLogPage() {
     {
       key: 'actor',
       header: 'User',
-      cell: (log) => (
-        <div className="min-w-0">
-          <div className="text-sm font-medium text-foreground">
-            {log.actorName || log.actorEmail || 'Anonim'}
-          </div>
-          {log.actorRoles && log.actorRoles.length > 0 && (
-            <div className="mt-1 flex flex-wrap gap-1">
-              {log.actorRoles.map((role) => (
-                <Badge key={role} variant="secondary" className="px-1.5 py-0 text-[10px]">
-                  {role}
-                </Badge>
-              ))}
+      cell: (log) => {
+        const roles = Array.from(new Set((log.actorRoles || []).filter(Boolean)));
+        return (
+          <div className="min-w-0">
+            <div className="text-sm font-medium text-foreground">
+              {log.actorName || log.actorEmail || 'Anonim'}
             </div>
-          )}
-        </div>
-      ),
+            {roles.length > 0 && (
+              <div className="mt-1 flex flex-wrap gap-1">
+                {roles.map((role) => (
+                  <Badge key={role} variant="secondary" className="px-1.5 py-0 text-[10px]">
+                    {role}
+                  </Badge>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: 'module',

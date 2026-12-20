@@ -46,7 +46,9 @@ export class AuditLogsService {
           actorId: input.actorId ?? null,
           actorName: input.actorName ?? null,
           actorEmail: input.actorEmail ?? null,
-          actorRoles: input.actorRoles ?? [],
+          actorRoles: Array.from(
+            new Set((input.actorRoles ?? []).filter(Boolean)),
+          ),
           action: input.action,
           module: input.module,
           method: input.method,

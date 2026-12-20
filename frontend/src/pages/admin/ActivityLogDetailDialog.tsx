@@ -51,6 +51,7 @@ export default function ActivityLogDetailDialog({
   const statusVariant = log.success ? 'secondary' : 'destructive';
   const userPrimary =
     log.actorName || log.actorEmail || (log.actorId ? `ID: ${log.actorId}` : 'Anonymous');
+  const actorRoles = Array.from(new Set((log.actorRoles || []).filter(Boolean)));
 
   const copyPayload = async () => {
     try {
@@ -95,9 +96,9 @@ export default function ActivityLogDetailDialog({
               {log.actorEmail && log.actorName && (
                 <div className="text-xs text-muted-foreground">{log.actorEmail}</div>
               )}
-              {log.actorRoles?.length > 0 && (
+              {actorRoles.length > 0 && (
                 <div className="mt-1 flex flex-wrap gap-1">
-                  {log.actorRoles.map((role) => (
+                  {actorRoles.map((role) => (
                     <Badge key={role} variant="secondary" className="px-2 py-0 text-[10px]">
                       {role}
                     </Badge>
