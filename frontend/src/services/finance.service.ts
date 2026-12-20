@@ -148,7 +148,7 @@ export interface Expense {
   amount: number;
   taxAmount?: number;
   totalAmount: number;
-  paymentMethod?: 'cash' | 'transfer' | 'petty-cash';
+  paymentMethod?: 'cash' | 'transfer' | 'check' | 'petty-cash';
   bankAccountId?: string;
   branchId?: string;
   departmentId?: string;
