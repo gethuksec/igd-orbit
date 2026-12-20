@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Optional,
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
@@ -8,10 +9,14 @@ import { CreatePettyCashFundDto } from '../dto/create-petty-cash-fund.dto';
 import { RecordPettyCashTransactionDto } from '../dto/record-petty-cash-transaction.dto';
 import { ReconcilePettyCashDto } from '../dto/reconcile-petty-cash.dto';
 import { Decimal } from '@prisma/client/runtime/library';
+import { CoaResolverService } from './coa-resolver.service';
+import { JournalEntriesService } from './journal-entries.service';
 @Injectable()
 export class PettyCashService {
   constructor(
     private prisma: PrismaService,
+    @Optional() private coaResolverService?: CoaResolverService,
+    @Optional() private journalEntriesService?: JournalEntriesService,
   ) {}
 
   /**
@@ -179,31 +184,113 @@ export class PettyCashService {
     // Generate transaction number
     const transactionNumber = this.generateTransactionNumber();
 
-    // Create transaction
-    const transaction = await this.prisma.pettyCashTransaction.create({
-      data: {
-        pettyCashId: fundId,
-        transactionNumber,
-        transactionType: dto.transaction_type,
-        amount,
-        category: dto.category,
-        description: dto.description,
-        receiptUrl: dto.receipt_url,
-        balanceBefore: fund.currentBalance,
-        balanceAfter: newBalance,
-        recordedBy: userId,
-        status: 'approved', // Auto-approve for now (can add approval workflow)
-        approvedBy: userId,
-        approvedAt: new Date(),
-      },
-    });
+    // Create transaction, update fund balance, and post GL atomically
+    const transaction = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.pettyCashTransaction.create({
+        data: {
+          pettyCashId: fundId,
+          transactionNumber,
+          transactionType: dto.transaction_type,
+          amount,
+          category: dto.category,
+          description: dto.description,
+          receiptUrl: dto.receipt_url,
+          balanceBefore: fund.currentBalance,
+          balanceAfter: newBalance,
+          recordedBy: userId,
+          status: 'approved', // Auto-approve for now (can add approval workflow)
+          approvedBy: userId,
+          approvedAt: new Date(),
+        },
+      });
 
-    // Update fund balance
-    await this.prisma.pettyCash.update({
-      where: { id: fundId },
-      data: {
-        currentBalance: newBalance,
-      },
+      await tx.pettyCash.update({
+        where: { id: fundId },
+        data: {
+          currentBalance: newBalance,
+        },
+      });
+
+      if (this.coaResolverService && this.journalEntriesService) {
+        const branchId = fund.branchId;
+        const amountValue = amount.toNumber();
+
+        if (dto.transaction_type === 'disbursement') {
+          const glAccountId =
+            (dto as any).glAccountId ?? (dto as any).gl_account_id ?? null;
+          const expenseAccount = await this.coaResolverService.resolve(
+            tx,
+            'AR_WRITEOFF',
+            { branchId, explicitCoaId: glAccountId },
+          );
+          const pettyCashAccount = await this.coaResolverService.resolve(
+            tx,
+            'PETTY_CASH',
+            { branchId },
+          );
+
+          await this.journalEntriesService.postAutoEntry(tx, {
+            entryDate: new Date(),
+            description: `Petty cash disbursement ${transactionNumber}: ${dto.description}`,
+            referenceType: 'petty_cash_tx',
+            referenceId: created.id,
+            createdBy: userId,
+            lines: [
+              {
+                accountId: expenseAccount.id,
+                debitAmount: amountValue,
+                creditAmount: 0,
+                lineDescription: dto.description,
+                branchId,
+              },
+              {
+                accountId: pettyCashAccount.id,
+                debitAmount: 0,
+                creditAmount: amountValue,
+                lineDescription: `Petty cash disbursement ${transactionNumber}`,
+                branchId,
+              },
+            ],
+          });
+        } else {
+          const pettyCashAccount = await this.coaResolverService.resolve(
+            tx,
+            'PETTY_CASH',
+            { branchId },
+          );
+          const bankAccount = await this.coaResolverService.resolve(
+            tx,
+            'BANK_SPP',
+            { branchId },
+          );
+
+          await this.journalEntriesService.postAutoEntry(tx, {
+            entryDate: new Date(),
+            description: `Petty cash replenishment ${transactionNumber}: ${dto.description}`,
+            referenceType: 'petty_cash_tx',
+            referenceId: created.id,
+            createdBy: userId,
+            lines: [
+              {
+                accountId: pettyCashAccount.id,
+                debitAmount: amountValue,
+                creditAmount: 0,
+                lineDescription: `Petty cash replenishment ${transactionNumber}`,
+                branchId,
+              },
+              {
+                accountId: bankAccount.id,
+                debitAmount: 0,
+                creditAmount: amountValue,
+                lineDescription: `Bank transfer for petty cash ${transactionNumber}`,
+                branchId,
+              },
+            ],
+          });
+        }
+      }
+
+      return created;
     });
 
     return transaction;
@@ -236,32 +323,88 @@ export class PettyCashService {
       );
     }
 
-    // Close current period
-    await this.prisma.pettyCash.update({
-      where: { id: fundId },
-      data: {
-        periodEnd: new Date(),
-        isActive: false,
-        currentBalance: physicalCount, // Update to physical count
-      },
+    // Close current period and post variance adjustment atomically
+    return this.prisma.$transaction(async (tx) => {
+      await tx.pettyCash.update({
+        where: { id: fundId },
+        data: {
+          periodEnd: new Date(),
+          isActive: false,
+          currentBalance: physicalCount, // Update to physical count
+        },
+      });
+
+      if (
+        !variance.equals(0) &&
+        this.coaResolverService &&
+        this.journalEntriesService
+      ) {
+        const branchId = fund.branchId;
+        const amount = variance.abs().toNumber();
+        const pettyCashAccount = await this.coaResolverService.resolve(
+          tx,
+          'PETTY_CASH',
+          { branchId },
+        );
+        const writeOffAccount = await this.coaResolverService.resolve(
+          tx,
+          'AR_WRITEOFF',
+          { branchId },
+        );
+        const isShortage = variance.isNegative();
+
+        await this.journalEntriesService.postAutoEntry(tx, {
+          entryDate: new Date(),
+          description: `Petty cash reconciliation variance for ${fund.fundNumber}`,
+          referenceType: 'petty_cash_variance',
+          referenceId: fund.id,
+          createdBy: userId,
+          lines: isShortage
+            ? [
+                {
+                  accountId: writeOffAccount.id,
+                  debitAmount: amount,
+                  creditAmount: 0,
+                  lineDescription: `Petty cash shortage: ${dto.variance_explanation || ''}`.trim(),
+                  branchId,
+                },
+                {
+                  accountId: pettyCashAccount.id,
+                  debitAmount: 0,
+                  creditAmount: amount,
+                  lineDescription: `Petty cash shortage adjustment`,
+                  branchId,
+                },
+              ]
+            : [
+                {
+                  accountId: pettyCashAccount.id,
+                  debitAmount: amount,
+                  creditAmount: 0,
+                  lineDescription: `Petty cash overage adjustment`,
+                  branchId,
+                },
+                {
+                  accountId: writeOffAccount.id,
+                  debitAmount: 0,
+                  creditAmount: amount,
+                  lineDescription: `Petty cash overage: ${dto.variance_explanation || ''}`.trim(),
+                  branchId,
+                },
+              ],
+        });
+      }
+
+      return {
+        fundId,
+        systemBalance: systemBalance.toNumber(),
+        physicalCount: physicalCount.toNumber(),
+        variance: variance.toNumber(),
+        varianceExplanation: dto.variance_explanation,
+        reconciledAt: new Date(),
+        reconciledBy: userId,
+      };
     });
-
-    // If variance exists, create adjustment entry
-    if (!variance.equals(0)) {
-      // Create adjustment journal entry
-      // This would be implemented based on your accounting rules
-      // For now, just return the reconciliation result
-    }
-
-    return {
-      fundId,
-      systemBalance: systemBalance.toNumber(),
-      physicalCount: physicalCount.toNumber(),
-      variance: variance.toNumber(),
-      varianceExplanation: dto.variance_explanation,
-      reconciledAt: new Date(),
-      reconciledBy: userId,
-    };
   }
 }
 
