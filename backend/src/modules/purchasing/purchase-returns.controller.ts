@@ -88,6 +88,9 @@ export class PurchaseReturnsController {
     @Body() dto: CompletePurchaseReturnDto,
     @Req() req: any,
   ) {
-    return this.purchaseReturnsService.complete(id, req.user.id, dto.notes);
+    return this.purchaseReturnsService.complete(id, req.user.id, dto.notes, {
+      method: dto.refund_method,
+      coaId: dto.refund_coa_id,
+    });
   }
 }
