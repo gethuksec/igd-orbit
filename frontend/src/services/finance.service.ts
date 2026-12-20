@@ -175,7 +175,7 @@ export interface CreateExpenseDto {
   expense_date: string;
   amount: number;
   tax_amount?: number;
-  payment_method?: 'cash' | 'transfer' | 'petty-cash';
+  payment_method?: 'cash' | 'transfer' | 'check' | 'petty-cash';
   bank_account_id?: string;
   branch_id?: string;
   department_id?: string;

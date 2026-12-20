@@ -26,7 +26,7 @@ export default function ExpenseForm() {
     expense_date: new Date().toISOString().split('T')[0],
     amount: 0,
     tax_amount: 0,
-    payment_method: 'cash' as 'cash' | 'transfer' | 'petty-cash',
+    payment_method: 'cash' as 'cash' | 'transfer' | 'check' | 'petty-cash',
     bank_account_id: '',
     branch_id: branchId || '',
     gl_account_id: '',
@@ -218,12 +218,13 @@ export default function ExpenseForm() {
                 onChange={(e) =>
                   setFormData({
                     ...formData,
-                    payment_method: e.target.value as 'cash' | 'transfer' | 'petty-cash',
+                    payment_method: e.target.value as 'cash' | 'transfer' | 'check' | 'petty-cash',
                   })
                 }
               >
                 <option value="cash">Cash</option>
                 <option value="transfer">Transfer</option>
+                <option value="check">Check</option>
                 <option value="petty-cash">Petty Cash</option>
               </FormSelect>
             </div>
