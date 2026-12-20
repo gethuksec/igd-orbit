@@ -142,6 +142,7 @@ import PettyCashDetail from './pages/finance/petty-cash/PettyCashDetail';
 import PettyCashFundForm from './pages/finance/petty-cash/PettyCashFundForm';
 import ARList from './pages/finance/ar/ARList';
 import ARDetail from './pages/finance/ar/ARDetail';
+import APList from './pages/finance/ap/APList';
 import FinancialReports from './pages/finance/reports/FinancialReports';
 import PurchasingLanding from './pages/purchasing/PurchasingLanding';
 import PurchaseOrderList from './pages/purchasing/PurchaseOrderList';
@@ -1882,7 +1883,7 @@ function App() {
               element={
                 <ProtectedRoute>
                   <DashboardLayout>
-                    <PlaceholderPage title="Hutang" description="Kelola hutang (accounts payable)" />
+                    <APList />
                   </DashboardLayout>
                 </ProtectedRoute>
               }

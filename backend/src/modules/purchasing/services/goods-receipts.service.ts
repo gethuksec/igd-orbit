@@ -16,6 +16,8 @@ import { RevisitGoodsReceiptDto, UpdateReceivingDto } from '../dto/receiving.dto
 import { Decimal } from '@prisma/client/runtime/library';
 import { assertNoFreezeOpname } from '../../inventory/opname-freeze.guard';
 import { placeIntoRacks, rackDefaultCapacity } from '../../warehouses/rack-codegen';
+import { JournalEntriesService } from '../../finance/services/journal-entries.service';
+import { CoaResolverService } from '../../finance/services/coa-resolver.service';
 
 @Injectable()
 export class GoodsReceiptsService {
@@ -24,6 +26,8 @@ export class GoodsReceiptsService {
     private approval: ApprovalSettingsService,
     private labelPrinting: LabelPrintingService,
     @Optional() private costing?: CostingService,
+    @Optional() private journalEntriesService?: JournalEntriesService,
+    @Optional() private coaResolver?: CoaResolverService,
   ) {}
 
   /** Append-only lifecycle event row (IGDERP-80 audit trail). */
@@ -757,6 +761,82 @@ export class GoodsReceiptsService {
           },
         },
       });
+
+      // Atomic CoA posting: DR Inventory (+ PPN Input), CR AP (+ Purchase Discount)
+      if (this.journalEntriesService && this.coaResolver) {
+        const inventoryValue = gr.items.reduce(
+          (sum, item) =>
+            sum +
+            item.quantityAccepted.toNumber() * Number(item.unitPrice ?? 0),
+          0,
+        );
+        if (inventoryValue > 0) {
+          const po: any = gr.purchaseOrder;
+          let discount = 0;
+          let tax = 0;
+          if (po) {
+            const poSubtotal = Number(po.subtotal ?? 0);
+            const ratio = poSubtotal > 0 ? Math.min(1, inventoryValue / poSubtotal) : 1;
+            discount = Math.round(Number(po.discountAmount ?? 0) * ratio * 100) / 100;
+            tax = Math.round(Number(po.taxAmount ?? 0) * ratio * 100) / 100;
+          }
+          const branchId = gr.branchId ?? null;
+          const inventoryAccount = await this.coaResolver.resolve(tx as any, 'INVENTORY', { branchId });
+          const apAccount = await this.coaResolver.resolve(tx as any, 'AP', { branchId });
+          const lines: Array<{ accountId: string; debitAmount: number; creditAmount: number; lineDescription?: string; branchId?: string | null }> = [
+            {
+              accountId: inventoryAccount.id,
+              debitAmount: inventoryValue,
+              creditAmount: 0,
+              lineDescription: `Persediaan ${gr.grNumber}`,
+              branchId,
+            },
+          ];
+          if (tax > 0) {
+            const ppnInAccount = await this.coaResolver.resolve(tx as any, 'PPN_IN', { branchId });
+            lines.push({
+              accountId: ppnInAccount.id,
+              debitAmount: tax,
+              creditAmount: 0,
+              lineDescription: `PPN Masukan ${gr.grNumber}`,
+              branchId,
+            });
+          }
+          const apAmount = Math.round((inventoryValue + tax - discount) * 100) / 100;
+          lines.push({
+            accountId: apAccount.id,
+            debitAmount: 0,
+            creditAmount: apAmount,
+            lineDescription: `Hutang Pembelian ${gr.grNumber}`,
+            branchId,
+          });
+          if (discount > 0) {
+            const discountAccount = await this.coaResolver.resolve(tx as any, 'PURCHASE_DISCOUNT', { branchId });
+            lines.push({
+              accountId: discountAccount.id,
+              debitAmount: 0,
+              creditAmount: discount,
+              lineDescription: `Potongan Pembelian ${gr.grNumber}`,
+              branchId,
+            });
+          }
+          const journalEntry = await this.journalEntriesService.postAutoEntry(tx as any, {
+            entryDate: gr.receiptDate ?? new Date(),
+            description: `Goods Receipt ${gr.grNumber}`,
+            referenceType: 'goods_receipt',
+            referenceId: gr.id,
+            createdBy: userId,
+            notes: po?.invoiceNumber ? `Invoice ${po.invoiceNumber}` : undefined,
+            lines,
+          });
+          if (po?.id && !po.journalEntryId) {
+            await tx.purchaseOrder.update({
+              where: { id: po.id },
+              data: { journalEntryId: journalEntry.id },
+            });
+          }
+        }
+      }
 
       return {
         ...updated,
