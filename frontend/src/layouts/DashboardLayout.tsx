@@ -92,6 +92,15 @@ const getUser = () => {
 
 const SIDEBAR_WIDTH = 280;
 
+const FINANCE_ROLES = ['SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'AO'];
+
+// Sidebar labels that differ from the permission catalog label.
+const CATALOG_LABEL_ALIASES: Record<string, string> = {
+  'Jurnal Umum': 'Mutasi',
+};
+
+const catalogLabelFor = (label: string) => CATALOG_LABEL_ALIASES[label] ?? label;
+
 interface MenuItem {
   icon: any;
   label: string;
@@ -365,18 +374,18 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       icon: DollarSign,
       label: 'Finance',
       permission: 'finance.*.view',
-      roles: ['SUPERADMIN', 'OWNER', 'CFO'],
+      roles: FINANCE_ROLES,
       children: [
-        { icon: FileText, label: 'Chart of Accounts', path: '/finance/coa', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
-        { icon: ReceiptText, label: 'Mutasi', path: '/finance/journal', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
-        { icon: CreditCard, label: 'Hutang', path: '/finance/ap', permission: 'finance.ap.view', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
-        { icon: FileText, label: 'Expense', path: '/purchasing/invoices', permission: 'purchasing.invoice.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
-        { icon: Receipt, label: 'Piutang', path: '/finance/ar', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
-        { icon: Banknote, label: 'Aset', path: '/finance/assets', permission: 'finance.asset.view', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
-        { icon: User, label: 'Prive', path: '/finance/prive', permission: 'finance.prive.view', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
-        { icon: Wallet, label: 'Pengeluaran', path: '/finance/expenses', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
-        { icon: CreditCard, label: 'Petty Cash', path: '/finance/petty-cash', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
-        { icon: BarChart3, label: 'Laporan Keuangan', path: '/finance/reports', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
+        { icon: FileText, label: 'Chart of Accounts', path: '/finance/coa', roles: FINANCE_ROLES },
+        { icon: ReceiptText, label: 'Jurnal Umum', path: '/finance/journal', roles: FINANCE_ROLES },
+        { icon: CreditCard, label: 'Hutang', path: '/finance/ap', permission: 'finance.ap.view', roles: FINANCE_ROLES },
+        { icon: FileText, label: 'Expense', path: '/purchasing/invoices', permission: 'purchasing.invoice.view', roles: [...FINANCE_ROLES, 'MGR'] },
+        { icon: Receipt, label: 'Piutang', path: '/finance/ar', roles: FINANCE_ROLES },
+        { icon: Banknote, label: 'Aset', path: '/finance/assets', permission: 'finance.asset.view', roles: FINANCE_ROLES },
+        { icon: User, label: 'Prive', path: '/finance/prive', permission: 'finance.prive.view', roles: FINANCE_ROLES },
+        { icon: Wallet, label: 'Pengeluaran', path: '/finance/expenses', roles: FINANCE_ROLES },
+        { icon: CreditCard, label: 'Petty Cash', path: '/finance/petty-cash', roles: FINANCE_ROLES },
+        { icon: BarChart3, label: 'Laporan Keuangan', path: '/finance/reports', roles: FINANCE_ROLES },
       ],
     },
     {
@@ -487,8 +496,9 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
     // Permission catalog is the SINGLE source of truth for sidebar visibility.
     // Every sidebar item must have a matching entry in PERMISSION_CATALOG.
-    if (item.label && catalogByLabel.has(item.label)) {
-      const catalogNode = catalogByLabel.get(item.label)!;
+    const catalogLabel = catalogLabelFor(item.label);
+    if (item.label && catalogByLabel.has(catalogLabel)) {
+      const catalogNode = catalogByLabel.get(catalogLabel)!;
       return isBranchVisible(catalogNode, userPermSet);
     }
 
@@ -502,14 +512,15 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     const userRoles = currentUser?.roles || (currentUser?.role?.code ? [currentUser.role.code] : []);
     if (userRoles.includes('SUPERADMIN')) return true;
 
+    const catalogLabel = catalogLabelFor(item.label);
     if (sectionNode) {
-      const found = findChildInTree(sectionNode, item.label);
+      const found = findChildInTree(sectionNode, catalogLabel);
       if (found) return isBranchVisible(found, userPermSet);
     }
 
     // Fallback: search all sections (for cross-section lookup as last resort)
     for (const topNode of PERMISSION_CATALOG) {
-      const found = findChildInTree(topNode, item.label);
+      const found = findChildInTree(topNode, catalogLabel);
       if (found) return isBranchVisible(found, userPermSet);
     }
 

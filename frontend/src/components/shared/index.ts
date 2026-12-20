@@ -8,6 +8,8 @@ export type { SearchOption } from './SearchableSelect';
 export type { FilterField } from './FilterToolbar';
 export { RowsPerPageSelect } from './RowsPerPageSelect';
 export { MenuItem } from './MenuItem';
+export { default as CoaSelect } from './CoaSelect';
+export type { CoaSelectProps } from './CoaSelect';
 export { MenuGroup } from './MenuGroup';
 export { ThemeToggle } from './ThemeToggle';
 export { ExportButton, datedFilename } from './ExportButton';
