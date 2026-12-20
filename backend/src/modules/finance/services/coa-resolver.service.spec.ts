@@ -121,7 +121,7 @@ describe('CoaResolverService', () => {
     expect(
       (await service.resolveSettlementAccount(tx, { branchId: 'br-1', line: 'SRV', paymentMethod: 'cash' })).id,
     ).toBe('coa-cash-srv');
-    for (const method of ['transfer', 'e-wallet', 'card']) {
+    for (const method of ['transfer', 'e-wallet', 'card', 'check']) {
       expect(
         (await service.resolveSettlementAccount(tx, { branchId: 'br-1', line: 'SPP', paymentMethod: method })).id,
       ).toBe('coa-bank-spp');

@@ -397,6 +397,7 @@ export interface ProfitLossResponse {
   grossProfit: number;
   operatingExpenses: ReportSection<TrialBalanceAccount>;
   operatingProfit: number;
+  otherRevenue?: ReportSection<TrialBalanceAccount>;
   otherExpenses: ReportSection<TrialBalanceAccount>;
   netProfit: number;
 }
@@ -440,12 +441,16 @@ export interface CashFlowResponse {
   investingActivities: ReportSection<CashFlowActivityItem>;
   financingActivities: ReportSection<CashFlowActivityItem>;
   netChange: number;
+  netCashFlow?: number;
   closingBalance: number;
 }
 
 export interface GeneralLedgerEntry {
   id?: string;
   entryId?: string;
+  journalEntryId?: string | null;
+  branchId?: string | null;
+  branchName?: string | null;
   entryNumber?: string;
   entryDate?: string;
   date?: string;

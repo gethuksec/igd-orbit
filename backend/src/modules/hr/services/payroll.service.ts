@@ -20,9 +20,9 @@ export class PayrollService {
   constructor(
     private prisma: PrismaService,
     private attendanceService: AttendanceService,
-    @Optional() private journalEntriesService?: JournalEntriesService,
     private passwordService: PasswordService,
     private kpiService: KPIService,
+    @Optional() private journalEntriesService?: JournalEntriesService,
     @Optional() private coaResolverService?: CoaResolverService,
   ) {}
 

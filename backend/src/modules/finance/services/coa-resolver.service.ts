@@ -81,7 +81,8 @@ export class CoaResolverService {
     } else if (
       paymentMethod === 'transfer' ||
       paymentMethod === 'e-wallet' ||
-      paymentMethod === 'card'
+      paymentMethod === 'card' ||
+      paymentMethod === 'check'
     ) {
       mappingKey = options.line === 'SPP' ? 'BANK_SPP' : 'BANK_SRV';
     } else {
