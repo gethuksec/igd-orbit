@@ -1,6 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { Decimal } from '@prisma/client/runtime/library';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { CoaResolverService } from '../finance/services/coa-resolver.service';
+import { JournalEntriesService } from '../finance/services/journal-entries.service';
 import { SalesReturnsService, CENTRAL_BAD_WAREHOUSE_ID } from './sales-returns.service';
 
 /**
@@ -120,7 +122,21 @@ describe('SalesReturnsService — rack flow (IGDERP-326 R2)', () => {
     };
 
     const module: TestingModule = await Test.createTestingModule({
-      providers: [SalesReturnsService, { provide: PrismaService, useValue: prisma }],
+      providers: [
+        SalesReturnsService,
+        { provide: PrismaService, useValue: prisma },
+        {
+          provide: CoaResolverService,
+          useValue: {
+            resolve: jest.fn(async (_tx: any, key: string) => ({ id: `coa-${key}` })),
+            resolveSettlementAccount: jest.fn(async () => ({ id: 'coa-cash' })),
+          },
+        },
+        {
+          provide: JournalEntriesService,
+          useValue: { postAutoEntry: jest.fn().mockResolvedValue({ id: 'je-1' }) },
+        },
+      ],
     }).compile();
 
     service = module.get(SalesReturnsService);

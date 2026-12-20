@@ -6,12 +6,16 @@ import {
 } from '@nestjs/common';
 import { Decimal } from '@prisma/client/runtime/library';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { CoaResolverService } from '../finance/services/coa-resolver.service';
+import { JournalEntriesService } from '../finance/services/journal-entries.service';
 import { SalesReturnsService, CENTRAL_BAD_WAREHOUSE_ID } from './sales-returns.service';
 import { CreateSalesReturnDto } from './dto';
 
 describe('SalesReturnsService', () => {
   let service: SalesReturnsService;
   let prisma: { [k: string]: any };
+  let coaResolver: { resolve: jest.Mock; resolveSettlementAccount: jest.Mock };
+  let journalEntriesService: { postAutoEntry: jest.Mock };
 
   const superadminUser = {
     id: 'user-sa',
@@ -110,10 +114,22 @@ describe('SalesReturnsService', () => {
       $transaction: jest.fn(),
     };
 
+    coaResolver = {
+      resolve: jest.fn(async (_tx: any, key: string) => ({ id: `coa-${key}` })),
+      resolveSettlementAccount: jest.fn(async (_tx: any, opts: any) => ({
+        id: `coa-settle-${opts.paymentMethod}`,
+      })),
+    };
+    journalEntriesService = {
+      postAutoEntry: jest.fn().mockResolvedValue({ id: 'je-1' }),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         SalesReturnsService,
         { provide: PrismaService, useValue: prisma },
+        { provide: CoaResolverService, useValue: coaResolver },
+        { provide: JournalEntriesService, useValue: journalEntriesService },
       ],
     }).compile();
 
@@ -195,6 +211,142 @@ describe('SalesReturnsService', () => {
           referenceId: 'retur-1',
           quantityChange: new Decimal(2),
         }),
+      });
+      // CoA Wave 2: balanced sales-return journal posted inside the same tx.
+      expect(coaResolver.resolve).toHaveBeenCalledWith(tx, 'SALES_RETURN_SPP', {
+        branchId: 'branch-1',
+      });
+      expect(coaResolver.resolveSettlementAccount).toHaveBeenCalledWith(tx, {
+        branchId: 'branch-1',
+        line: 'SPP',
+        paymentMethod: 'cash',
+      });
+      expect(journalEntriesService.postAutoEntry).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({
+          referenceType: 'sales_return',
+          referenceId: 'retur-1',
+          createdBy: 'user-sa',
+          entryDate: expect.any(Date),
+          lines: [
+            expect.objectContaining({
+              accountId: 'coa-SALES_RETURN_SPP',
+              debitAmount: 1250000,
+              creditAmount: 0,
+              branchId: 'branch-1',
+            }),
+            expect.objectContaining({
+              accountId: 'coa-settle-cash',
+              debitAmount: 0,
+              creditAmount: 1250000,
+              branchId: 'branch-1',
+            }),
+          ],
+        }),
+      );
+    });
+
+    it('splits tax to PPN_OUT and books INVENTORY/COGS for restocked cost', async () => {
+      prisma.user.findUnique.mockResolvedValue(superadminUser);
+      prisma.salesTransaction.findUnique.mockResolvedValue({
+        ...completedTransaction,
+        taxAmount: new Decimal(100000),
+        items: [
+          {
+            productId: 'prod-1',
+            quantity: new Decimal(2),
+            batchNumber: null,
+            serialNumber: null,
+            product: { costPrice: new Decimal(75000) },
+          },
+        ],
+      });
+      prisma.salesReturn.findUniqueOrThrow.mockResolvedValue(createdRetur);
+      const tx = txMock();
+      prisma.$transaction.mockImplementation((cb: any) => cb(tx));
+
+      await service.create(dto, 'user-sa');
+
+      const input = journalEntriesService.postAutoEntry.mock.calls[0][1];
+      expect(input.lines).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            accountId: 'coa-SALES_RETURN_SPP',
+            debitAmount: 1150000,
+            creditAmount: 0,
+          }),
+          expect.objectContaining({
+            accountId: 'coa-PPN_OUT',
+            debitAmount: 100000,
+            creditAmount: 0,
+          }),
+          expect.objectContaining({
+            accountId: 'coa-settle-cash',
+            debitAmount: 0,
+            creditAmount: 1250000,
+          }),
+          expect.objectContaining({
+            accountId: 'coa-INVENTORY',
+            debitAmount: 150000,
+            creditAmount: 0,
+          }),
+          expect.objectContaining({
+            accountId: 'coa-COGS',
+            debitAmount: 0,
+            creditAmount: 150000,
+          }),
+        ]),
+      );
+    });
+
+    it('uses explicit coaId, DEPOSIT_SPP, or AR for the refund credit account', async () => {
+      prisma.user.findUnique.mockResolvedValue(superadminUser);
+      prisma.salesTransaction.findUnique.mockResolvedValue(completedTransaction);
+      const explicitTx = txMock();
+      explicitTx.salesReturn.create.mockResolvedValue({
+        ...createdRetur,
+        coaId: 'coa-explicit',
+      });
+      prisma.$transaction.mockImplementation((cb: any) => cb(explicitTx));
+      await service.create({ ...dto, coaId: 'coa-explicit' }, 'user-sa');
+      expect(coaResolver.resolve).toHaveBeenCalledWith(
+        explicitTx,
+        'SALES_RETURN_SPP',
+        { branchId: 'branch-1', explicitCoaId: 'coa-explicit' },
+      );
+
+      coaResolver.resolve.mockClear();
+      prisma.paymentMethod.findFirst
+        .mockResolvedValueOnce({ code: 'deposit', name: 'Deposit', isActive: true, showInSr: true })
+        .mockResolvedValueOnce({ code: 'credit', name: 'Kredit', isActive: true, showInSr: true });
+      const depositTx = txMock();
+      depositTx.salesReturn.create.mockResolvedValue({
+        ...createdRetur,
+        refundMethod: 'deposit',
+      });
+      prisma.$transaction.mockImplementation((cb: any) => cb(depositTx));
+      await service.create(
+        { ...dto, settlementType: 'cash', refundMethod: 'deposit' },
+        'user-sa',
+      );
+      expect(prisma.paymentMethod.findFirst).toHaveBeenCalled();
+      expect(coaResolver.resolve).toHaveBeenCalledWith(depositTx, 'DEPOSIT_SPP', {
+        branchId: 'branch-1',
+      });
+
+      coaResolver.resolve.mockClear();
+      const creditTx = txMock();
+      creditTx.salesReturn.create.mockResolvedValue({
+        ...createdRetur,
+        refundMethod: 'credit',
+      });
+      prisma.$transaction.mockImplementation((cb: any) => cb(creditTx));
+      await service.create(
+        { ...dto, settlementType: 'cash', refundMethod: 'credit' },
+        'user-sa',
+      );
+      expect(coaResolver.resolve).toHaveBeenCalledWith(creditTx, 'AR', {
+        branchId: 'branch-1',
       });
     });
 
