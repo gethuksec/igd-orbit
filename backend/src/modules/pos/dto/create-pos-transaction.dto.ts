@@ -100,6 +100,12 @@ export class CreatePosTransactionDto {
   @IsOptional()
   payment?: PosPaymentDto;
 
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => PosPaymentDto)
+  @IsOptional()
+  payments?: PosPaymentDto[];
+
   @IsString()
   @IsOptional()
   receiptNotes?: string;
