@@ -11,13 +11,59 @@ import { RejectExpenseDto } from '../dto/reject-expense.dto';
 import { PayExpenseDto } from '../dto/pay-expense.dto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { JournalEntriesService } from './journal-entries.service';
+import { CoaResolverService } from './coa-resolver.service';
 
 @Injectable()
 export class ExpensesService {
   constructor(
     private prisma: PrismaService,
     private journalEntriesService: JournalEntriesService,
+    private coaResolver: CoaResolverService,
   ) {}
+
+  private async validateGlAccount(glAccountId: string) {
+    const glAccount = await this.prisma.chartOfAccount.findUnique({
+      where: { id: glAccountId },
+    });
+
+    if (!glAccount) {
+      throw new NotFoundException('GL account not found');
+    }
+
+    if (!glAccount.isActive) {
+      throw new BadRequestException('GL account is not active');
+    }
+
+    if (glAccount.accountType !== 'EXPENSE') {
+      throw new BadRequestException('GL account must be an expense account');
+    }
+
+    if (glAccount.isHeader) {
+      throw new BadRequestException('Cannot use header account');
+    }
+
+    return glAccount;
+  }
+
+  private async validateBankAccount(bankAccountId: string) {
+    const bankAccount = await this.prisma.chartOfAccount.findUnique({
+      where: { id: bankAccountId },
+    });
+
+    if (!bankAccount) {
+      throw new NotFoundException('Bank account not found');
+    }
+
+    if (!bankAccount.isActive) {
+      throw new BadRequestException('Bank account is not active');
+    }
+
+    if (bankAccount.isHeader) {
+      throw new BadRequestException('Cannot use header account');
+    }
+
+    return bankAccount;
+  }
 
   /**
    * Generate expense number: EXP-YYYYMMDD-XXXXXX
@@ -38,11 +84,11 @@ export class ExpensesService {
     if (amount < 500000) {
       return ['HS']; // Auto-approved or HS
     } else if (amount < 2000000) {
-      return ['HS', 'SPV']; // HS or SPV
+      return ['HS', 'SPV-FO']; // HS or SPV-FO
     } else if (amount < 10000000) {
-      return ['SPV', 'CFO']; // SPV or CFO
+      return ['SPV-FO', 'OWNER']; // SPV-FO or OWNER
     } else {
-      return ['CFO']; // CFO + Owner notification
+      return ['OWNER']; // OWNER + notification
     }
   }
 
@@ -50,21 +96,11 @@ export class ExpensesService {
    * Create expense
    */
   async createExpense(dto: CreateExpenseDto, userId: string) {
-    // Validate GL account exists and is expense type
-    const glAccount = await this.prisma.chartOfAccount.findUnique({
-      where: { id: dto.gl_account_id },
-    });
+    // Validate GL account exists and is an active expense leaf
+    await this.validateGlAccount(dto.gl_account_id);
 
-    if (!glAccount) {
-      throw new NotFoundException('GL account not found');
-    }
-
-    if (glAccount.accountType !== 'EXPENSE') {
-      throw new BadRequestException('GL account must be an expense account');
-    }
-
-    if (glAccount.isHeader) {
-      throw new BadRequestException('Cannot use header account');
+    if (dto.bank_account_id) {
+      await this.validateBankAccount(dto.bank_account_id);
     }
 
     // Calculate total amount
@@ -215,6 +251,16 @@ export class ExpensesService {
     }
 
     const updateData: any = {};
+
+    if (dto.gl_account_id) {
+      await this.validateGlAccount(dto.gl_account_id);
+      updateData.glAccountId = dto.gl_account_id;
+    }
+
+    if (dto.bank_account_id) {
+      await this.validateBankAccount(dto.bank_account_id);
+      updateData.bankAccountId = dto.bank_account_id;
+    }
 
     if (dto.expense_date) {
       updateData.expenseDate = new Date(dto.expense_date);
@@ -385,79 +431,57 @@ export class ExpensesService {
       throw new BadRequestException('Can only pay approved expenses');
     }
 
-    // Determine payment account (cash or bank)
-    let paymentAccountId = expense.bankAccountId;
-    if (dto.payment_method === 'cash') {
-      // Find cash account (1101-001, etc. — Kas)
-      const cashAccount = await this.prisma.chartOfAccount.findFirst({
-        where: {
-          code: { startsWith: '1101' },
-          isHeader: false,
-          isActive: true,
-        },
-      });
-      if (cashAccount) {
-        paymentAccountId = cashAccount.id;
-      }
-    } else if (dto.bank_account_id) {
-      paymentAccountId = dto.bank_account_id;
-    }
+    return this.prisma.$transaction(async (tx) => {
+      const settlementAccount =
+        await this.coaResolver.resolveSettlementAccount(tx, {
+          branchId: expense.branchId,
+          line: 'SPP',
+          paymentMethod: dto.payment_method,
+          explicitCoaId: dto.bank_account_id ?? expense.bankAccountId,
+        });
 
-    if (!paymentAccountId) {
-      throw new BadRequestException('Payment account is required');
-    }
-
-    // Create journal entry
-    const journalEntry = await this.journalEntriesService.create(
-      {
-        entry_date: dto.payment_date || new Date().toISOString(),
-        entry_type: 'auto',
+      const journalEntry = await this.journalEntriesService.postAutoEntry(tx, {
+        entryDate: expense.expenseDate,
         description: `Payment for expense ${expense.expenseNumber}`,
-        reference_type: 'expense',
-        reference_id: expenseId,
+        referenceType: 'expense_payment',
+        referenceId: expense.id,
+        createdBy: userId,
         notes: dto.notes,
         lines: [
           {
-            account_id: expense.glAccountId,
-            debit_amount: expense.totalAmount.toNumber(),
-            credit_amount: 0,
-            line_description: expense.description,
-            branch_id: expense.branchId || undefined,
-            department_id: expense.departmentId || undefined,
+            accountId: expense.glAccountId,
+            debitAmount: expense.totalAmount.toNumber(),
+            creditAmount: 0,
+            lineDescription: expense.description,
+            branchId: expense.branchId || undefined,
+            departmentId: expense.departmentId || undefined,
           },
           {
-            account_id: paymentAccountId,
-            debit_amount: 0,
-            credit_amount: expense.totalAmount.toNumber(),
-            line_description: `Payment via ${dto.payment_method}`,
-            branch_id: expense.branchId || undefined,
+            accountId: settlementAccount.id,
+            debitAmount: 0,
+            creditAmount: expense.totalAmount.toNumber(),
+            lineDescription: `Payment via ${dto.payment_method}`,
+            branchId: expense.branchId || undefined,
           },
         ],
-      },
-      userId,
-    );
+      });
 
-    // Post journal entry
-    await this.journalEntriesService.post(journalEntry.id, userId);
-
-    // Update expense status
-    const paid = await this.prisma.expense.update({
-      where: { id: expenseId },
-      data: {
-        status: 'paid',
-        paidAt: new Date(),
-        paidBy: userId,
-        journalEntryId: journalEntry.id,
-      },
-      include: {
-        glAccount: true,
-        branch: true,
-        department: true,
-        journalEntry: true,
-      },
+      return tx.expense.update({
+        where: { id: expenseId },
+        data: {
+          status: 'paid',
+          paidAt: new Date(),
+          paidBy: userId,
+          journalEntryId: journalEntry.id,
+        },
+        include: {
+          glAccount: true,
+          branch: true,
+          department: true,
+          journalEntry: true,
+        },
+      });
     });
-
-    return paid;
   }
 }
 
