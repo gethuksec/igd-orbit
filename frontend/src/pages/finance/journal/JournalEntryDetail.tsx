@@ -1,4 +1,5 @@
-import { useParams, Link } from 'react-router-dom';
+import { useState } from 'react';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { BreadcrumbHeader } from '@/components/shared';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -13,13 +14,52 @@ import {
   FileText,
   DollarSign,
   AlertCircle,
+  Trash2,
 } from 'lucide-react';
 import { financeService, type JournalEntry } from '../../../services/finance.service';
 import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+
+const JOURNAL_MANAGE_ROLES = ['SUPERADMIN', 'OWNER', 'SPV-FO', 'AO'];
+const JOURNAL_POST_ROLES = ['SUPERADMIN', 'OWNER', 'SPV-FO'];
+
+function getCurrentUserRoles(): string[] {
+  try {
+    const raw = localStorage.getItem('user');
+    if (!raw) return [];
+    const user = JSON.parse(raw);
+    if (Array.isArray(user?.roles) && user.roles.length > 0) {
+      return user.roles
+        .map((role: unknown) => {
+          if (typeof role === 'string') return role;
+          const r = role as { code?: string; role?: { code?: string } };
+          return r?.role?.code || r?.code || '';
+        })
+        .filter(Boolean);
+    }
+    if (user?.role?.code) return [user.role.code];
+  } catch {
+    // Ignore malformed local storage
+  }
+  return [];
+}
 
 export default function JournalEntryDetail() {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const roles = getCurrentUserRoles().map((role) => role.toUpperCase());
+  const canManage = roles.some((role) => JOURNAL_MANAGE_ROLES.includes(role));
+  const canPost = roles.some((role) => JOURNAL_POST_ROLES.includes(role));
 
   const { data: entry, isLoading, error } = useQuery({
     queryKey: ['journal-entry', id],
@@ -52,6 +92,18 @@ export default function JournalEntryDetail() {
     },
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: () => financeService.deleteJournalEntry(id!),
+    onSuccess: () => {
+      toast.success('Jurnal berhasil dihapus');
+      queryClient.invalidateQueries({ queryKey: ['journal-entries'] });
+      navigate('/finance/journal');
+    },
+    onError: (error: any) => {
+      toast.error(error.response?.data?.message || 'Gagal menghapus jurnal');
+    },
+  });
+
   const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat('id-ID', {
       style: 'currency',
@@ -74,8 +126,8 @@ export default function JournalEntryDetail() {
         return 'bg-yellow-100 dark:bg-yellow-950 text-yellow-800 dark:text-yellow-200 border-yellow-200 dark:border-yellow-800';
       case 'posted':
         return 'bg-green-100 dark:bg-green-950 text-green-800 dark:text-green-200 border-green-200 dark:border-green-800';
-      case 'locked':
-        return 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 border-gray-200 dark:border-gray-700';
+      case 'reversed':
+        return 'bg-red-100 dark:bg-red-950 text-red-800 dark:text-red-200 border-red-200 dark:border-red-800';
       default:
         return 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 border-gray-200 dark:border-gray-700';
     }
@@ -87,7 +139,7 @@ export default function JournalEntryDetail() {
         return <Clock className="w-4 h-4" />;
       case 'posted':
         return <CheckCircle className="w-4 h-4" />;
-      case 'locked':
+      case 'reversed':
         return <XCircle className="w-4 h-4" />;
       default:
         return <FileText className="w-4 h-4" />;
@@ -134,7 +186,7 @@ export default function JournalEntryDetail() {
       {/* Page Header */}
       <BreadcrumbHeader title="Detail Jurnal" subtitle="Informasi lengkap jurnal akuntansi">
         <div className="flex items-center gap-2">
-            {entry.status === 'draft' && (
+            {entry.status === 'draft' && canManage && (
               <Link
                 to={`/finance/journal/${entry.id}/edit`}
                 className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg transition-colors"
@@ -143,7 +195,16 @@ export default function JournalEntryDetail() {
                 <span>Edit</span>
               </Link>
             )}
-            {entry.status === 'draft' && (
+            {entry.status === 'draft' && canManage && (
+              <button
+                onClick={() => setDeleteOpen(true)}
+                className="flex items-center gap-2 px-4 py-2 bg-red-600 text-white hover:bg-red-700 rounded-lg transition-colors"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Hapus</span>
+              </button>
+            )}
+            {entry.status === 'draft' && canPost && (
               <button
                 onClick={() => postMutation.mutate()}
                 disabled={postMutation.isPending || !isBalanced}
@@ -157,7 +218,7 @@ export default function JournalEntryDetail() {
                 <span>Post</span>
               </button>
             )}
-            {entry.status === 'posted' && (
+            {entry.status === 'posted' && canPost && (
               <button
                 onClick={() => {
                   const reason = prompt('Masukkan alasan reverse:');
@@ -219,7 +280,9 @@ export default function JournalEntryDetail() {
                 ? 'Draft'
                 : entry.status === 'posted'
                   ? 'Posted'
-                  : 'Locked'}
+                  : entry.status === 'reversed'
+                    ? 'Dibalik'
+                    : entry.status}
             </span>
           </div>
           <div className="md:col-span-2">
@@ -353,6 +416,36 @@ export default function JournalEntryDetail() {
           </div>
         </div>
       </div>
+
+      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Hapus Jurnal?</DialogTitle>
+            <DialogDescription>
+              Jurnal {entry.entryNumber} akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setDeleteOpen(false)}
+              disabled={deleteMutation.isPending}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => deleteMutation.mutate()}
+              disabled={deleteMutation.isPending}
+            >
+              {deleteMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              Hapus
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

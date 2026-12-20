@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { BreadcrumbHeader } from '@/components/shared';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -13,10 +14,57 @@ import {
 } from 'lucide-react';
 import { financeService } from '../../../services/finance.service';
 import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { FormSelect } from '@/components/ui/form-select';
+import CoaSelect from '@/components/shared/CoaSelect';
+
+const DECISION_ROLES = ['SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'HS'];
+const PAY_ROLES = ['SUPERADMIN', 'OWNER', 'SPV-FO', 'AO'];
+
+function getCurrentUserRoles(): string[] {
+  try {
+    const raw = localStorage.getItem('user');
+    if (!raw) return [];
+    const user = JSON.parse(raw);
+    if (Array.isArray(user?.roles) && user.roles.length > 0) {
+      return user.roles
+        .map((role: unknown) => {
+          if (typeof role === 'string') return role;
+          const r = role as { code?: string; role?: { code?: string } };
+          return r?.role?.code || r?.code || '';
+        })
+        .filter(Boolean);
+    }
+    if (user?.role?.code) return [user.role.code];
+  } catch {
+    // Ignore malformed local storage
+  }
+  return [];
+}
 
 export default function ExpenseDetail() {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
+  const [payOpen, setPayOpen] = useState(false);
+  const [payForm, setPayForm] = useState({
+    payment_date: new Date().toISOString().split('T')[0],
+    payment_method: 'cash' as 'cash' | 'transfer' | 'check',
+    bank_account_id: '',
+    notes: '',
+  });
+  const roles = getCurrentUserRoles().map((role) => role.toUpperCase());
+  const canApprove = roles.some((role) => DECISION_ROLES.includes(role));
+  const canPay = roles.some((role) => PAY_ROLES.includes(role));
 
   const { data: expense, isLoading, error } = useQuery({
     queryKey: ['expense', id],
@@ -51,7 +99,7 @@ export default function ExpenseDetail() {
   const payMutation = useMutation({
     mutationFn: (data: {
       payment_date: string;
-      payment_method: 'cash' | 'transfer' | 'petty-cash';
+      payment_method: 'cash' | 'transfer' | 'check';
       bank_account_id?: string;
       notes?: string;
     }) => financeService.payExpense(id!, data),
@@ -59,11 +107,28 @@ export default function ExpenseDetail() {
       toast.success('Pengeluaran berhasil dibayar');
       queryClient.invalidateQueries({ queryKey: ['expense', id] });
       queryClient.invalidateQueries({ queryKey: ['expenses'] });
+      setPayOpen(false);
+      setPayForm({
+        payment_date: new Date().toISOString().split('T')[0],
+        payment_method: 'cash',
+        bank_account_id: '',
+        notes: '',
+      });
     },
     onError: (error: any) => {
       toast.error(error.response?.data?.message || 'Gagal membayar pengeluaran');
     },
   });
+
+  const handlePaySubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    payMutation.mutate({
+      payment_date: payForm.payment_date,
+      payment_method: payForm.payment_method,
+      ...(payForm.bank_account_id ? { bank_account_id: payForm.bank_account_id } : {}),
+      notes: payForm.notes.trim() || undefined,
+    });
+  };
 
   const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat('id-ID', {
@@ -148,53 +213,49 @@ export default function ExpenseDetail() {
                   <Edit className="w-4 h-4" />
                   <span>Edit</span>
                 </Link>
-                <button
-                  onClick={() => {
-                    const notes = prompt('Tambahkan catatan persetujuan (opsional):');
-                    if (notes !== null) {
-                      approveMutation.mutate({ notes: notes || undefined });
-                    }
-                  }}
-                  disabled={approveMutation.isPending}
-                  className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg transition-colors disabled:opacity-50"
-                >
-                  {approveMutation.isPending ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <CheckCircle className="w-4 h-4" />
-                  )}
-                  <span>Approve</span>
-                </button>
-                <button
-                  onClick={() => {
-                    const reason = prompt('Masukkan alasan penolakan:');
-                    if (reason) {
-                      rejectMutation.mutate({ rejection_reason: reason });
-                    }
-                  }}
-                  disabled={rejectMutation.isPending}
-                  className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg transition-colors disabled:opacity-50"
-                >
-                  {rejectMutation.isPending ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <XCircle className="w-4 h-4" />
-                  )}
-                  <span>Reject</span>
-                </button>
+                {canApprove && (
+                  <>
+                    <button
+                      onClick={() => {
+                        const notes = prompt('Tambahkan catatan persetujuan (opsional):');
+                        if (notes !== null) {
+                          approveMutation.mutate({ notes: notes || undefined });
+                        }
+                      }}
+                      disabled={approveMutation.isPending}
+                      className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg transition-colors disabled:opacity-50"
+                    >
+                      {approveMutation.isPending ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <CheckCircle className="w-4 h-4" />
+                      )}
+                      <span>Approve</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        const reason = prompt('Masukkan alasan penolakan:');
+                        if (reason) {
+                          rejectMutation.mutate({ rejection_reason: reason });
+                        }
+                      }}
+                      disabled={rejectMutation.isPending}
+                      className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg transition-colors disabled:opacity-50"
+                    >
+                      {rejectMutation.isPending ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <XCircle className="w-4 h-4" />
+                      )}
+                      <span>Reject</span>
+                    </button>
+                  </>
+                )}
               </>
             )}
-            {expense.status === 'approved' && (
+            {expense.status === 'approved' && canPay && (
               <button
-                onClick={() => {
-                  const paymentMethod = prompt('Payment method (cash/transfer/petty-cash):');
-                  if (paymentMethod && ['cash', 'transfer', 'petty-cash'].includes(paymentMethod)) {
-                    payMutation.mutate({
-                      payment_date: new Date().toISOString().split('T')[0],
-                      payment_method: paymentMethod as 'cash' | 'transfer' | 'petty-cash',
-                    });
-                  }
-                }}
+                onClick={() => setPayOpen(true)}
                 disabled={payMutation.isPending}
                 className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg transition-colors disabled:opacity-50"
               >
@@ -279,7 +340,9 @@ export default function ExpenseDetail() {
                   ? 'Cash'
                   : expense.paymentMethod === 'transfer'
                     ? 'Transfer'
-                    : 'Petty Cash'}
+                    : expense.paymentMethod === 'check'
+                      ? 'Check'
+                      : 'Petty Cash'}
               </div>
             </div>
           )}
@@ -350,6 +413,73 @@ export default function ExpenseDetail() {
           </div>
         </div>
       </div>
+
+      <Dialog open={payOpen} onOpenChange={setPayOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Bayar Pengeluaran</DialogTitle>
+            <DialogDescription>
+              {expense.expenseNumber} — {formatCurrency(expense.totalAmount)}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handlePaySubmit} className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="pay-method">Metode Pembayaran</Label>
+              <FormSelect
+                id="pay-method"
+                value={payForm.payment_method}
+                onChange={(e) =>
+                  setPayForm({
+                    ...payForm,
+                    payment_method: e.target.value as 'cash' | 'transfer' | 'check',
+                  })
+                }
+                required
+              >
+                <option value="cash">Cash</option>
+                <option value="transfer">Transfer</option>
+                <option value="check">Check</option>
+              </FormSelect>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="pay-bank">Akun Kas / Bank</Label>
+              <CoaSelect
+                id="pay-bank"
+                value={payForm.bank_account_id}
+                onChange={(value) => setPayForm({ ...payForm, bank_account_id: value })}
+                allowedAccountTypes={['ASSET']}
+                accountSubType={['Kas', 'Bank']}
+                placeholder="Pilih akun kas/bank…"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="pay-notes">Catatan</Label>
+              <Textarea
+                id="pay-notes"
+                value={payForm.notes}
+                onChange={(e) => setPayForm({ ...payForm, notes: e.target.value })}
+                rows={2}
+                placeholder="Catatan pembayaran (opsional)…"
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setPayOpen(false)}
+                disabled={payMutation.isPending}
+              >
+                Batal
+              </Button>
+              <Button type="submit" size="sm" disabled={payMutation.isPending}>
+                {payMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                Pay
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

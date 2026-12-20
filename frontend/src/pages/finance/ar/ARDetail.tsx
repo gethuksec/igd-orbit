@@ -16,16 +16,44 @@ import {
 } from '../../../services/finance.service';
 import { toast } from 'sonner';
 import { FormSelect } from '@/components/ui/form-select';
+import CoaSelect from '@/components/shared/CoaSelect';
+
+const PAYMENT_ROLES = ['SUPERADMIN', 'OWNER', 'SPV-FO', 'AO'];
+const WRITE_OFF_ROLES = ['SUPERADMIN', 'OWNER', 'SPV-FO'];
+
+function getCurrentUserRoles(): string[] {
+  try {
+    const raw = localStorage.getItem('user');
+    if (!raw) return [];
+    const user = JSON.parse(raw);
+    if (Array.isArray(user?.roles) && user.roles.length > 0) {
+      return user.roles
+        .map((role: unknown) => {
+          if (typeof role === 'string') return role;
+          const r = role as { code?: string; role?: { code?: string } };
+          return r?.role?.code || r?.code || '';
+        })
+        .filter(Boolean);
+    }
+    if (user?.role?.code) return [user.role.code];
+  } catch {
+    // Ignore malformed local storage
+  }
+  return [];
+}
 
 export default function ARDetail() {
   const { customerId } = useParams<{ customerId: string }>();
   const queryClient = useQueryClient();
   const [showPaymentForm, setShowPaymentForm] = useState(false);
   const [selectedARId, setSelectedARId] = useState<string>('');
+  const roles = getCurrentUserRoles().map((role) => role.toUpperCase());
+  const canRecordPayment = roles.some((role) => PAYMENT_ROLES.includes(role));
+  const canWriteOff = roles.some((role) => WRITE_OFF_ROLES.includes(role));
 
   const [paymentForm, setPaymentForm] = useState({
     payment_date: new Date().toISOString().split('T')[0],
-    payment_amount: 0,
+    amount: 0,
     payment_method: 'cash' as 'cash' | 'transfer' | 'check',
     bank_account_id: '',
     reference_number: '',
@@ -47,7 +75,7 @@ export default function ARDetail() {
       setShowPaymentForm(false);
       setPaymentForm({
         payment_date: new Date().toISOString().split('T')[0],
-        payment_amount: 0,
+        amount: 0,
         payment_method: 'cash',
         bank_account_id: '',
         reference_number: '',
@@ -278,13 +306,13 @@ export default function ARDetail() {
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap text-right">
                     <div className="flex items-center justify-end gap-2">
-                      {ar.status !== 'paid' && ar.status !== 'written_off' && (
+                      {ar.status !== 'paid' && ar.status !== 'written_off' && canRecordPayment && (
                         <button
                           onClick={() => {
                             setSelectedARId(ar.id);
                             setPaymentForm({
                               ...paymentForm,
-                              payment_amount: ar.outstandingAmount,
+                              amount: ar.outstandingAmount,
                             });
                             setShowPaymentForm(true);
                           }}
@@ -294,7 +322,7 @@ export default function ARDetail() {
                           <span>Pay</span>
                         </button>
                       )}
-                      {ar.status !== 'paid' && ar.status !== 'written_off' && (
+                      {ar.status !== 'paid' && ar.status !== 'written_off' && canWriteOff && (
                         <button
                           onClick={() => {
                             const reason = prompt('Masukkan alasan write-off:');
@@ -336,7 +364,16 @@ export default function ARDetail() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                paymentMutation.mutate(paymentForm);
+                paymentMutation.mutate({
+                  payment_date: paymentForm.payment_date,
+                  amount: paymentForm.amount,
+                  payment_method: paymentForm.payment_method,
+                  ...(paymentForm.bank_account_id
+                    ? { bank_account_id: paymentForm.bank_account_id }
+                    : {}),
+                  reference_number: paymentForm.reference_number || undefined,
+                  notes: paymentForm.notes || undefined,
+                });
               }}
               className="space-y-4"
             >
@@ -360,11 +397,11 @@ export default function ARDetail() {
                 </label>
                 <input
                   type="number"
-                  value={paymentForm.payment_amount || ''}
+                  value={paymentForm.amount || ''}
                   onChange={(e) =>
                     setPaymentForm({
                       ...paymentForm,
-                      payment_amount: parseFloat(e.target.value) || 0,
+                      amount: parseFloat(e.target.value) || 0,
                     })
                   }
                   required
@@ -391,6 +428,20 @@ export default function ARDetail() {
                   <option value="transfer">Transfer</option>
                   <option value="check">Check</option>
                 </FormSelect>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  Akun Kas / Bank
+                </label>
+                <CoaSelect
+                  value={paymentForm.bank_account_id}
+                  onChange={(value) =>
+                    setPaymentForm({ ...paymentForm, bank_account_id: value })
+                  }
+                  allowedAccountTypes={['ASSET']}
+                  accountSubType={['Kas', 'Bank']}
+                  placeholder="Pilih akun kas/bank…"
+                />
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
