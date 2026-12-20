@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { FormSelect } from '@/components/ui/form-select';
+import CoaSelect from '@/components/shared/CoaSelect';
 import {
   Dialog,
   DialogContent,
@@ -84,6 +85,7 @@ export default function StockInForm({
   const [documentDate, setDocumentDate] = useState(todayISO());
   const [poNumber, setPoNumber] = useState('');
   const [reason, setReason] = useState('');
+  const [contraCoaId, setContraCoaId] = useState('');
 
   const [items, setItems] = useState<LineItem[]>([]);
   const [productSearch, setProductSearch] = useState('');
@@ -194,6 +196,7 @@ export default function StockInForm({
       setReason('');
       setPoNumber('');
       setSupplierId('');
+      setContraCoaId('');
       setProductSearch('');
       onSaved?.();
     },
@@ -227,6 +230,7 @@ export default function StockInForm({
       date: documentDate,
       poNumber: poNumber.trim() || undefined,
       reason: reason.trim(),
+      contraCoaId: contraCoaId || undefined,
       items: items.map((l) => ({
         productId: l.productId,
         quantity: l.quantity,
@@ -305,6 +309,17 @@ export default function StockInForm({
               value={poNumber}
               onChange={(e) => setPoNumber(e.target.value)}
               placeholder="cth. PO-2026-0091"
+            />
+          </div>
+          <div className="mt-4 max-w-md">
+            <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              Akun Lawan / Contra CoA (opsional)
+            </Label>
+            <CoaSelect
+              value={contraCoaId}
+              onChange={setContraCoaId}
+              placeholder="Default: Mapping CoA (3200-003 Historical Balancing)"
+              selectSize="sm"
             />
           </div>
           <div className="mt-4">

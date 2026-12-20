@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { CostingService } from '../costing/costing.service';
+import { CoaResolverService } from '../finance/services/coa-resolver.service';
+import { JournalEntriesService } from '../finance/services/journal-entries.service';
 import { resolveProductPriceView } from '../../shared/utils/tier-pricing';
 import { assertNoFreezeOpname } from '../inventory/opname-freeze.guard';
 import { recordOpenOpnameMovements } from '../inventory/opname-movement.recorder';
@@ -36,6 +38,8 @@ export class StockOutService {
   constructor(
     private prisma: PrismaService,
     @Optional() private costing?: CostingService,
+    @Optional() private coaResolver?: CoaResolverService,
+    @Optional() private journalEntries?: JournalEntriesService,
   ) {}
 
   private generateDocumentNumber(): string {
@@ -311,6 +315,39 @@ export class StockOutService {
         (sum, line) => sum.add(new Decimal(line.quantity).mul(new Decimal(line.stockValue ?? 0))),
         new Decimal(0),
       );
+
+      if (totalValue.greaterThan(0) && this.coaResolver && this.journalEntries) {
+        const branchId = outletId;
+        const inventoryAccount = await this.coaResolver.resolve(tx as any, 'INVENTORY', { branchId });
+        const contraAccount = await this.coaResolver.resolve(tx as any, 'STOCK_OUT_DEFAULT', {
+          branchId,
+          explicitCoaId: dto.contraCoaId,
+        });
+        const amount = totalValue.toDecimalPlaces(2).toNumber();
+        await this.journalEntries.postAutoEntry(tx as any, {
+          entryDate: documentDate,
+          description: `Stock Out ${documentNumber} - ${dto.reason}`,
+          referenceType: 'stock_out',
+          referenceId: stockOut.id,
+          createdBy: userId,
+          lines: [
+            {
+              accountId: contraAccount.id,
+              debitAmount: amount,
+              creditAmount: 0,
+              lineDescription: `Stock Out ${documentNumber} contra`,
+              branchId,
+            },
+            {
+              accountId: inventoryAccount.id,
+              debitAmount: 0,
+              creditAmount: amount,
+              lineDescription: `Stock Out ${documentNumber}`,
+              branchId,
+            },
+          ],
+        });
+      }
 
       return tx.stockOut.update({
         where: { id: stockOut.id },
