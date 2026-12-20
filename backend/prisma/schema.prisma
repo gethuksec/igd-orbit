@@ -3450,3 +3450,34 @@ model District {
   @@index([name])
   @@map("districts")
 }
+
+model AuditLog {
+  id             String   @id @default(uuid())
+  createdAt      DateTime @default(now()) @map("created_at")
+  actorId        String?  @map("actor_id")
+  actorName      String?  @map("actor_name")
+  actorEmail     String?  @map("actor_email")
+  actorRoles     String[] @default([]) @map("actor_roles")
+  action         String
+  module         String
+  method         String
+  path           String
+  routePattern   String?  @map("route_pattern")
+  entityId       String?  @map("entity_id")
+  statusCode     Int      @map("status_code")
+  success        Boolean
+  errorMessage   String?  @map("error_message") @db.Text
+  requestPayload Json?    @map("request_payload")
+  queryParams    Json?    @map("query_params")
+  ipAddress      String?  @map("ip_address")
+  userAgent      String?  @map("user_agent")
+  durationMs     Int?     @map("duration_ms")
+
+  @@index([createdAt(sort: Desc)])
+  @@index([actorId, createdAt(sort: Desc)])
+  @@index([module, createdAt(sort: Desc)])
+  @@index([action, createdAt(sort: Desc)])
+  @@index([statusCode, createdAt(sort: Desc)])
+  @@index([entityId])
+  @@map("audit_logs")
+}

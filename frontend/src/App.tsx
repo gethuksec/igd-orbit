@@ -218,6 +218,7 @@ import UserDetail from './pages/users/UserDetail';
 import RoleList from './pages/roles/RoleList';
 import RoleDetail from './pages/roles/RoleDetail';
 import RolePermissionPage from './pages/roles/RolePermissionPage';
+import ActivityLogPage from './pages/admin/ActivityLogPage';
 import MandatoryRulesList from './pages/mandatory-rules/MandatoryRulesList';
 import MandatoryRulesSetup from './pages/mandatory-rules/MandatoryRulesSetup';
 import PasswordRequests from './pages/auth/PasswordRequests';
@@ -1803,6 +1804,16 @@ function App() {
                 <ProtectedRoute>
                   <DashboardLayout>
                     <MandatoryRulesSetup />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/activity-logs"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <ActivityLogPage />
                   </DashboardLayout>
                 </ProtectedRoute>
               }

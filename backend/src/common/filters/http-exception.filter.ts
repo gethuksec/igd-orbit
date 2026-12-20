@@ -4,17 +4,36 @@ import {
   ArgumentsHost,
   HttpException,
   HttpStatus,
+  Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { AuditLogsService } from '../../modules/audit-logs/audit-logs.service';
+import { AUDIT_LOGGED_FLAG } from '../../modules/audit-logs/audit-logs.types';
+import {
+  deriveAction,
+  extractClientIp,
+  extractEntityId,
+  extractModule,
+  isWriteMethod,
+  normalizePath,
+  sanitizeQueryParams,
+  sanitizeRequestPayload,
+} from '../../modules/audit-logs/audit-sanitizer.util';
 
 /**
  * Global HTTP Exception Filter
  * Catches all HTTP exceptions and logs them properly
  */
 @Catch()
+@Injectable()
 export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(HttpExceptionFilter.name);
+
+  constructor(
+    @Optional() private readonly auditLogsService?: AuditLogsService,
+  ) {}
 
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
@@ -83,6 +102,78 @@ export class HttpExceptionFilter implements ExceptionFilter {
       `${request.method} ${request.url} - ${status} - ${message}`,
       exception instanceof Error ? exception.stack : undefined,
     );
+
+    // Pre-interceptor failure logging (e.g. guard 401/403, body-parser 413/400,
+    // 5xx) — skip if the interceptor already recorded this request.
+    if (
+      this.auditLogsService &&
+      !(request as any)[AUDIT_LOGGED_FLAG]
+    ) {
+      const rawPath = request.originalUrl || request.url || '/';
+      const method = (request.method || 'GET').toUpperCase();
+      const shouldLog =
+        (isWriteMethod(method) ||
+          status === 401 ||
+          status === 403 ||
+          status >= 500) &&
+        (rawPath.startsWith('/api/') || !rawPath.startsWith('/assets'));
+
+      if (shouldLog) {
+        (request as any)[AUDIT_LOGGED_FLAG] = true;
+        const path = normalizePath(rawPath);
+        const req = request as any;
+        const user = req.user;
+        const body = req.body;
+        const loginFallbackEmail = rawPath.includes('/auth/login')
+          ? body?.email || body?.username || null
+          : null;
+        const actorId = user?.id ?? user?.sub ?? null;
+        const actorName =
+          user?.name ?? user?.fullName ?? user?.username ?? null;
+        const actorEmail = user?.email ?? loginFallbackEmail;
+        const actorRoles: string[] = Array.isArray(user?.roles)
+          ? user.roles
+              .map((role: any) =>
+                typeof role === 'string'
+                  ? role
+                  : role?.name ?? role?.code ?? '',
+              )
+              .filter(Boolean)
+          : user?.role
+            ? [
+                typeof user.role === 'string'
+                  ? user.role
+                  : user.role.name ?? user.role.code ?? '',
+              ].filter(Boolean)
+            : [];
+        const routePattern =
+          req.baseUrl && req.route?.path
+            ? req.baseUrl + req.route.path
+            : req.route?.path || null;
+
+        void this.auditLogsService.record({
+          actorId,
+          actorName,
+          actorEmail,
+          actorRoles,
+          action: deriveAction(method, path, status),
+          module: extractModule(path),
+          method,
+          path,
+          routePattern,
+          entityId: extractEntityId(req.params),
+          statusCode: status,
+          success: false,
+          errorMessage:
+            typeof message === 'string' ? message : JSON.stringify(message),
+          requestPayload: sanitizeRequestPayload(req.body, req.file, req.files),
+          queryParams: sanitizeQueryParams(req.query),
+          ipAddress: extractClientIp(request),
+          userAgent: request.headers?.['user-agent'] || null,
+          durationMs: null,
+        });
+      }
+    }
 
     const responseBody: any = {
       statusCode: status,
