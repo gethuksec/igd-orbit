@@ -2,7 +2,6 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, BadRequestException } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
-import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 
 /**
  * Bootstrap the NestJS application
@@ -71,9 +70,7 @@ async function bootstrap(): Promise<void> {
     }),
   );
 
-  // Global exception filter for better error logging
-  app.useGlobalFilters(new HttpExceptionFilter());
-
+  // HttpExceptionFilter is registered via APP_FILTER in AppModule for DI.
   const port = process.env.PORT || 3000;
   await app.listen(port);
 

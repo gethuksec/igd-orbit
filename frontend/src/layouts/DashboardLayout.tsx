@@ -54,6 +54,7 @@ import {
   Database,
   Stamp,
   AlarmClock,
+  History,
 } from 'lucide-react';
 import type { Branch } from '@/services/public.service';
 import { publicService } from '@/services/public.service';
@@ -444,6 +445,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         { icon: Users, label: 'Users', path: '/users', permission: 'users.user.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
         { icon: Shield, label: 'Roles', path: '/roles', permission: 'roles.role.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
         { icon: ClipboardCheck, label: 'Mandatory Rules', path: '/mandatory-rules', permission: 'roles.mandatory.view', roles: ['SUPERADMIN'] },
+        { icon: History, label: 'Activity Log', path: '/admin/activity-logs', permission: 'admin.audit_log.view', roles: ['SUPERADMIN'] },
         { icon: Shield, label: 'Approval', path: '/admin/approval', permission: 'roles.role.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
         {
           icon: Settings,

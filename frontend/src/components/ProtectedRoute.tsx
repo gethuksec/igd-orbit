@@ -21,6 +21,7 @@ interface ProtectedRouteProps {
 // Map route paths to module permissions
 const routeToModulePermission: Record<string, string> = {
   '/admin': 'dashboard.*.view',
+  '/admin/activity-logs': 'admin.audit_log.view',
   '/customers': 'master_data.*.view',
   '/products': 'master_data.*.view',
   '/suppliers': 'master_data.*.view',
