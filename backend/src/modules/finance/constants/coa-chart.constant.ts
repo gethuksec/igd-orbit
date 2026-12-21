@@ -35,9 +35,9 @@ export interface CoaChartRow {
   description?: string;
 }
 
-// COA_IGD_Group — 94 rows (17 headers + 77 leaves). Header codes are clean
+// COA_IGD_Group — 95 rows (17 headers + 78 leaves). Header codes are clean
 // ('1100'); leaves keep hyphenated codes ('1101-001'). Duplicate resolutions:
-// 2100-004 = Hutang PPN Keluaran / 2100-005 = Hutang Gaji,
+// 2100-004 = Hutang PPN Keluaran / 2100-005 = Hutang Gaji / 2100-006 = Hutang PPh 23,
 // 4100-003 = Penjualan Jasa Service / 4100-005 = Potongan penjualan.
 export const COA_CHART: CoaChartRow[] = [
   { code: '1100', name: 'Kas/Bank', accountType: 'ASSET', accountSubType: 'Kas/Bank', isHeader: true },
@@ -78,6 +78,7 @@ export const COA_CHART: CoaChartRow[] = [
   { code: '2100-003', name: 'Deposit Pelanggan (SRV)', accountType: 'LIABILITY', accountSubType: 'Hutang', parentCode: '2000', isHeader: false },
   { code: '2100-004', name: 'Hutang PPN Keluaran', accountType: 'LIABILITY', accountSubType: 'Hutang', parentCode: '2000', isHeader: false },
   { code: '2100-005', name: 'Hutang Gaji', accountType: 'LIABILITY', accountSubType: 'Hutang', parentCode: '2000', isHeader: false },
+  { code: '2100-006', name: 'Hutang PPh 23', accountType: 'LIABILITY', accountSubType: 'Hutang', parentCode: '2000', isHeader: false },
   { code: '3000', name: 'Modal', accountType: 'EQUITY', accountSubType: 'Ekuitas', isHeader: true },
   { code: '3100-001', name: 'Modal Disetor', accountType: 'EQUITY', accountSubType: 'Ekuitas', parentCode: '3000', isHeader: false },
   { code: '3100-002', name: 'Prive', accountType: 'EQUITY', accountSubType: 'Ekuitas', parentCode: '3000', isHeader: false },

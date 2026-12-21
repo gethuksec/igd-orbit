@@ -1,57 +1,75 @@
 import {
-  IsNotEmpty,
+  ArrayMinSize,
+  IsArray,
   IsDateString,
+  IsIn,
   IsNumber,
-  Min,
-  IsEnum,
   IsOptional,
+  IsString,
   IsUUID,
-  IsUrl,
+  Min,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 
-export class CreateExpenseDto {
-  @IsNotEmpty()
-  expense_category!: string;
-
-  @IsDateString()
-  expense_date!: string;
-
-  @IsNumber()
-  @Min(0)
-  amount!: number;
-
-  @IsNumber()
-  @Min(0)
-  @IsOptional()
-  tax_amount?: number;
-
-  @IsEnum(['cash', 'transfer', 'petty-cash'])
-  @IsOptional()
-  payment_method?: string;
-
-  @IsUUID()
-  @IsOptional()
-  bank_account_id?: string;
-
-  @IsUUID()
-  @IsOptional()
-  branch_id?: string;
-
-  @IsUUID()
-  @IsOptional()
-  department_id?: string;
-
+export class ExpenseItemDto {
   @IsUUID()
   gl_account_id!: string;
 
-  @IsNotEmpty()
-  description!: string;
-
-  @IsUrl()
-  @IsOptional()
-  receipt_url?: string;
+  @IsNumber()
+  @Min(0.01)
+  amount!: number;
 
   @IsOptional()
-  notes?: string;
+  @IsString()
+  description?: string;
 }
 
+export class CreateExpenseDto {
+  @IsDateString()
+  expense_date!: string;
+
+  @IsUUID()
+  branch_id!: string;
+
+  @IsUUID()
+  bank_account_id!: string;
+
+  @IsOptional()
+  @IsIn(['cash', 'transfer', 'qris'])
+  payment_method?: 'cash' | 'transfer' | 'qris';
+
+  @IsOptional()
+  @IsString()
+  payment_ref?: string;
+
+  @IsOptional()
+  @IsIn([0, 0.11])
+  ppn_rate?: number;
+
+  @IsOptional()
+  @IsIn([0, 0.02])
+  pph23_rate?: number;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+
+  @IsOptional()
+  @IsUUID()
+  department_id?: string;
+
+  @IsOptional()
+  @IsIn(['draft', 'pending'])
+  status?: 'draft' | 'pending';
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => ExpenseItemDto)
+  items!: ExpenseItemDto[];
+}

@@ -20,7 +20,7 @@ export default function FinanceLanding() {
     },
     {
       icon: Wallet,
-      title: 'Pengeluaran',
+      title: 'Expense',
       description: 'Kelola pengeluaran dan biaya',
       path: '/finance/expenses',
       color: 'from-green-500 to-green-600',

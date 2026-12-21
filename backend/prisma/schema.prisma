@@ -2241,12 +2241,13 @@ model ChartOfAccount {
   // Relations
   parent       ChartOfAccount?    @relation("ChartOfAccountHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
   children     ChartOfAccount[]   @relation("ChartOfAccountHierarchy")
-  journalLines        JournalEntryLine[]
-  expenses            Expense[]          @relation("ExpenseGlAccount")
-  expenseBankAccounts Expense[]          @relation("ExpenseBankAccount")
-  coaMappings         CoaMapping[]
-  arPayments          ARPayment[]
-  salesReturns        SalesReturn[]
+  journalLines  JournalEntryLine[]
+  expenses      Expense[]      @relation("ExpenseGlAccount")
+  bankExpenses  Expense[]      @relation("ExpenseBankAccount")
+  expenseItems  ExpenseItem[]  @relation("ExpenseItemGlAccount")
+  coaMappings   CoaMapping[]
+  arPayments    ARPayment[]
+  salesReturns  SalesReturn[]
 
   @@index([code])
   @@index([accountType])
@@ -2346,20 +2347,30 @@ model JournalEntryLine {
 model Expense {
   id              String    @id @default(uuid())
   expenseNumber   String    @unique @map("expense_number") // EXP-YYYYMMDD-XXXXXX
-  expenseCategory String    @map("expense_category")
+  expenseCategory String?   @map("expense_category")
   expenseDate     DateTime  @map("expense_date")
   amount          Decimal   @map("amount") @db.Decimal(15, 2)
   taxAmount       Decimal   @default(0) @map("tax_amount") @db.Decimal(15, 2)
   totalAmount     Decimal   @map("total_amount") @db.Decimal(15, 2)
+  dppAmount       Decimal   @default(0) @map("dpp_amount") @db.Decimal(15, 2)
+  ppnRate         Decimal   @default(0) @map("ppn_rate") @db.Decimal(5, 4)
+  ppnAmount       Decimal   @default(0) @map("ppn_amount") @db.Decimal(15, 2)
+  pph23Rate       Decimal   @default(0) @map("pph23_rate") @db.Decimal(5, 4)
+  pph23Amount     Decimal   @default(0) @map("pph23_amount") @db.Decimal(15, 2)
   paymentMethod   String?   @map("payment_method") // 'cash', 'transfer', 'petty-cash'
+  paymentRef      String?   @map("payment_ref")
   bankAccountId   String?   @map("bank_account_id") // Chart of Account ID for bank
   branchId        String?   @map("branch_id")
   departmentId    String?   @map("department_id")
-  glAccountId     String    @map("gl_account_id") // Expense account
+  glAccountId     String?   @map("gl_account_id") // Expense account
   description     String    @db.Text
   receiptUrl      String?   @map("receipt_url")
+  receiptPath     String?   @map("receipt_path")
+  receiptFileName String?   @map("receipt_file_name")
+  receiptMimeType String?   @map("receipt_mime_type")
   notes           String?   @db.Text
-  status          String    @default("pending") // 'pending', 'approved', 'rejected', 'paid'
+  status          String    @default("pending") // 'draft', 'pending', 'approved', 'rejected', 'paid'
+  journalDate     DateTime? @map("journal_date") @db.Date
   requestedBy     String    @map("requested_by") // User ID
   approvedBy      String?   @map("approved_by") // User ID
   approvedAt      DateTime? @map("approved_at")
@@ -2375,16 +2386,37 @@ model Expense {
   // Relations
   branch       Branch?        @relation(fields: [branchId], references: [id], onDelete: SetNull)
   department   Department?    @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  glAccount    ChartOfAccount @relation("ExpenseGlAccount", fields: [glAccountId], references: [id], onDelete: Restrict)
+  glAccount    ChartOfAccount? @relation("ExpenseGlAccount", fields: [glAccountId], references: [id], onDelete: Restrict)
   bankAccount  ChartOfAccount? @relation("ExpenseBankAccount", fields: [bankAccountId], references: [id], onDelete: SetNull)
   journalEntry JournalEntry?  @relation(fields: [journalEntryId], references: [id], onDelete: SetNull)
+  items        ExpenseItem[]
 
   @@index([expenseNumber])
   @@index([expenseDate])
   @@index([status])
   @@index([requestedBy])
   @@index([branchId])
+  @@index([journalDate])
+  @@index([bankAccountId])
   @@map("expenses")
+}
+
+model ExpenseItem {
+  id          String   @id @default(uuid())
+  expenseId   String   @map("expense_id")
+  lineOrder   Int      @default(1) @map("line_order")
+  glAccountId String   @map("gl_account_id")
+  amount      Decimal  @db.Decimal(15, 2)
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  expense   Expense        @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  glAccount ChartOfAccount @relation("ExpenseItemGlAccount", fields: [glAccountId], references: [id])
+
+  @@index([expenseId])
+  @@index([glAccountId])
+  @@map("expense_items")
 }
 
 model PettyCash {

@@ -1,5 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
 import { PrismaService } from '../../../shared/services/prisma.service';
+import { CreateCoaAccountDto } from '../dto/create-coa-account.dto';
 import {
   COA_CHART,
   LEGACY_COA_CODES,
@@ -126,6 +131,75 @@ export class ChartOfAccountsService {
     }
 
     return results;
+  }
+
+  /**
+   * Create a new transaction account under a header parent.
+   */
+  async createAccount(dto: CreateCoaAccountDto) {
+    const parent = await this.prisma.chartOfAccount.findUnique({
+      where: { id: dto.parent_id },
+    });
+    if (!parent) {
+      throw new BadRequestException('Parent account not found');
+    }
+    if (!parent.isHeader) {
+      throw new BadRequestException('Parent account must be a header account');
+    }
+
+    const code = dto.code.trim();
+    const name = dto.name.trim();
+    const description = dto.description?.trim();
+
+    const existing = await this.prisma.chartOfAccount.findUnique({
+      where: { code },
+    });
+    if (existing) {
+      throw new ConflictException(`Account with code ${code} already exists`);
+    }
+
+    return this.prisma.chartOfAccount.create({
+      data: {
+        code,
+        name,
+        accountType: parent.accountType,
+        accountSubType: parent.accountSubType,
+        parentId: parent.id,
+        isHeader: false,
+        isActive: true,
+        description,
+      },
+    });
+  }
+
+  /**
+   * Compute the next child account code under a header parent.
+   */
+  async getNextCode(parentId: string) {
+    const parent = await this.prisma.chartOfAccount.findUnique({
+      where: { id: parentId },
+    });
+    if (!parent) {
+      throw new BadRequestException('Parent account not found');
+    }
+    if (!parent.isHeader) {
+      throw new BadRequestException('Parent account must be a header account');
+    }
+
+    const children = await this.prisma.chartOfAccount.findMany({
+      where: { parentId: parent.id },
+    });
+    const prefix = `${parent.code}-`;
+    let max = 0;
+    for (const child of children) {
+      if (!child.code.startsWith(prefix)) continue;
+      const rest = child.code.slice(prefix.length);
+      if (!/^\d+$/.test(rest)) continue;
+      const numeric = Number(rest);
+      if (numeric > max) max = numeric;
+    }
+    const suffix = String(max + 1).padStart(3, '0');
+    return { prefix, suffix, fullCode: prefix + suffix };
   }
 
   /**

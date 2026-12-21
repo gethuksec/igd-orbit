@@ -25,7 +25,12 @@ export class FilesController {
 
   @Get(':kind/:id')
   async content(@Param('kind') kind: string, @Param('id') id: string, @Query('token') token: string) {
-    if (kind !== 'purchase' && kind !== 'service-photo' && kind !== 'attendance')
+    if (
+      kind !== 'purchase' &&
+      kind !== 'service-photo' &&
+      kind !== 'attendance' &&
+      kind !== 'expense'
+    )
       throw new NotFoundException('File not found');
     this.tokens.verify(kind as FileKind, id, token);
 
@@ -38,6 +43,16 @@ export class FilesController {
       filePath = row.filePath;
       mimeType = row.mimeType;
       fileName = row.fileName;
+    } else if (kind === 'expense') {
+      const row = (await this.prisma.expense.findUnique({ where: { id } })) as {
+        receiptPath?: string | null;
+        receiptMimeType?: string | null;
+        receiptFileName?: string | null;
+      } | null;
+      if (!row || !row.receiptPath) throw new NotFoundException('File not found');
+      filePath = row.receiptPath;
+      mimeType = row.receiptMimeType || 'application/octet-stream';
+      fileName = row.receiptFileName || row.receiptPath.split('/').pop() || `${id}`;
     } else if (kind === 'attendance') {
       // id = `<attendanceId>:in|out` (side bound by the signed token).
       const sep = id.lastIndexOf(':');

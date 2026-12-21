@@ -286,7 +286,11 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
       {
         label: 'Expense',
         children: [
-          { label: 'Kelola Faktur', key: 'purchasing.invoice.view' },
+          { label: 'Lihat', key: 'finance.expense.view' },
+          { label: 'Buat / Edit', key: 'finance.expense.create' },
+          { label: 'Setujui / Tolak', key: 'finance.expense.approve' },
+          { label: 'Bayar', key: 'finance.expense.pay' },
+          { label: 'Hapus', key: 'finance.expense.delete' },
         ],
       },
       {
@@ -305,12 +309,6 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
         label: 'Prive',
         children: [
           { label: 'Kelola Prive', key: 'finance.prive.view' },
-        ],
-      },
-      {
-        label: 'Pengeluaran',
-        children: [
-          { label: 'Kelola Pengeluaran', key: 'finance.expense.create' },
         ],
       },
       {

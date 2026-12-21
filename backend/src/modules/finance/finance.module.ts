@@ -14,6 +14,9 @@ import { ExpensesController } from './expenses.controller';
 import { PettyCashController } from './petty-cash.controller';
 import { AccountsReceivableController } from './accounts-receivable.controller';
 import { FinancialReportsController } from './financial-reports.controller';
+import { StorageService } from '../../shared/services/storage.service';
+import { FileTokenService } from '../../shared/services/file-token.service';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
 
 @Module({
   providers: [
@@ -25,6 +28,9 @@ import { FinancialReportsController } from './financial-reports.controller';
     PettyCashService,
     AccountsReceivableService,
     FinancialReportsService,
+    StorageService,
+    FileTokenService,
+    PermissionsGuard,
   ],
   controllers: [
     ChartOfAccountsController,

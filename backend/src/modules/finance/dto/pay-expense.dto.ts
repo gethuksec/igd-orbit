@@ -1,28 +1,30 @@
 import {
-  IsEnum,
-  IsOptional,
-  IsUUID,
   IsDateString,
+  IsIn,
   IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
 } from 'class-validator';
 
 export class PayExpenseDto {
-  @IsEnum(['cash', 'transfer', 'check'])
+  @IsIn(['cash', 'transfer', 'qris'])
   @IsNotEmpty()
-  payment_method!: string;
+  payment_method!: 'cash' | 'transfer' | 'qris';
 
-  @IsUUID()
   @IsOptional()
+  @IsUUID()
   bank_account_id?: string;
 
   @IsOptional()
-  reference_number?: string;
+  @IsString()
+  payment_ref?: string;
 
-  @IsDateString()
   @IsOptional()
+  @IsDateString()
   payment_date?: string;
 
   @IsOptional()
+  @IsString()
   notes?: string;
 }
-

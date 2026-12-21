@@ -1,3 +1,4 @@
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { ChartOfAccountsService } from './chart-of-accounts.service';
 
 /**
@@ -36,7 +37,17 @@ describe('ChartOfAccountsService seedChartOfAccounts (COA_IGD_Group)', () => {
         }),
       },
       chartOfAccount: {
-        findUnique: jest.fn(async ({ where }: any) => store.get(where.code) ?? null),
+        findUnique: jest.fn(async ({ where }: any) => {
+          if (where.id) {
+            return [...store.values()].find((r) => r.id === where.id) ?? null;
+          }
+          return store.get(where.code) ?? null;
+        }),
+        findMany: jest.fn(async ({ where }: any) =>
+          [...store.values()].filter(
+            (r) => where?.parentId === undefined || r.parentId === where.parentId,
+          ),
+        ),
         create: jest.fn(async ({ data }: any) => {
           const row = { id: `id-${++seq}`, ...data };
           store.set(data.code, row);
@@ -63,10 +74,10 @@ describe('ChartOfAccountsService seedChartOfAccounts (COA_IGD_Group)', () => {
     service = new ChartOfAccountsService(prisma);
   });
 
-  it('seeds 94 accounts with unique codes and valid types', async () => {
+  it('seeds 95 accounts with unique codes and valid types', async () => {
     const results = await service.seedChartOfAccounts();
-    expect(store.size).toBe(94);
-    expect(results.filter((r: any) => r.action === 'created')).toHaveLength(94);
+    expect(store.size).toBe(95);
+    expect(results.filter((r: any) => r.action === 'created')).toHaveLength(95);
     for (const row of store.values()) {
       expect(['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE']).toContain(row.accountType);
       expect(row.isActive).toBe(true);
@@ -101,6 +112,10 @@ describe('ChartOfAccountsService seedChartOfAccounts (COA_IGD_Group)', () => {
     await service.seedChartOfAccounts();
     expect(store.get('2100-004').name).toBe('Hutang PPN Keluaran');
     expect(store.get('2100-005').name).toBe('Hutang Gaji');
+    expect(store.get('2100-006').name).toBe('Hutang PPh 23');
+    expect(store.get('2100-006').accountType).toBe('LIABILITY');
+    expect(store.get('2100-006').parentId).toBe(store.get('2000').id);
+    expect(store.get('2100-006').isHeader).toBe(false);
     expect(store.get('4100-003').name).toBe('Penjualan Jasa Service');
     expect(store.get('4100-005').name).toBe('Potongan penjualan');
     // accounts the auto-journals look up
@@ -142,7 +157,89 @@ describe('ChartOfAccountsService seedChartOfAccounts (COA_IGD_Group)', () => {
     store.get('6100-001').name = 'Tampered';
     const second = await service.seedChartOfAccounts();
     expect(store.get('6100-001').name).toBe('Gaji Pegawai');
-    expect(second.filter((r: any) => r.action === 'updated')).toHaveLength(94);
-    expect(store.size).toBe(95); // 94 new + 1 retired legacy
+    expect(second.filter((r: any) => r.action === 'updated')).toHaveLength(95);
+    expect(store.size).toBe(96); // 95 new + 1 retired legacy
+  });
+
+  it('creates a leaf account under a header parent', async () => {
+    await service.seedChartOfAccounts();
+    const parent = store.get('6100');
+    const created = await service.createAccount({
+      parent_id: parent.id,
+      code: ' 6100-031 ',
+      name: ' Beban Baru ',
+      description: ' test description ',
+    });
+    expect(created).toMatchObject({
+      code: '6100-031',
+      name: 'Beban Baru',
+      description: 'test description',
+      accountType: 'EXPENSE',
+      parentId: parent.id,
+      isHeader: false,
+      isActive: true,
+    });
+    expect(store.get('6100-031').code).toBe('6100-031');
+  });
+
+  it('rejects createAccount with a duplicate code', async () => {
+    await service.seedChartOfAccounts();
+    const parent = store.get('6100');
+    await expect(
+      service.createAccount({
+        parent_id: parent.id,
+        code: '6100-001',
+        name: 'Duplikat',
+      }),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('rejects createAccount under a non-header parent', async () => {
+    await service.seedChartOfAccounts();
+    const leaf = store.get('2100-005');
+    await expect(
+      service.createAccount({
+        parent_id: leaf.id,
+        code: '2100-099',
+        name: 'Invalid Parent',
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('computes the next child code under a header parent', async () => {
+    await service.seedChartOfAccounts();
+    const parent = store.get('6100');
+    await expect(service.getNextCode(parent.id)).resolves.toEqual({
+      prefix: '6100-',
+      suffix: '031',
+      fullCode: '6100-031',
+    });
+  });
+
+  it('defaults the next child code to 001 and rejects non-header parents', async () => {
+    store.set('7000', {
+      id: 'header-7000',
+      code: '7000',
+      name: 'Header Baru',
+      accountType: 'EXPENSE',
+      isHeader: true,
+      isActive: true,
+      parentId: null,
+    });
+    await expect(service.getNextCode('header-7000')).resolves.toEqual({
+      prefix: '7000-',
+      suffix: '001',
+      fullCode: '7000-001',
+    });
+    store.set('leaf-x', {
+      id: 'leaf-x',
+      code: '7000-001',
+      name: 'Leaf',
+      accountType: 'EXPENSE',
+      isHeader: false,
+      isActive: true,
+      parentId: 'header-7000',
+    });
+    await expect(service.getNextCode('leaf-x')).rejects.toThrow(BadRequestException);
   });
 });

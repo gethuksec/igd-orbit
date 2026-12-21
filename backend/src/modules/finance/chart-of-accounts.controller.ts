@@ -1,8 +1,11 @@
-import { Controller, Get, Post, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Param, Query, Body, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
 import { RolesGuard } from '../../shared/guards/roles.guard';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
 import { Roles } from '../../shared/decorators/roles.decorator';
+import { Permissions } from '../../shared/decorators/permissions.decorator';
 import { ChartOfAccountsService } from './services/chart-of-accounts.service';
+import { CreateCoaAccountDto } from './dto/create-coa-account.dto';
 
 @Controller('chart-of-accounts')
 export class ChartOfAccountsController {
@@ -22,14 +25,14 @@ export class ChartOfAccountsController {
   }
 
   /**
-   * Get account by ID
-   * GET /api/v1/chart-of-accounts/:id
+   * Get next child account code for a header parent
+   * GET /api/v1/chart-of-accounts/next-code?parentId=...
    * Permissions: All authenticated users
    */
-  @Get(':id')
+  @Get('next-code')
   @UseGuards(JwtAuthGuard)
-  async findById(@Param('id') id: string) {
-    return this.chartOfAccountsService.findById(id);
+  async getNextCode(@Query('parentId') parentId: string) {
+    return this.chartOfAccountsService.getNextCode(parentId);
   }
 
   /**
@@ -44,6 +47,28 @@ export class ChartOfAccountsController {
   }
 
   /**
+   * Get account by ID
+   * GET /api/v1/chart-of-accounts/:id
+   * Permissions: All authenticated users
+   */
+  @Get(':id')
+  @UseGuards(JwtAuthGuard)
+  async findById(@Param('id') id: string) {
+    return this.chartOfAccountsService.findById(id);
+  }
+
+  /**
+   * Create a new COA account
+   * POST /api/v1/chart-of-accounts
+   */
+  @Post()
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions('finance.coa.create', 'finance.expense.create')
+  async createAccount(@Body() dto: CreateCoaAccountDto) {
+    return this.chartOfAccountsService.createAccount(dto);
+  }
+
+  /**
    * Seed Chart of Accounts
    * POST /api/v1/chart-of-accounts/seed
    * Permissions: SUPERADMIN, OWNER, SPV-FO
@@ -55,4 +80,3 @@ export class ChartOfAccountsController {
     return this.chartOfAccountsService.seedChartOfAccounts();
   }
 }
-
