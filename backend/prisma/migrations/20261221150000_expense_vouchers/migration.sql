@@ -1,4 +1,4 @@
--- 20261220160000_expense_vouchers
+-- 20261221150000_expense_vouchers
 -- Additive expense voucher support: optional legacy category/GL fields, tax
 -- breakdown fields, receipt metadata, multi-line expense items, bank-account
 -- linkage, and COA 2100-006 (Hutang PPh 23).
@@ -91,10 +91,12 @@ WHERE e.gl_account_id IS NOT NULL
   );
 
 -- ── Seed COA 2100-006 (Hutang PPh 23) under 2000 (Hutang) ──
-INSERT INTO chart_of_accounts (id, code, name, account_type, parent_id, is_header, is_active, created_at, updated_at)
-SELECT gen_random_uuid()::text, '2100-006', 'Hutang PPh 23', 'LIABILITY', p.id, false, true, NOW(), NOW()
+INSERT INTO chart_of_accounts (id, code, name, account_type, account_sub_type, parent_id, is_header, is_active, created_at, updated_at)
+SELECT gen_random_uuid()::text, '2100-006', 'Hutang PPh 23', 'LIABILITY', 'Hutang', p.id, false, true, NOW(), NOW()
 FROM chart_of_accounts p
 WHERE p.code = '2000'
   AND NOT EXISTS (
     SELECT 1 FROM chart_of_accounts c WHERE c.code = '2100-006'
   );
+
+UPDATE chart_of_accounts SET account_sub_type = 'Hutang' WHERE code = '2100-006' AND account_sub_type IS NULL;
