@@ -17,6 +17,19 @@ export interface ChartOfAccount {
   updatedAt: string;
 }
 
+export interface CreateCoaAccountDto {
+  parent_id: string;
+  code: string;
+  name: string;
+  description?: string;
+}
+
+export interface NextCoaCodeResponse {
+  prefix: string;
+  suffix: string;
+  fullCode: string;
+}
+
 // ==================== Journal Entries ====================
 
 export interface JournalLine {
@@ -73,24 +86,48 @@ export interface ReverseJournalEntryDto {
 
 // ==================== Expenses ====================
 
+export type ExpenseStatus = 'draft' | 'pending' | 'approved' | 'rejected' | 'paid';
+export type ExpensePaymentMethod = 'cash' | 'transfer' | 'qris';
+
+export interface ExpenseItem {
+  id: string;
+  lineOrder: number;
+  glAccountId: string;
+  amount: number;
+  description?: string | null;
+  glAccount?: { id: string; code: string; name: string };
+}
+
 export interface Expense {
   id: string;
   expenseNumber: string;
-  expenseCategory: string;
+  expenseCategory?: string;
   expenseDate: string;
   amount: number;
   taxAmount?: number;
+  dppAmount: number;
+  ppnRate: number;
+  ppnAmount: number;
+  pph23Rate: number;
+  pph23Amount: number;
   totalAmount: number;
-  paymentMethod?: 'cash' | 'transfer' | 'petty-cash';
+  paymentMethod?: ExpensePaymentMethod;
   bankAccountId?: string;
+  bankAccount?: { id: string; code: string; name: string };
+  paymentRef?: string;
+  journalDate?: string;
   branchId?: string;
   departmentId?: string;
-  glAccountId: string;
+  glAccountId?: string;
   glAccount?: ChartOfAccount;
   description: string;
   receiptUrl?: string;
+  receiptFileName?: string;
+  receiptMimeType?: string;
+  receiptContentUrl?: string;
   notes?: string;
-  status: 'pending' | 'approved' | 'rejected' | 'paid';
+  items?: ExpenseItem[];
+  status: ExpenseStatus;
   createdBy: string;
   approvedBy?: string;
   approvedAt?: string;
@@ -103,33 +140,42 @@ export interface Expense {
   updatedAt: string;
 }
 
-export interface CreateExpenseDto {
-  expense_category: string;
-  expense_date: string;
-  amount: number;
-  tax_amount?: number;
-  payment_method?: 'cash' | 'transfer' | 'petty-cash';
-  bank_account_id?: string;
-  branch_id?: string;
-  department_id?: string;
+export interface CreateExpenseItemDto {
   gl_account_id: string;
-  description: string;
-  receipt_url?: string;
-  notes?: string;
+  amount: number;
+  description?: string;
 }
+
+export interface CreateExpenseDto {
+  expense_date: string;
+  branch_id: string;
+  bank_account_id: string;
+  payment_method?: ExpensePaymentMethod;
+  payment_ref?: string;
+  ppn_rate?: number;
+  pph23_rate?: number;
+  description?: string;
+  notes?: string;
+  department_id?: string;
+  status?: 'draft' | 'pending';
+  items: CreateExpenseItemDto[];
+}
+
+export type UpdateExpenseDto = Partial<CreateExpenseDto>;
 
 export interface ApproveExpenseDto {
   notes?: string;
 }
 
 export interface RejectExpenseDto {
-  rejection_reason: string;
+  reason: string;
 }
 
 export interface PayExpenseDto {
-  payment_date: string;
-  payment_method: 'cash' | 'transfer' | 'petty-cash';
+  payment_method: ExpensePaymentMethod;
   bank_account_id?: string;
+  payment_ref?: string;
+  payment_date?: string;
   notes?: string;
 }
 
@@ -314,6 +360,24 @@ export const financeService = {
     }
   },
 
+  async createChartOfAccount(data: CreateCoaAccountDto): Promise<ChartOfAccount> {
+    try {
+      const response = await api.post('/chart-of-accounts', data);
+      return response.data.data || response.data;
+    } catch (error) {
+      throw error;
+    }
+  },
+
+  async getNextCoaCode(parentId: string): Promise<NextCoaCodeResponse> {
+    try {
+      const response = await api.get('/chart-of-accounts/next-code', { params: { parentId } });
+      return response.data.data || response.data;
+    } catch (error) {
+      throw error;
+    }
+  },
+
   async seedChartOfAccounts() {
     try {
       const response = await api.post('/chart-of-accounts/seed');
@@ -395,13 +459,16 @@ export const financeService = {
 
   // Expenses
   async getExpenses(params?: {
-    startDate?: string;
-    endDate?: string;
-    status?: string;
-    branchId?: string;
-    departmentId?: string;
     page?: number;
     limit?: number;
+    status?: ExpenseStatus;
+    branchId?: string;
+    departmentId?: string;
+    startDate?: string;
+    endDate?: string;
+    dateBasis?: 'journal' | 'transaction';
+    paymentMethod?: ExpensePaymentMethod;
+    search?: string;
   }): Promise<{ data: Expense[]; meta?: any }> {
     try {
       const response = await api.get('/expenses', { params });
@@ -429,9 +496,39 @@ export const financeService = {
     }
   },
 
-  async updateExpense(id: string, dto: Partial<CreateExpenseDto>): Promise<Expense> {
+  async updateExpense(id: string, dto: UpdateExpenseDto): Promise<Expense> {
     try {
       const response = await api.put(`/expenses/${id}`, dto);
+      return response.data.data || response.data;
+    } catch (error) {
+      throw error;
+    }
+  },
+
+  async submitExpense(id: string): Promise<Expense> {
+    try {
+      const response = await api.post(`/expenses/${id}/submit`);
+      return response.data.data || response.data;
+    } catch (error) {
+      throw error;
+    }
+  },
+
+  async deleteExpense(id: string): Promise<void> {
+    try {
+      await api.delete(`/expenses/${id}`);
+    } catch (error) {
+      throw error;
+    }
+  },
+
+  async uploadExpenseReceipt(id: string, file: File): Promise<Expense> {
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const response = await api.post(`/expenses/${id}/receipt`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
       return response.data.data || response.data;
     } catch (error) {
       throw error;

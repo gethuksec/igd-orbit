@@ -161,4 +161,16 @@ describe('PERMISSION_CATALOG vocabulary', () => {
       expect(PERMISSION_CATALOG).toContain(key);
     }
   });
+
+  it('contains the finance.expense action keys', () => {
+    for (const key of [
+      'finance.expense.view',
+      'finance.expense.create',
+      'finance.expense.approve',
+      'finance.expense.pay',
+      'finance.expense.delete',
+    ]) {
+      expect(PERMISSION_CATALOG).toContain(key);
+    }
+  });
 });

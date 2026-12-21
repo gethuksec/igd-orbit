@@ -62,6 +62,7 @@ const COA_CHART: CoaSeedRow[] = [
   { code: '2100-003', name: 'Deposit Pelanggan (SRV)', accountType: 'LIABILITY', parentCode: '2000', isHeader: false },
   { code: '2100-004', name: 'Hutang PPN Keluaran', accountType: 'LIABILITY', parentCode: '2000', isHeader: false },
   { code: '2100-005', name: 'Hutang Gaji', accountType: 'LIABILITY', parentCode: '2000', isHeader: false },
+  { code: '2100-006', name: 'Hutang PPh 23', accountType: 'LIABILITY', parentCode: '2000', isHeader: false },
   { code: '3000', name: 'Modal', accountType: 'EQUITY', isHeader: true },
   { code: '3100-001', name: 'Modal Disetor', accountType: 'EQUITY', parentCode: '3000', isHeader: false },
   { code: '3100-002', name: 'Prive', accountType: 'EQUITY', parentCode: '3000', isHeader: false },

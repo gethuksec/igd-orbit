@@ -1811,13 +1811,7 @@ function App() {
             {/* New-module placeholder pages (sidebar restructure 2026-08-22) */}
             <Route
               path="/purchasing/invoices"
-              element={
-                <ProtectedRoute>
-                  <DashboardLayout>
-                    <PlaceholderPage title="Expense" description="Kelola faktur pembelian dari supplier" />
-                  </DashboardLayout>
-                </ProtectedRoute>
-              }
+              element={<Navigate to="/finance/expenses" replace />}
             />
             <Route
               path="/purchasing/returns"

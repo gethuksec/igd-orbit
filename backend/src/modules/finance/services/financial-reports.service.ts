@@ -460,15 +460,21 @@ export class FinancialReportsService {
         glAccount: true,
         branch: true,
         department: true,
+        items: {
+          include: { glAccount: true },
+          orderBy: { lineOrder: 'asc' },
+        },
       },
     });
 
     // Group by category
     const byCategory = expenses.reduce((acc: any, exp) => {
-      if (!acc[exp.expenseCategory]) {
-        acc[exp.expenseCategory] = [];
+      const category =
+        exp.expenseCategory || exp.items?.[0]?.glAccount?.name || 'Lainnya';
+      if (!acc[category]) {
+        acc[category] = [];
       }
-      acc[exp.expenseCategory].push({
+      acc[category].push({
         expenseNumber: exp.expenseNumber,
         date: exp.expenseDate,
         amount: exp.totalAmount.toNumber(),
@@ -481,22 +487,46 @@ export class FinancialReportsService {
 
     // Group by GL account
     const byGLAccount = expenses.reduce((acc: any, exp) => {
-      const accountCode = exp.glAccount.code;
-      if (!acc[accountCode]) {
-        acc[accountCode] = {
-          accountCode,
-          accountName: exp.glAccount.name,
-          items: [],
-          total: 0,
-        };
+      if (exp.items && exp.items.length > 0) {
+        for (const item of exp.items) {
+          const accountCode = item.glAccount.code;
+          if (!acc[accountCode]) {
+            acc[accountCode] = {
+              accountCode,
+              accountName: item.glAccount.name,
+              items: [],
+              total: 0,
+            };
+          }
+          const amount = item.amount.toNumber();
+          acc[accountCode].items.push({
+            expenseNumber: exp.expenseNumber,
+            date: exp.expenseDate,
+            amount,
+            description: item.description || exp.description,
+          });
+          acc[accountCode].total += amount;
+        }
+      } else {
+        const accountCode = exp.glAccount?.code || 'UNASSIGNED';
+        const accountName = exp.glAccount?.name || 'Tanpa Akun';
+        if (!acc[accountCode]) {
+          acc[accountCode] = {
+            accountCode,
+            accountName,
+            items: [],
+            total: 0,
+          };
+        }
+        const amount = exp.totalAmount.toNumber();
+        acc[accountCode].items.push({
+          expenseNumber: exp.expenseNumber,
+          date: exp.expenseDate,
+          amount,
+          description: exp.description,
+        });
+        acc[accountCode].total += amount;
       }
-      acc[accountCode].items.push({
-        expenseNumber: exp.expenseNumber,
-        date: exp.expenseDate,
-        amount: exp.totalAmount.toNumber(),
-        description: exp.description,
-      });
-      acc[accountCode].total += exp.totalAmount.toNumber();
       return acc;
     }, {});
 

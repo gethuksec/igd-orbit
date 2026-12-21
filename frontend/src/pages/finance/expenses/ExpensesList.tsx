@@ -1,304 +1,637 @@
-import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Plus,
   Eye,
-  Loader2,
+  Plus,
+  SlidersHorizontal,
+  SquarePen,
   Wallet,
-  CheckCircle,
-  XCircle,
-  Clock,
-  DollarSign,
+  X,
 } from 'lucide-react';
-import { financeService, type Expense } from '../../../services/finance.service';
+import {
+  financeService,
+  type Expense,
+  type ExpenseStatus,
+} from '../../../services/finance.service';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
-import { BreadcrumbHeader, FilterToolbar } from '@/components/shared';
+import {
+  BreadcrumbHeader,
+  DataTable,
+  FilterToolbar,
+  RowsPerPageSelect,
+  type Column,
+} from '@/components/shared';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { ExpenseFilterDialog, type ExpenseFilterValues } from './ExpenseFilterDialog';
+import { usePermissions } from '@/hooks/usePermissions';
+import { cn } from '@/lib/utils';
+
+type ExpenseRow = Expense & {
+  branch?: { id: string; name: string; code?: string } | null;
+};
+
+type ExpenseListMeta = {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+};
+
+const DEFAULT_FILTERS: ExpenseFilterValues = {
+  dateBasis: 'journal',
+  startDate: '',
+  endDate: '',
+  paymentMethod: '',
+  status: '',
+  branchId: '',
+};
+
+const EXPENSE_TRAIL = [
+  { label: 'Beranda', href: '/admin' },
+  { label: 'Finance' },
+  { label: 'Expense' },
+];
+
+const STATUS_LABELS: Record<ExpenseStatus, string> = {
+  draft: 'Draft',
+  pending: 'Menunggu',
+  approved: 'Disetujui',
+  rejected: 'Ditolak',
+  paid: 'Dibayar',
+};
+
+const STATUS_BADGE_CLASSES: Record<ExpenseStatus, string> = {
+  draft: 'border-border bg-muted text-muted-foreground dark:border-gray-700',
+  pending:
+    'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300',
+  approved:
+    'border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950/50 dark:text-green-300',
+  rejected:
+    'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300',
+  paid: 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300',
+};
+
+const PAYMENT_LABELS: Record<'cash' | 'transfer' | 'qris', string> = {
+  cash: 'Bayar Tunai',
+  transfer: 'Bank Transfer',
+  qris: 'QRIS',
+};
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (error && typeof error === 'object') {
+    const err = error as {
+      response?: { data?: { message?: unknown; error?: unknown } };
+      message?: unknown;
+    };
+    const raw = err.response?.data?.message ?? err.response?.data?.error ?? err.message;
+    if (Array.isArray(raw)) {
+      const joined = raw
+        .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+        .join(', ');
+      if (joined) return joined;
+    } else if (typeof raw === 'string' && raw.trim()) {
+      return raw;
+    }
+  }
+  return fallback;
+}
+
+function formatRupiah(amount?: number | string | null): string {
+  const value = Number(amount ?? 0);
+  return `Rp ${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(
+    Number.isFinite(value) ? value : 0,
+  )}`;
+}
+
+function formatDateDDMMYYYY(value?: string | null): string {
+  if (!value) return '-';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '-';
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${day}-${month}-${date.getFullYear()}`;
+}
+
+function getExpenseDisplayDate(expense: Expense, dateBasis: 'journal' | 'transaction'): string {
+  if (dateBasis === 'journal' && expense.journalDate) return expense.journalDate;
+  return expense.expenseDate;
+}
+
+function getPaymentLabel(method?: string | null): string {
+  if (method === 'cash' || method === 'transfer' || method === 'qris') {
+    return PAYMENT_LABELS[method];
+  }
+  return '-';
+}
+
+function formatPayment(expense: Expense): string {
+  const label = getPaymentLabel(expense.paymentMethod);
+  return expense.paymentRef ? `${label} | ${expense.paymentRef}` : label;
+}
+
+function getDescription(expense: Expense): string {
+  const description = expense.description?.trim();
+  if (description) {
+    const firstLine = description.split(/\r?\n/)[0]?.trim();
+    if (firstLine) return firstLine;
+  }
+  return expense.expenseCategory?.trim() || '-';
+}
+
+function getPageNumbers(current: number, totalPages: number): (number | '...')[] {
+  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+  const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+  const result: (number | '...')[] = [];
+  let prev = 0;
+  for (const p of sorted) {
+    if (p - prev > 1) result.push('...');
+    result.push(p);
+    prev = p;
+  }
+  return result;
+}
+
+function ExpenseStatusBadge({ status }: { status: ExpenseStatus }) {
+  return (
+    <Badge variant="outline" className={cn('font-medium', STATUS_BADGE_CLASSES[status])}>
+      {STATUS_LABELS[status]}
+    </Badge>
+  );
+}
+
+function FilterChip({
+  label,
+  value,
+  onRemove,
+}: {
+  label: string;
+  value: string;
+  onRemove: () => void;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/5 px-2.5 py-0.5 text-xs font-medium text-primary-700 dark:text-primary-300">
+      {label}: {value}
+      <button
+        type="button"
+        aria-label={`Hapus filter ${label}`}
+        onClick={onRemove}
+        className="text-primary-600 hover:text-primary-800 dark:text-primary-400 dark:hover:text-primary-200"
+      >
+        <X className="h-3 w-3" />
+      </button>
+    </span>
+  );
+}
 
 export default function ExpensesList() {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedStatus, setSelectedStatus] = useState<string>('all');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
+  const navigate = useNavigate();
+  const { hasPermission, hasRole } = usePermissions();
+  const { branches } = useBranchFilter();
+
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1);
-  const limit = 20;
-  const { branchId, setBranchId } = useBranchFilter();
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
+  const [filters, setFilters] = useState<ExpenseFilterValues>(DEFAULT_FILTERS);
+  const [filterDialogOpen, setFilterDialogOpen] = useState(false);
+
+  const canCreate = hasPermission('finance.expense.create') || hasRole('OWNER');
+  const canEdit = canCreate;
 
   useEffect(() => {
-    setPage(1);
-  }, [searchTerm, selectedStatus, startDate, endDate, branchId]);
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchInput);
+      setPage(1);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['expenses', page, selectedStatus, startDate, endDate, branchId],
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['expenses', page, limit, debouncedSearch, filters],
     queryFn: () =>
       financeService.getExpenses({
         page,
         limit,
-        status: selectedStatus !== 'all' ? selectedStatus : undefined,
-        branchId: branchId || undefined,
-        startDate: startDate || undefined,
-        endDate: endDate || undefined,
+        search: debouncedSearch.trim() || undefined,
+        dateBasis: filters.dateBasis,
+        startDate: filters.startDate || undefined,
+        endDate: filters.endDate || undefined,
+        paymentMethod: filters.paymentMethod || undefined,
+        status: filters.status || undefined,
+        branchId: filters.branchId || undefined,
       }),
   });
 
-  const expenses = data?.data || [];
-  const pagination = data?.meta || { page: 1, limit: 20, total: 0, totalPages: 1 };
+  const expenses: ExpenseRow[] = data?.data ?? [];
+  const meta = data?.meta as Partial<ExpenseListMeta> | undefined;
+  const pagination: ExpenseListMeta = {
+    page: Number(meta?.page ?? page),
+    limit: Number(meta?.limit ?? limit),
+    total: Number(meta?.total ?? 0),
+    totalPages: Math.max(1, Number(meta?.totalPages ?? 1)),
+  };
 
-  const filteredExpenses = expenses.filter((expense: Expense) => {
-    if (!searchTerm) return true;
-    const search = searchTerm.toLowerCase();
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (filters.dateBasis !== 'journal') count += 1;
+    if (filters.startDate) count += 1;
+    if (filters.endDate) count += 1;
+    if (filters.paymentMethod) count += 1;
+    if (filters.status) count += 1;
+    if (filters.branchId) count += 1;
+    return count;
+  }, [filters]);
+
+  const branchName = (id: string) => branches.find((branch) => branch.id === id)?.name ?? id;
+
+  const updateFilters = (patch: Partial<ExpenseFilterValues>) => {
+    setFilters((prev) => ({ ...prev, ...patch }));
+    setPage(1);
+  };
+
+  const resetFilters = () => {
+    setFilters({ ...DEFAULT_FILTERS });
+    setPage(1);
+  };
+
+  const columns: Column<ExpenseRow>[] = [
+    {
+      key: 'expenseNumber',
+      header: 'No Voucher',
+      cell: (expense) => (
+        <Link
+          to={`/finance/expenses/${expense.id}`}
+          className="font-mono text-sm font-medium tabular-nums text-primary hover:underline"
+        >
+          {expense.expenseNumber}
+        </Link>
+      ),
+    },
+    {
+      key: 'date',
+      header: 'Tanggal',
+      cell: (expense) => (
+        <span className="whitespace-nowrap font-mono text-sm tabular-nums text-muted-foreground">
+          {formatDateDDMMYYYY(getExpenseDisplayDate(expense, filters.dateBasis))}
+        </span>
+      ),
+    },
+    {
+      key: 'payment',
+      header: 'Pembayaran',
+      cell: (expense) => (
+        <span className="whitespace-nowrap text-sm text-foreground">{formatPayment(expense)}</span>
+      ),
+    },
+    {
+      key: 'bankAccount',
+      header: 'Kas/Bank',
+      cell: (expense) => (
+        <span className="whitespace-nowrap text-sm text-foreground">
+          {expense.bankAccount?.name || '-'}
+        </span>
+      ),
+    },
+    {
+      key: 'total',
+      header: 'Total',
+      cell: (expense) => (
+        <span className="whitespace-nowrap font-mono text-sm font-medium tabular-nums text-foreground">
+          {formatRupiah(expense.totalAmount)}
+        </span>
+      ),
+    },
+    {
+      key: 'description',
+      header: 'Keterangan',
+      cell: (expense) => (
+        <span
+          className="block max-w-[200px] truncate text-sm text-muted-foreground"
+          title={getDescription(expense)}
+        >
+          {getDescription(expense)}
+        </span>
+      ),
+    },
+    {
+      key: 'outlet',
+      header: 'Outlet',
+      cell: (expense) => (
+        <span className="whitespace-nowrap text-sm text-muted-foreground">
+          {expense.branch?.name || '-'}
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (expense) => (
+        <span className="whitespace-nowrap">
+          <ExpenseStatusBadge status={expense.status} />
+        </span>
+      ),
+    },
+  ];
+
+  const renderActions = (expense: ExpenseRow) => {
+    const isEditable = expense.status === 'draft' || expense.status === 'pending';
+    if (isEditable && canEdit) {
+      return (
+        <Link
+          to={`/finance/expenses/${expense.id}/edit`}
+          title="Edit"
+          aria-label={`Edit ${expense.expenseNumber}`}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <SquarePen className="h-4 w-4" />
+        </Link>
+      );
+    }
     return (
-      expense.expenseNumber.toLowerCase().includes(search) ||
-      expense.description.toLowerCase().includes(search) ||
-      expense.expenseCategory.toLowerCase().includes(search)
+      <Link
+        to={`/finance/expenses/${expense.id}`}
+        title="Lihat Detail"
+        aria-label={`Lihat ${expense.expenseNumber}`}
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      >
+        <Eye className="h-4 w-4" />
+      </Link>
     );
-  });
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'pending':
-        return 'bg-yellow-100 dark:bg-yellow-950 text-yellow-800 dark:text-yellow-200 border-yellow-200 dark:border-yellow-800';
-      case 'approved':
-        return 'bg-green-100 dark:bg-green-950 text-green-800 dark:text-green-200 border-green-200 dark:border-green-800';
-      case 'rejected':
-        return 'bg-red-100 dark:bg-red-950 text-red-800 dark:text-red-200 border-red-200 dark:border-red-800';
-      case 'paid':
-        return 'bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-200 border-blue-200 dark:border-blue-800';
-      default:
-        return 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 border-gray-200 dark:border-gray-700';
-    }
-  };
-
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case 'pending':
-        return <Clock className="w-4 h-4" />;
-      case 'approved':
-        return <CheckCircle className="w-4 h-4" />;
-      case 'rejected':
-        return <XCircle className="w-4 h-4" />;
-      case 'paid':
-        return <DollarSign className="w-4 h-4" />;
-      default:
-        return <Wallet className="w-4 h-4" />;
-    }
-  };
-
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('id-ID', {
-      style: 'currency',
-      currency: 'IDR',
-      minimumFractionDigits: 0,
-    }).format(amount);
   };
 
   return (
     <div className="w-full space-y-3">
-      {/* Page Header */}
-      <BreadcrumbHeader title="Pengeluaran" subtitle="Kelola pengeluaran dan biaya">
-        <Link
-            to="/finance/expenses/new"
-            className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg transition-colors"
+      <BreadcrumbHeader title="Daftar Beban" trail={EXPENSE_TRAIL}>
+        {canCreate && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => navigate('/finance/expenses/new')}
+            className="gap-2 border-primary/30 text-primary hover:bg-primary/10"
           >
-            <Plus className="w-4 h-4" />
-            <span>Buat Pengeluaran</span>
-          </Link>
+            <Plus className="h-4 w-4" />
+            Tambah Beban
+          </Button>
+        )}
       </BreadcrumbHeader>
 
-      {/* Filters */}
-      <FilterToolbar
-        searchValue={searchTerm}
-        onSearchChange={setSearchTerm}
-        searchPlaceholder="Cari nomor atau deskripsi..."
-        branchFilter={{ value: branchId, onChange: setBranchId, allowAll: true }}
-        fields={[
-          {
-            key: 'status',
-            label: 'Status',
-            type: 'select',
-            options: [
-              { value: 'pending', label: 'Pending' },
-              { value: 'approved', label: 'Approved' },
-              { value: 'rejected', label: 'Rejected' },
-              { value: 'paid', label: 'Paid' },
-            ],
-          },
-          { key: 'date', label: 'Tanggal', type: 'date-range' },
-        ]}
-        values={{
-          status: selectedStatus === 'all' ? '' : selectedStatus,
-          dateFrom: startDate,
-          dateTo: endDate,
-        }}
-        onFieldChange={(key, v) => {
-          if (key === 'status') {
-            setSelectedStatus((v || 'all') as any);
-            setPage(1);
-          }
-          if (key === 'dateFrom') {
-            setStartDate(v);
-            setPage(1);
-          }
-          if (key === 'dateTo') {
-            setEndDate(v);
-            setPage(1);
-          }
-        }}
-        onReset={() => {
-          setSelectedStatus('all');
-          setStartDate('');
-          setEndDate('');
-          setPage(1);
-        }}
-      />
+      {error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-200">
+          {getErrorMessage(error, 'Gagal memuat daftar beban')}
+        </div>
+      )}
 
-      {/* Expenses Table */}
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-            <thead className="bg-gradient-to-r from-gray-50 dark:from-gray-900 via-gray-50 dark:via-gray-900 to-gray-100 dark:to-gray-800">
-              <tr>
-                <th className="px-4 py-3 text-left text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  Nomor
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  Tanggal
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  Kategori
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  Deskripsi
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  Jumlah
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  Status
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody className="bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800">
-              {isLoading ? (
-                <tr>
-                  <td colSpan={7} className="px-4 py-16 text-center">
-                    <div className="flex flex-col items-center gap-4">
-                      <Loader2 className="w-16 h-16 text-primary-600 dark:text-primary-400 animate-spin" />
-                      <p className="text-gray-600 dark:text-gray-400 font-semibold text-lg">Memuat pengeluaran...</p>
-                    </div>
-                  </td>
-                </tr>
-              ) : filteredExpenses.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="px-4 py-16 text-center">
-                    <div className="flex flex-col items-center gap-4">
-                      <Wallet className="w-16 h-16 text-gray-400 dark:text-gray-500" />
-                      <p className="text-gray-600 dark:text-gray-400 font-semibold text-lg">Tidak ada pengeluaran ditemukan</p>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                filteredExpenses.map((expense: Expense) => (
-                  <tr
-                    key={expense.id}
-                    className="hover:bg-gradient-to-r hover:from-gray-50 dark:hover:from-gray-900 hover:to-white dark:hover:to-gray-900 transition-all duration-200 border-b border-gray-100 dark:border-gray-800"
-                  >
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="font-mono text-sm font-semibold text-gray-900 dark:text-gray-100">
-                        {expense.expenseNumber}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="text-sm text-gray-900 dark:text-gray-100">
-                        {new Date(expense.expenseDate).toLocaleDateString('id-ID', {
-                          day: '2-digit',
-                          month: 'short',
-                          year: 'numeric',
-                        })}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                        {expense.expenseCategory}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="text-sm text-gray-900 dark:text-gray-100 max-w-xs truncate">
-                        {expense.description}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-right">
-                      <div className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                        {formatCurrency(expense.totalAmount)}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${getStatusColor(
-                          expense.status,
-                        )}`}
-                      >
-                        {getStatusIcon(expense.status)}
-                        {expense.status === 'pending'
-                          ? 'Pending'
-                          : expense.status === 'approved'
-                            ? 'Approved'
-                            : expense.status === 'rejected'
-                              ? 'Rejected'
-                              : 'Paid'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-right">
+      <FilterToolbar
+        searchValue={searchInput}
+        onSearchChange={setSearchInput}
+        searchPlaceholder="Cari no. voucher, kas/bank, keterangan, outlet..."
+        fields={[]}
+        values={{}}
+        onFieldChange={() => undefined}
+        onReset={resetFilters}
+      >
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => setFilterDialogOpen(true)}
+          className="gap-2"
+        >
+          <SlidersHorizontal className="h-4 w-4" />
+          Filter
+          {activeFilterCount > 0 && (
+            <Badge className="h-5 min-w-5 px-1.5 text-[11px]">{activeFilterCount}</Badge>
+          )}
+        </Button>
+      </FilterToolbar>
+
+      {activeFilterCount > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {filters.dateBasis !== 'journal' && (
+            <FilterChip
+              label="Dasar"
+              value="Tanggal Transaksi"
+              onRemove={() => updateFilters({ dateBasis: 'journal' })}
+            />
+          )}
+          {filters.startDate && (
+            <FilterChip
+              label="Dari"
+              value={formatDateDDMMYYYY(filters.startDate)}
+              onRemove={() => updateFilters({ startDate: '' })}
+            />
+          )}
+          {filters.endDate && (
+            <FilterChip
+              label="Sampai"
+              value={formatDateDDMMYYYY(filters.endDate)}
+              onRemove={() => updateFilters({ endDate: '' })}
+            />
+          )}
+          {filters.paymentMethod && (
+            <FilterChip
+              label="Pembayaran"
+              value={getPaymentLabel(filters.paymentMethod)}
+              onRemove={() => updateFilters({ paymentMethod: '' })}
+            />
+          )}
+          {filters.status && (
+            <FilterChip
+              label="Status"
+              value={STATUS_LABELS[filters.status]}
+              onRemove={() => updateFilters({ status: '' })}
+            />
+          )}
+          {filters.branchId && (
+            <FilterChip
+              label="Outlet"
+              value={branchName(filters.branchId)}
+              onRemove={() => updateFilters({ branchId: '' })}
+            />
+          )}
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+          >
+            Hapus semua
+          </button>
+        </div>
+      )}
+
+      {/* Desktop table (>=md). Mobile uses compact cards below. */}
+      <div className="hidden md:block">
+        <DataTable
+          actionsPosition="left"
+          actionsWidth={64}
+          scrollHeightClass="max-h-[68vh]"
+          columns={columns}
+          data={expenses}
+          keyExtractor={(expense) => expense.id}
+          isLoading={isLoading}
+          emptyMessage="Tidak ada beban ditemukan"
+          emptyIcon={<Wallet className="h-16 w-16 text-muted-foreground" />}
+          actions={renderActions}
+        />
+      </div>
+
+      {/* Mobile cards (<md) */}
+      <div className="md:hidden">
+        {isLoading ? (
+          <div className="space-y-3" aria-label="Memuat daftar beban">
+            {[0, 1, 2].map((i) => (
+              <div
+                key={i}
+                className="animate-pulse rounded-xl border border-border bg-card p-4"
+              >
+                <div className="mb-2 h-4 w-2/3 rounded bg-muted" />
+                <div className="h-3 w-1/3 rounded bg-muted" />
+                <div className="mt-3 h-4 w-1/4 rounded bg-muted" />
+              </div>
+            ))}
+          </div>
+        ) : expenses.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-card px-4 py-10 text-center">
+            <Wallet className="h-10 w-10 text-muted-foreground" />
+            <p className="text-sm font-medium text-muted-foreground">Tidak ada beban ditemukan</p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {expenses.map((expense) => {
+              const isEditable = expense.status === 'draft' || expense.status === 'pending';
+              return (
+                <article
+                  key={expense.id}
+                  className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-border bg-card p-4 shadow-sm"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {isEditable && canEdit ? (
+                        <Link
+                          to={`/finance/expenses/${expense.id}/edit`}
+                          title="Edit"
+                          aria-label={`Edit ${expense.expenseNumber}`}
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        >
+                          <SquarePen className="h-4 w-4" />
+                        </Link>
+                      ) : (
+                        <Link
+                          to={`/finance/expenses/${expense.id}`}
+                          title="Lihat Detail"
+                          aria-label={`Lihat ${expense.expenseNumber}`}
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        >
+                          <Eye className="h-4 w-4" />
+                        </Link>
+                      )}
                       <Link
                         to={`/finance/expenses/${expense.id}`}
-                        className="inline-flex items-center gap-1 text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 hover:underline"
+                        className="truncate font-mono text-sm font-medium tabular-nums text-primary hover:underline"
                       >
-                        <Eye className="w-4 h-4" />
-                        <span>Detail</span>
+                        {expense.expenseNumber}
                       </Link>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Pagination */}
-        {!isLoading && filteredExpenses.length > 0 && (
-          <div className="border bg-muted px-4 py-3 rounded-xl">
-            <div className="flex items-center justify-between">
-              <div className="text-sm text-gray-600 dark:text-gray-400">
-                Menampilkan <span className="font-medium tabular-nums text-gray-900 dark:text-gray-100">{filteredExpenses.length}</span>{' '}
-                dari <span className="font-medium tabular-nums text-gray-900 dark:text-gray-100">{pagination.total}</span> pengeluaran
-                <span className="ml-2 text-gray-500 dark:text-gray-400">
-                  (Halaman {pagination.page} dari {pagination.totalPages})
-                </span>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => setPage(page - 1)}
-                  disabled={page === 1}
-                  className="px-5 py-2.5 border-2 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-white dark:hover:bg-gray-800 hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-400 transition-all disabled:opacity-50 disabled:cursor-not-allowed font-semibold"
-                >
-                  Sebelumnya
-                </button>
-                <button
-                  onClick={() => setPage(page + 1)}
-                  disabled={page >= pagination.totalPages}
-                  className="px-5 py-2.5 border-2 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-white dark:hover:bg-gray-800 hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-400 transition-all disabled:opacity-50 disabled:cursor-not-allowed font-semibold"
-                >
-                  Selanjutnya
-                </button>
-              </div>
-            </div>
+                    </div>
+                    <ExpenseStatusBadge status={expense.status} />
+                  </div>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="font-mono text-lg font-semibold tabular-nums text-foreground">
+                      {formatRupiah(expense.totalAmount)}
+                    </span>
+                    <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
+                      {formatDateDDMMYYYY(getExpenseDisplayDate(expense, filters.dateBasis))}
+                    </span>
+                  </div>
+                  <p className="truncate text-sm text-muted-foreground" title={getDescription(expense)}>
+                    {getDescription(expense)}
+                  </p>
+                  <p className="border-t border-border pt-2 text-xs text-muted-foreground">
+                    {[
+                      formatPayment(expense),
+                      expense.bankAccount?.name || '-',
+                      expense.branch?.name || '-',
+                    ].join(' · ')}
+                  </p>
+                </article>
+              );
+            })}
           </div>
         )}
       </div>
+
+      {!isLoading && expenses.length > 0 && (
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(value) => {
+              setLimit(value as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-muted-foreground sm:text-left">
+            Menampilkan {expenses.length} dari{' '}
+            <span className="font-medium tabular-nums text-foreground">{pagination.total}</span>{' '}
+            beban
+            <span className="ml-2">
+              (Halaman {pagination.page} dari {pagination.totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page - 1)}
+              disabled={page <= 1}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`ellipsis-${i}`} className="px-1 text-muted-foreground">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    type="button"
+                    variant={n === pagination.page ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page + 1)}
+              disabled={page >= pagination.totalPages}
+            >
+              Selanjutnya
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <ExpenseFilterDialog
+        open={filterDialogOpen}
+        onOpenChange={setFilterDialogOpen}
+        value={filters}
+        branches={branches}
+        onApply={(next) => {
+          setFilters(next);
+          setPage(1);
+        }}
+        onReset={resetFilters}
+      />
     </div>
   );
 }
-
