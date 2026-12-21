@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, Loader2, Plus, RotateCcw } from 'lucide-react';
+import { ArrowRightLeft, Eye, Loader2, Plus, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   financeService,
@@ -9,7 +9,13 @@ import {
   type CreateCashTransferDto,
 } from '@/services/finance.service';
 import CoaSelect from '@/components/shared/CoaSelect';
-import { BreadcrumbHeader, FilterToolbar } from '@/components/shared';
+import {
+  BreadcrumbHeader,
+  DataTable,
+  FilterToolbar,
+  RowsPerPageSelect,
+  type Column,
+} from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,14 +28,6 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 
@@ -47,7 +45,12 @@ interface ReverseFormState {
   reason: string;
 }
 
-const PAGE_SIZE = 20;
+type CashTransferListMeta = {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+};
 
 function todayIso(): string {
   return new Date().toISOString().split('T')[0];
@@ -104,6 +107,20 @@ function formatAccount(account: CashTransfer['fromAccount']): string {
   return `${account.code} — ${account.name}`;
 }
 
+function getPageNumbers(current: number, totalPages: number): (number | '...')[] {
+  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+  const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+  const result: (number | '...')[] = [];
+  let prev = 0;
+  for (const p of sorted) {
+    if (p - prev > 1) result.push('...');
+    result.push(p);
+    prev = p;
+  }
+  return result;
+}
+
 function StatusBadge({ status }: { status: string }) {
   const normalized = status?.toLowerCase();
   const isPosted = normalized === 'posted';
@@ -130,6 +147,7 @@ export default function CashTransferList() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [createForm, setCreateForm] = useState<CreateFormState>(emptyCreateForm);
@@ -141,14 +159,14 @@ export default function CashTransferList() {
   });
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ['cash-transfers', searchInput, startDate, endDate, page],
+    queryKey: ['cash-transfers', searchInput, startDate, endDate, page, limit],
     queryFn: () =>
       financeService.getCashTransfers({
         search: searchInput.trim() || undefined,
         startDate: startDate || undefined,
         endDate: endDate || undefined,
         page,
-        limit: PAGE_SIZE,
+        limit,
       }),
   });
 
@@ -199,8 +217,14 @@ export default function CashTransferList() {
     },
   });
 
-  const transfers = data?.data ?? [];
-  const totalPages = Math.max(1, Number(data?.meta?.totalPages ?? 1));
+  const transfers: CashTransfer[] = data?.data ?? [];
+  const meta = data?.meta as Partial<CashTransferListMeta> | undefined;
+  const pagination: CashTransferListMeta = {
+    page: Number(meta?.page ?? page),
+    limit: Number(meta?.limit ?? limit),
+    total: Number(meta?.total ?? 0),
+    totalPages: Math.max(1, Number(meta?.totalPages ?? 1)),
+  };
 
   const canSubmitCreate =
     Boolean(createForm.transfer_date) &&
@@ -236,6 +260,104 @@ export default function CashTransferList() {
       data: { reverse_date: reverseForm.reverse_date, reason },
     });
   };
+
+  const columns: Column<CashTransfer>[] = [
+    {
+      key: 'entryNumber',
+      header: 'No. Transfer',
+      stickyLeft: true,
+      frozenWidth: 190,
+      cell: (transfer) => (
+        <Link
+          to={`/finance/journal/${transfer.journalEntryId}`}
+          className="font-mono text-sm font-medium tabular-nums text-primary hover:underline"
+        >
+          {transfer.entryNumber}
+        </Link>
+      ),
+    },
+    {
+      key: 'transferDate',
+      header: 'Tanggal',
+      cell: (transfer) => (
+        <span className="whitespace-nowrap font-mono text-sm tabular-nums text-muted-foreground">
+          {formatDateDDMMYYYY(transfer.transferDate)}
+        </span>
+      ),
+    },
+    {
+      key: 'fromAccount',
+      header: 'Dari Akun',
+      cell: (transfer) => (
+        <span className="whitespace-nowrap text-sm">{formatAccount(transfer.fromAccount)}</span>
+      ),
+    },
+    {
+      key: 'toAccount',
+      header: 'Ke Akun',
+      cell: (transfer) => (
+        <span className="whitespace-nowrap text-sm">{formatAccount(transfer.toAccount)}</span>
+      ),
+    },
+    {
+      key: 'amount',
+      header: 'Nominal',
+      className: 'text-right',
+      headerClassName: 'text-right',
+      cell: (transfer) => (
+        <span className="whitespace-nowrap font-mono text-sm font-medium tabular-nums">
+          {formatRupiah(transfer.amount)}
+        </span>
+      ),
+    },
+    {
+      key: 'description',
+      header: 'Keterangan',
+      cell: (transfer) => (
+        <span
+          className="block max-w-[220px] truncate text-sm text-muted-foreground"
+          title={transfer.description}
+        >
+          {transfer.description || '-'}
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (transfer) => (
+        <span className="whitespace-nowrap">
+          <StatusBadge status={transfer.status} />
+        </span>
+      ),
+    },
+  ];
+
+  const renderActions = (transfer: CashTransfer) => (
+    <>
+      <Link
+        to={`/finance/journal/${transfer.journalEntryId}`}
+        title="Lihat Jurnal"
+        aria-label={`Lihat Jurnal ${transfer.entryNumber}`}
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      >
+        <Eye className="h-4 w-4" />
+      </Link>
+      {transfer.status?.toLowerCase() === 'posted' && (
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          title="Reverse Transfer"
+          aria-label={`Reverse Transfer ${transfer.entryNumber}`}
+          className="h-8 w-8 rounded-lg border text-muted-foreground hover:bg-muted hover:text-foreground"
+          onClick={() => openReverseDialog(transfer)}
+        >
+          <RotateCcw className="h-4 w-4" />
+        </Button>
+      )}
+    </>
+  );
 
   return (
     <div className="w-full space-y-3">
@@ -283,125 +405,165 @@ export default function CashTransferList() {
         </div>
       )}
 
-      <div className="rounded-md border border-border bg-card">
-        <Table wrapperClassName="max-h-[68vh]">
-          <TableHeader>
-            <TableRow>
-              <TableHead className="sticky top-0 z-10 bg-card">No. Transfer</TableHead>
-              <TableHead className="sticky top-0 z-10 bg-card">Tanggal</TableHead>
-              <TableHead className="sticky top-0 z-10 bg-card">Dari Akun</TableHead>
-              <TableHead className="sticky top-0 z-10 bg-card">Ke Akun</TableHead>
-              <TableHead className="sticky top-0 z-10 bg-card text-right">Nominal</TableHead>
-              <TableHead className="sticky top-0 z-10 bg-card">Keterangan</TableHead>
-              <TableHead className="sticky top-0 z-10 bg-card">Status</TableHead>
-              <TableHead className="sticky top-0 z-10 bg-card text-right">Aksi</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isLoading ? (
-              <TableRow>
-                <TableCell colSpan={8} className="py-10 text-center">
-                  <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-muted-foreground" />
-                  <span className="text-sm text-muted-foreground">Memuat transfer...</span>
-                </TableCell>
-              </TableRow>
-            ) : transfers.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={8} className="py-10 text-center text-sm text-muted-foreground">
-                  Tidak ada transfer Kas/Bank ditemukan
-                </TableCell>
-              </TableRow>
-            ) : (
-              transfers.map((transfer) => (
-                <TableRow key={transfer.id}>
-                  <TableCell className="whitespace-nowrap font-mono text-sm font-medium tabular-nums text-primary">
-                    {transfer.entryNumber}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap font-mono text-sm tabular-nums text-muted-foreground">
-                    {formatDateDDMMYYYY(transfer.transferDate)}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-sm">
-                    {formatAccount(transfer.fromAccount)}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-sm">
-                    {formatAccount(transfer.toAccount)}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-right font-mono text-sm font-medium tabular-nums">
-                    {formatRupiah(transfer.amount)}
-                  </TableCell>
-                  <TableCell>
-                    <span
-                      className="block max-w-[220px] truncate text-sm text-muted-foreground"
-                      title={transfer.description}
-                    >
-                      {transfer.description || '-'}
-                    </span>
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    <StatusBadge status={transfer.status} />
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    <div className="flex items-center justify-end gap-1.5">
-                      <Button
-                        asChild
-                        variant="outline"
-                        size="sm"
-                        className="h-7 gap-1 px-2 text-xs"
-                      >
-                        <Link
-                          to={`/finance/journal/${transfer.journalEntryId}`}
-                          title="Lihat Jurnal"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                          Jurnal
-                        </Link>
-                      </Button>
-                      {transfer.status?.toLowerCase() === 'posted' && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-7 gap-1 px-2 text-xs text-destructive hover:text-destructive"
-                          onClick={() => openReverseDialog(transfer)}
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                          Reverse
-                        </Button>
-                      )}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+      {/* Desktop table (>=md). Mobile uses compact cards below. */}
+      <div className="hidden md:block">
+        <DataTable
+          actionsPosition="left"
+          actionsWidth={96}
+          scrollHeightClass="max-h-[68vh]"
+          columns={columns}
+          data={transfers}
+          keyExtractor={(row) => row.id}
+          isLoading={isLoading}
+          emptyMessage="Belum ada transfer kas/bank"
+          emptyIcon={<ArrowRightLeft className="h-16 w-16 text-muted-foreground" />}
+          actions={renderActions}
+        />
       </div>
 
-      {!isLoading && (page > 1 || totalPages > 1) && (
-        <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
-          <span>
-            Halaman {page} dari {totalPages}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 px-2 text-xs"
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page <= 1}
-          >
-            Sebelumnya
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 px-2 text-xs"
-            onClick={() => setPage((p) => p + 1)}
-            disabled={page >= totalPages}
-          >
-            Selanjutnya
-          </Button>
+      {/* Mobile cards (<md) */}
+      <div className="md:hidden">
+        {isLoading ? (
+          <div className="space-y-3" aria-label="Memuat daftar transfer kas/bank">
+            {[0, 1, 2].map((i) => (
+              <div
+                key={i}
+                className="animate-pulse rounded-xl border border-border bg-card p-4"
+              >
+                <div className="mb-2 h-4 w-2/3 rounded bg-muted" />
+                <div className="h-3 w-1/3 rounded bg-muted" />
+                <div className="mt-3 h-4 w-1/4 rounded bg-muted" />
+              </div>
+            ))}
+          </div>
+        ) : transfers.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-card px-4 py-10 text-center">
+            <ArrowRightLeft className="h-10 w-10 text-muted-foreground" />
+            <p className="text-sm font-medium text-muted-foreground">
+              Belum ada transfer kas/bank
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {transfers.map((transfer) => (
+              <article
+                key={transfer.id}
+                className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-border bg-card p-4 shadow-sm"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Link
+                      to={`/finance/journal/${transfer.journalEntryId}`}
+                      title="Lihat Jurnal"
+                      aria-label={`Lihat Jurnal ${transfer.entryNumber}`}
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                      <Eye className="h-4 w-4" />
+                    </Link>
+                    {transfer.status?.toLowerCase() === 'posted' && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        title="Reverse Transfer"
+                        aria-label={`Reverse Transfer ${transfer.entryNumber}`}
+                        className="h-8 w-8 shrink-0 rounded-lg border text-muted-foreground hover:bg-muted hover:text-foreground"
+                        onClick={() => openReverseDialog(transfer)}
+                      >
+                        <RotateCcw className="h-4 w-4" />
+                      </Button>
+                    )}
+                    <Link
+                      to={`/finance/journal/${transfer.journalEntryId}`}
+                      className="truncate font-mono text-sm font-medium tabular-nums text-primary hover:underline"
+                    >
+                      {transfer.entryNumber}
+                    </Link>
+                  </div>
+                  <StatusBadge status={transfer.status} />
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-mono text-lg font-semibold tabular-nums text-foreground">
+                    {formatRupiah(transfer.amount)}
+                  </span>
+                  <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
+                    {formatDateDDMMYYYY(transfer.transferDate)}
+                  </span>
+                </div>
+                <p
+                  className="truncate text-sm text-muted-foreground"
+                  title={transfer.description}
+                >
+                  {transfer.description || '-'}
+                </p>
+                <p className="truncate border-t border-border pt-2 text-xs text-muted-foreground">
+                  {formatAccount(transfer.fromAccount)} → {formatAccount(transfer.toAccount)}
+                </p>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {!isLoading && transfers.length > 0 && (
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(value) => {
+              setLimit(value as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-muted-foreground sm:text-left">
+            Menampilkan {transfers.length} dari{' '}
+            <span className="font-medium tabular-nums text-foreground">
+              {pagination.total}
+            </span>{' '}
+            transfer
+            <span className="ml-2">
+              (Halaman {pagination.page} dari {pagination.totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page - 1)}
+              disabled={page <= 1}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`ellipsis-${i}`} className="px-1 text-muted-foreground">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    type="button"
+                    variant={n === pagination.page ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page + 1)}
+              disabled={page >= pagination.totalPages}
+            >
+              Selanjutnya
+            </Button>
+          </div>
         </div>
       )}
 

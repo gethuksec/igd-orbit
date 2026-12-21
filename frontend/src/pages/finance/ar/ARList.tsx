@@ -1,20 +1,42 @@
-import { useState } from 'react';
-import { BreadcrumbHeader, FilterToolbar } from '@/components/shared';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Eye,
-  Loader2,
   Receipt,
   DollarSign,
   AlertTriangle,
   TrendingUp,
 } from 'lucide-react';
 import { financeService, type ARAgingReport } from '../../../services/finance.service';
+import {
+  BreadcrumbHeader,
+  DataTable,
+  FilterToolbar,
+  RowsPerPageSelect,
+  type Column,
+} from '@/components/shared';
+import { Button } from '@/components/ui/button';
+
+function getPageNumbers(current: number, totalPages: number): (number | '...')[] {
+  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+  const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+  const result: (number | '...')[] = [];
+  let prev = 0;
+  for (const p of sorted) {
+    if (p - prev > 1) result.push('...');
+    result.push(p);
+    prev = p;
+  }
+  return result;
+}
 
 export default function ARList() {
   const [asOfDate, setAsOfDate] = useState(new Date().toISOString().split('T')[0]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
 
   const { data: agingReport, isLoading } = useQuery({
     queryKey: ['ar-aging-report', asOfDate],
@@ -29,6 +51,13 @@ export default function ARList() {
     return item.customerName.toLowerCase().includes(search);
   });
 
+  useEffect(() => {
+    setPage(1);
+  }, [searchTerm, asOfDate]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredReport.length / limit));
+  const paginatedReport = filteredReport.slice((page - 1) * limit, page * limit);
+
   const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat('id-ID', {
       style: 'currency',
@@ -37,61 +66,146 @@ export default function ARList() {
     }).format(amount);
   };
 
-  const totalOutstanding = agingReportArray.reduce((sum, item) => sum + item.totalOutstanding, 0);
-  const totalCurrent = agingReportArray.reduce((sum, item) => sum + item.current, 0);
-  const totalDays30 = agingReportArray.reduce((sum, item) => sum + item.days30, 0);
-  const totalDays60 = agingReportArray.reduce((sum, item) => sum + item.days60, 0);
-  const totalDays90Plus = agingReportArray.reduce((sum, item) => sum + item.days90Plus, 0);
+  const totalOutstanding = filteredReport.reduce((sum, item) => sum + item.totalOutstanding, 0);
+  const totalCurrent = filteredReport.reduce((sum, item) => sum + item.current, 0);
+  const totalDays30 = filteredReport.reduce((sum, item) => sum + item.days30, 0);
+  const totalDays60 = filteredReport.reduce((sum, item) => sum + item.days60, 0);
+  const totalDays90Plus = filteredReport.reduce((sum, item) => sum + item.days90Plus, 0);
+
+  const columns: Column<ARAgingReport>[] = [
+    {
+      key: 'customerName',
+      header: 'Customer',
+      stickyLeft: true,
+      frozenWidth: 220,
+      cell: (item) => (
+        <div>
+          <Link
+            to={`/finance/ar/${item.customerId}`}
+            className="font-medium text-primary hover:underline"
+          >
+            {item.customerName}
+          </Link>
+          <div className="text-xs text-muted-foreground">{item.items.length} invoice</div>
+        </div>
+      ),
+    },
+    {
+      key: 'totalOutstanding',
+      header: 'Total Outstanding',
+      headerClassName: 'text-right',
+      className: 'text-right',
+      cell: (item) => (
+        <span className="whitespace-nowrap font-mono text-sm font-medium tabular-nums text-foreground">
+          {formatCurrency(item.totalOutstanding)}
+        </span>
+      ),
+    },
+    {
+      key: 'current',
+      header: 'Current',
+      headerClassName: 'text-right',
+      className: 'text-right',
+      cell: (item) => (
+        <span className="whitespace-nowrap font-mono text-sm tabular-nums text-green-600 dark:text-green-400">
+          {formatCurrency(item.current)}
+        </span>
+      ),
+    },
+    {
+      key: 'days30',
+      header: '30 Days',
+      headerClassName: 'text-right',
+      className: 'text-right',
+      cell: (item) => (
+        <span className="whitespace-nowrap font-mono text-sm tabular-nums text-yellow-600 dark:text-yellow-400">
+          {formatCurrency(item.days30)}
+        </span>
+      ),
+    },
+    {
+      key: 'days60',
+      header: '60 Days',
+      headerClassName: 'text-right',
+      className: 'text-right',
+      cell: (item) => (
+        <span className="whitespace-nowrap font-mono text-sm tabular-nums text-orange-600 dark:text-orange-400">
+          {formatCurrency(item.days60)}
+        </span>
+      ),
+    },
+    {
+      key: 'days90Plus',
+      header: '90+ Days',
+      headerClassName: 'text-right',
+      className: 'text-right',
+      cell: (item) => (
+        <span className="whitespace-nowrap font-mono text-sm tabular-nums text-red-600 dark:text-red-400">
+          {formatCurrency(item.days90Plus)}
+        </span>
+      ),
+    },
+  ];
+
+  const renderActions = (item: ARAgingReport) => (
+    <Link
+      to={`/finance/ar/${item.customerId}`}
+      title="Lihat Detail"
+      aria-label={`Lihat ${item.customerName}`}
+      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+    >
+      <Eye className="h-4 w-4" />
+    </Link>
+  );
 
   return (
     <div className="w-full space-y-3">
-      {/* Page Header */}
-      <BreadcrumbHeader title="Accounts Receivable" subtitle="Laporan aging piutang usaha" />
+      <BreadcrumbHeader title="Piutang" subtitle="Laporan aging piutang usaha" />
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-4">
-          <div className="flex items-center gap-2 mb-2">
-            <DollarSign className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-            <span className="text-sm font-medium text-gray-600 dark:text-gray-400">Total Outstanding</span>
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <div className="rounded-xl border border-border bg-card p-3.5">
+          <div className="flex items-center gap-1.5 mb-1">
+            <DollarSign className="h-3.5 w-3.5 text-primary" />
+            <span className="text-xs font-medium text-muted-foreground">Total Outstanding</span>
           </div>
-          <p className="text-2xl font-bold text-gray-900 dark:text-gray-100">
+          <p className="font-mono text-base font-semibold tabular-nums text-foreground">
             {isLoading ? '-' : formatCurrency(totalOutstanding)}
           </p>
         </div>
-        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-4">
-          <div className="flex items-center gap-2 mb-2">
-            <TrendingUp className="w-5 h-5 text-green-600 dark:text-green-400" />
-            <span className="text-sm font-medium text-gray-600 dark:text-gray-400">Current</span>
+        <div className="rounded-xl border border-border bg-card p-3.5">
+          <div className="flex items-center gap-1.5 mb-1">
+            <TrendingUp className="h-3.5 w-3.5 text-green-600 dark:text-green-400" />
+            <span className="text-xs font-medium text-muted-foreground">Current</span>
           </div>
-          <p className="text-2xl font-bold text-gray-900 dark:text-gray-100">
+          <p className="font-mono text-base font-semibold tabular-nums text-green-600 dark:text-green-400">
             {isLoading ? '-' : formatCurrency(totalCurrent)}
           </p>
         </div>
-        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-4">
-          <div className="flex items-center gap-2 mb-2">
-            <AlertTriangle className="w-5 h-5 text-yellow-600 dark:text-yellow-400" />
-            <span className="text-sm font-medium text-gray-600 dark:text-gray-400">30 Days</span>
+        <div className="rounded-xl border border-border bg-card p-3.5">
+          <div className="flex items-center gap-1.5 mb-1">
+            <AlertTriangle className="h-3.5 w-3.5 text-yellow-600 dark:text-yellow-400" />
+            <span className="text-xs font-medium text-muted-foreground">30 Days</span>
           </div>
-          <p className="text-2xl font-bold text-gray-900 dark:text-gray-100">
+          <p className="font-mono text-base font-semibold tabular-nums text-yellow-600 dark:text-yellow-400">
             {isLoading ? '-' : formatCurrency(totalDays30)}
           </p>
         </div>
-        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-4">
-          <div className="flex items-center gap-2 mb-2">
-            <AlertTriangle className="w-5 h-5 text-orange-600 dark:text-orange-400" />
-            <span className="text-sm font-medium text-gray-600 dark:text-gray-400">60 Days</span>
+        <div className="rounded-xl border border-border bg-card p-3.5">
+          <div className="flex items-center gap-1.5 mb-1">
+            <AlertTriangle className="h-3.5 w-3.5 text-orange-600 dark:text-orange-400" />
+            <span className="text-xs font-medium text-muted-foreground">60 Days</span>
           </div>
-          <p className="text-2xl font-bold text-gray-900 dark:text-gray-100">
+          <p className="font-mono text-base font-semibold tabular-nums text-orange-600 dark:text-orange-400">
             {isLoading ? '-' : formatCurrency(totalDays60)}
           </p>
         </div>
-        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-4">
-          <div className="flex items-center gap-2 mb-2">
-            <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400" />
-            <span className="text-sm font-medium text-gray-600 dark:text-gray-400">90+ Days</span>
+        <div className="rounded-xl border border-border bg-card p-3.5">
+          <div className="flex items-center gap-1.5 mb-1">
+            <AlertTriangle className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
+            <span className="text-xs font-medium text-muted-foreground">90+ Days</span>
           </div>
-          <p className="text-2xl font-bold text-gray-900 dark:text-gray-100">
+          <p className="font-mono text-base font-semibold tabular-nums text-red-600 dark:text-red-400">
             {isLoading ? '-' : formatCurrency(totalDays90Plus)}
           </p>
         </div>
@@ -123,135 +237,165 @@ export default function ARList() {
         }}
       />
 
-      {/* Aging Report Table */}
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-            <thead className="bg-gradient-to-r from-gray-50 dark:from-gray-900 via-gray-50 dark:via-gray-900 to-gray-100 dark:to-gray-800">
-              <tr>
-                <th className="px-4 py-3 text-left text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  Customer
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  Total Outstanding
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  Current
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  30 Days
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  60 Days
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  90+ Days
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody className="bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800">
-              {isLoading ? (
-                <tr>
-                  <td colSpan={7} className="px-4 py-16 text-center">
-                    <div className="flex flex-col items-center gap-4">
-                      <Loader2 className="w-16 h-16 text-primary-600 dark:text-primary-400 animate-spin" />
-                      <p className="text-gray-600 dark:text-gray-400 font-semibold text-lg">Memuat aging report...</p>
-                    </div>
-                  </td>
-                </tr>
-              ) : filteredReport.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="px-4 py-16 text-center">
-                    <div className="flex flex-col items-center gap-4">
-                      <Receipt className="w-16 h-16 text-gray-400 dark:text-gray-500" />
-                      <p className="text-gray-600 dark:text-gray-400 font-semibold text-lg">
-                        Tidak ada piutang ditemukan
-                      </p>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                filteredReport.map((item: ARAgingReport) => (
-                  <tr
-                    key={item.customerId}
-                    className="hover:bg-gradient-to-r hover:from-gray-50 dark:hover:from-gray-900 hover:to-white dark:hover:to-gray-900 transition-all duration-200 border-b border-gray-100 dark:border-gray-800"
-                  >
-                    <td className="px-4 py-3">
-                      <div className="text-sm font-semibold text-gray-900 dark:text-gray-100">{item.customerName}</div>
-                      <div className="text-xs text-gray-500 dark:text-gray-400">
-                        {item.items.length} invoice{item.items.length > 1 ? 's' : ''}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-right">
-                      <div className="text-sm font-bold text-gray-900 dark:text-gray-100">
-                        {formatCurrency(item.totalOutstanding)}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-right">
-                      <div className="text-sm font-semibold text-green-600 dark:text-green-400">
-                        {formatCurrency(item.current)}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-right">
-                      <div className="text-sm font-semibold text-yellow-600 dark:text-yellow-400">
-                        {formatCurrency(item.days30)}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-right">
-                      <div className="text-sm font-semibold text-orange-600 dark:text-orange-400">
-                        {formatCurrency(item.days60)}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-right">
-                      <div className="text-sm font-semibold text-red-600 dark:text-red-400">
-                        {formatCurrency(item.days90Plus)}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-right">
-                      <Link
-                        to={`/finance/ar/${item.customerId}`}
-                        className="inline-flex items-center gap-1 text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 hover:underline"
-                      >
-                        <Eye className="w-4 h-4" />
-                        <span>Detail</span>
-                      </Link>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-            {!isLoading && filteredReport.length > 0 && (
-              <tfoot className="bg-gradient-to-r from-gray-50 dark:from-gray-900 to-gray-100 dark:to-gray-800 font-bold">
-                <tr>
-                  <td className="px-4 py-3 text-left">
-                    <span className="text-gray-900 dark:text-gray-100">Total:</span>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <span className="text-gray-900 dark:text-gray-100">{formatCurrency(totalOutstanding)}</span>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <span className="text-green-600 dark:text-green-400">{formatCurrency(totalCurrent)}</span>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <span className="text-yellow-600 dark:text-yellow-400">{formatCurrency(totalDays30)}</span>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <span className="text-orange-600 dark:text-orange-400">{formatCurrency(totalDays60)}</span>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <span className="text-red-600 dark:text-red-400">{formatCurrency(totalDays90Plus)}</span>
-                  </td>
-                  <td className="px-4 py-3"></td>
-                </tr>
-              </tfoot>
-            )}
-          </table>
-        </div>
+      {/* Desktop table (>=md). Mobile uses compact cards below. */}
+      <div className="hidden md:block">
+        <DataTable
+          actionsPosition="left"
+          actionsWidth={64}
+          scrollHeightClass="max-h-[68vh]"
+          columns={columns}
+          data={paginatedReport}
+          keyExtractor={(item) => item.customerId}
+          isLoading={isLoading}
+          emptyMessage="Tidak ada piutang ditemukan"
+          emptyIcon={<Receipt className="h-16 w-16 text-muted-foreground" />}
+          actions={renderActions}
+        />
       </div>
+
+      {/* Mobile cards (<md) */}
+      <div className="md:hidden">
+        {isLoading ? (
+          <div className="space-y-3" aria-label="Memuat laporan piutang">
+            {[0, 1, 2].map((i) => (
+              <div
+                key={i}
+                className="animate-pulse rounded-xl border border-border bg-card p-4"
+              >
+                <div className="mb-2 h-4 w-2/3 rounded bg-muted" />
+                <div className="h-3 w-1/3 rounded bg-muted" />
+                <div className="mt-3 h-4 w-1/4 rounded bg-muted" />
+              </div>
+            ))}
+          </div>
+        ) : paginatedReport.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-card px-4 py-10 text-center">
+            <Receipt className="h-10 w-10 text-muted-foreground" />
+            <p className="text-sm font-medium text-muted-foreground">Tidak ada piutang ditemukan</p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {paginatedReport.map((item) => (
+              <article
+                key={item.customerId}
+                className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-border bg-card p-4 shadow-sm"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Link
+                    to={`/finance/ar/${item.customerId}`}
+                    title="Lihat Detail"
+                    aria-label={`Lihat ${item.customerName}`}
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <Eye className="h-4 w-4" />
+                  </Link>
+                  <div className="min-w-0">
+                    <Link
+                      to={`/finance/ar/${item.customerId}`}
+                      className="block truncate font-medium text-primary hover:underline"
+                    >
+                      {item.customerName}
+                    </Link>
+                    <p className="text-xs text-muted-foreground">{item.items.length} invoice</p>
+                  </div>
+                </div>
+                <div className="flex items-baseline justify-between gap-2 border-t border-border pt-2">
+                  <span className="text-xs text-muted-foreground">Total Outstanding</span>
+                  <span className="font-mono text-base font-semibold tabular-nums text-foreground">
+                    {formatCurrency(item.totalOutstanding)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <p className="text-xs text-muted-foreground">Current</p>
+                    <p className="font-mono text-xs tabular-nums text-green-600 dark:text-green-400">
+                      {formatCurrency(item.current)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">30 Days</p>
+                    <p className="font-mono text-xs tabular-nums text-yellow-600 dark:text-yellow-400">
+                      {formatCurrency(item.days30)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">60 Days</p>
+                    <p className="font-mono text-xs tabular-nums text-orange-600 dark:text-orange-400">
+                      {formatCurrency(item.days60)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">90+ Days</p>
+                    <p className="font-mono text-xs tabular-nums text-red-600 dark:text-red-400">
+                      {formatCurrency(item.days90Plus)}
+                    </p>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {!isLoading && filteredReport.length > 0 && (
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(value) => {
+              setLimit(value as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-muted-foreground sm:text-left">
+            Menampilkan {paginatedReport.length} dari{' '}
+            <span className="font-medium tabular-nums text-foreground">{filteredReport.length}</span>{' '}
+            customer
+            <span className="ml-2">
+              (Halaman {page} dari {totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page - 1)}
+              disabled={page <= 1}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(page, totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`ellipsis-${i}`} className="px-1 text-muted-foreground">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    type="button"
+                    variant={n === page ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page + 1)}
+              disabled={page >= totalPages}
+            >
+              Selanjutnya
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
-
