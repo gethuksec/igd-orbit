@@ -30,7 +30,7 @@ export default function SalesLanding() {
   return (
     <div className="w-full space-y-3">
       {/* Page Header */}
-      <BreadcrumbHeader title="Penjualan" subtitle="Kelola transaksi penjualan dan POS" />
+      <BreadcrumbHeader title="Sales" subtitle="Kelola transaksi penjualan dan POS" />
 
       {/* Menu Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">

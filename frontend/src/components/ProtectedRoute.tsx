@@ -51,6 +51,7 @@ const routeToModulePermission: Record<string, string> = {
   '/finance': 'finance.*.view',
   '/finance/coa': 'finance.*.view',
   '/finance/journal': 'finance.*.view',
+  '/finance/cash-transfer': 'finance.*.view',
   '/finance/expenses': 'finance.*.view',
   '/finance/petty-cash': 'finance.*.view',
   '/finance/ar': 'finance.*.view',

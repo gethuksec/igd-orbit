@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { BreadcrumbHeader } from '@/components/shared';
-import { FileText, ReceiptText, Wallet, CreditCard, Receipt, BarChart3 } from 'lucide-react';
+import { FileText, ReceiptText, Wallet, CreditCard, Receipt, BarChart3, ArrowRightLeft } from 'lucide-react';
 
 export default function FinanceLanding() {
   const menuItems = [
@@ -13,10 +13,17 @@ export default function FinanceLanding() {
     },
     {
       icon: ReceiptText,
-      title: 'Jurnal Umum',
+      title: 'Jurnal',
       description: 'Kelola jurnal akuntansi',
       path: '/finance/journal',
       color: 'from-blue-500 to-blue-600',
+    },
+    {
+      icon: ArrowRightLeft,
+      title: 'Transfer Kas/Bank',
+      description: 'Transfer dana antar kas dan bank',
+      path: '/finance/cash-transfer',
+      color: 'from-indigo-500 to-indigo-600',
     },
     {
       icon: Wallet,
@@ -51,7 +58,7 @@ export default function FinanceLanding() {
   return (
     <div className="w-full space-y-3">
       {/* Page Header */}
-      <BreadcrumbHeader title="Keuangan" subtitle="Kelola keuangan dan akuntansi" />
+      <BreadcrumbHeader title="Accounting" subtitle="Kelola akuntansi dan keuangan" />
 
       {/* Menu Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">

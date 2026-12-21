@@ -527,6 +527,32 @@ export interface GeneralLedgerResponse {
   totalCredit?: number;
 }
 
+// ==================== Cash Transfers ====================
+
+export interface CashTransfer {
+  id: string;
+  entryNumber: string;
+  transferDate: string;
+  fromAccount: { id: string; code: string; name: string } | null;
+  toAccount: { id: string; code: string; name: string } | null;
+  amount: number;
+  description: string;
+  notes?: string | null;
+  status: string;
+  journalEntryId: string;
+  createdAt: string;
+}
+
+export interface CreateCashTransferDto {
+  transfer_date: string;
+  from_account_id: string;
+  to_account_id: string;
+  amount: number;
+  description: string;
+  branch_id?: string;
+  notes?: string;
+}
+
 // ==================== Finance Service ====================
 
 export const financeService = {
@@ -681,6 +707,31 @@ export const financeService = {
     } catch (error) {
       throw error;
     }
+  },
+
+  // Cash Transfers
+  async getCashTransfers(params?: {
+    startDate?: string;
+    endDate?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<{ data: CashTransfer[]; meta?: any }> {
+    const response = await api.get('/cash-transfers', { params });
+    return response.data;
+  },
+
+  async createCashTransfer(data: CreateCashTransferDto): Promise<CashTransfer> {
+    const response = await api.post('/cash-transfers', data);
+    return response.data.data || response.data;
+  },
+
+  async reverseCashTransfer(
+    id: string,
+    data: { reverse_date: string; reason: string },
+  ): Promise<JournalEntry> {
+    const response = await api.post(`/cash-transfers/${id}/reverse`, data);
+    return response.data.data || response.data;
   },
 
   // Expenses

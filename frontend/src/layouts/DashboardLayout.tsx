@@ -95,13 +95,6 @@ const SIDEBAR_WIDTH = 280;
 
 const FINANCE_ROLES = ['SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'AO'];
 
-// Sidebar labels that differ from the permission catalog label.
-const CATALOG_LABEL_ALIASES: Record<string, string> = {
-  'Jurnal Umum': 'Mutasi',
-};
-
-const catalogLabelFor = (label: string) => CATALOG_LABEL_ALIASES[label] ?? label;
-
 interface MenuItem {
   icon: any;
   label: string;
@@ -263,8 +256,8 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   }, []);
 
   // Menu structure with submenus — restructured 2026-08-22 per client reference:
-  // Master Data (Customer/Product/Logistik/Outlet/Gudang), Expense, Quotation,
-  // Service, Inventory, Finance, Staff, Report, Administrator.
+  // Master Data (Customer/Product/Logistik/Outlet/Gudang), Purchase, Sales,
+  // Service, Inventory, Accounting, Staff, Report, Administrator.
   const allMenuItems: MenuItem[] = [
     {
       icon: LayoutDashboard,
@@ -346,7 +339,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     },
     {
       icon: ShoppingCart,
-      label: 'Quotation',
+      label: 'Sales',
       permission: 'sales.*.view',
       roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CS', 'CR', 'HS', 'SPV'],
       children: [
@@ -386,12 +379,13 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     },
     {
       icon: DollarSign,
-      label: 'Finance',
+      label: 'Accounting',
       permission: 'finance.*.view',
       roles: FINANCE_ROLES,
       children: [
         { icon: FileText, label: 'Chart of Accounts', path: '/finance/coa', roles: FINANCE_ROLES },
-        { icon: ReceiptText, label: 'Jurnal Umum', path: '/finance/journal', roles: FINANCE_ROLES },
+        { icon: ReceiptText, label: 'Jurnal', path: '/finance/journal', roles: FINANCE_ROLES },
+        { icon: ArrowRightLeft, label: 'Transfer Kas/Bank', path: '/finance/cash-transfer', roles: FINANCE_ROLES },
         { icon: CreditCard, label: 'Hutang', path: '/finance/ap', permission: 'finance.ap.view', roles: FINANCE_ROLES },
         { icon: Receipt, label: 'Expense', path: '/finance/expenses', permission: 'finance.expense.view', roles: FINANCE_ROLES },
         { icon: Receipt, label: 'Piutang', path: '/finance/ar', roles: FINANCE_ROLES },
@@ -449,8 +443,8 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       permission: 'finance.report.view',
       roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'],
       children: [
-        { icon: Wallet, label: 'Expense', path: '/reports/expense', permission: 'finance.report.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
-        { icon: Receipt, label: 'Quotation', path: '/reports/quotation', permission: 'sales.history.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CS'] },
+        { icon: Wallet, label: 'Purchase', path: '/reports/purchase', permission: 'finance.report.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
+        { icon: Receipt, label: 'Sales', path: '/reports/sales', permission: 'sales.history.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CS'] },
         { icon: Wrench, label: 'Service', path: '/reports/service', permission: 'service.order.view', roles: ['SUPERADMIN', 'OWNER', 'MGR', 'CS'] },
         { icon: Boxes, label: 'Inventory', path: '/reports/inventory', permission: 'inventory.stock.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'SPV', 'HS'] },
         { icon: Users, label: 'Staff', path: '/reports/staff', permission: 'hr.employee.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
@@ -510,7 +504,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
     // Permission catalog is the SINGLE source of truth for sidebar visibility.
     // Every sidebar item must have a matching entry in PERMISSION_CATALOG.
-    const catalogLabel = catalogLabelFor(item.label);
+    const catalogLabel = item.label;
     if (item.label && catalogByLabel.has(catalogLabel)) {
       const catalogNode = catalogByLabel.get(catalogLabel)!;
       return isBranchVisible(catalogNode, userPermSet);
@@ -526,7 +520,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     const userRoles = currentUser?.roles || (currentUser?.role?.code ? [currentUser.role.code] : []);
     if (userRoles.includes('SUPERADMIN')) return true;
 
-    const catalogLabel = catalogLabelFor(item.label);
+    const catalogLabel = item.label;
     if (sectionNode) {
       const found = findChildInTree(sectionNode, catalogLabel);
       if (found) return isBranchVisible(found, userPermSet);

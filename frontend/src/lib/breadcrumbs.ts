@@ -73,12 +73,12 @@ const TRAILS: Record<string, Crumb[]> = {
   '/service-types/:id/edit': [{ label: 'Master Data' }, { label: 'Layanan', href: '/service-types' }],
   '/service-checkpoints': [{ label: 'Master Data' }, { label: 'Kelengkapan' }],
 
-  // ── Penjualan ────────────────────────────────────────────────
-  '/sales': [{ label: 'Penjualan' }],
-  '/sales/history': [{ label: 'Penjualan' }, { label: 'Riwayat Penjualan' }],
-  '/sales/returns': [{ label: 'Penjualan' }, { label: 'Retur Penjualan' }],
-  '/sales/returns/new': [{ label: 'Penjualan' }, { label: 'Retur Penjualan', href: '/sales/returns' }],
-  '/sales/transactions/:id': [{ label: 'Penjualan' }, { label: 'Riwayat Penjualan', href: '/sales/history' }],
+  // ── Sales ────────────────────────────────────────────────────
+  '/sales': [{ label: 'Sales' }],
+  '/sales/history': [{ label: 'Sales' }, { label: 'Riwayat Penjualan' }],
+  '/sales/returns': [{ label: 'Sales' }, { label: 'Retur Penjualan' }],
+  '/sales/returns/new': [{ label: 'Sales' }, { label: 'Retur Penjualan', href: '/sales/returns' }],
+  '/sales/transactions/:id': [{ label: 'Sales' }, { label: 'Riwayat Penjualan', href: '/sales/history' }],
 
   // ── Servis ───────────────────────────────────────────────────
   '/services': [{ label: 'Servis' }],
@@ -104,24 +104,25 @@ const TRAILS: Record<string, Crumb[]> = {
   '/inventory/movements': [{ label: 'Gudang' }, { label: 'Riwayat Perpindahan' }],
   '/inventory/alerts': [{ label: 'Gudang' }, { label: 'Peringatan Stok Rendah' }],
 
-  // ── Keuangan ─────────────────────────────────────────────────
-  '/finance': [{ label: 'Keuangan' }],
-  '/finance/coa': [{ label: 'Keuangan' }, { label: 'Chart of Accounts' }],
-  '/finance/coa/:id': [{ label: 'Keuangan' }, { label: 'Chart of Accounts', href: '/finance/coa' }],
-  '/finance/journal': [{ label: 'Keuangan' }, { label: 'Jurnal Umum' }],
-  '/finance/journal/new': [{ label: 'Keuangan' }, { label: 'Jurnal Umum', href: '/finance/journal' }],
-  '/finance/journal/:id': [{ label: 'Keuangan' }, { label: 'Jurnal Umum', href: '/finance/journal' }],
-  '/finance/journal/:id/edit': [{ label: 'Keuangan' }, { label: 'Jurnal Umum', href: '/finance/journal' }],
-  '/finance/expenses': [{ label: 'Keuangan' }, { label: 'Pengeluaran' }],
-  '/finance/expenses/new': [{ label: 'Keuangan' }, { label: 'Pengeluaran', href: '/finance/expenses' }],
-  '/finance/expenses/:id': [{ label: 'Keuangan' }, { label: 'Pengeluaran', href: '/finance/expenses' }],
-  '/finance/expenses/:id/edit': [{ label: 'Keuangan' }, { label: 'Pengeluaran', href: '/finance/expenses' }],
-  '/finance/petty-cash': [{ label: 'Keuangan' }, { label: 'Petty Cash' }],
-  '/finance/petty-cash/new': [{ label: 'Keuangan' }, { label: 'Petty Cash', href: '/finance/petty-cash' }],
-  '/finance/petty-cash/:id': [{ label: 'Keuangan' }, { label: 'Petty Cash', href: '/finance/petty-cash' }],
-  '/finance/ar': [{ label: 'Keuangan' }, { label: 'Accounts Receivable' }],
-  '/finance/ar/:customerId': [{ label: 'Keuangan' }, { label: 'Accounts Receivable', href: '/finance/ar' }],
-  '/finance/reports': [{ label: 'Keuangan' }, { label: 'Laporan Keuangan' }],
+  // ── Accounting ───────────────────────────────────────────────
+  '/finance': [{ label: 'Accounting' }],
+  '/finance/coa': [{ label: 'Accounting' }, { label: 'Chart of Accounts' }],
+  '/finance/coa/:id': [{ label: 'Accounting' }, { label: 'Chart of Accounts', href: '/finance/coa' }],
+  '/finance/journal': [{ label: 'Accounting' }, { label: 'Jurnal' }],
+  '/finance/journal/new': [{ label: 'Accounting' }, { label: 'Jurnal', href: '/finance/journal' }],
+  '/finance/journal/:id': [{ label: 'Accounting' }, { label: 'Jurnal', href: '/finance/journal' }],
+  '/finance/journal/:id/edit': [{ label: 'Accounting' }, { label: 'Jurnal', href: '/finance/journal' }],
+  '/finance/cash-transfer': [{ label: 'Accounting' }, { label: 'Transfer Kas/Bank' }],
+  '/finance/expenses': [{ label: 'Accounting' }, { label: 'Expense' }],
+  '/finance/expenses/new': [{ label: 'Accounting' }, { label: 'Expense', href: '/finance/expenses' }],
+  '/finance/expenses/:id': [{ label: 'Accounting' }, { label: 'Expense', href: '/finance/expenses' }],
+  '/finance/expenses/:id/edit': [{ label: 'Accounting' }, { label: 'Expense', href: '/finance/expenses' }],
+  '/finance/petty-cash': [{ label: 'Accounting' }, { label: 'Petty Cash' }],
+  '/finance/petty-cash/new': [{ label: 'Accounting' }, { label: 'Petty Cash', href: '/finance/petty-cash' }],
+  '/finance/petty-cash/:id': [{ label: 'Accounting' }, { label: 'Petty Cash', href: '/finance/petty-cash' }],
+  '/finance/ar': [{ label: 'Accounting' }, { label: 'Accounts Receivable' }],
+  '/finance/ar/:customerId': [{ label: 'Accounting' }, { label: 'Accounts Receivable', href: '/finance/ar' }],
+  '/finance/reports': [{ label: 'Accounting' }, { label: 'Laporan Keuangan' }],
 
   // ── Purchase ────────────────────────────────────────────────
   '/purchasing': [{ label: 'Purchase' }],
