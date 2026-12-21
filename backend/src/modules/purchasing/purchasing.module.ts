@@ -7,10 +7,12 @@ import { PurchaseOrdersService } from './services/purchase-orders.service';
 import { GoodsReceiptsService } from './services/goods-receipts.service';
 import { PurchaseAttachmentsService } from './services/purchase-attachments.service';
 import { PurchaseReturnsService } from './services/purchase-returns.service';
+import { ApService } from './services/ap.service';
 import { PurchaseOrdersController } from './purchase-orders.controller';
 import { GoodsReceiptsController } from './goods-receipts.controller';
 import { PurchaseAttachmentsController } from './purchase-attachments.controller';
 import { PurchaseReturnsController } from './purchase-returns.controller';
+import { ApController } from './ap.controller';
 import { FinanceModule } from '../finance/finance.module';
 
 @Module({
@@ -26,18 +28,21 @@ import { FinanceModule } from '../finance/finance.module';
     GoodsReceiptsService,
     PurchaseAttachmentsService,
     PurchaseReturnsService,
+    ApService,
   ],
   controllers: [
     PurchaseOrdersController,
     GoodsReceiptsController,
     PurchaseAttachmentsController,
     PurchaseReturnsController,
+    ApController,
   ],
   exports: [
     PurchaseOrdersService,
     GoodsReceiptsService,
     PurchaseAttachmentsService,
     PurchaseReturnsService,
+    ApService,
   ],
 })
 export class PurchasingModule {}

@@ -26,10 +26,10 @@ export class JournalEntriesController {
   /**
    * Create manual journal entry
    * POST /api/v1/journal-entries
-   * Permissions: CFO, Finance Staff
+   * Permissions: SUPERADMIN, OWNER, SPV-FO, AO
    */
   @Post()
-  @Roles('CFO', 'FINANCE')
+  @Roles('SUPERADMIN', 'OWNER', 'SPV-FO', 'AO')
   async create(@Body() dto: CreateJournalEntryDto, @Request() req: any) {
     return this.journalEntriesService.create(dto, req.user.id);
   }
@@ -37,10 +37,10 @@ export class JournalEntriesController {
   /**
    * List journal entries
    * GET /api/v1/journal-entries
-   * Permissions: CFO, Finance Staff
+   * Permissions: SUPERADMIN, OWNER, MU, MS, SPV-FO, AO
    */
   @Get()
-  @Roles('CFO', 'FINANCE', 'OWNER')
+  @Roles('SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'AO')
   async findAll(
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
@@ -62,10 +62,10 @@ export class JournalEntriesController {
   /**
    * Get journal entry detail
    * GET /api/v1/journal-entries/:id
-   * Permissions: CFO, Finance Staff
+   * Permissions: SUPERADMIN, OWNER, MU, MS, SPV-FO, AO
    */
   @Get(':id')
-  @Roles('CFO', 'FINANCE', 'OWNER')
+  @Roles('SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'AO')
   async findById(@Param('id') id: string) {
     return this.journalEntriesService.findById(id);
   }
@@ -73,10 +73,10 @@ export class JournalEntriesController {
   /**
    * Update journal entry (only if draft)
    * PUT /api/v1/journal-entries/:id
-   * Permissions: CFO, Finance Staff
+   * Permissions: SUPERADMIN, OWNER, SPV-FO, AO
    */
   @Put(':id')
-  @Roles('CFO', 'FINANCE')
+  @Roles('SUPERADMIN', 'OWNER', 'SPV-FO', 'AO')
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateJournalEntryDto,
@@ -88,10 +88,10 @@ export class JournalEntriesController {
   /**
    * Delete journal entry (only if draft)
    * DELETE /api/v1/journal-entries/:id
-   * Permissions: CFO, Finance Staff
+   * Permissions: SUPERADMIN, OWNER, SPV-FO, AO
    */
   @Delete(':id')
-  @Roles('CFO', 'FINANCE')
+  @Roles('SUPERADMIN', 'OWNER', 'SPV-FO', 'AO')
   async delete(@Param('id') id: string) {
     return this.journalEntriesService.delete(id);
   }
@@ -99,10 +99,10 @@ export class JournalEntriesController {
   /**
    * Post journal entry to ledger
    * POST /api/v1/journal-entries/:id/post
-   * Permissions: CFO
+   * Permissions: SUPERADMIN, OWNER, SPV-FO
    */
   @Post(':id/post')
-  @Roles('CFO')
+  @Roles('SUPERADMIN', 'OWNER', 'SPV-FO')
   async post(@Param('id') id: string, @Request() req: any) {
     return this.journalEntriesService.post(id, req.user.id);
   }
@@ -110,10 +110,10 @@ export class JournalEntriesController {
   /**
    * Reverse journal entry
    * POST /api/v1/journal-entries/:id/reverse
-   * Permissions: CFO
+   * Permissions: SUPERADMIN, OWNER, SPV-FO
    */
   @Post(':id/reverse')
-  @Roles('CFO')
+  @Roles('SUPERADMIN', 'OWNER', 'SPV-FO')
   async reverse(
     @Param('id') id: string,
     @Body() dto: ReverseJournalEntryDto,

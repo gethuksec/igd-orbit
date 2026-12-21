@@ -11,6 +11,8 @@ import { CreatePurchaseReturnDto } from '../dto/create-purchase-return.dto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { assertNoFreezeOpname } from '../../inventory/opname-freeze.guard';
 import { placeIntoRacks, removeFromRacks, rackDefaultCapacity } from '../../warehouses/rack-codegen';
+import { JournalEntriesService } from '../../finance/services/journal-entries.service';
+import { CoaResolverService } from '../../finance/services/coa-resolver.service';
 
 /**
  * IGDERP-84 (S4): Retur Pembelian — purchase returns per supplier invoice.
@@ -30,6 +32,8 @@ export class PurchaseReturnsService {
   constructor(
     private prisma: PrismaService,
     @Optional() private costing?: CostingService,
+    @Optional() private journalEntriesService?: JournalEntriesService,
+    @Optional() private coaResolver?: CoaResolverService,
   ) {}
 
   /** Generate return number: RTP-YYYYMMDD-XXXXXX. */
@@ -485,10 +489,15 @@ export class PurchaseReturnsService {
    * Completion: the physical units are shipped back to the supplier —
    * central-bad −qty + an audit movement. One-way (pending → completed).
    */
-  async complete(id: string, userId: string, notes?: string) {
+  async complete(
+    id: string,
+    userId: string,
+    notes?: string,
+    refund?: { method?: string; coaId?: string },
+  ) {
     const ret = await this.prisma.purchaseReturn.findUnique({
       where: { id },
-      include: { items: true },
+      include: { items: true, purchaseOrder: { select: { id: true, branchId: true, poNumber: true } } },
     });
     if (!ret) {
       throw new NotFoundException('Purchase return not found');
@@ -573,6 +582,55 @@ export class PurchaseReturnsService {
           },
         },
       });
+
+      // Atomic CoA posting: DR AP (or Kas/Bank for cash refund), CR Purchase Return
+      if (this.journalEntriesService && this.coaResolver) {
+        const amount = Number(ret.totalValue ?? 0);
+        if (amount > 0) {
+          const branchId = (ret as any).purchaseOrder?.branchId ?? null;
+          const refundMethod = (refund?.method || 'ap').toLowerCase();
+          let debitAccount;
+          if (refundMethod !== 'ap' || refund?.coaId) {
+            if (refund?.coaId) {
+              debitAccount = await this.coaResolver.resolve(tx as any, 'EXPLICIT', {
+                branchId,
+                explicitCoaId: refund.coaId,
+              });
+            } else {
+              const mappingKey = refundMethod === 'cash' ? 'CASH_SPP' : 'BANK_SPP';
+              debitAccount = await this.coaResolver.resolve(tx as any, mappingKey, { branchId });
+            }
+          } else {
+            debitAccount = await this.coaResolver.resolve(tx as any, 'AP', { branchId });
+          }
+          const purchaseReturnAccount = await this.coaResolver.resolve(tx as any, 'PURCHASE_RETURN', { branchId });
+          await this.journalEntriesService.postAutoEntry(tx as any, {
+            entryDate: new Date(),
+            description: `Purchase Return ${ret.returnNumber}`,
+            referenceType: 'purchase_return',
+            referenceId: ret.id,
+            createdBy: userId,
+            notes,
+            lines: [
+              {
+                accountId: debitAccount.id,
+                debitAmount: amount,
+                creditAmount: 0,
+                lineDescription: `Retur pembelian ${ret.returnNumber}`,
+                branchId,
+              },
+              {
+                accountId: purchaseReturnAccount.id,
+                debitAmount: 0,
+                creditAmount: amount,
+                lineDescription: `Retur pembelian ${ret.returnNumber}`,
+                branchId,
+              },
+            ],
+          });
+        }
+      }
+
       return this.mapReturn(updated);
     });
   }

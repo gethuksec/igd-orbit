@@ -525,6 +525,12 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
         ],
       },
       {
+        label: 'Activity Log',
+        children: [
+          { label: 'Lihat Activity Log', key: 'admin.audit_log.view' },
+        ],
+      },
+      {
         label: 'Approval',
         children: [
           { label: 'Kelola Approval', key: 'roles.role.view' },

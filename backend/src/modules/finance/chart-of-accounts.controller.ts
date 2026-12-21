@@ -71,11 +71,11 @@ export class ChartOfAccountsController {
   /**
    * Seed Chart of Accounts
    * POST /api/v1/chart-of-accounts/seed
-   * Permissions: CFO, Finance Staff
+   * Permissions: SUPERADMIN, OWNER, SPV-FO
    */
   @Post('seed')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('CFO', 'FINANCE')
+  @Roles('SUPERADMIN', 'OWNER', 'SPV-FO')
   async seed() {
     return this.chartOfAccountsService.seedChartOfAccounts();
   }

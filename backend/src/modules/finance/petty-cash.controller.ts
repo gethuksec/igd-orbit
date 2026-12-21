@@ -25,10 +25,10 @@ export class PettyCashController {
   /**
    * Create petty cash fund
    * POST /api/v1/petty-cash
-   * Permissions: Custodian, HS, CFO
+   * Permissions: SUPERADMIN, OWNER, SPV-FO, HS
    */
   @Post()
-  @Roles('HS', 'CFO')
+  @Roles('SUPERADMIN', 'OWNER', 'SPV-FO', 'HS')
   async createFund(@Body() dto: CreatePettyCashFundDto, @Request() req: any) {
     return this.pettyCashService.createFund(dto, req.user.id);
   }
@@ -36,10 +36,10 @@ export class PettyCashController {
   /**
    * List petty cash funds
    * GET /api/v1/petty-cash
-   * Permissions: Custodian, HS, CFO
+   * Permissions: SUPERADMIN, OWNER, MU, MS, SPV-FO, AO, HS, AS-SE, AS-SRV, CS
    */
   @Get()
-  @Roles('HS', 'CFO', 'SPV')
+  @Roles('SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'AO', 'HS', 'AS-SE', 'AS-SRV', 'CS')
   async findAll(
     @Request() req: any,
     @Query('branchId') branchId?: string,
@@ -60,10 +60,10 @@ export class PettyCashController {
   /**
    * Get fund detail
    * GET /api/v1/petty-cash/:id
-   * Permissions: Custodian, HS, CFO
+   * Permissions: SUPERADMIN, OWNER, MU, MS, SPV-FO, AO, HS, AS-SE, AS-SRV, CS
    */
   @Get(':id')
-  @Roles('HS', 'CFO', 'SPV')
+  @Roles('SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'AO', 'HS', 'AS-SE', 'AS-SRV', 'CS')
   async findById(@Param('id') id: string) {
     return this.pettyCashService.findById(id);
   }
@@ -71,10 +71,10 @@ export class PettyCashController {
   /**
    * Record transaction
    * POST /api/v1/petty-cash/:id/transactions
-   * Permissions: Custodian, HS, CFO
+   * Permissions: SUPERADMIN, OWNER, MU, MS, SPV-FO, AO, HS, AS-SE, AS-SRV, CS
    */
   @Post(':id/transactions')
-  @Roles('HS', 'CFO', 'SPV', 'CS', 'ASA')
+  @Roles('SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'AO', 'HS', 'AS-SE', 'AS-SRV', 'CS')
   async recordTransaction(
     @Param('id') id: string,
     @Body() dto: RecordPettyCashTransactionDto,
@@ -86,10 +86,10 @@ export class PettyCashController {
   /**
    * Reconcile fund
    * POST /api/v1/petty-cash/:id/reconcile
-   * Permissions: HS, CFO
+   * Permissions: SUPERADMIN, OWNER, SPV-FO, HS
    */
   @Post(':id/reconcile')
-  @Roles('HS', 'CFO')
+  @Roles('SUPERADMIN', 'OWNER', 'SPV-FO', 'HS')
   async reconcile(
     @Param('id') id: string,
     @Body() dto: ReconcilePettyCashDto,

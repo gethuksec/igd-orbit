@@ -54,6 +54,7 @@ import {
   Database,
   Stamp,
   AlarmClock,
+  History,
 } from 'lucide-react';
 import type { Branch } from '@/services/public.service';
 import { publicService } from '@/services/public.service';
@@ -91,6 +92,15 @@ const getUser = () => {
 };
 
 const SIDEBAR_WIDTH = 280;
+
+const FINANCE_ROLES = ['SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'AO'];
+
+// Sidebar labels that differ from the permission catalog label.
+const CATALOG_LABEL_ALIASES: Record<string, string> = {
+  'Jurnal Umum': 'Mutasi',
+};
+
+const catalogLabelFor = (label: string) => CATALOG_LABEL_ALIASES[label] ?? label;
 
 interface MenuItem {
   icon: any;
@@ -169,19 +179,32 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const menuKeyFor = (item: MenuItem, parentKey?: string): string =>
     parentKey ? `${parentKey}-${getMenuKey(item.label)}` : getMenuKey(item.label);
 
-  // Find the chain of menu keys (group → subgroup → …) matching the current path
-  function findMenuChain(items: MenuItem[], path: string, parentKey?: string): string[] {
+  // Find the best menu match by longest matching path prefix (group → subgroup → …)
+  function findBestMenuMatch(
+    items: MenuItem[],
+    path: string,
+    parentKey?: string,
+  ): { chain: string[]; path: string } | null {
+    let best: { chain: string[]; path: string } | null = null;
     for (const item of items) {
       const key = menuKeyFor(item, parentKey);
       if (item.path && (path === item.path || path.startsWith(item.path + '/'))) {
-        return [key];
+        if (!best || item.path.length > best.path.length) {
+          best = { chain: [key], path: item.path };
+        }
       }
       if (item.children) {
-        const sub = findMenuChain(item.children, path, key);
-        if (sub.length > 0) return [key, ...sub];
+        const sub = findBestMenuMatch(item.children, path, key);
+        if (sub && (!best || sub.path.length > best.path.length)) {
+          best = { chain: [key, ...sub.chain], path: sub.path };
+        }
       }
     }
-    return [];
+    return best;
+  }
+
+  function findMenuChain(items: MenuItem[], path: string, parentKey?: string): string[] {
+    return findBestMenuMatch(items, path, parentKey)?.chain ?? [];
   }
 
   useEffect(() => {
@@ -365,17 +388,17 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       icon: DollarSign,
       label: 'Finance',
       permission: 'finance.*.view',
-      roles: ['SUPERADMIN', 'OWNER', 'CFO'],
+      roles: FINANCE_ROLES,
       children: [
-        { icon: FileText, label: 'Chart of Accounts', path: '/finance/coa', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
-        { icon: ReceiptText, label: 'Mutasi', path: '/finance/journal', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
-        { icon: CreditCard, label: 'Hutang', path: '/finance/ap', permission: 'finance.ap.view', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
-        { icon: Receipt, label: 'Expense', path: '/finance/expenses', permission: 'finance.expense.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'MU', 'MS', 'SPV-FO', 'AO'] },
-        { icon: Receipt, label: 'Piutang', path: '/finance/ar', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
-        { icon: Banknote, label: 'Aset', path: '/finance/assets', permission: 'finance.asset.view', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
-        { icon: User, label: 'Prive', path: '/finance/prive', permission: 'finance.prive.view', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
-        { icon: CreditCard, label: 'Petty Cash', path: '/finance/petty-cash', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
-        { icon: BarChart3, label: 'Laporan Keuangan', path: '/finance/reports', roles: ['SUPERADMIN', 'OWNER', 'CFO'] },
+        { icon: FileText, label: 'Chart of Accounts', path: '/finance/coa', roles: FINANCE_ROLES },
+        { icon: ReceiptText, label: 'Jurnal Umum', path: '/finance/journal', roles: FINANCE_ROLES },
+        { icon: CreditCard, label: 'Hutang', path: '/finance/ap', permission: 'finance.ap.view', roles: FINANCE_ROLES },
+        { icon: Receipt, label: 'Expense', path: '/finance/expenses', permission: 'finance.expense.view', roles: FINANCE_ROLES },
+        { icon: Receipt, label: 'Piutang', path: '/finance/ar', roles: FINANCE_ROLES },
+        { icon: Banknote, label: 'Aset', path: '/finance/assets', permission: 'finance.asset.view', roles: FINANCE_ROLES },
+        { icon: User, label: 'Prive', path: '/finance/prive', permission: 'finance.prive.view', roles: FINANCE_ROLES },
+        { icon: CreditCard, label: 'Petty Cash', path: '/finance/petty-cash', roles: FINANCE_ROLES },
+        { icon: BarChart3, label: 'Laporan Keuangan', path: '/finance/reports', roles: FINANCE_ROLES },
       ],
     },
     {
@@ -443,6 +466,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         { icon: Users, label: 'Users', path: '/users', permission: 'users.user.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
         { icon: Shield, label: 'Roles', path: '/roles', permission: 'roles.role.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
         { icon: ClipboardCheck, label: 'Mandatory Rules', path: '/mandatory-rules', permission: 'roles.mandatory.view', roles: ['SUPERADMIN'] },
+        { icon: History, label: 'Activity Log', path: '/admin/activity-logs', permission: 'admin.audit_log.view', roles: ['SUPERADMIN'] },
         { icon: Shield, label: 'Approval', path: '/admin/approval', permission: 'roles.role.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
         {
           icon: Settings,
@@ -486,8 +510,9 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
     // Permission catalog is the SINGLE source of truth for sidebar visibility.
     // Every sidebar item must have a matching entry in PERMISSION_CATALOG.
-    if (item.label && catalogByLabel.has(item.label)) {
-      const catalogNode = catalogByLabel.get(item.label)!;
+    const catalogLabel = catalogLabelFor(item.label);
+    if (item.label && catalogByLabel.has(catalogLabel)) {
+      const catalogNode = catalogByLabel.get(catalogLabel)!;
       return isBranchVisible(catalogNode, userPermSet);
     }
 
@@ -501,14 +526,15 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     const userRoles = currentUser?.roles || (currentUser?.role?.code ? [currentUser.role.code] : []);
     if (userRoles.includes('SUPERADMIN')) return true;
 
+    const catalogLabel = catalogLabelFor(item.label);
     if (sectionNode) {
-      const found = findChildInTree(sectionNode, item.label);
+      const found = findChildInTree(sectionNode, catalogLabel);
       if (found) return isBranchVisible(found, userPermSet);
     }
 
     // Fallback: search all sections (for cross-section lookup as last resort)
     for (const topNode of PERMISSION_CATALOG) {
-      const found = findChildInTree(topNode, item.label);
+      const found = findChildInTree(topNode, catalogLabel);
       if (found) return isBranchVisible(found, userPermSet);
     }
 
@@ -552,10 +578,8 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     }))
     .filter((item) => !item.children || item.children.length > 0);
 
-  const isActive = (path?: string) => {
-    if (!path) return false;
-    return location.pathname === path || location.pathname.startsWith(path + '/');
-  };
+  const activeMenuPath = findBestMenuMatch(allMenuItems, location.pathname)?.path ?? null;
+  const isActive = (path?: string) => Boolean(path && activeMenuPath === path);
 
   const isParentActive = (item: MenuItem): boolean => {
     if (item.path && isActive(item.path)) return true;

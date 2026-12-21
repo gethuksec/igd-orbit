@@ -12,9 +12,9 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { FormSelect } from '@/components/ui/form-select';
+import CoaSelect from '@/components/shared/CoaSelect';
 import { salesService } from '@/services/sales.service';
 import { paymentMethodsService } from '@/services/payment-methods.service';
-import { financeService } from '@/services/finance.service';
 
 interface ReturDialogProps {
   open: boolean;
@@ -39,12 +39,6 @@ export default function ReturDialog({
   const [settlementType, setSettlementType] = useState<'cash' | 'exchange'>('cash');
   const [refundMethod, setRefundMethod] = useState('');
   const [coaId, setCoaId] = useState('');
-
-  const { data: coas } = useQuery({
-    queryKey: ['chart-of-accounts'],
-    queryFn: () => financeService.getChartOfAccounts(),
-    enabled: open,
-  });
 
   // IGDERP-388: refund-method picker for cash settlements (master, surface sr).
   const { data: refundMethods = [] } = useQuery({
@@ -159,18 +153,11 @@ export default function ReturDialog({
             {/* Akun COA */}
             <div className="grid gap-2">
               <Label>Akun (COA)</Label>
-              <FormSelect value={coaId} onValueChange={setCoaId}>
-                <option value="">
-                  — Pilih akun (opsional) —
-                </option>
-                {coas
-                  ?.filter((c: any) => !c.isHeader && c.isActive !== false)
-                  .map((c: any) => (
-                    <option key={c.id} value={c.id}>
-                      {c.code} — {c.name}
-                    </option>
-                  ))}
-              </FormSelect>
+              <CoaSelect
+                value={coaId}
+                onChange={setCoaId}
+                placeholder="— Pilih akun (opsional) —"
+              />
             </div>
           </div>
 

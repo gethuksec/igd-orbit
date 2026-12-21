@@ -5,6 +5,7 @@ import {
   Body,
   Param,
   Query,
+  Req,
   UseGuards,
   HttpCode,
   HttpStatus,
@@ -34,11 +35,15 @@ export class CustomerDepositsController {
   @HttpCode(HttpStatus.CREATED)
   async createReturnDeposit(
     @Body() createDto: CreateCustomerDepositDto,
+    @Req() req: any,
   ) {
     if (createDto.type !== 'return_credit') {
       createDto.type = 'return_credit';
     }
-    return this.customerDepositsService.createReturnDeposit(createDto);
+    return this.customerDepositsService.createReturnDeposit(
+      createDto,
+      req.user?.id,
+    );
   }
 
   /**
@@ -103,12 +108,29 @@ export class CustomerDepositsController {
   @Roles('HS', 'SPV')
   @HttpCode(HttpStatus.OK)
   async refundDeposit(
-    @Body() body: { customerId: string; amount: number; notes?: string },
+    @Body()
+    body: {
+      customerId: string;
+      amount: number;
+      notes?: string;
+      branchId?: string;
+      depositLine?: 'SPP' | 'SRV';
+      paymentMethod?: string;
+      explicitCoaId?: string;
+    },
+    @Req() req: any,
   ) {
     return this.customerDepositsService.refundDeposit(
       body.customerId,
       body.amount,
       body.notes,
+      {
+        branchId: body.branchId,
+        depositLine: body.depositLine,
+        paymentMethod: body.paymentMethod,
+        explicitCoaId: body.explicitCoaId,
+        userId: req.user?.id,
+      },
     );
   }
 }

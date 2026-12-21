@@ -8,14 +8,14 @@ import {
   ReceiptText,
   Plus,
   Trash2,
-  Search,
   AlertCircle,
   CheckCircle,
   DollarSign,
 } from 'lucide-react';
-import { financeService, type ChartOfAccount, type JournalLine } from '../../../services/finance.service';
+import { financeService, type JournalLine } from '../../../services/finance.service';
 import { toast } from 'sonner';
 import { FormSelect } from '@/components/ui/form-select';
+import CoaSelect from '@/components/shared/CoaSelect';
 
 export default function JournalEntryForm() {
   const { id } = useParams<{ id: string }>();
@@ -35,24 +35,12 @@ export default function JournalEntryForm() {
     { account_id: '', debit_amount: 0, credit_amount: 0, line_description: '' },
   ]);
 
-  const [accountSearch, setAccountSearch] = useState<Record<number, string>>({});
-  const [showAccountDropdown, setShowAccountDropdown] = useState<Record<number, boolean>>({});
-
   // Fetch existing entry if editing
   const { data: existingEntry, isLoading: loadingEntry } = useQuery({
     queryKey: ['journal-entry', id],
     queryFn: () => financeService.getJournalEntryById(id!),
     enabled: isEdit && !!id,
   });
-
-  // Fetch accounts for selection
-  const { data: accounts } = useQuery({
-    queryKey: ['chart-of-accounts'],
-    queryFn: () => financeService.getChartOfAccounts(),
-  });
-
-  // Filter accounts (only transaction accounts, not headers)
-  const transactionAccounts = (accounts || []).filter((acc) => !acc.isHeader && acc.isActive);
 
   useEffect(() => {
     if (existingEntry) {
@@ -65,7 +53,7 @@ export default function JournalEntryForm() {
       setLines(
         existingEntry.lines.map((line) => ({
           id: line.id,
-          account_id: line.account_id,
+          account_id: line.accountId || line.account_id || '',
           debit_amount: line.debit_amount || 0,
           credit_amount: line.credit_amount || 0,
           line_description: line.line_description || '',
@@ -100,12 +88,6 @@ export default function JournalEntryForm() {
   const removeLine = (index: number) => {
     if (lines.length > 2) {
       setLines(lines.filter((_, i) => i !== index));
-      const newSearch = { ...accountSearch };
-      const newDropdown = { ...showAccountDropdown };
-      delete newSearch[index];
-      delete newDropdown[index];
-      setAccountSearch(newSearch);
-      setShowAccountDropdown(newDropdown);
     } else {
       toast.error('Jurnal harus memiliki minimal 2 baris');
     }
@@ -123,18 +105,6 @@ export default function JournalEntryForm() {
     }
 
     setLines(newLines);
-  };
-
-  const filteredAccounts = (index: number): ChartOfAccount[] => {
-    const search = accountSearch[index]?.toLowerCase() || '';
-    if (!search) return transactionAccounts.slice(0, 10);
-    return transactionAccounts
-      .filter(
-        (acc) =>
-          acc.code.toLowerCase().includes(search) ||
-          acc.name.toLowerCase().includes(search),
-      )
-      .slice(0, 10);
   };
 
   const calculateTotalDebit = () => {
@@ -330,58 +300,14 @@ export default function JournalEntryForm() {
               </thead>
               <tbody className="bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800">
                 {lines.map((line, index) => {
-                  const selectedAccount = transactionAccounts.find(
-                    (acc) => acc.id === line.account_id,
-                  );
                   return (
                     <tr key={index} className="hover:bg-gray-50 dark:hover:bg-gray-800">
                       <td className="px-4 py-3">
-                        <div className="relative">
-                          <div className="relative">
-                            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                              <Search className="h-4 w-4 text-gray-400 dark:text-gray-500" />
-                            </div>
-                            <input
-                              type="text"
-                              value={
-                                selectedAccount
-                                  ? `${selectedAccount.code} - ${selectedAccount.name}`
-                                  : accountSearch[index] || ''
-                              }
-                              onChange={(e) => {
-                                setAccountSearch({ ...accountSearch, [index]: e.target.value });
-                                setShowAccountDropdown({ ...showAccountDropdown, [index]: true });
-                              }}
-                              onFocus={() =>
-                                setShowAccountDropdown({ ...showAccountDropdown, [index]: true })
-                              }
-                              placeholder="Cari akun..."
-                              className="w-full pl-10 pr-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                            />
-                          </div>
-                          {showAccountDropdown[index] && filteredAccounts(index).length > 0 && (
-                            <div className="absolute z-10 w-full mt-1 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg max-h-60 overflow-y-auto">
-                              {filteredAccounts(index).map((account) => (
-                                <button
-                                  key={account.id}
-                                  type="button"
-                                  onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    updateLine(index, 'account_id', account.id);
-                                    setAccountSearch({ ...accountSearch, [index]: '' });
-                                    setShowAccountDropdown({ ...showAccountDropdown, [index]: false });
-                                  }}
-                                  className="w-full px-4 py-2 text-left hover:bg-primary-50 dark:hover:bg-primary-950 border-b border-gray-100 dark:border-gray-800 last:border-b-0 transition-colors"
-                                >
-                                  <div className="font-medium text-gray-900 dark:text-gray-100">{account.name}</div>
-                                  <div className="text-xs text-gray-500 dark:text-gray-400 font-mono">
-                                    {account.code} - {account.accountType}
-                                  </div>
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </div>
+                        <CoaSelect
+                          value={line.account_id}
+                          onChange={(value) => updateLine(index, 'account_id', value)}
+                          placeholder="Pilih akun…"
+                        />
                       </td>
                       <td className="px-4 py-3">
                         <input

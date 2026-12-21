@@ -1,4 +1,9 @@
-import { HttpException, HttpStatus, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
+  NotFoundException,
+} from '@nestjs/common';
 import { ArgumentsHost } from '@nestjs/common';
 import { HttpExceptionFilter } from './http-exception.filter';
 
@@ -97,5 +102,99 @@ describe('HttpExceptionFilter — body-parser errors', () => {
     );
     expect(res.statusCode).toBe(413);
     expect(res.body.message).toBe('Payload Too Large');
+  });
+});
+
+describe('HttpExceptionFilter — audit logging', () => {
+  let record: jest.Mock;
+  let filter: HttpExceptionFilter;
+
+  function makeAuditHost(reqOverrides: Record<string, any> = {}) {
+    const res: any = {
+      statusCode: 0,
+      body: undefined as any,
+      status(code: number) {
+        this.statusCode = code;
+        return this;
+      },
+      json(payload: any) {
+        this.body = payload;
+        return this;
+      },
+    };
+    const req: any = {
+      method: 'POST',
+      url: '/api/v1/products/import/confirm',
+      headers: {},
+      query: {},
+      params: {},
+      ...reqOverrides,
+    };
+    const host: ArgumentsHost = {
+      switchToHttp: () => ({
+        getResponse: () => res,
+        getRequest: () => req,
+        getNext: () => undefined,
+      }),
+      switchToRpc: () => ({}) as any,
+      switchToWs: () => ({}) as any,
+      getArgs: () => [] as any,
+      getArgByIndex: () => undefined as any,
+      getType: () => 'http' as any,
+    } as any;
+    return { host, res, req };
+  }
+
+  beforeEach(() => {
+    record = jest.fn().mockResolvedValue(undefined);
+    filter = new HttpExceptionFilter({ record } as any);
+  });
+
+  it('logs 403 ForbiddenException as ACCESS_DENIED with success false', () => {
+    const { host } = makeAuditHost({
+      method: 'GET',
+      url: '/api/v1/products',
+    });
+    filter.catch(new ForbiddenException('Akses ditolak'), host);
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'ACCESS_DENIED',
+        statusCode: 403,
+        success: false,
+      }),
+    );
+  });
+
+  it('does not duplicate-log when request is already audit-flagged', () => {
+    const { host } = makeAuditHost({
+      method: 'POST',
+      url: '/api/v1/products',
+      __auditLogged: true,
+    });
+    filter.catch(new ForbiddenException('Akses ditolak'), host);
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('does not log a 404 on GET, but logs a 404 on POST', () => {
+    const getHost = makeAuditHost({
+      method: 'GET',
+      url: '/api/v1/products/123',
+    });
+    filter.catch(new NotFoundException('Produk tidak ditemukan'), getHost.host);
+    expect(record).not.toHaveBeenCalled();
+
+    const postHost = makeAuditHost({
+      method: 'POST',
+      url: '/api/v1/products/123',
+    });
+    filter.catch(
+      new NotFoundException('Produk tidak ditemukan'),
+      postHost.host,
+    );
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({ statusCode: 404, success: false }),
+    );
   });
 });

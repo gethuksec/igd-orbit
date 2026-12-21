@@ -4,6 +4,7 @@ import {
   IsEnum,
   IsString,
   IsOptional,
+  IsIn,
   Min,
 } from 'class-validator';
 
@@ -31,4 +32,20 @@ export class CreateCustomerDepositDto {
   @IsString({ message: 'Notes must be a string' })
   @IsOptional()
   notes?: string;
+
+  @IsUUID('4', { message: 'Branch ID must be a valid UUID' })
+  @IsOptional()
+  branchId?: string;
+
+  @IsIn(['SPP', 'SRV'], { message: 'Deposit line must be SPP or SRV' })
+  @IsOptional()
+  depositLine?: 'SPP' | 'SRV';
+
+  @IsString({ message: 'Payment method must be a string' })
+  @IsOptional()
+  paymentMethod?: string;
+
+  @IsUUID('4', { message: 'Explicit CoA ID must be a valid UUID' })
+  @IsOptional()
+  explicitCoaId?: string;
 }

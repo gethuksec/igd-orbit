@@ -8,13 +8,58 @@ import { RecordARPaymentDto } from '../dto/record-ar-payment.dto';
 import { WriteOffARDto } from '../dto/write-off-ar.dto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { JournalEntriesService } from './journal-entries.service';
+import { CoaResolverService } from './coa-resolver.service';
 
 @Injectable()
 export class AccountsReceivableService {
   constructor(
     private prisma: PrismaService,
     private journalEntriesService: JournalEntriesService,
+    private coaResolver: CoaResolverService,
   ) {}
+
+  private toAmount(value: any): number {
+    if (value === null || value === undefined) return 0;
+    if (typeof value === 'number') return value;
+    if (typeof value.toNumber === 'function') return value.toNumber();
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  private calculatePaidAmount(
+    payments: Array<{ paymentMethod?: string | null; amount: any; status?: string | null }> = [],
+    arPayments: Array<{ amount: any }> = [],
+  ): number {
+    const paymentPaid = payments
+      .filter(
+        (p) =>
+          p.paymentMethod !== 'credit' &&
+          (!p.status || p.status === 'completed'),
+      )
+      .reduce((sum, p) => sum + this.toAmount(p.amount), 0);
+    const arPaid = arPayments.reduce(
+      (sum, p) => sum + this.toAmount(p.amount),
+      0,
+    );
+    return paymentPaid + arPaid;
+  }
+
+  private isCreditTransaction(txn: {
+    paymentStatus?: string | null;
+    status?: string | null;
+    payments?: Array<{ paymentMethod?: string | null }>;
+  }): boolean {
+    const hasCreditPayment = (txn.payments || []).some(
+      (p) => p.paymentMethod === 'credit',
+    );
+    return (
+      hasCreditPayment ||
+      txn.paymentStatus === 'pending' ||
+      txn.paymentStatus === 'partial' ||
+      txn.paymentStatus === 'paid_partial' ||
+      txn.status === 'paid_partial'
+    );
+  }
 
   /**
    * Generate payment number: ARP-YYYYMMDD-XXXXXX
@@ -49,8 +94,11 @@ export class AccountsReceivableService {
     // Get all sales transactions that are not fully paid
     const transactions = await this.prisma.salesTransaction.findMany({
       where: {
-        paymentStatus: { in: ['pending', 'partial'] },
-        status: { in: ['completed'] },
+        status: { in: ['completed', 'paid_partial'] },
+        OR: [
+          { paymentStatus: { in: ['pending', 'partial', 'paid_partial'] } },
+          { status: 'paid_partial' },
+        ],
       },
       include: {
         customer: true,
@@ -58,21 +106,31 @@ export class AccountsReceivableService {
       },
     });
 
+    const invoiceIds = transactions.map((txn) => txn.id);
+    const arPayments = invoiceIds.length
+      ? await this.prisma.aRPayment.findMany({
+          where: { invoiceId: { in: invoiceIds } },
+        })
+      : [];
+    const arPaymentsByInvoice = new Map<string, any[]>();
+    for (const payment of arPayments) {
+      const list = arPaymentsByInvoice.get(payment.invoiceId) || [];
+      list.push(payment);
+      arPaymentsByInvoice.set(payment.invoiceId, list);
+    }
+
     // Filter to only credit transactions (those with credit payments or pending payment)
-    const creditTransactions = transactions.filter((txn) => {
-      const hasCreditPayment = txn.payments.some(
-        (p) => p.paymentMethod === 'credit',
-      );
-      return hasCreditPayment || txn.paymentStatus === 'pending';
-    });
+    const creditTransactions = transactions.filter((txn) =>
+      this.isCreditTransaction(txn),
+    );
 
     // Calculate aging for each transaction
     const agingData = creditTransactions
       .map((txn) => {
-        const totalAmount = txn.total.toNumber();
-        const paidAmount = txn.payments.reduce(
-          (sum: number, p: any) => sum + p.amount.toNumber(),
-          0,
+        const totalAmount = this.toAmount(txn.total);
+        const paidAmount = this.calculatePaidAmount(
+          txn.payments,
+          arPaymentsByInvoice.get(txn.id) || [],
         );
         const outstanding = totalAmount - paidAmount;
 
@@ -166,8 +224,11 @@ export class AccountsReceivableService {
     const transactions = await this.prisma.salesTransaction.findMany({
       where: {
         customerId,
-        paymentStatus: { in: ['pending', 'partial'] },
-        status: { in: ['completed'] },
+        status: { in: ['completed', 'paid_partial'] },
+        OR: [
+          { paymentStatus: { in: ['pending', 'partial', 'paid_partial'] } },
+          { status: 'paid_partial' },
+        ],
       },
       include: {
         payments: true,
@@ -175,35 +236,47 @@ export class AccountsReceivableService {
       orderBy: { createdAt: 'desc' },
     });
 
+    const invoiceIds = transactions.map((txn) => txn.id);
+    const arPayments = invoiceIds.length
+      ? await this.prisma.aRPayment.findMany({
+          where: { invoiceId: { in: invoiceIds } },
+        })
+      : [];
+    const arPaymentsByInvoice = new Map<string, any[]>();
+    for (const payment of arPayments) {
+      const list = arPaymentsByInvoice.get(payment.invoiceId) || [];
+      list.push(payment);
+      arPaymentsByInvoice.set(payment.invoiceId, list);
+    }
+
     // Filter to only credit transactions (those with credit payments or pending payment)
-    const creditTransactions = transactions.filter((txn) => {
-      const hasCreditPayment = txn.payments.some(
-        (p) => p.paymentMethod === 'credit',
-      );
-      return hasCreditPayment || txn.paymentStatus === 'pending';
-    });
+    const creditTransactions = transactions.filter((txn) =>
+      this.isCreditTransaction(txn),
+    );
 
-    const arDetails = creditTransactions.map((txn) => {
-      const totalAmount = txn.total.toNumber();
-      const paidAmount = txn.payments.reduce(
-        (sum: number, p: any) => sum + p.amount.toNumber(),
-        0,
-      );
-      const outstanding = totalAmount - paidAmount;
+    const arDetails = creditTransactions
+      .map((txn) => {
+        const totalAmount = this.toAmount(txn.total);
+        const paidAmount = this.calculatePaidAmount(
+          txn.payments,
+          arPaymentsByInvoice.get(txn.id) || [],
+        );
+        const outstanding = totalAmount - paidAmount;
 
-      return {
-        invoiceId: txn.id,
-        invoiceNumber: txn.transactionNumber,
-        invoiceDate: txn.createdAt,
-        totalAmount,
-        paidAmount,
-        outstanding,
-        daysOverdue: Math.floor(
-          (new Date().getTime() - txn.createdAt.getTime()) /
-            (1000 * 60 * 60 * 24),
-        ),
-      };
-    });
+        return {
+          invoiceId: txn.id,
+          invoiceNumber: txn.transactionNumber,
+          invoiceDate: txn.createdAt,
+          totalAmount,
+          paidAmount,
+          outstanding,
+          daysOverdue: Math.floor(
+            (new Date().getTime() - txn.createdAt.getTime()) /
+              (1000 * 60 * 60 * 24),
+          ),
+        };
+      })
+      .filter((item) => item.outstanding > 0);
 
     const totalOutstanding = arDetails.reduce(
       (sum, item) => sum + item.outstanding,
@@ -249,10 +322,13 @@ export class AccountsReceivableService {
       throw new BadRequestException('Invoice is not a credit transaction');
     }
 
-    const totalAmount = invoice.total.toNumber();
-    const paidAmount = invoice.payments.reduce(
-      (sum, p) => sum + p.amount.toNumber(),
-      0,
+    const totalAmount = this.toAmount(invoice.total);
+    const existingArPayments = await this.prisma.aRPayment.findMany({
+      where: { invoiceId },
+    });
+    const paidAmount = this.calculatePaidAmount(
+      invoice.payments,
+      existingArPayments,
     );
     const outstanding = totalAmount - paidAmount;
 
@@ -262,119 +338,90 @@ export class AccountsReceivableService {
       );
     }
 
-    // Determine payment account
-    let paymentAccountId = dto.bank_account_id;
-    if (dto.payment_method === 'cash') {
-      // Find cash account
-      const cashAccount = await this.prisma.chartOfAccount.findFirst({
-        where: {
-          code: { startsWith: '1101' },
-          isHeader: false,
-          isActive: true,
-        },
-      });
-      if (cashAccount) {
-        paymentAccountId = cashAccount.id;
-      }
-    }
-
-    if (!paymentAccountId) {
-      throw new BadRequestException('Payment account is required');
-    }
-
-    // Find AR account (1103-001)
-    const arAccount = await this.prisma.chartOfAccount.findUnique({
-      where: { code: '1103-001' },
-    });
-
-    if (!arAccount) {
-      throw new NotFoundException('Accounts Receivable account not found');
-    }
-
     // Generate payment number
     const paymentNumber = this.generatePaymentNumber();
+    const paymentDate = dto.payment_date
+      ? new Date(dto.payment_date)
+      : new Date();
 
-    // Create payment record
-    const payment = await this.prisma.aRPayment.create({
-      data: {
-        invoiceId,
-        customerId: invoice.customerId!,
-        paymentNumber,
-        paymentDate: dto.payment_date ? new Date(dto.payment_date) : new Date(),
-        amount: new Decimal(dto.amount),
-        paymentMethod: dto.payment_method,
-        bankAccountId: paymentAccountId,
-        referenceNumber: dto.reference_number,
-        notes: dto.notes,
-        recordedBy: userId,
-      },
-    });
+    return this.prisma.$transaction(async (tx) => {
+      const settlementAccount =
+        await this.coaResolver.resolveSettlementAccount(tx, {
+          branchId: invoice.branchId,
+          line: 'SPP',
+          paymentMethod: dto.payment_method,
+          explicitCoaId: dto.bank_account_id,
+        });
+      const arAccount = await this.coaResolver.resolve(tx, 'AR');
 
-    // Create journal entry
-    const journalEntry = await this.journalEntriesService.create(
-      {
-        entry_date: dto.payment_date || new Date().toISOString(),
-        entry_type: 'auto',
+      const payment = await tx.aRPayment.create({
+        data: {
+          invoiceId,
+          customerId: invoice.customerId!,
+          paymentNumber,
+          paymentDate,
+          amount: new Decimal(dto.amount),
+          paymentMethod: dto.payment_method,
+          bankAccountId: settlementAccount.id,
+          referenceNumber: dto.reference_number,
+          notes: dto.notes,
+          recordedBy: userId,
+        },
+      });
+
+      const journalEntry = await this.journalEntriesService.postAutoEntry(tx, {
+        entryDate: paymentDate,
         description: `AR Payment ${paymentNumber} for invoice ${invoice.transactionNumber}`,
-        reference_type: 'ar_payment',
-        reference_id: payment.id,
+        referenceType: 'ar_payment',
+        referenceId: payment.id,
+        createdBy: userId,
         notes: dto.notes,
         lines: [
           {
-            account_id: paymentAccountId,
-            debit_amount: dto.amount,
-            credit_amount: 0,
-            line_description: `Payment from ${invoice.customer?.name || 'Customer'}`,
+            accountId: settlementAccount.id,
+            debitAmount: dto.amount,
+            creditAmount: 0,
+            lineDescription: `Payment from ${invoice.customer?.name || 'Customer'}`,
+            branchId: invoice.branchId,
           },
           {
-            account_id: arAccount.id,
-            debit_amount: 0,
-            credit_amount: dto.amount,
-            line_description: `AR Payment for invoice ${invoice.transactionNumber}`,
+            accountId: arAccount.id,
+            debitAmount: 0,
+            creditAmount: dto.amount,
+            lineDescription: `AR Payment for invoice ${invoice.transactionNumber}`,
+            branchId: invoice.branchId,
           },
         ],
-      },
-      userId,
-    );
-
-    // Post journal entry
-    await this.journalEntriesService.post(journalEntry.id, userId);
-
-    // Update payment with journal entry ID
-    await this.prisma.aRPayment.update({
-      where: { id: payment.id },
-      data: { journalEntryId: journalEntry.id },
-    });
-
-    // Update invoice status if fully paid
-    const newPaidAmount = paidAmount + dto.amount;
-    if (newPaidAmount >= totalAmount) {
-      await this.prisma.salesTransaction.update({
-        where: { id: invoiceId },
-        data: { status: 'paid' },
       });
-    } else {
-      await this.prisma.salesTransaction.update({
-        where: { id: invoiceId },
-        data: { status: 'paid_partial' },
-      });
-    }
 
-    // Update customer credit used
-    await this.prisma.customer.update({
-      where: { id: invoice.customerId! },
-      data: {
-        creditUsed: {
-          decrement: new Decimal(dto.amount),
+      await tx.aRPayment.update({
+        where: { id: payment.id },
+        data: { journalEntryId: journalEntry.id },
+      });
+
+      const newPaidAmount = paidAmount + dto.amount;
+      await tx.salesTransaction.update({
+        where: { id: invoiceId },
+        data: {
+          paymentStatus: newPaidAmount >= totalAmount ? 'paid' : 'partial',
         },
-      },
-    });
+      });
 
-    return {
-      payment,
-      journalEntry,
-      newOutstanding: outstanding - dto.amount,
-    };
+      await tx.customer.update({
+        where: { id: invoice.customerId! },
+        data: {
+          creditUsed: {
+            decrement: new Decimal(dto.amount),
+          },
+        },
+      });
+
+      return {
+        payment: { ...payment, journalEntryId: journalEntry.id },
+        journalEntry,
+        newOutstanding: outstanding - dto.amount,
+      };
+    });
   }
 
   /**
@@ -401,10 +448,13 @@ export class AccountsReceivableService {
       throw new BadRequestException('Invoice is not a credit transaction');
     }
 
-    const totalAmount = invoice.total.toNumber();
-    const paidAmount = invoice.payments.reduce(
-      (sum, p) => sum + p.amount.toNumber(),
-      0,
+    const totalAmount = this.toAmount(invoice.total);
+    const existingArPayments = await this.prisma.aRPayment.findMany({
+      where: { invoiceId },
+    });
+    const paidAmount = this.calculatePaidAmount(
+      invoice.payments,
+      existingArPayments,
     );
     const outstanding = totalAmount - paidAmount;
 
@@ -412,105 +462,77 @@ export class AccountsReceivableService {
       throw new BadRequestException('No outstanding amount to write off');
     }
 
-    // Find AR account and Bad Debt Expense account
-    const arAccount = await this.prisma.chartOfAccount.findUnique({
-      where: { code: '1103-001' },
-    });
-
-    if (!arAccount) {
-      throw new NotFoundException('Accounts Receivable account not found');
-    }
-
-    // Find or create Bad Debt Expense account (52000 or create if doesn't exist)
-    let badDebtAccount = await this.prisma.chartOfAccount.findUnique({
-      where: { code: '52000' },
-    });
-
-    if (!badDebtAccount) {
-      // Create Bad Debt Expense account if it doesn't exist
-      badDebtAccount = await this.prisma.chartOfAccount.create({
-        data: {
-          code: '52000',
-          name: 'Bad Debt Expense',
-          accountType: 'EXPENSE',
-          isHeader: false,
-          isActive: true,
-        },
-      });
-    }
-
     // Generate write-off number
     const writeOffNumber = this.generateWriteOffNumber();
+    const writeOffDate = dto.write_off_date
+      ? new Date(dto.write_off_date)
+      : new Date();
 
-    // Create write-off record
-    const writeOff = await this.prisma.writeOff.create({
-      data: {
-        invoiceId,
-        customerId: invoice.customerId!,
-        writeOffNumber,
-        writeOffDate: dto.write_off_date ? new Date(dto.write_off_date) : new Date(),
-        amount: new Decimal(outstanding),
-        reason: dto.reason,
-        approvedBy: userId,
-      },
-    });
+    return this.prisma.$transaction(async (tx) => {
+      const arAccount = await this.coaResolver.resolve(tx, 'AR');
+      const writeOffAccount = await this.coaResolver.resolve(tx, 'AR_WRITEOFF');
 
-    // Create journal entry
-    const journalEntry = await this.journalEntriesService.create(
-      {
-        entry_date: dto.write_off_date || new Date().toISOString(),
-        entry_type: 'manual',
+      const writeOff = await tx.writeOff.create({
+        data: {
+          invoiceId,
+          customerId: invoice.customerId!,
+          writeOffNumber,
+          writeOffDate,
+          amount: new Decimal(outstanding),
+          reason: dto.reason,
+          approvedBy: userId,
+        },
+      });
+
+      const journalEntry = await this.journalEntriesService.postAutoEntry(tx, {
+        entryDate: writeOffDate,
         description: `Write-off ${writeOffNumber} for invoice ${invoice.transactionNumber}: ${dto.reason}`,
-        reference_type: 'write_off',
-        reference_id: writeOff.id,
+        referenceType: 'ar_writeoff',
+        referenceId: writeOff.id,
+        createdBy: userId,
         notes: dto.reason,
         lines: [
           {
-            account_id: badDebtAccount.id,
-            debit_amount: outstanding,
-            credit_amount: 0,
-            line_description: `Bad debt write-off for ${invoice.customer?.name || 'Customer'}`,
+            accountId: writeOffAccount.id,
+            debitAmount: outstanding,
+            creditAmount: 0,
+            lineDescription: `Bad debt write-off for ${invoice.customer?.name || 'Customer'}`,
+            branchId: invoice.branchId,
           },
           {
-            account_id: arAccount.id,
-            debit_amount: 0,
-            credit_amount: outstanding,
-            line_description: `Write-off invoice ${invoice.transactionNumber}`,
+            accountId: arAccount.id,
+            debitAmount: 0,
+            creditAmount: outstanding,
+            lineDescription: `Write-off invoice ${invoice.transactionNumber}`,
+            branchId: invoice.branchId,
           },
         ],
-      },
-      userId,
-    );
+      });
 
-    // Post journal entry
-    await this.journalEntriesService.post(journalEntry.id, userId);
+      await tx.writeOff.update({
+        where: { id: writeOff.id },
+        data: { journalEntryId: journalEntry.id },
+      });
 
-    // Update write-off with journal entry ID
-    await this.prisma.writeOff.update({
-      where: { id: writeOff.id },
-      data: { journalEntryId: journalEntry.id },
-    });
+      await tx.salesTransaction.update({
+        where: { id: invoiceId },
+        data: { status: 'written_off' },
+      });
 
-    // Update invoice status
-    await this.prisma.salesTransaction.update({
-      where: { id: invoiceId },
-      data: { status: 'written_off' },
-    });
-
-    // Update customer credit used
-    await this.prisma.customer.update({
-      where: { id: invoice.customerId! },
-      data: {
-        creditUsed: {
-          decrement: new Decimal(outstanding),
+      await tx.customer.update({
+        where: { id: invoice.customerId! },
+        data: {
+          creditUsed: {
+            decrement: new Decimal(outstanding),
+          },
         },
-      },
-    });
+      });
 
-    return {
-      writeOff,
-      journalEntry,
-    };
+      return {
+        writeOff: { ...writeOff, journalEntryId: journalEntry.id },
+        journalEntry,
+      };
+    });
   }
 }
 

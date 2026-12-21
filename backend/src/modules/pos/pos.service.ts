@@ -13,6 +13,12 @@ import { CreatePosTransactionDto } from './dto/create-pos-transaction.dto';
 import { randomBytes } from 'crypto';
 import { MandatoryRulesService } from '../mandatory-rules/mandatory-rules.service';
 import { resolvePaymentMethodOrThrow } from '../payment-methods/payment-methods.service';
+import { CoaResolverService } from '../finance/services/coa-resolver.service';
+import {
+  JournalEntriesService,
+  PostAutoEntryLineInput,
+} from '../finance/services/journal-entries.service';
+import { CostingService } from '../costing/costing.service';
 import {
   buildPerWordSearch,
   rankByPhrase,
@@ -23,6 +29,9 @@ export class PosService {
   constructor(
     private prisma: PrismaService,
     @Optional() private readonly mandatoryRules?: MandatoryRulesService,
+    @Optional() private readonly coaResolver?: CoaResolverService,
+    @Optional() private readonly journalEntries?: JournalEntriesService,
+    @Optional() private readonly costing?: CostingService,
   ) {}
 
   // ════════════════════════════════════════════
@@ -226,6 +235,7 @@ export class PosService {
       // Deduct stock + create OUT/SALE movement (mirror sales-transactions.service.ts)
       // IGDERP-235 (OP3): collect outlet movements for OPEN opname sessions
       const openMovements: OpenMovementEntry[] = [];
+      let totalCogs = 0;
       for (const item of dto.items) {
         const product = productMap.get(item.productId)!;
         const stock = product.productStocks[0];
@@ -246,6 +256,23 @@ export class PosService {
           },
         });
 
+        // IGDERP-385: consume oldest cost lots so COGS matches FIFO (falls back
+        // to Harga Modal when no cost layer backs the sale).
+        const fifo = this.costing
+          ? await this.costing.consumeFifo(tx as any, {
+              productId: item.productId,
+              warehouseId: stock.warehouseId,
+              quantity: item.quantity,
+              referenceType: 'SALE',
+              referenceId: transaction.id,
+              fallbackUnitCost: (product as any).costPrice ?? 0,
+            })
+          : null;
+        const unitCost = fifo
+          ? this.num(fifo.unitCost) ?? 0
+          : this.num((product as any).costPrice) ?? 0;
+        totalCogs += unitCost * item.quantity;
+
         await tx.stockMovement.create({
           data: {
             productId: item.productId,
@@ -257,6 +284,7 @@ export class PosService {
             quantityChange: -item.quantity,
             quantityBefore,
             quantityAfter,
+            unitCost: fifo ? fifo.unitCost : null,
             notes: `Sale: ${transaction.transactionNumber} - ${product.name} (${item.quantity} unit)`,
             createdBy: userId,
           },
@@ -274,18 +302,180 @@ export class PosService {
       }
       await recordOpenOpnameMovements(tx, openMovements);
 
-      // Handle payment if provided
-      if (dto.payment) {
+      // Handle payment(s) if provided
+      const paymentRows = Array.isArray(dto.payments) && dto.payments.length > 0
+        ? dto.payments
+        : dto.payment
+          ? [dto.payment]
+          : [];
+      for (const payment of paymentRows) {
         await tx.payment.create({
           data: {
             transactionId: transaction.id,
-            paymentMethod: dto.payment.method,
-            amount: dto.payment.amount,
-            paymentDetails: dto.payment.details || undefined,
+            paymentMethod: payment.method,
+            amount: payment.amount,
+            paymentDetails: payment.details || undefined,
             status: 'completed',
             paidAt: new Date(),
           },
         });
+      }
+
+      // Atomic CoA posting: errors propagate so the whole sale rolls back.
+      if (this.coaResolver && this.journalEntries) {
+        const branchId = dto.branchId;
+        const subtotalCents = this.toCents(
+          this.num((transaction as any).subtotal) ?? subtotal,
+        );
+        const discountCents = this.toCents(
+          this.num((transaction as any).discountAmount) ?? discountValue,
+        );
+        const taxCents = this.toCents(
+          this.num((transaction as any).taxAmount) ?? taxAmount,
+        );
+        const netCents = subtotalCents - discountCents + taxCents;
+        const cogsCents = this.toCents(totalCogs);
+
+        const lines: PostAutoEntryLineInput[] = [];
+        const settlementByAccount = new Map<string, number>();
+        const addSettlement = async (
+          paymentMethod: string,
+          amountCents: number,
+          isCreditTerm: boolean,
+        ) => {
+          if (amountCents <= 0) return;
+          const account = await this.coaResolver!.resolveSettlementAccount(tx, {
+            branchId,
+            line: 'SPP',
+            paymentMethod,
+            isCreditTerm,
+          });
+          settlementByAccount.set(
+            account.id,
+            (settlementByAccount.get(account.id) ?? 0) + amountCents,
+          );
+        };
+
+        const creditTerm = !!(term && !term.isSystem);
+        const components = this.resolveSettlementComponents(dto);
+        let remainingCents = netCents;
+        if (remainingCents > 0) {
+          if (creditTerm || components.length === 0) {
+            await addSettlement(
+              components[0]?.method ?? 'credit',
+              remainingCents,
+              true,
+            );
+            remainingCents = 0;
+          } else {
+            for (const component of components) {
+              if (remainingCents <= 0) break;
+              const componentCents = this.toCents(component.amount);
+              if (componentCents <= 0) continue;
+              const take = Math.min(componentCents, remainingCents);
+              await addSettlement(
+                component.method,
+                take,
+                component.method === 'credit',
+              );
+              remainingCents -= take;
+            }
+            if (remainingCents > 0) {
+              await addSettlement('credit', remainingCents, true);
+              remainingCents = 0;
+            }
+          }
+        }
+
+        const reference = transaction.transactionNumber ?? transaction.id;
+        for (const [accountId, cents] of settlementByAccount) {
+          lines.push({
+            accountId,
+            debitAmount: this.fromCents(cents),
+            creditAmount: 0,
+            lineDescription: `Settlement for POS sale ${reference}`,
+            branchId,
+          });
+        }
+
+        if (discountCents > 0) {
+          const discountAccount = await this.coaResolver.resolve(
+            tx,
+            'SALES_DISCOUNT',
+            { branchId },
+          );
+          lines.push({
+            accountId: discountAccount.id,
+            debitAmount: this.fromCents(discountCents),
+            creditAmount: 0,
+            lineDescription: `Sales discount for POS sale ${reference}`,
+            branchId,
+          });
+        }
+
+        const revenueAccount = await this.coaResolver.resolve(
+          tx,
+          'SALES_REVENUE_SPP',
+          { branchId },
+        );
+        if (subtotalCents > 0) {
+          lines.push({
+            accountId: revenueAccount.id,
+            debitAmount: 0,
+            creditAmount: this.fromCents(subtotalCents),
+            lineDescription: `Sales revenue for POS sale ${reference}`,
+            branchId,
+          });
+        }
+
+        if (taxCents > 0) {
+          const taxAccount = await this.coaResolver.resolve(tx, 'PPN_OUT', {
+            branchId,
+          });
+          lines.push({
+            accountId: taxAccount.id,
+            debitAmount: 0,
+            creditAmount: this.fromCents(taxCents),
+            lineDescription: `Output VAT for POS sale ${reference}`,
+            branchId,
+          });
+        }
+
+        if (cogsCents > 0) {
+          const cogsAccount = await this.coaResolver.resolve(tx, 'COGS', {
+            branchId,
+          });
+          const inventoryAccount = await this.coaResolver.resolve(
+            tx,
+            'INVENTORY',
+            { branchId },
+          );
+          lines.push({
+            accountId: cogsAccount.id,
+            debitAmount: this.fromCents(cogsCents),
+            creditAmount: 0,
+            lineDescription: `COGS for POS sale ${reference}`,
+            branchId,
+          });
+          lines.push({
+            accountId: inventoryAccount.id,
+            debitAmount: 0,
+            creditAmount: this.fromCents(cogsCents),
+            lineDescription: `Inventory reduction for POS sale ${reference}`,
+            branchId,
+          });
+        }
+
+        if (lines.length >= 2) {
+          await this.journalEntries.postAutoEntry(tx, {
+            entryDate: (transaction as any).transactionDate ?? new Date(),
+            description: `POS sale ${reference}`,
+            referenceType: 'pos_sale',
+            referenceId: transaction.id,
+            createdBy: userId,
+            lines,
+          });
+        }
       }
 
       return transaction;
@@ -316,6 +506,78 @@ export class PosService {
     }
     const n = Number(v);
     return Number.isFinite(n) ? n : null;
+  }
+
+  private toCents(value: number): number {
+    return Math.round((Number(value || 0) + Number.EPSILON) * 100);
+  }
+
+  private fromCents(cents: number): number {
+    return cents / 100;
+  }
+
+  /**
+   * Normalize single/split POS payment input into settlement components.
+   * Supports top-level payments[], payment.details.payments[], and the legacy
+   * deposit payload (payment.details.depositAmount + cashAmount).
+   */
+  private resolveSettlementComponents(
+    dto: CreatePosTransactionDto,
+  ): Array<{ method: string; amount: number }> {
+    const raw = dto as any;
+    const paymentList: any[] =
+      Array.isArray(raw.payments) && raw.payments.length > 0
+        ? raw.payments
+        : raw.payment
+          ? [raw.payment]
+          : [];
+    const components: Array<{ method: string; amount: number }> = [];
+
+    for (const payment of paymentList) {
+      if (!payment) continue;
+      const method = String(payment.method ?? payment.paymentMethod ?? '')
+        .trim()
+        .toLowerCase();
+      const amount = this.num(payment.amount) ?? 0;
+      const details = payment.details ?? {};
+
+      if (Array.isArray(details.payments) && details.payments.length > 0) {
+        for (const split of details.payments) {
+          const splitMethod = String(
+            split?.method ?? split?.paymentMethod ?? '',
+          )
+            .trim()
+            .toLowerCase();
+          const splitAmount = this.num(split?.amount) ?? 0;
+          if (splitMethod && splitAmount > 0) {
+            components.push({ method: splitMethod, amount: splitAmount });
+          }
+        }
+        continue;
+      }
+
+      if (method === 'deposit') {
+        const depositAmount = this.num(details.depositAmount);
+        const cashAmount = this.num(details.cashAmount);
+        if (depositAmount !== null || cashAmount !== null) {
+          const cash = cashAmount ?? 0;
+          const deposit = depositAmount ?? Math.max(0, amount - cash);
+          if (deposit > 0) {
+            components.push({ method: 'deposit', amount: deposit });
+          }
+          if (cash > 0) {
+            components.push({ method: 'cash', amount: cash });
+          }
+          continue;
+        }
+      }
+
+      if (method && amount > 0) {
+        components.push({ method, amount });
+      }
+    }
+
+    return components;
   }
 
   async searchProducts(query: string, limit: number = 20, warehouseId?: string, tierId?: string) {

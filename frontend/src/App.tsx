@@ -142,6 +142,7 @@ import PettyCashDetail from './pages/finance/petty-cash/PettyCashDetail';
 import PettyCashFundForm from './pages/finance/petty-cash/PettyCashFundForm';
 import ARList from './pages/finance/ar/ARList';
 import ARDetail from './pages/finance/ar/ARDetail';
+import APList from './pages/finance/ap/APList';
 import FinancialReports from './pages/finance/reports/FinancialReports';
 import PurchasingLanding from './pages/purchasing/PurchasingLanding';
 import PurchaseOrderList from './pages/purchasing/PurchaseOrderList';
@@ -218,6 +219,7 @@ import UserDetail from './pages/users/UserDetail';
 import RoleList from './pages/roles/RoleList';
 import RoleDetail from './pages/roles/RoleDetail';
 import RolePermissionPage from './pages/roles/RolePermissionPage';
+import ActivityLogPage from './pages/admin/ActivityLogPage';
 import MandatoryRulesList from './pages/mandatory-rules/MandatoryRulesList';
 import MandatoryRulesSetup from './pages/mandatory-rules/MandatoryRulesSetup';
 import PasswordRequests from './pages/auth/PasswordRequests';
@@ -1807,6 +1809,16 @@ function App() {
                 </ProtectedRoute>
               }
             />
+            <Route
+              path="/admin/activity-logs"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <ActivityLogPage />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
 
             {/* New-module placeholder pages (sidebar restructure 2026-08-22) */}
             <Route
@@ -1876,7 +1888,7 @@ function App() {
               element={
                 <ProtectedRoute>
                   <DashboardLayout>
-                    <PlaceholderPage title="Hutang" description="Kelola hutang (accounts payable)" />
+                    <APList />
                   </DashboardLayout>
                 </ProtectedRoute>
               }
