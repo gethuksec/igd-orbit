@@ -170,19 +170,32 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const menuKeyFor = (item: MenuItem, parentKey?: string): string =>
     parentKey ? `${parentKey}-${getMenuKey(item.label)}` : getMenuKey(item.label);
 
-  // Find the chain of menu keys (group → subgroup → …) matching the current path
-  function findMenuChain(items: MenuItem[], path: string, parentKey?: string): string[] {
+  // Find the best menu match by longest matching path prefix (group → subgroup → …)
+  function findBestMenuMatch(
+    items: MenuItem[],
+    path: string,
+    parentKey?: string,
+  ): { chain: string[]; path: string } | null {
+    let best: { chain: string[]; path: string } | null = null;
     for (const item of items) {
       const key = menuKeyFor(item, parentKey);
       if (item.path && (path === item.path || path.startsWith(item.path + '/'))) {
-        return [key];
+        if (!best || item.path.length > best.path.length) {
+          best = { chain: [key], path: item.path };
+        }
       }
       if (item.children) {
-        const sub = findMenuChain(item.children, path, key);
-        if (sub.length > 0) return [key, ...sub];
+        const sub = findBestMenuMatch(item.children, path, key);
+        if (sub && (!best || sub.path.length > best.path.length)) {
+          best = { chain: [key, ...sub.chain], path: sub.path };
+        }
       }
     }
-    return [];
+    return best;
+  }
+
+  function findMenuChain(items: MenuItem[], path: string, parentKey?: string): string[] {
+    return findBestMenuMatch(items, path, parentKey)?.chain ?? [];
   }
 
   useEffect(() => {
@@ -555,10 +568,8 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     }))
     .filter((item) => !item.children || item.children.length > 0);
 
-  const isActive = (path?: string) => {
-    if (!path) return false;
-    return location.pathname === path || location.pathname.startsWith(path + '/');
-  };
+  const activeMenuPath = findBestMenuMatch(allMenuItems, location.pathname)?.path ?? null;
+  const isActive = (path?: string) => Boolean(path && activeMenuPath === path);
 
   const isParentActive = (item: MenuItem): boolean => {
     if (item.path && isActive(item.path)) return true;
