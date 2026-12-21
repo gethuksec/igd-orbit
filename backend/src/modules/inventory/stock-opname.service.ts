@@ -8,6 +8,8 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { CostingService } from '../costing/costing.service';
+import { CoaResolverService } from '../finance/services/coa-resolver.service';
+import { JournalEntriesService } from '../finance/services/journal-entries.service';
 import { StartOpnameDto } from './dto/start-opname.dto';
 import { RecordCountDto, OpnameItemDto } from './dto/record-count.dto';
 import { AddAssignmentDto } from './dto/add-assignment.dto';
@@ -33,6 +35,8 @@ export class StockOpnameService {
   constructor(
     private prisma: PrismaService,
     @Optional() private costing?: CostingService,
+    @Optional() private coaResolver?: CoaResolverService,
+    @Optional() private journalEntries?: JournalEntriesService,
   ) {}
 
   private generateOpnameNumber(): string {
@@ -1556,6 +1560,15 @@ export class StockOpnameService {
     }
 
     return await this.prisma.$transaction(async (tx) => {
+      const netVarianceValue = opname.items.reduce((sum, item) => {
+        if (item.physicalQuantity === null || item.physicalQuantity === undefined) return sum;
+        const variance = new Decimal(item.physicalQuantity).minus(
+          new Decimal(item.systemQuantity ?? 0),
+        );
+        const unitCost = new Decimal(item.product?.costPrice ?? 0);
+        return sum.add(variance.mul(unitCost));
+      }, new Decimal(0));
+
       for (const item of opname.items) {
         if (item.physicalQuantity === null) continue; // defensive; complete validates
 
@@ -1651,6 +1664,56 @@ export class StockOpnameService {
             quantityAvailable: new Decimal(availableAfter),
             quantityDamaged: new Decimal(damagedAfter),
           },
+        });
+      }
+
+      if (!netVarianceValue.equals(0) && this.coaResolver && this.journalEntries) {
+        const branchId = opname.branchId;
+        const inventoryAccount = await this.coaResolver.resolve(tx, 'INVENTORY', { branchId });
+        const varianceAccount = await this.coaResolver.resolve(tx, 'STOCK_OPNAME_VARIANCE', {
+          branchId,
+        });
+        const amount = netVarianceValue.abs().toDecimalPlaces(2).toNumber();
+        const isGain = netVarianceValue.greaterThan(0);
+        await this.journalEntries.postAutoEntry(tx, {
+          entryDate: opname.opnameDate ? new Date(opname.opnameDate) : new Date(),
+          description: `Stock Opname ${opname.opnameNumber}`,
+          referenceType: 'stock_opname',
+          referenceId: opname.id,
+          createdBy: userId,
+          lines: isGain
+            ? [
+                {
+                  accountId: inventoryAccount.id,
+                  debitAmount: amount,
+                  creditAmount: 0,
+                  lineDescription: `Stock Opname ${opname.opnameNumber} gain`,
+                  branchId,
+                },
+                {
+                  accountId: varianceAccount.id,
+                  debitAmount: 0,
+                  creditAmount: amount,
+                  lineDescription: `Stock Opname ${opname.opnameNumber} variance`,
+                  branchId,
+                },
+              ]
+            : [
+                {
+                  accountId: varianceAccount.id,
+                  debitAmount: amount,
+                  creditAmount: 0,
+                  lineDescription: `Stock Opname ${opname.opnameNumber} variance`,
+                  branchId,
+                },
+                {
+                  accountId: inventoryAccount.id,
+                  debitAmount: 0,
+                  creditAmount: amount,
+                  lineDescription: `Stock Opname ${opname.opnameNumber} shrink`,
+                  branchId,
+                },
+              ],
         });
       }
 

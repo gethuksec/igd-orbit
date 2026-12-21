@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Optional,
   NotFoundException,
   BadRequestException,
   ForbiddenException,
@@ -11,6 +12,7 @@ import { SetPayslipPinDto } from '../dto/payslip-pin.dto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { AttendanceService } from './attendance.service';
 import { JournalEntriesService } from '../../finance/services/journal-entries.service';
+import { CoaResolverService } from '../../finance/services/coa-resolver.service';
 import { KPIService } from './kpi.service';
 
 @Injectable()
@@ -18,9 +20,10 @@ export class PayrollService {
   constructor(
     private prisma: PrismaService,
     private attendanceService: AttendanceService,
-    private journalEntriesService: JournalEntriesService,
     private passwordService: PasswordService,
     private kpiService: KPIService,
+    @Optional() private journalEntriesService?: JournalEntriesService,
+    @Optional() private coaResolverService?: CoaResolverService,
   ) {}
 
   /**
@@ -488,21 +491,63 @@ export class PayrollService {
 
     // Second approval by CFO
     if (isCFO && payroll.approvedBy && !payroll.approvedBy2) {
-      const updated = await this.prisma.payroll.update({
-        where: { id: payrollId },
-        data: {
-          approvedBy2: userId,
-          status: 'approved',
-          approvedAt: new Date(),
-          updatedAt: new Date(),
-        },
-        include: {
-          employee: {
-            include: { user: true, branch: true, department: true },
+      const approvedAt = new Date();
+      const updated = await this.prisma.$transaction(async (tx) => {
+        const result = await tx.payroll.update({
+          where: { id: payrollId },
+          data: {
+            approvedBy2: userId,
+            status: 'approved',
+            approvedAt,
+            updatedAt: approvedAt,
           },
-          components: true,
-        },
+          include: {
+            employee: {
+              include: { user: true, branch: true, department: true },
+            },
+            components: true,
+          },
+        });
+
+        if (this.coaResolverService && this.journalEntriesService) {
+          const branchId =
+            payroll.employee.branchId ?? (payroll.employee as any).branch?.id ?? null;
+          const departmentId =
+            payroll.employee.departmentId ?? (payroll.employee as any).department?.id ?? null;
+          const salaryExpense = await this.coaResolverService.resolve(tx, 'SALARY_EXPENSE', { branchId });
+          const salaryPayable = await this.coaResolverService.resolve(tx, 'SALARY_PAYABLE', { branchId });
+          const netSalary = payroll.nettSalary.toNumber();
+
+          await this.journalEntriesService.postAutoEntry(tx, {
+            entryDate: approvedAt,
+            description: `Payroll accrual for ${payroll.payrollNumber}`,
+            referenceType: 'payroll_accrual',
+            referenceId: payroll.id,
+            createdBy: userId,
+            lines: [
+              {
+                accountId: salaryExpense.id,
+                debitAmount: netSalary,
+                creditAmount: 0,
+                lineDescription: `Salary expense ${payroll.payrollNumber}`,
+                branchId,
+                departmentId,
+              },
+              {
+                accountId: salaryPayable.id,
+                debitAmount: 0,
+                creditAmount: netSalary,
+                lineDescription: `Salary payable ${payroll.payrollNumber}`,
+                branchId,
+                departmentId,
+              },
+            ],
+          });
+        }
+
+        return result;
       });
+
       return {
         message: 'Payroll fully approved and ready for payment processing.',
         data: {
@@ -520,7 +565,12 @@ export class PayrollService {
   /**
    * Process payment
    */
-  async processPayment(payrollId: string, userId: string, userRoles: string[]) {
+  async processPayment(
+    payrollId: string,
+    userId: string,
+    userRoles: string[],
+    bankAccountId?: string,
+  ) {
     if (!userRoles.includes('CFO')) {
       throw new ForbiddenException('Only CFO can process payroll payment');
     }
@@ -545,90 +595,82 @@ export class PayrollService {
       throw new BadRequestException('Payroll must be approved before processing payment');
     }
 
-    // Create journal entry
-    // DR: Salary Expense (6100-001)
-    // CR: Cash/Bank (1101-001 or 1102-001 based on branch)
-    
-    // Get GL accounts by code
-    const salaryExpenseAccount = await this.prisma.chartOfAccount.findUnique({
-      where: { code: '6100-001' }, // Gaji Pegawai
-    });
+    const paymentDate = new Date();
 
-    if (!salaryExpenseAccount || !salaryExpenseAccount.isActive) {
-      throw new NotFoundException('Salary Expense account (6100-001) not found or inactive. Please seed Chart of Accounts.');
-    }
+    await this.prisma.$transaction(async (tx) => {
+      if (this.coaResolverService && this.journalEntriesService) {
+        const branchId =
+          payroll.employee.branchId ?? (payroll.employee as any).branch?.id ?? null;
+        const departmentId =
+          payroll.employee.departmentId ?? (payroll.employee as any).department?.id ?? null;
+        const netSalary = payroll.nettSalary.toNumber();
 
-    // Get cash/bank account - prefer bank account, fallback to cash
-    let cashBankAccount = await this.prisma.chartOfAccount.findFirst({
-      where: {
-        code: { startsWith: '1102' }, // Bank accounts (1102-001, etc.)
-        isHeader: false,
-        isActive: true,
-      },
-    });
+        const accrual = await tx.journalEntry.findFirst({
+          where: {
+            referenceType: 'payroll_accrual',
+            referenceId: payroll.id,
+          },
+        });
 
-    // If no bank account found, use cash account
-    if (!cashBankAccount) {
-      cashBankAccount = await this.prisma.chartOfAccount.findFirst({
-        where: {
-          code: { startsWith: '1101' }, // Cash accounts (1101-001, etc.)
-          isHeader: false,
-          isActive: true,
+        const debitAccount = accrual
+          ? await this.coaResolverService.resolve(tx, 'SALARY_PAYABLE', { branchId })
+          : await this.coaResolverService.resolve(tx, 'SALARY_EXPENSE', { branchId });
+
+        const paymentAccount = await this.coaResolverService.resolve(tx, 'BANK_SPP', {
+          branchId,
+          explicitCoaId: bankAccountId,
+        });
+
+        const journalEntry = await this.journalEntriesService.postAutoEntry(tx, {
+          entryDate: paymentDate,
+          description: `Payroll payment for ${payroll.payrollNumber}`,
+          referenceType: 'payroll_payment',
+          referenceId: payroll.id,
+          createdBy: userId,
+          lines: [
+            {
+              accountId: debitAccount.id,
+              debitAmount: netSalary,
+              creditAmount: 0,
+              lineDescription: accrual
+                ? `Salary payable settlement ${payroll.payrollNumber}`
+                : `Payroll ${payroll.payrollNumber}`,
+              branchId,
+              departmentId,
+            },
+            {
+              accountId: paymentAccount.id,
+              debitAmount: 0,
+              creditAmount: netSalary,
+              lineDescription: `Payment for ${payroll.employee.user?.fullName || 'Employee'}`,
+              branchId,
+              departmentId,
+            },
+          ],
+        });
+
+        await tx.payroll.update({
+          where: { id: payrollId },
+          data: {
+            status: 'paid',
+            processedBy: userId,
+            processedAt: paymentDate,
+            journalEntryId: journalEntry.id,
+            updatedAt: paymentDate,
+          },
+        });
+        return;
+      }
+
+      await tx.payroll.update({
+        where: { id: payrollId },
+        data: {
+          status: 'paid',
+          processedBy: userId,
+          processedAt: paymentDate,
+          updatedAt: paymentDate,
         },
       });
-    }
-
-    if (!cashBankAccount || !cashBankAccount.isActive) {
-      throw new NotFoundException('Cash/Bank account not found or inactive. Please seed Chart of Accounts.');
-    }
-
-    const earnings = payroll.components.filter((c) => c.type === 'earning');
-    const totalEarnings = earnings.reduce((sum, c) => sum.plus(c.amount), new Decimal(0));
-
-    const journalLines = [
-      {
-        account_id: salaryExpenseAccount.id,
-        debit_amount: totalEarnings.toNumber(),
-        credit_amount: 0,
-        line_description: `Payroll ${payroll.payrollNumber}`,
-        branch_id: payroll.employee.branchId || undefined,
-        department_id: payroll.employee.departmentId || undefined,
-      },
-      {
-        account_id: cashBankAccount.id,
-        debit_amount: 0,
-        credit_amount: totalEarnings.toNumber(),
-        line_description: `Payment for ${payroll.employee.user?.fullName || 'Employee'}`,
-        branch_id: payroll.employee.branchId || undefined,
-        department_id: payroll.employee.departmentId || undefined,
-      },
-    ];
-
-    const journalEntry = await this.journalEntriesService.create(
-      {
-        entry_date: new Date().toISOString(),
-        entry_type: 'auto',
-        description: `Payroll payment for ${payroll.payrollNumber}`,
-        reference_type: 'payroll',
-        reference_id: payroll.id,
-        lines: journalLines,
-      },
-      userId,
-    );
-
-    // Post journal entry
-    await this.journalEntriesService.post(journalEntry.id, userId);
-
-    // Update payroll status
-    await this.prisma.payroll.update({
-      where: { id: payrollId },
-      data: {
-        status: 'paid',
-        processedBy: userId,
-        processedAt: new Date(),
-        journalEntryId: journalEntry.id,
-        updatedAt: new Date(),
-      },
     });
 
     // Generate payslip (placeholder - would generate PDF)

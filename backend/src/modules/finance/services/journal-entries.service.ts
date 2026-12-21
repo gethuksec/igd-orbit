@@ -7,7 +7,27 @@ import { PrismaService } from '../../../shared/services/prisma.service';
 import { CreateJournalEntryDto, JournalLineDto } from '../dto/create-journal-entry.dto';
 import { UpdateJournalEntryDto } from '../dto/update-journal-entry.dto';
 import { ReverseJournalEntryDto } from '../dto/reverse-journal-entry.dto';
+import { Prisma } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
+
+export interface PostAutoEntryLineInput {
+  accountId: string;
+  debitAmount: number;
+  creditAmount: number;
+  lineDescription?: string;
+  branchId?: string | null;
+  departmentId?: string | null;
+}
+
+export interface PostAutoEntryInput {
+  entryDate: Date;
+  description: string;
+  referenceType: string;
+  referenceId: string;
+  createdBy: string;
+  notes?: string;
+  lines: PostAutoEntryLineInput[];
+}
 
 @Injectable()
 export class JournalEntriesService {
@@ -63,9 +83,13 @@ export class JournalEntriesService {
   /**
    * Validate all accounts exist and are active
    */
-  private async validateAccounts(lines: JournalLineDto[]): Promise<void> {
-    const accountIds = lines.map((line) => line.account_id);
-    const accounts = await this.prisma.chartOfAccount.findMany({
+  private async validateAccounts(
+    lines: Array<Pick<JournalLineDto, 'account_id'>>,
+    tx?: Prisma.TransactionClient,
+  ): Promise<void> {
+    const client = (tx ?? this.prisma) as Prisma.TransactionClient;
+    const accountIds = [...new Set(lines.map((line) => line.account_id))];
+    const accounts = await client.chartOfAccount.findMany({
       where: {
         id: { in: accountIds },
         isActive: true,
@@ -398,6 +422,9 @@ export class JournalEntriesService {
         department_id: line.departmentId || undefined,
       })),
     );
+    await this.validateAccounts(
+      entry.lines.map((line) => ({ account_id: line.accountId })),
+    );
 
     // Update status to posted
     const posted = await this.prisma.journalEntry.update({
@@ -457,7 +484,7 @@ export class JournalEntriesService {
     const reversalEntry = await this.prisma.journalEntry.create({
       data: {
         entryNumber: reversalEntryNumber,
-        entryDate: new Date(),
+        entryDate: dto.reverse_date ? new Date(dto.reverse_date) : new Date(),
         entryType: 'manual',
         description: `Reversal of ${originalEntry.entryNumber}: ${dto.reason}`,
         notes: dto.notes,
@@ -509,6 +536,83 @@ export class JournalEntriesService {
         creditAmount: undefined,
       })),
     };
+  }
+
+  /**
+   * Post an auto-generated journal entry inside a transaction.
+   * Idempotent on (referenceType, referenceId).
+   */
+  async postAutoEntry(
+    tx: Prisma.TransactionClient,
+    input: PostAutoEntryInput,
+  ) {
+    const existing = await tx.journalEntry.findFirst({
+      where: {
+        referenceType: input.referenceType,
+        referenceId: input.referenceId,
+      },
+      include: { lines: { include: { account: true } } },
+    });
+    if (existing) {
+      return existing;
+    }
+
+    this.validateJournalLines(
+      input.lines.map((line) => ({
+        account_id: line.accountId,
+        debit_amount: line.debitAmount,
+        credit_amount: line.creditAmount,
+      })),
+    );
+    await this.validateAccounts(
+      input.lines.map((line) => ({ account_id: line.accountId })),
+      tx,
+    );
+
+    const entryNumber = await this.generateUniqueEntryNumber(tx);
+
+    return tx.journalEntry.create({
+      data: {
+        entryNumber,
+        entryDate: input.entryDate,
+        entryType: 'auto',
+        description: input.description,
+        referenceType: input.referenceType,
+        referenceId: input.referenceId,
+        notes: input.notes,
+        status: 'posted',
+        postedAt: new Date(),
+        postedBy: input.createdBy,
+        createdBy: input.createdBy,
+        lines: {
+          create: input.lines.map((line) => ({
+            accountId: line.accountId,
+            debitAmount: new Decimal(line.debitAmount),
+            creditAmount: new Decimal(line.creditAmount),
+            lineDescription: line.lineDescription,
+            branchId: line.branchId ?? null,
+            departmentId: line.departmentId ?? null,
+          })),
+        },
+      },
+      include: { lines: { include: { account: true } } },
+    });
+  }
+
+  private async generateUniqueEntryNumber(
+    tx: Prisma.TransactionClient,
+  ): Promise<string> {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const entryNumber = this.generateEntryNumber();
+      const existing = await tx.journalEntry.findUnique({
+        where: { entryNumber },
+        select: { id: true },
+      });
+      if (!existing) {
+        return entryNumber;
+      }
+    }
+    throw new Error('Unable to generate a unique journal entry number');
   }
 
   /**

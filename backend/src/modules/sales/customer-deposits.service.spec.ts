@@ -5,12 +5,16 @@ import {
 } from '@nestjs/common';
 import { Decimal } from '@prisma/client/runtime/library';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { CoaResolverService } from '../finance/services/coa-resolver.service';
+import { JournalEntriesService } from '../finance/services/journal-entries.service';
 import { CustomerDepositsService } from './customer-deposits.service';
 import { CreateCustomerDepositDto } from './dto';
 
 describe('CustomerDepositsService', () => {
   let service: CustomerDepositsService;
   let prisma: { [k: string]: any };
+  let coaResolver: { resolve: jest.Mock; resolveSettlementAccount: jest.Mock };
+  let journalEntriesService: { postAutoEntry: jest.Mock };
 
   const customer = {
     id: 'cust-1',
@@ -26,10 +30,22 @@ describe('CustomerDepositsService', () => {
       $transaction: jest.fn(),
     };
 
+    coaResolver = {
+      resolve: jest.fn(async (_tx: any, key: string) => ({ id: `coa-${key}` })),
+      resolveSettlementAccount: jest.fn(async (_tx: any, opts: any) => ({
+        id: `coa-settle-${opts.paymentMethod}`,
+      })),
+    };
+    journalEntriesService = {
+      postAutoEntry: jest.fn().mockResolvedValue({ id: 'je-1' }),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         CustomerDepositsService,
         { provide: PrismaService, useValue: prisma },
+        { provide: CoaResolverService, useValue: coaResolver },
+        { provide: JournalEntriesService, useValue: journalEntriesService },
       ],
     }).compile();
 
@@ -102,6 +118,65 @@ describe('CustomerDepositsService', () => {
         where: { id: 'cust-1' },
         data: { depositBalance: { increment: 450000 } },
       });
+      // CoA Wave 2: atomic deposit-in journal inside the same tx.
+      expect(coaResolver.resolveSettlementAccount).toHaveBeenCalledWith(tx, {
+        branchId: null,
+        line: 'SPP',
+        paymentMethod: 'cash',
+        explicitCoaId: null,
+      });
+      expect(coaResolver.resolve).toHaveBeenCalledWith(tx, 'DEPOSIT_SPP', {
+        branchId: null,
+      });
+      expect(journalEntriesService.postAutoEntry).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({
+          referenceType: 'customer_deposit_in',
+          referenceId: 'dep-1',
+          createdBy: 'user-1',
+          entryDate: expect.any(Date),
+          lines: [
+            expect.objectContaining({
+              accountId: 'coa-settle-cash',
+              debitAmount: 450000,
+              creditAmount: 0,
+            }),
+            expect.objectContaining({
+              accountId: 'coa-DEPOSIT_SPP',
+              debitAmount: 0,
+              creditAmount: 450000,
+            }),
+          ],
+        }),
+      );
+    });
+
+    it('posts SRV deposit-in with explicitCoaId and payment method', async () => {
+      const result = await service.createReturnDeposit(
+        { ...dto, branchId: 'branch-1', depositLine: 'SRV', paymentMethod: 'transfer', explicitCoaId: 'coa-explicit' } as any,
+        'user-2',
+      );
+
+      expect(result.id).toBe('dep-1');
+      expect(coaResolver.resolveSettlementAccount).toHaveBeenCalledWith(tx, {
+        branchId: 'branch-1',
+        line: 'SRV',
+        paymentMethod: 'transfer',
+        explicitCoaId: 'coa-explicit',
+      });
+      expect(coaResolver.resolve).toHaveBeenCalledWith(tx, 'DEPOSIT_SRV', {
+        branchId: 'branch-1',
+      });
+      const input = journalEntriesService.postAutoEntry.mock.calls[0][1];
+      expect(input.referenceType).toBe('customer_deposit_in');
+      expect(input.createdBy).toBe('user-2');
+      expect(input.lines[0]).toEqual(
+        expect.objectContaining({
+          accountId: 'coa-settle-transfer',
+          debitAmount: 450000,
+          branchId: 'branch-1',
+        }),
+      );
     });
   });
 
@@ -140,6 +215,8 @@ describe('CustomerDepositsService', () => {
         data: { depositBalance: { decrement: 750000 } },
       });
       expect(result).toEqual({ id: 'dep-2', amount: new Decimal(-750000) });
+      // Deposit usage during a sale/service is posted by the sale journal itself.
+      expect(journalEntriesService.postAutoEntry).not.toHaveBeenCalled();
     });
   });
 
@@ -174,6 +251,78 @@ describe('CustomerDepositsService', () => {
           notes: 'refund tunai',
         }),
       });
+      // CoA Wave 2: atomic deposit-refund journal (DR deposit / CR Kas-Bank).
+      expect(coaResolver.resolve).toHaveBeenCalledWith(tx, 'DEPOSIT_SPP', {
+        branchId: null,
+      });
+      expect(coaResolver.resolveSettlementAccount).toHaveBeenCalledWith(tx, {
+        branchId: null,
+        line: 'SPP',
+        paymentMethod: 'cash',
+        explicitCoaId: null,
+      });
+      expect(journalEntriesService.postAutoEntry).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({
+          referenceType: 'customer_deposit_refund',
+          referenceId: 'dep-3',
+          createdBy: 'system',
+          lines: [
+            expect.objectContaining({
+              accountId: 'coa-DEPOSIT_SPP',
+              debitAmount: 300000,
+              creditAmount: 0,
+            }),
+            expect.objectContaining({
+              accountId: 'coa-settle-cash',
+              debitAmount: 0,
+              creditAmount: 300000,
+            }),
+          ],
+        }),
+      );
+    });
+
+    it('posts SRV refund with bank account and user id', async () => {
+      prisma.customer.findUnique.mockResolvedValue(customer);
+      const tx = {
+        customerDeposit: {
+          create: jest.fn().mockResolvedValue({
+            id: 'dep-4',
+            amount: new Decimal(-300000),
+            createdAt: new Date('2026-12-20T00:00:00Z'),
+          }),
+        },
+        customer: { update: jest.fn() },
+      };
+      prisma.$transaction.mockImplementation((cb: any) => cb(tx));
+
+      await service.refundDeposit('cust-1', 300000, 'refund transfer', {
+        branchId: 'branch-1',
+        depositLine: 'SRV',
+        paymentMethod: 'transfer',
+        explicitCoaId: 'coa-bank',
+        userId: 'user-3',
+      });
+
+      expect(coaResolver.resolve).toHaveBeenCalledWith(tx, 'DEPOSIT_SRV', {
+        branchId: 'branch-1',
+      });
+      expect(coaResolver.resolveSettlementAccount).toHaveBeenCalledWith(tx, {
+        branchId: 'branch-1',
+        line: 'SRV',
+        paymentMethod: 'transfer',
+        explicitCoaId: 'coa-bank',
+      });
+      const input = journalEntriesService.postAutoEntry.mock.calls[0][1];
+      expect(input.createdBy).toBe('user-3');
+      expect(input.lines[1]).toEqual(
+        expect.objectContaining({
+          accountId: 'coa-settle-transfer',
+          creditAmount: 300000,
+          branchId: 'branch-1',
+        }),
+      );
     });
   });
 

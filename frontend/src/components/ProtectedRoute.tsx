@@ -54,6 +54,9 @@ const routeToModulePermission: Record<string, string> = {
   '/finance/expenses': 'finance.*.view',
   '/finance/petty-cash': 'finance.*.view',
   '/finance/ar': 'finance.*.view',
+  '/finance/ap': 'finance.*.view',
+  '/finance/assets': 'finance.*.view',
+  '/finance/prive': 'finance.*.view',
   '/finance/reports': 'finance.*.view',
   '/hr': 'hr.*.view',
   '/hr/employees': 'hr.*.view',
@@ -79,6 +82,11 @@ function getModulePermissionFromPath(pathname: string): string | null {
   // Check exact match first
   if (routeToModulePermission[pathname]) {
     return routeToModulePermission[pathname];
+  }
+
+  // All nested /finance/* routes share the finance module permission.
+  if (pathname === '/finance' || pathname.startsWith('/finance/')) {
+    return 'finance.*.view';
   }
 
   // Check prefix match (for nested routes)

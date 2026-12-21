@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { FormSelect } from '@/components/ui/form-select';
+import CoaSelect from '@/components/shared/CoaSelect';
 import { toast } from 'sonner';
 import { api } from '../../services/api';
 import {
@@ -60,6 +61,7 @@ export default function StockOutForm({
   const [warehouseId, setWarehouseId] = useState('');
   const [documentDate, setDocumentDate] = useState(todayISO());
   const [reason, setReason] = useState('');
+  const [contraCoaId, setContraCoaId] = useState('');
 
   const [items, setItems] = useState<LineItem[]>([]);
   const [productSearch, setProductSearch] = useState('');
@@ -193,6 +195,7 @@ export default function StockOutForm({
       toast.success('Stok keluar berhasil disimpan');
       setItems([]);
       setReason('');
+      setContraCoaId('');
       setProductSearch('');
       onSaved?.();
     },
@@ -237,6 +240,7 @@ export default function StockOutForm({
       warehouseId,
       date: documentDate,
       reason: reason.trim(),
+      contraCoaId: contraCoaId || undefined,
       items: items.map((l) => ({
         productId: l.productId,
         quantity: l.quantity,
@@ -311,6 +315,17 @@ export default function StockOutForm({
                 onChange={(e) => setDocumentDate(e.target.value)}
               />
             </div>
+          </div>
+          <div className="mt-4 max-w-md">
+            <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              Akun Lawan / Contra CoA (opsional)
+            </Label>
+            <CoaSelect
+              value={contraCoaId}
+              onChange={setContraCoaId}
+              placeholder="Default: Mapping CoA (5100-001 Harga Pokok Penjualan)"
+              selectSize="sm"
+            />
           </div>
           <div className="mt-4">
             <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">

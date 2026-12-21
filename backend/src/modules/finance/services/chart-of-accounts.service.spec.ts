@@ -7,13 +7,34 @@ import { ChartOfAccountsService } from './chart-of-accounts.service';
  */
 describe('ChartOfAccountsService seedChartOfAccounts (COA_IGD_Group)', () => {
   const store = new Map<string, any>();
+  const mappings = new Map<string, any>();
+  const branches = [
+    { id: 'br-1', code: 'BR-001' },
+    { id: 'br-2', code: 'BR-002' },
+    { id: 'br-3', code: 'BR-003' },
+  ];
   let prisma: any;
   let service: ChartOfAccountsService;
 
   beforeEach(() => {
     store.clear();
+    mappings.clear();
     let seq = 0;
     prisma = {
+      branch: {
+        findMany: jest.fn(async () => branches),
+      },
+      coaMapping: {
+        upsert: jest.fn(async ({ where, create, update }: any) => {
+          const key = `${where.mappingKey_scopeKey.mappingKey}:${where.mappingKey_scopeKey.scopeKey}`;
+          const existing = mappings.get(key);
+          const row = existing
+            ? { ...existing, ...update }
+            : { id: `map-${++seq}`, ...create };
+          mappings.set(key, row);
+          return row;
+        }),
+      },
       chartOfAccount: {
         findUnique: jest.fn(async ({ where }: any) => store.get(where.code) ?? null),
         create: jest.fn(async ({ data }: any) => {
@@ -92,6 +113,22 @@ describe('ChartOfAccountsService seedChartOfAccounts (COA_IGD_Group)', () => {
     // cash/bank leaves are non-header (findFirst prefix lookups need them)
     expect(store.get('1101-001').isHeader).toBe(false);
     expect(store.get('1102-001').isHeader).toBe(false);
+    // Tipe Akun sub-types are saved for every row
+    expect(store.get('1101-002').accountSubType).toBe('Kas/Bank');
+    expect(store.get('1103-002').accountSubType).toBe('Piutang lain-lain');
+    expect(store.get('1202').accountSubType).toBe('Akumulasi penyusutan');
+    expect(store.get('6100-001').accountSubType).toBe('Beban');
+    expect(store.get('8100-001').accountSubType).toBe('Pendapatan lain-lain');
+    expect(store.get('9100-001').accountSubType).toBe('Beban Lain-lain');
+  });
+
+  it('seeds 22 global + 15 branch mappings with branch defaults', async () => {
+    await service.seedChartOfAccounts();
+    expect(mappings.size).toBe(37);
+    expect(mappings.get('COGS:GLOBAL').coaId).toBe(store.get('5100-001').id);
+    expect(mappings.get('CASH_SPP:br-1').coaId).toBe(store.get('1101-002').id);
+    expect(mappings.get('BANK_SRV:br-2').coaId).toBe(store.get('1102-004').id);
+    expect(mappings.get('PETTY_CASH:br-3').coaId).toBe(store.get('1101-003').id);
   });
 
   it('retires legacy codes and corrects drift on reseed', async () => {

@@ -792,6 +792,7 @@ export const inventoryService = {
     date?: string;
     poNumber?: string;
     reason: string;
+    contraCoaId?: string;
     items: Array<{
       productId: string;
       quantity: number;
@@ -874,6 +875,7 @@ export const inventoryService = {
     warehouseId: string;
     date?: string;
     reason: string;
+    contraCoaId?: string;
     items: Array<{
       productId: string;
       quantity: number;

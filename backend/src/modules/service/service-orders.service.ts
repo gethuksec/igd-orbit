@@ -31,6 +31,7 @@ import { Decimal } from '@prisma/client/runtime/library';
 import { ProcessPaymentDto } from './dto/payment.dto';
 import { VoidPaymentDto } from './dto/void-payment.dto';
 import { JournalEntriesService } from '../finance/services/journal-entries.service';
+import { CoaResolverService } from '../finance/services/coa-resolver.service';
 import { buildPerWordSearch, buildPerWordOrSearch } from '../../shared/services/search.utils';
 import { MandatoryRulesService } from '../mandatory-rules/mandatory-rules.service';
 import { resolvePaymentMethodOrThrow } from '../payment-methods/payment-methods.service';
@@ -67,6 +68,8 @@ export class ServiceOrdersService {
     private approvalSettingsService?: ApprovalSettingsService,
     @Optional()
     private readonly mandatoryRules?: MandatoryRulesService,
+    @Optional()
+    private readonly coaResolverService?: CoaResolverService,
   ) {}
   // IGDERP-254: direct instances (not DI) so existing `new Service(...)`
   // specs keep working; stateless, reads env per call.
@@ -2034,11 +2037,280 @@ export class ServiceOrdersService {
     return { lockType: serviceOrder.deviceLockType, value };
   }
 
+  private toAmount(value: any): number {
+    if (value === null || value === undefined) return 0;
+    const n = typeof value === 'number' ? value : Number(value);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  private roundAmount(value: number): number {
+    return Math.round(value * 100) / 100;
+  }
+
+  private getPartsRevenue(order: any): number {
+    const fromOrder = this.toAmount(order?.partsCost);
+    if (fromOrder > 0) return this.roundAmount(fromOrder);
+    const parts = order?.partsUsed || [];
+    const total = parts.reduce(
+      (sum: number, p: any) =>
+        sum +
+        (this.toAmount(p.totalPrice) ||
+          this.toAmount(p.quantity) * this.toAmount(p.unitPrice)),
+      0,
+    );
+    return this.roundAmount(total);
+  }
+
+  private getPartsCogs(order: any): number {
+    const parts = order?.partsUsed || [];
+    const total = parts.reduce((sum: number, p: any) => {
+      const recorded = this.toAmount(p.totalCost);
+      const cost =
+        recorded > 0
+          ? recorded
+          : this.toAmount(p.quantity) * this.toAmount(p.unitCost);
+      return sum + cost;
+    }, 0);
+    return this.roundAmount(total);
+  }
+
+  private async postServiceDpJournal(
+    tx: any,
+    order: any,
+    amount: number,
+    paymentMethod: string,
+    userId: string,
+    entryDate: Date,
+    referenceId: string,
+  ) {
+    if (!this.journalEntriesService?.postAutoEntry || !this.coaResolverService) {
+      return null;
+    }
+    const debitAmount = this.roundAmount(amount);
+    if (debitAmount <= 0) return null;
+    const branchId = order.branchId;
+    const settlementAccount =
+      await this.coaResolverService.resolveSettlementAccount(tx, {
+        branchId,
+        line: 'SRV',
+        paymentMethod,
+      });
+    const depositAccount = await this.coaResolverService.resolve(
+      tx,
+      'DEPOSIT_SRV',
+      { branchId },
+    );
+    return this.journalEntriesService.postAutoEntry(tx, {
+      entryDate,
+      description: `Service DP/payment ${order.serviceNumber || order.id}`,
+      referenceType: 'service_dp',
+      referenceId,
+      createdBy: userId,
+      lines: [
+        {
+          accountId: settlementAccount.id,
+          debitAmount,
+          creditAmount: 0,
+          lineDescription: `Service payment received (${paymentMethod})`,
+          branchId,
+        },
+        {
+          accountId: depositAccount.id,
+          debitAmount: 0,
+          creditAmount: debitAmount,
+          lineDescription: `Customer deposit for service ${order.serviceNumber || order.id}`,
+          branchId,
+        },
+      ],
+    });
+  }
+
+  private async postServiceSettlementJournal(
+    tx: any,
+    order: any,
+    params: {
+      receivedNow: number;
+      priorDeposit: number;
+      arAmount: number;
+      paymentMethod: string;
+      userId: string;
+      entryDate: Date;
+      description?: string;
+    },
+  ) {
+    if (!this.journalEntriesService?.postAutoEntry || !this.coaResolverService) {
+      return null;
+    }
+    const branchId = order.branchId;
+    const receivedNow = this.roundAmount(params.receivedNow);
+    const priorDeposit = this.roundAmount(params.priorDeposit);
+    const arAmount = this.roundAmount(params.arAmount);
+    const discount = this.roundAmount(this.toAmount(order.discountAmount));
+    const tax = this.roundAmount(this.toAmount(order.taxAmount));
+    const settlementTotal = this.roundAmount(
+      receivedNow + priorDeposit + arAmount,
+    );
+    if (settlementTotal <= 0 && discount <= 0) return null;
+
+    const lines: Array<{
+      accountId: string;
+      debitAmount: number;
+      creditAmount: number;
+      lineDescription: string;
+      branchId: string;
+    }> = [];
+
+    if (receivedNow > 0) {
+      const settlementAccount =
+        await this.coaResolverService.resolveSettlementAccount(tx, {
+          branchId,
+          line: 'SRV',
+          paymentMethod: params.paymentMethod,
+        });
+      lines.push({
+        accountId: settlementAccount.id,
+        debitAmount: receivedNow,
+        creditAmount: 0,
+        lineDescription: `Service payment settlement (${params.paymentMethod})`,
+        branchId,
+      });
+    }
+    if (priorDeposit > 0) {
+      const depositAccount = await this.coaResolverService.resolve(
+        tx,
+        'DEPOSIT_SRV',
+        { branchId },
+      );
+      lines.push({
+        accountId: depositAccount.id,
+        debitAmount: priorDeposit,
+        creditAmount: 0,
+        lineDescription: `Apply service customer deposit ${order.id}`,
+        branchId,
+      });
+    }
+    if (arAmount > 0) {
+      const arAccount = await this.coaResolverService.resolve(tx, 'AR', {
+        branchId,
+      });
+      lines.push({
+        accountId: arAccount.id,
+        debitAmount: arAmount,
+        creditAmount: 0,
+        lineDescription: `Service receivable ${order.id}`,
+        branchId,
+      });
+    }
+    if (discount > 0) {
+      const discountAccount = await this.coaResolverService.resolve(
+        tx,
+        'SALES_DISCOUNT',
+        { branchId },
+      );
+      lines.push({
+        accountId: discountAccount.id,
+        debitAmount: discount,
+        creditAmount: 0,
+        lineDescription: `Service discount ${order.id}`,
+        branchId,
+      });
+    }
+
+    const grossRevenue = this.roundAmount(
+      settlementTotal + discount - tax,
+    );
+    const partsRevenue = this.roundAmount(
+      Math.min(Math.max(this.getPartsRevenue(order), 0), Math.max(grossRevenue, 0)),
+    );
+    const serviceRevenue = this.roundAmount(grossRevenue - partsRevenue);
+    if (serviceRevenue > 0) {
+      const serviceRevenueAccount = await this.coaResolverService.resolve(
+        tx,
+        'SERVICE_REVENUE',
+        { branchId },
+      );
+      lines.push({
+        accountId: serviceRevenueAccount.id,
+        debitAmount: 0,
+        creditAmount: serviceRevenue,
+        lineDescription: `Service revenue ${order.id}`,
+        branchId,
+      });
+    }
+    if (partsRevenue > 0) {
+      const partsRevenueAccount = await this.coaResolverService.resolve(
+        tx,
+        'SERVICE_PARTS_REVENUE',
+        { branchId },
+      );
+      lines.push({
+        accountId: partsRevenueAccount.id,
+        debitAmount: 0,
+        creditAmount: partsRevenue,
+        lineDescription: `Service spareparts revenue ${order.id}`,
+        branchId,
+      });
+    }
+    if (tax > 0) {
+      const taxAccount = await this.coaResolverService.resolve(tx, 'PPN_OUT', {
+        branchId,
+      });
+      lines.push({
+        accountId: taxAccount.id,
+        debitAmount: 0,
+        creditAmount: tax,
+        lineDescription: `Service PPN output ${order.id}`,
+        branchId,
+      });
+    }
+
+    const cogs = this.getPartsCogs(order);
+    if (cogs > 0) {
+      const cogsAccount = await this.coaResolverService.resolve(tx, 'COGS', {
+        branchId,
+      });
+      const inventoryAccount = await this.coaResolverService.resolve(
+        tx,
+        'INVENTORY',
+        { branchId },
+      );
+      lines.push(
+        {
+          accountId: cogsAccount.id,
+          debitAmount: cogs,
+          creditAmount: 0,
+          lineDescription: `COGS service spareparts ${order.id}`,
+          branchId,
+        },
+        {
+          accountId: inventoryAccount.id,
+          debitAmount: 0,
+          creditAmount: cogs,
+          lineDescription: `Inventory reduction service spareparts ${order.id}`,
+          branchId,
+        },
+      );
+    }
+
+    if (lines.length < 2) return null;
+    return this.journalEntriesService.postAutoEntry(tx, {
+      entryDate: params.entryDate,
+      description:
+        params.description ||
+        `Service settlement ${order.serviceNumber || order.id}`,
+      referenceType: 'service_settlement',
+      referenceId: order.id,
+      createdBy: params.userId,
+      lines,
+    });
+  }
+
   async processPayment(serviceOrderId: string, dto: ProcessPaymentDto, userId: string, roleCodes: string[] = []) {
     const serviceOrder = await this.prisma.serviceOrder.findUnique({
       where: { id: serviceOrderId },
       include: {
         branch: true,
+        partsUsed: true,
       },
     });
 
@@ -2060,15 +2332,35 @@ export class ServiceOrdersService {
       }
       const invoiceDate = new Date();
       const dueDate = new Date(invoiceDate.getTime() + term.days * 86400000);
-      return this.prisma.serviceOrder.update({
-        where: { id: serviceOrderId },
-        data: {
-          paymentTermId: term.id,
-          paymentTermDays: term.days,
-          dueDate,
+      const priorDeposit = Number(serviceOrder.downPayment || 0);
+      const totalPrice = Number(serviceOrder.totalPrice || 0);
+      const arAmount = Math.max(totalPrice - priorDeposit, 0);
+      return await this.prisma.$transaction(async (tx) => {
+        const updated = await tx.serviceOrder.update({
+          where: { id: serviceOrderId },
+          data: {
+            paymentTermId: term.id,
+            paymentTermDays: term.days,
+            dueDate,
+            paymentMethod: 'credit',
+          },
+          include: { branch: true, customer: true, partsUsed: true },
+        });
+        const journalOrder = {
+          ...serviceOrder,
+          ...updated,
           paymentMethod: 'credit',
-        },
-        include: { branch: true, customer: true, partsUsed: true },
+        };
+        await this.postServiceSettlementJournal(tx, journalOrder, {
+          receivedNow: 0,
+          priorDeposit,
+          arAmount,
+          paymentMethod: 'credit',
+          userId,
+          entryDate: invoiceDate,
+          description: `Service AR settlement ${serviceOrderId}`,
+        });
+        return updated;
       });
     }
 
@@ -2094,6 +2386,7 @@ export class ServiceOrdersService {
         `Payment amount cannot exceed remaining balance ${remaining.toLocaleString('id-ID', { style: 'currency', currency: 'IDR' })}`,
       );
     }
+    const businessDate = new Date();
 
     return await this.prisma.$transaction(async (tx) => {
       // Generate invoice number if not already set
@@ -2116,7 +2409,7 @@ export class ServiceOrdersService {
           downPayment: new Decimal(cumulative),
           paymentStatus,
           paymentMethod: method.code,
-          paidAt: paymentStatus === 'paid' ? new Date() : serviceOrder.paidAt,
+          paidAt: paymentStatus === 'paid' ? businessDate : serviceOrder.paidAt,
           internalNotes: serviceOrder.internalNotes
             ? `${serviceOrder.internalNotes}\n\nPayment: ${dto.amount.toLocaleString('id-ID', { style: 'currency', currency: 'IDR' })} via ${method.code}${dto.reference ? ` (Ref: ${dto.reference})` : ''}${dto.notes ? `\nNotes: ${dto.notes}` : ''}`
             : `Payment: ${dto.amount.toLocaleString('id-ID', { style: 'currency', currency: 'IDR' })} via ${method.code}${dto.reference ? ` (Ref: ${dto.reference})` : ''}${dto.notes ? `\nNotes: ${dto.notes}` : ''}`,
@@ -2132,20 +2425,28 @@ export class ServiceOrdersService {
         },
       });
 
-      // Auto-generate journal entry (outside transaction to avoid circular dependency)
-      if (this.journalEntriesService && paymentStatus === 'paid') {
-        try {
-          await this.journalEntriesService.autoGenerateFromServicePayment(
-            serviceOrderId,
-            serviceOrder.branchId,
-            dto.amount,
-            method.code,
-            userId,
-          );
-        } catch (error) {
-          // Don't fail payment if journal creation fails
-          console.error('Error creating auto journal entry for service payment:', error);
-        }
+      const journalOrder = { ...serviceOrder, ...updated };
+      if (paymentStatus === 'paid') {
+        await this.postServiceSettlementJournal(tx, journalOrder, {
+          receivedNow: dto.amount,
+          priorDeposit: paidBefore,
+          arAmount: 0,
+          paymentMethod: method.code,
+          userId,
+          entryDate: businessDate,
+        });
+      } else {
+        const paymentId =
+          (dto as any).paymentId || `${serviceOrderId}:dp:${cumulative}`;
+        await this.postServiceDpJournal(
+          tx,
+          journalOrder,
+          dto.amount,
+          method.code,
+          userId,
+          businessDate,
+          paymentId,
+        );
       }
 
       return updated;

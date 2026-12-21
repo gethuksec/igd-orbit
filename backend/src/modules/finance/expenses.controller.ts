@@ -27,10 +27,10 @@ export class ExpensesController {
   /**
    * Create expense
    * POST /api/v1/expenses
-   * Permissions: All staff
+   * Permissions: SUPERADMIN, OWNER, MU, MS, MO, MM, SPV-FO, SPV-MKT, SPV-SC, SPV-HRD, HS, AS-SE, AS-SRV, AO, CS, CR, TC, SODO
    */
   @Post()
-  @Roles('CFO', 'SPV', 'HS', 'CS', 'TC', 'SODO', 'ASA', 'AR', 'SMO', 'AS', 'CR')
+  @Roles('SUPERADMIN', 'OWNER', 'MU', 'MS', 'MO', 'MM', 'SPV-FO', 'SPV-MKT', 'SPV-SC', 'SPV-HRD', 'HS', 'AS-SE', 'AS-SRV', 'AO', 'CS', 'CR', 'TC', 'SODO')
   async create(@Body() dto: CreateExpenseDto, @Request() req: any) {
     return this.expensesService.createExpense(dto, req.user.id);
   }
@@ -38,10 +38,10 @@ export class ExpensesController {
   /**
    * List expenses
    * GET /api/v1/expenses
-   * Permissions: All authenticated users
+   * Permissions: SUPERADMIN, OWNER, MU, MS, MO, MM, SPV-FO, SPV-MKT, SPV-SC, SPV-HRD, HS, AS-SE, AS-SRV, AO, CS, CR, TC, SODO
    */
   @Get()
-  @Roles('CFO', 'SPV', 'HS', 'CS', 'TC', 'SODO', 'ASA', 'AR', 'SMO', 'AS', 'CR', 'OWNER')
+  @Roles('SUPERADMIN', 'OWNER', 'MU', 'MS', 'MO', 'MM', 'SPV-FO', 'SPV-MKT', 'SPV-SC', 'SPV-HRD', 'HS', 'AS-SE', 'AS-SRV', 'AO', 'CS', 'CR', 'TC', 'SODO')
   async findAll(
     @Request() req: any,
     @Query('startDate') startDate?: string,
@@ -72,10 +72,10 @@ export class ExpensesController {
   /**
    * Get expense detail
    * GET /api/v1/expenses/:id
-   * Permissions: All authenticated users
+   * Permissions: SUPERADMIN, OWNER, MU, MS, MO, MM, SPV-FO, SPV-MKT, SPV-SC, SPV-HRD, HS, AS-SE, AS-SRV, AO, CS, CR, TC, SODO
    */
   @Get(':id')
-  @Roles('CFO', 'SPV', 'HS', 'CS', 'TC', 'SODO', 'ASA', 'AR', 'SMO', 'AS', 'CR', 'OWNER')
+  @Roles('SUPERADMIN', 'OWNER', 'MU', 'MS', 'MO', 'MM', 'SPV-FO', 'SPV-MKT', 'SPV-SC', 'SPV-HRD', 'HS', 'AS-SE', 'AS-SRV', 'AO', 'CS', 'CR', 'TC', 'SODO')
   async findById(@Param('id') id: string) {
     return this.expensesService.findById(id);
   }
@@ -83,10 +83,10 @@ export class ExpensesController {
   /**
    * Update expense (only if pending)
    * PUT /api/v1/expenses/:id
-   * Permissions: All staff
+   * Permissions: SUPERADMIN, OWNER, MU, MS, MO, MM, SPV-FO, SPV-MKT, SPV-SC, SPV-HRD, HS, AS-SE, AS-SRV, AO, CS, CR, TC, SODO
    */
   @Put(':id')
-  @Roles('CFO', 'SPV', 'HS', 'CS', 'TC', 'SODO', 'ASA', 'AR', 'SMO', 'AS', 'CR')
+  @Roles('SUPERADMIN', 'OWNER', 'MU', 'MS', 'MO', 'MM', 'SPV-FO', 'SPV-MKT', 'SPV-SC', 'SPV-HRD', 'HS', 'AS-SE', 'AS-SRV', 'AO', 'CS', 'CR', 'TC', 'SODO')
   async update(
     @Param('id') id: string,
     @Body() dto: Partial<CreateExpenseDto>,
@@ -98,10 +98,10 @@ export class ExpensesController {
   /**
    * Approve expense
    * POST /api/v1/expenses/:id/approve
-   * Permissions: HS, SPV, CFO (based on amount)
+   * Permissions: SUPERADMIN, OWNER, MU, MS, SPV-FO, HS (based on amount)
    */
   @Post(':id/approve')
-  @Roles('HS', 'SPV', 'CFO')
+  @Roles('SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'HS')
   async approve(
     @Param('id') id: string,
     @Body() dto: ApproveExpenseDto,
@@ -118,10 +118,10 @@ export class ExpensesController {
   /**
    * Reject expense
    * POST /api/v1/expenses/:id/reject
-   * Permissions: HS, SPV, CFO (based on amount)
+   * Permissions: SUPERADMIN, OWNER, MU, MS, SPV-FO, HS (based on amount)
    */
   @Post(':id/reject')
-  @Roles('HS', 'SPV', 'CFO')
+  @Roles('SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'HS')
   async reject(
     @Param('id') id: string,
     @Body() dto: RejectExpenseDto,
@@ -138,10 +138,10 @@ export class ExpensesController {
   /**
    * Pay expense
    * POST /api/v1/expenses/:id/pay
-   * Permissions: CFO, Finance Staff
+   * Permissions: SUPERADMIN, OWNER, SPV-FO, AO
    */
   @Post(':id/pay')
-  @Roles('CFO', 'FINANCE')
+  @Roles('SUPERADMIN', 'OWNER', 'SPV-FO', 'AO')
   async pay(
     @Param('id') id: string,
     @Body() dto: PayExpenseDto,

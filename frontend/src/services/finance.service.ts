@@ -12,20 +12,87 @@ export interface ChartOfAccount {
   children?: ChartOfAccount[];
   isHeader: boolean;
   isActive: boolean;
+  accountSubType?: string | null;
   description?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+// ==================== COA Mappings ====================
+
+export type CoaBranchMappingField =
+  | 'CASH_SPP'
+  | 'CASH_SRV'
+  | 'BANK_SPP'
+  | 'BANK_SRV'
+  | 'PETTY_CASH';
+
+export interface BranchCoaMappingGroup {
+  branchId: string;
+  branchCode?: string;
+  branchName?: string;
+  branch?: { id: string; code?: string; name?: string };
+  mappings?: Record<string, CoaMappingRow | string | null>;
+}
+
+export interface CoaMappingRow {
+  id?: string;
+  mappingKey?: string;
+  key?: string;
+  scopeKey?: string;
+  module?: string;
+  label?: string;
+  description?: string | null;
+  branchId?: string | null;
+  coaId?: string | null;
+  accountId?: string | null;
+  accountCode?: string | null;
+  accountName?: string | null;
+  coa?: {
+    id: string;
+    code: string;
+    name: string;
+    accountType?: string;
+    accountSubType?: string | null;
+  } | null;
+  account?: { id: string; code: string; name: string; accountSubType?: string | null } | null;
+  allowedAccountTypes?: string[] | null;
+  accountSubType?: string | string[] | null;
+  isSystem?: boolean;
+}
+
+export interface CoaMappingsResponse {
+  global?: CoaMappingRow[];
+  branches?: BranchCoaMappingGroup[];
+  mappings?: CoaMappingRow[];
+  modules?: CoaMappingRow[];
+  branchMappings?: BranchCoaMappingGroup[];
+  moduleMappings?: CoaMappingRow[];
+}
+
+export interface UpdateCoaMappingItem {
+  mappingKey: string;
+  branchId?: string | null;
+  coaId: string;
+}
+
+export interface UpdateCoaMappingsPayload {
+  items: UpdateCoaMappingItem[];
 }
 
 // ==================== Journal Entries ====================
 
 export interface JournalLine {
   id?: string;
-  account_id: string;
+  accountId?: string;
+  account_id?: string;
   account?: ChartOfAccount;
   debit_amount: number;
   credit_amount: number;
+  debitAmount?: number;
+  creditAmount?: number;
   line_description?: string;
+  lineDescription?: string;
   branch_id?: string;
   department_id?: string;
 }
@@ -36,7 +103,7 @@ export interface JournalEntry {
   entryDate: string;
   entryType: 'manual' | 'auto';
   description: string;
-  status: 'draft' | 'posted' | 'locked';
+  status: 'draft' | 'posted' | 'locked' | 'reversed';
   lines: JournalLine[];
   referenceType?: string;
   referenceId?: string;
@@ -81,7 +148,7 @@ export interface Expense {
   amount: number;
   taxAmount?: number;
   totalAmount: number;
-  paymentMethod?: 'cash' | 'transfer' | 'petty-cash';
+  paymentMethod?: 'cash' | 'transfer' | 'check' | 'petty-cash';
   bankAccountId?: string;
   branchId?: string;
   departmentId?: string;
@@ -108,7 +175,7 @@ export interface CreateExpenseDto {
   expense_date: string;
   amount: number;
   tax_amount?: number;
-  payment_method?: 'cash' | 'transfer' | 'petty-cash';
+  payment_method?: 'cash' | 'transfer' | 'check' | 'petty-cash';
   bank_account_id?: string;
   branch_id?: string;
   department_id?: string;
@@ -127,11 +194,17 @@ export interface RejectExpenseDto {
 }
 
 export interface PayExpenseDto {
-  payment_date: string;
-  payment_method: 'cash' | 'transfer' | 'petty-cash';
+  payment_date?: string;
+  payment_method: 'cash' | 'transfer' | 'check';
   bank_account_id?: string;
+  reference_number?: string;
   notes?: string;
 }
+
+/** Temporary bridge for legacy callers that still send 'petty-cash'. */
+export type LegacyPayExpenseDto = Omit<PayExpenseDto, 'payment_method'> & {
+  payment_method: 'cash' | 'transfer' | 'petty-cash';
+};
 
 // ==================== Petty Cash ====================
 
@@ -156,7 +229,7 @@ export interface PettyCashTransaction {
   id: string;
   fundId: string;
   transactionDate: string;
-  transactionType: 'expense' | 'replenishment';
+  transactionType: 'expense' | 'disbursement' | 'replenishment';
   amount: number;
   description: string;
   category?: string;
@@ -175,8 +248,8 @@ export interface CreatePettyCashFundDto {
 }
 
 export interface RecordPettyCashTransactionDto {
-  transaction_date: string;
-  transaction_type: 'expense' | 'replenishment';
+  transaction_date?: string;
+  transaction_type: 'expense' | 'disbursement' | 'replenishment';
   amount: number;
   description: string;
   category?: string;
@@ -184,8 +257,11 @@ export interface RecordPettyCashTransactionDto {
 }
 
 export interface ReconcilePettyCashDto {
-  reconciliation_date: string;
-  actual_balance: number;
+  physical_count: number;
+  variance_explanation?: string;
+  /** @deprecated Legacy fields kept for backward compatibility. */
+  reconciliation_date?: string;
+  actual_balance?: number;
   notes?: string;
 }
 
@@ -225,12 +301,14 @@ export interface ARPayment {
 }
 
 export interface RecordARPaymentDto {
-  payment_date: string;
-  payment_amount: number;
+  payment_date?: string;
+  amount: number;
   payment_method: 'cash' | 'transfer' | 'check';
   bank_account_id?: string;
   reference_number?: string;
   notes?: string;
+  /** @deprecated Legacy field — use amount. */
+  payment_amount?: number;
 }
 
 export interface WriteOffARDto {
@@ -283,6 +361,126 @@ export interface CashFlowItem {
   isInflow: boolean;
 }
 
+export interface TrialBalanceAccount {
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  accountType?: string;
+  totalDebit?: number;
+  totalCredit?: number;
+  balance?: number;
+  balanceNumber?: number;
+}
+
+export interface TrialBalanceResponse {
+  startDate: string;
+  endDate: string;
+  accounts: TrialBalanceAccount[];
+  byType: Record<string, TrialBalanceAccount[]>;
+  totals: {
+    totalDebit: number;
+    totalCredit: number;
+    difference: number;
+  };
+}
+
+export interface ReportSection<T> {
+  items: T[];
+  total: number;
+}
+
+export interface ProfitLossResponse {
+  startDate: string;
+  endDate: string;
+  revenue: ReportSection<TrialBalanceAccount>;
+  costOfGoodsSold: ReportSection<TrialBalanceAccount>;
+  grossProfit: number;
+  operatingExpenses: ReportSection<TrialBalanceAccount>;
+  operatingProfit: number;
+  otherRevenue?: ReportSection<TrialBalanceAccount>;
+  otherExpenses: ReportSection<TrialBalanceAccount>;
+  netProfit: number;
+}
+
+export interface BalanceSheetAccount {
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  accountType?: string;
+  totalDebit?: number;
+  totalCredit?: number;
+  balance: number;
+}
+
+export interface BalanceSheetResponse {
+  asOfDate: string;
+  assets: ReportSection<BalanceSheetAccount>;
+  liabilities: ReportSection<BalanceSheetAccount>;
+  equity: ReportSection<BalanceSheetAccount>;
+  totals: {
+    totalAssets: number;
+    totalLiabilitiesAndEquity: number;
+    difference: number;
+  };
+}
+
+export interface CashFlowActivityItem {
+  entryNumber?: string;
+  description?: string;
+  amount: number;
+  date?: string;
+  category?: string;
+  isInflow?: boolean;
+}
+
+export interface CashFlowResponse {
+  startDate: string;
+  endDate: string;
+  openingBalance: number;
+  operatingActivities: ReportSection<CashFlowActivityItem>;
+  investingActivities: ReportSection<CashFlowActivityItem>;
+  financingActivities: ReportSection<CashFlowActivityItem>;
+  netChange: number;
+  netCashFlow?: number;
+  closingBalance: number;
+}
+
+export interface GeneralLedgerEntry {
+  id?: string;
+  entryId?: string;
+  journalEntryId?: string | null;
+  branchId?: string | null;
+  branchName?: string | null;
+  entryNumber?: string;
+  entryDate?: string;
+  date?: string;
+  description?: string;
+  lineDescription?: string;
+  referenceType?: string;
+  referenceNumber?: string;
+  debitAmount?: number;
+  creditAmount?: number;
+  debit_amount?: number;
+  credit_amount?: number;
+  balance?: number;
+  runningBalance?: number;
+  account?: ChartOfAccount;
+}
+
+export interface GeneralLedgerResponse {
+  account?: ChartOfAccount;
+  accountId?: string;
+  accountCode?: string;
+  accountName?: string;
+  startDate?: string;
+  endDate?: string;
+  openingBalance?: number;
+  entries: GeneralLedgerEntry[];
+  closingBalance?: number;
+  totalDebit?: number;
+  totalCredit?: number;
+}
+
 // ==================== Finance Service ====================
 
 export const financeService = {
@@ -318,6 +516,34 @@ export const financeService = {
     try {
       const response = await api.post('/chart-of-accounts/seed');
       return response.data;
+    } catch (error) {
+      throw error;
+    }
+  },
+
+  // COA Mappings
+  async getCoaMappings(): Promise<CoaMappingsResponse> {
+    try {
+      const response = await api.get('/coa-mappings');
+      return response.data.data || response.data;
+    } catch (error) {
+      throw error;
+    }
+  },
+
+  async updateCoaMappings(payload: UpdateCoaMappingsPayload): Promise<CoaMappingsResponse> {
+    try {
+      const response = await api.put('/coa-mappings', payload);
+      return response.data.data || response.data;
+    } catch (error) {
+      throw error;
+    }
+  },
+
+  async resetCoaMappings(): Promise<CoaMappingsResponse> {
+    try {
+      const response = await api.post('/coa-mappings/reset');
+      return response.data.data || response.data;
     } catch (error) {
       throw error;
     }
@@ -456,7 +682,7 @@ export const financeService = {
     }
   },
 
-  async payExpense(id: string, dto: PayExpenseDto): Promise<Expense> {
+  async payExpense(id: string, dto: PayExpenseDto | LegacyPayExpenseDto): Promise<Expense> {
     try {
       const response = await api.post(`/expenses/${id}/pay`, dto);
       return response.data.data || response.data;
@@ -557,10 +783,14 @@ export const financeService = {
   },
 
   // Financial Reports
-  async getTrialBalance(startDate: string, endDate: string): Promise<TrialBalanceItem[]> {
+  async getTrialBalance(
+    startDate: string,
+    endDate: string,
+    branch_id?: string,
+  ): Promise<TrialBalanceResponse> {
     try {
       const response = await api.get('/financial-reports/trial-balance', {
-        params: { startDate, endDate },
+        params: { startDate, endDate, branch_id },
       });
       return response.data.data || response.data;
     } catch (error) {
@@ -568,10 +798,14 @@ export const financeService = {
     }
   },
 
-  async getProfitLoss(startDate: string, endDate: string): Promise<ProfitLossItem[]> {
+  async getProfitLoss(
+    startDate: string,
+    endDate: string,
+    branch_id?: string,
+  ): Promise<ProfitLossResponse> {
     try {
       const response = await api.get('/financial-reports/profit-loss', {
-        params: { startDate, endDate },
+        params: { startDate, endDate, branch_id },
       });
       return response.data.data || response.data;
     } catch (error) {
@@ -579,10 +813,10 @@ export const financeService = {
     }
   },
 
-  async getBalanceSheet(asOfDate: string): Promise<BalanceSheetItem[]> {
+  async getBalanceSheet(asOfDate: string, branch_id?: string): Promise<BalanceSheetResponse> {
     try {
       const response = await api.get('/financial-reports/balance-sheet', {
-        params: { asOfDate },
+        params: { asOfDate, branch_id },
       });
       return response.data.data || response.data;
     } catch (error) {
@@ -590,11 +824,29 @@ export const financeService = {
     }
   },
 
-  async getCashFlow(startDate: string, endDate: string): Promise<CashFlowItem[]> {
+  async getCashFlow(
+    startDate: string,
+    endDate: string,
+    branch_id?: string,
+  ): Promise<CashFlowResponse> {
     try {
       const response = await api.get('/financial-reports/cash-flow', {
-        params: { startDate, endDate },
+        params: { startDate, endDate, branch_id },
       });
+      return response.data.data || response.data;
+    } catch (error) {
+      throw error;
+    }
+  },
+
+  async getGeneralLedger(params: {
+    account_id: string;
+    start_date: string;
+    end_date: string;
+    branch_id?: string;
+  }): Promise<GeneralLedgerResponse> {
+    try {
+      const response = await api.get('/financial-reports/general-ledger', { params });
       return response.data.data || response.data;
     } catch (error) {
       throw error;

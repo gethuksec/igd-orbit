@@ -17,6 +17,7 @@ import { CreateSalesTransactionDto, VoidTransactionDto, HoldTransactionDto } fro
 import { CustomersService } from '../customers/customers.service';
 import { CustomerDepositsService } from './customer-deposits.service';
 import { JournalEntriesService } from '../finance/services/journal-entries.service';
+import { CoaResolverService } from '../finance/services/coa-resolver.service';
 import { MandatoryRulesService } from '../mandatory-rules/mandatory-rules.service';
 import { CostingService } from '../costing/costing.service';
 import { resolvePaymentMethodOrThrow } from '../payment-methods/payment-methods.service';
@@ -48,6 +49,7 @@ export class SalesTransactionsService {
     private journalEntriesService?: JournalEntriesService,
     @Optional() private readonly mandatoryRules?: MandatoryRulesService,
     @Optional() private readonly costing?: CostingService,
+    @Optional() private readonly coaResolver?: CoaResolverService,
   ) {}
 
   /**
@@ -675,30 +677,181 @@ export class SalesTransactionsService {
         },
       });
 
-      // Auto-generate journal entry (outside transaction to avoid circular dependency)
-      if (this.journalEntriesService && !opts?.skipJournal) {
-        try {
-          const journalItems = items.map((item) => ({
-            productId: item.productId,
-            quantity: item.quantity.toNumber(),
-            costPrice:
-              consumedCosts.find((c) => c.itemId === item.id)?.unitCost ??
-              products.find((p) => p.id === item.productId)?.costPrice?.toNumber() ??
-              0,
-          }));
+      // CoA Wave 2: atomic auto-journal posting inside the same Prisma tx.
+      if (!opts?.skipJournal && this.journalEntriesService && this.coaResolver) {
+        const entryDate =
+          (transaction as any).transactionDate ??
+          (transaction as any).invoiceDate ??
+          transaction.createdAt ??
+          new Date();
+        const num = (value: any) => Number(value ?? 0);
+        const grossRevenue = num(calculation.subtotal);
+        const discount = num(calculation.discount);
+        const tax = num(calculation.tax);
+        const total = num(calculation.total);
+        const trxLabel = transaction.transactionNumber || transaction.id;
 
-          await this.journalEntriesService.autoGenerateFromSalesTransaction(
-            transaction.id,
+        const lines: Array<{
+          accountId: string;
+          debitAmount: number;
+          creditAmount: number;
+          lineDescription?: string;
+          branchId?: string | null;
+        }> = [];
+
+        // DR settlement account(s) — Excel import may pin one explicit CoA.
+        if (opts?.paymentAccountId) {
+          const settlement = await this.coaResolver.resolveSettlementAccount(tx as any, {
             branchId,
-            calculation.total,
-            createDto.payment.method,
-            journalItems,
-            userId,
-            opts?.paymentAccountId,
+            line: 'SPP',
+            paymentMethod: createDto.payment.method,
+            explicitCoaId: opts.paymentAccountId,
+          });
+          lines.push({
+            accountId: settlement.id,
+            debitAmount: total,
+            creditAmount: 0,
+            lineDescription: `Penyelesaian penjualan ${trxLabel}`,
+            branchId,
+          });
+        } else if (createDto.payment.method === 'deposit' && total > 0) {
+          const rawDeposit = num(
+            createDto.payment.details?.depositAmount ??
+              createDto.payment.amount ??
+              total,
           );
-        } catch (error) {
-          // Don't fail transaction if journal creation fails
-          console.error('Error creating auto journal entry:', error);
+          const depositPart = Math.max(0, Math.min(rawDeposit, total));
+          const cashPart = total - depositPart;
+          if (depositPart > 0) {
+            const depositAccount = await this.coaResolver.resolveSettlementAccount(tx as any, {
+              branchId,
+              line: 'SPP',
+              paymentMethod: 'deposit',
+            });
+            lines.push({
+              accountId: depositAccount.id,
+              debitAmount: depositPart,
+              creditAmount: 0,
+              lineDescription: `Penyelesaian deposit penjualan ${trxLabel}`,
+              branchId,
+            });
+          }
+          if (cashPart > 0) {
+            const cashAccount = await this.coaResolver.resolveSettlementAccount(tx as any, {
+              branchId,
+              line: 'SPP',
+              paymentMethod: 'cash',
+            });
+            lines.push({
+              accountId: cashAccount.id,
+              debitAmount: cashPart,
+              creditAmount: 0,
+              lineDescription: `Penyelesaian tunai penjualan ${trxLabel}`,
+              branchId,
+            });
+          }
+        } else {
+          const settlement = await this.coaResolver.resolveSettlementAccount(tx as any, {
+            branchId,
+            line: 'SPP',
+            paymentMethod: createDto.payment.method,
+          });
+          lines.push({
+            accountId: settlement.id,
+            debitAmount: total,
+            creditAmount: 0,
+            lineDescription: `Penyelesaian penjualan ${trxLabel}`,
+            branchId,
+          });
+        }
+
+        // DR sales discount (if any)
+        if (discount > 0) {
+          const discountAccount = await this.coaResolver.resolve(
+            tx as any,
+            'SALES_DISCOUNT',
+            { branchId },
+          );
+          lines.push({
+            accountId: discountAccount.id,
+            debitAmount: discount,
+            creditAmount: 0,
+            lineDescription: `Potongan penjualan ${trxLabel}`,
+            branchId,
+          });
+        }
+
+        // CR gross revenue
+        if (grossRevenue > 0) {
+          const revenueAccount = await this.coaResolver.resolve(
+            tx as any,
+            'SALES_REVENUE_SPP',
+            { branchId },
+          );
+          lines.push({
+            accountId: revenueAccount.id,
+            debitAmount: 0,
+            creditAmount: grossRevenue,
+            lineDescription: `Pendapatan penjualan ${trxLabel}`,
+            branchId,
+          });
+        }
+
+        // CR PPN keluaran (if any)
+        if (tax > 0) {
+          const ppnAccount = await this.coaResolver.resolve(tx as any, 'PPN_OUT', {
+            branchId,
+          });
+          lines.push({
+            accountId: ppnAccount.id,
+            debitAmount: 0,
+            creditAmount: tax,
+            lineDescription: `PPN keluaran ${trxLabel}`,
+            branchId,
+          });
+        }
+
+        // DR COGS / CR INVENTORY (if cost > 0)
+        const totalCOGS = items.reduce((sum, item) => {
+          const qty = num(item.quantity);
+          const consumed = consumedCosts.find((c) => c.itemId === item.id);
+          const fallbackCost = num(
+            (products.find((p) => p.id === item.productId) as any)?.costPrice ?? 0,
+          );
+          return sum + qty * (consumed?.unitCost ?? fallbackCost);
+        }, 0);
+        if (totalCOGS > 0) {
+          const [cogsAccount, inventoryAccount] = await Promise.all([
+            this.coaResolver.resolve(tx as any, 'COGS', { branchId }),
+            this.coaResolver.resolve(tx as any, 'INVENTORY', { branchId }),
+          ]);
+          lines.push(
+            {
+              accountId: cogsAccount.id,
+              debitAmount: totalCOGS,
+              creditAmount: 0,
+              lineDescription: `HPP penjualan ${trxLabel}`,
+              branchId,
+            },
+            {
+              accountId: inventoryAccount.id,
+              debitAmount: 0,
+              creditAmount: totalCOGS,
+              lineDescription: `Pengurangan persediaan ${trxLabel}`,
+              branchId,
+            },
+          );
+        }
+
+        if (lines.length >= 2) {
+          await this.journalEntriesService.postAutoEntry(tx as any, {
+            entryDate,
+            description: `Auto-generated from sales transaction ${transaction.id}`,
+            referenceType: 'sales_transaction',
+            referenceId: transaction.id,
+            createdBy: userId,
+            lines,
+          });
         }
       }
 
@@ -1111,6 +1264,59 @@ export class SalesTransactionsService {
               depositBalance: {
                 increment: depositAmount,
               },
+            },
+          });
+        }
+      }
+
+      // CoA Wave 2: atomically post reversal for the original sales journal.
+      const journalEntry = (tx as any).journalEntry;
+      if (journalEntry?.findFirst && journalEntry?.create && journalEntry?.update) {
+        const originalEntry = await journalEntry.findFirst({
+          where: {
+            referenceType: 'sales_transaction',
+            referenceId: transactionId,
+          },
+          include: { lines: true },
+        });
+        if (originalEntry && originalEntry.status === 'posted') {
+          const now = new Date();
+          const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
+          const entryNumber = `JE-${dateStr}-${Math.floor(Math.random() * 1000000)
+            .toString()
+            .padStart(6, '0')}`;
+          await journalEntry.create({
+            data: {
+              entryNumber,
+              entryDate: now,
+              entryType: 'manual',
+              description: `Reversal of ${originalEntry.entryNumber}: ${voidDto.reason}`,
+              notes: voidDto.reason,
+              status: 'posted',
+              postedAt: now,
+              postedBy: userId,
+              originalEntryId: originalEntry.id,
+              createdBy: userId,
+              reversalReason: voidDto.reason,
+              lines: {
+                create: (originalEntry.lines || []).map((line: any) => ({
+                  accountId: line.accountId,
+                  debitAmount: line.creditAmount,
+                  creditAmount: line.debitAmount,
+                  lineDescription: `Reversal: ${line.lineDescription || ''}`,
+                  branchId: line.branchId ?? null,
+                  departmentId: line.departmentId ?? null,
+                })),
+              },
+            },
+          });
+          await journalEntry.update({
+            where: { id: originalEntry.id },
+            data: {
+              status: 'reversed',
+              reversedAt: now,
+              reversedBy: userId,
+              reversalReason: voidDto.reason,
             },
           });
         }

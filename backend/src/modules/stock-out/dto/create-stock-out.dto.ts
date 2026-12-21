@@ -64,6 +64,10 @@ export class CreateStockOutDto {
   @IsNotEmpty({ message: 'Reason is required' })
   reason!: string;
 
+  @Matches(ANY_UUID, { message: 'Contra CoA ID must be a valid UUID' })
+  @IsOptional()
+  contraCoaId?: string;
+
   @IsArray({ message: 'Items must be an array' })
   @ValidateNested({ each: true })
   @Type(() => StockOutItemDto)

@@ -29,7 +29,7 @@ export default function PettyCashDetail() {
 
   const [transactionForm, setTransactionForm] = useState({
     transaction_date: new Date().toISOString().split('T')[0],
-    transaction_type: 'expense' as 'expense' | 'replenishment',
+    transaction_type: 'disbursement' as 'disbursement' | 'replenishment',
     amount: 0,
     description: '',
     category: '',
@@ -37,9 +37,8 @@ export default function PettyCashDetail() {
   });
 
   const [reconcileForm, setReconcileForm] = useState({
-    reconciliation_date: new Date().toISOString().split('T')[0],
-    actual_balance: 0,
-    notes: '',
+    physical_count: 0,
+    variance_explanation: '',
   });
 
   const { data: fund, isLoading, error } = useQuery({
@@ -49,14 +48,21 @@ export default function PettyCashDetail() {
   });
 
   const transactionMutation = useMutation({
-    mutationFn: (data: any) => financeService.recordPettyCashTransaction(id!, data),
+    mutationFn: (data: any) => {
+      const { receipt_url, ...rest } = data;
+      const trimmedReceipt = typeof receipt_url === 'string' ? receipt_url.trim() : '';
+      return financeService.recordPettyCashTransaction(id!, {
+        ...rest,
+        ...(trimmedReceipt ? { receipt_url: trimmedReceipt } : {}),
+      });
+    },
     onSuccess: () => {
       toast.success('Transaksi berhasil dicatat');
       queryClient.invalidateQueries({ queryKey: ['petty-cash-fund', id] });
       setShowTransactionForm(false);
       setTransactionForm({
         transaction_date: new Date().toISOString().split('T')[0],
-        transaction_type: 'expense',
+        transaction_type: 'disbursement',
         amount: 0,
         description: '',
         category: '',
@@ -75,9 +81,8 @@ export default function PettyCashDetail() {
       queryClient.invalidateQueries({ queryKey: ['petty-cash-fund', id] });
       setShowReconcileForm(false);
       setReconcileForm({
-        reconciliation_date: new Date().toISOString().split('T')[0],
-        actual_balance: 0,
-        notes: '',
+        physical_count: 0,
+        variance_explanation: '',
       });
     },
     onError: (error: any) => {
@@ -125,7 +130,7 @@ export default function PettyCashDetail() {
   }
 
   const totalExpenses =
-    fund.transactions?.filter((t) => t.transactionType === 'expense').reduce((sum, t) => sum + t.amount, 0) || 0;
+    fund.transactions?.filter((t) => t.transactionType === 'disbursement').reduce((sum, t) => sum + t.amount, 0) || 0;
   const totalReplenishments =
     fund.transactions?.filter((t) => t.transactionType === 'replenishment').reduce((sum, t) => sum + t.amount, 0) || 0;
 
@@ -145,8 +150,8 @@ export default function PettyCashDetail() {
               <button
                 onClick={() => {
                   setReconcileForm({
-                    ...reconcileForm,
-                    actual_balance: fund.currentBalance,
+                    physical_count: fund.currentBalance,
+                    variance_explanation: '',
                   });
                   setShowReconcileForm(true);
                 }}
@@ -316,7 +321,7 @@ export default function PettyCashDetail() {
                   >
                     <td className="px-4 py-3 whitespace-nowrap">
                       <div className="text-sm text-gray-900 dark:text-gray-100">
-                        {new Date(transaction.transactionDate).toLocaleDateString('id-ID', {
+                        {new Date(transaction.createdAt || transaction.transactionDate).toLocaleDateString('id-ID', {
                           day: '2-digit',
                           month: 'short',
                           year: 'numeric',
@@ -324,10 +329,10 @@ export default function PettyCashDetail() {
                       </div>
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
-                      {transaction.transactionType === 'expense' ? (
+                      {transaction.transactionType === 'disbursement' ? (
                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-red-100 dark:bg-red-950 text-red-800 dark:text-red-200 border border-red-200 dark:border-red-800">
                           <TrendingDown className="w-3 h-3" />
-                          Expense
+                          Disbursement
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-green-100 dark:bg-green-950 text-green-800 dark:text-green-200 border border-green-200 dark:border-green-800">
@@ -345,10 +350,10 @@ export default function PettyCashDetail() {
                     <td className="px-4 py-3 whitespace-nowrap text-right">
                       <div
                         className={`text-sm font-semibold ${
-                          transaction.transactionType === 'expense' ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'
+                          transaction.transactionType === 'disbursement' ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'
                         }`}
                       >
-                        {transaction.transactionType === 'expense' ? '-' : '+'}
+                        {transaction.transactionType === 'disbursement' ? '-' : '+'}
                         {formatCurrency(transaction.amount)}
                       </div>
                     </td>
@@ -408,12 +413,12 @@ export default function PettyCashDetail() {
                   onChange={(e) =>
                     setTransactionForm({
                       ...transactionForm,
-                      transaction_type: e.target.value as 'expense' | 'replenishment',
+                      transaction_type: e.target.value as 'disbursement' | 'replenishment',
                     })
                   }
                   required
                 >
-                  <option value="expense">Expense</option>
+                  <option value="disbursement">Disbursement</option>
                   <option value="replenishment">Replenishment</option>
                 </FormSelect>
               </div>
@@ -521,35 +526,24 @@ export default function PettyCashDetail() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                reconcileMutation.mutate(reconcileForm);
+                reconcileMutation.mutate({
+                  physical_count: reconcileForm.physical_count,
+                  variance_explanation: reconcileForm.variance_explanation.trim(),
+                });
               }}
               className="space-y-4"
             >
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Tanggal Reconcile <span className="text-red-500 dark:text-red-400">*</span>
-                </label>
-                <input
-                  type="date"
-                  value={reconcileForm.reconciliation_date}
-                  onChange={(e) =>
-                    setReconcileForm({ ...reconcileForm, reconciliation_date: e.target.value })
-                  }
-                  required
-                  className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Actual Balance <span className="text-red-500 dark:text-red-400">*</span>
+                  Physical Count <span className="text-red-500 dark:text-red-400">*</span>
                 </label>
                 <input
                   type="number"
-                  value={reconcileForm.actual_balance || ''}
+                  value={reconcileForm.physical_count || ''}
                   onChange={(e) =>
                     setReconcileForm({
                       ...reconcileForm,
-                      actual_balance: parseFloat(e.target.value) || 0,
+                      physical_count: parseFloat(e.target.value) || 0,
                     })
                   }
                   required
@@ -560,19 +554,19 @@ export default function PettyCashDetail() {
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                   Current Balance: {formatCurrency(fund.currentBalance)}
                 </p>
-                {reconcileForm.actual_balance !== fund.currentBalance && (
+                {reconcileForm.physical_count !== fund.currentBalance && (
                   <p className="text-xs text-red-600 dark:text-red-400 mt-1">
-                    Selisih: {formatCurrency(Math.abs(reconcileForm.actual_balance - fund.currentBalance))}
+                    Selisih: {formatCurrency(Math.abs(reconcileForm.physical_count - fund.currentBalance))}
                   </p>
                 )}
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Catatan</label>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Variance Explanation</label>
                 <textarea
-                  value={reconcileForm.notes}
-                  onChange={(e) => setReconcileForm({ ...reconcileForm, notes: e.target.value })}
+                  value={reconcileForm.variance_explanation}
+                  onChange={(e) => setReconcileForm({ ...reconcileForm, variance_explanation: e.target.value })}
                   rows={3}
-                  placeholder="Tambahkan catatan (opsional)..."
+                  placeholder="Jelaskan selisih jika ada (opsional)..."
                   className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 />
               </div>

@@ -6,13 +6,13 @@ import {
   Save,
   Loader2,
   Wallet,
-  Search,
   DollarSign,
 } from 'lucide-react';
-import { financeService, type ChartOfAccount } from '../../../services/finance.service';
+import { financeService } from '../../../services/finance.service';
 import { toast } from 'sonner';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
 import { FormSelect } from '@/components/ui/form-select';
+import CoaSelect from '@/components/shared/CoaSelect';
 
 export default function ExpenseForm() {
   const { id } = useParams<{ id: string }>();
@@ -26,7 +26,7 @@ export default function ExpenseForm() {
     expense_date: new Date().toISOString().split('T')[0],
     amount: 0,
     tax_amount: 0,
-    payment_method: 'cash' as 'cash' | 'transfer' | 'petty-cash',
+    payment_method: 'cash' as 'cash' | 'transfer' | 'check' | 'petty-cash',
     bank_account_id: '',
     branch_id: branchId || '',
     gl_account_id: '',
@@ -35,20 +35,11 @@ export default function ExpenseForm() {
     notes: '',
   });
 
-  const [accountSearch, setAccountSearch] = useState('');
-  const [showAccountDropdown, setShowAccountDropdown] = useState(false);
-
   // Fetch existing expense if editing
   const { data: existingExpense, isLoading: loadingExpense } = useQuery({
     queryKey: ['expense', id],
     queryFn: () => financeService.getExpenseById(id!),
     enabled: isEdit && !!id,
-  });
-
-  // Fetch expense accounts
-  const { data: expenseAccounts } = useQuery({
-    queryKey: ['chart-of-accounts', 'EXPENSE'],
-    queryFn: () => financeService.getChartOfAccountsByType('EXPENSE'),
   });
 
   useEffect(() => {
@@ -85,21 +76,6 @@ export default function ExpenseForm() {
       toast.error(error.response?.data?.message || 'Gagal menyimpan pengeluaran');
     },
   });
-
-  const filteredAccounts = (): ChartOfAccount[] => {
-    if (!expenseAccounts) return [];
-    const search = accountSearch.toLowerCase();
-    if (!search) return expenseAccounts.slice(0, 10);
-    return expenseAccounts
-      .filter(
-        (acc) =>
-          acc.code.toLowerCase().includes(search) ||
-          acc.name.toLowerCase().includes(search),
-      )
-      .slice(0, 10);
-  };
-
-  const selectedAccount = expenseAccounts?.find((acc) => acc.id === formData.gl_account_id);
 
   const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat('id-ID', {
@@ -228,46 +204,12 @@ export default function ExpenseForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 GL Account <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Search className="h-4 w-4 text-gray-400 dark:text-gray-500" />
-                </div>
-                <input
-                  type="text"
-                  value={
-                    selectedAccount
-                      ? `${selectedAccount.code} - ${selectedAccount.name}`
-                      : accountSearch
-                  }
-                  onChange={(e) => {
-                    setAccountSearch(e.target.value);
-                    setShowAccountDropdown(true);
-                  }}
-                  onFocus={() => setShowAccountDropdown(true)}
-                  placeholder="Cari expense account..."
-                  className="w-full pl-10 pr-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                />
-                {showAccountDropdown && filteredAccounts().length > 0 && (
-                  <div className="absolute z-10 w-full mt-1 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg max-h-60 overflow-y-auto">
-                    {filteredAccounts().map((account) => (
-                      <button
-                        key={account.id}
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          setFormData({ ...formData, gl_account_id: account.id });
-                          setAccountSearch('');
-                          setShowAccountDropdown(false);
-                        }}
-                        className="w-full px-4 py-2 text-left hover:bg-primary-50 dark:hover:bg-primary-950 border-b border-gray-100 dark:border-gray-800 last:border-b-0 transition-colors"
-                      >
-                        <div className="font-medium text-gray-900 dark:text-gray-100">{account.name}</div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400 font-mono">{account.code}</div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <CoaSelect
+                value={formData.gl_account_id}
+                onChange={(value) => setFormData({ ...formData, gl_account_id: value })}
+                allowedAccountTypes={['EXPENSE']}
+                placeholder="Pilih akun beban…"
+              />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Metode Pembayaran</label>
@@ -276,12 +218,13 @@ export default function ExpenseForm() {
                 onChange={(e) =>
                   setFormData({
                     ...formData,
-                    payment_method: e.target.value as 'cash' | 'transfer' | 'petty-cash',
+                    payment_method: e.target.value as 'cash' | 'transfer' | 'check' | 'petty-cash',
                   })
                 }
               >
                 <option value="cash">Cash</option>
                 <option value="transfer">Transfer</option>
+                <option value="check">Check</option>
                 <option value="petty-cash">Petty Cash</option>
               </FormSelect>
             </div>
