@@ -7,6 +7,7 @@ import { ExpensesService } from './services/expenses.service';
 import { PettyCashService } from './services/petty-cash.service';
 import { AccountsReceivableService } from './services/accounts-receivable.service';
 import { FinancialReportsService } from './services/financial-reports.service';
+import { CashTransfersService } from './services/cash-transfers.service';
 import { ChartOfAccountsController } from './chart-of-accounts.controller';
 import { CoaMappingsController } from './coa-mappings.controller';
 import { JournalEntriesController } from './journal-entries.controller';
@@ -14,6 +15,7 @@ import { ExpensesController } from './expenses.controller';
 import { PettyCashController } from './petty-cash.controller';
 import { AccountsReceivableController } from './accounts-receivable.controller';
 import { FinancialReportsController } from './financial-reports.controller';
+import { CashTransfersController } from './cash-transfers.controller';
 import { StorageService } from '../../shared/services/storage.service';
 import { FileTokenService } from '../../shared/services/file-token.service';
 import { PermissionsGuard } from '../../shared/guards/permissions.guard';
@@ -28,6 +30,7 @@ import { PermissionsGuard } from '../../shared/guards/permissions.guard';
     PettyCashService,
     AccountsReceivableService,
     FinancialReportsService,
+    CashTransfersService,
     StorageService,
     FileTokenService,
     PermissionsGuard,
@@ -40,6 +43,7 @@ import { PermissionsGuard } from '../../shared/guards/permissions.guard';
     PettyCashController,
     AccountsReceivableController,
     FinancialReportsController,
+    CashTransfersController,
   ],
   exports: [
     ChartOfAccountsService,
@@ -50,6 +54,7 @@ import { PermissionsGuard } from '../../shared/guards/permissions.guard';
     PettyCashService,
     AccountsReceivableService,
     FinancialReportsService,
+    CashTransfersService,
   ],
 })
 export class FinanceModule {}

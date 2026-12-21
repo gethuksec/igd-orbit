@@ -5,8 +5,8 @@
 // Future: add field-level layer (Level 4) under relevant actions.
 //
 // Restructured 2026-08-22 per client sidebar reference:
-//   Dashboard | Master Data | Purchase | Quotation | Service | Inventory
-//   | Finance | Staff | Report | Administrator
+//   Dashboard | Master Data | Purchase | Sales | Service | Inventory
+//   | Accounting | Staff | Report | Administrator
 // New modules behind placeholder pages reuse existing module keys so they
 // are visible to roles that already hold the module wildcard.
 
@@ -103,20 +103,12 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
           { label: 'Buat Retur', key: 'purchasing.return.view' },
         ],
       },
-      {
-        label: 'Supplier',
-        children: [
-          { label: 'Lihat', key: 'purchasing.supplier.view' },
-          { label: 'Tambah', key: 'purchasing.supplier.create' },
-          { label: 'Edit', key: 'purchasing.supplier.edit' },
-        ],
-      },
     ],
   },
 
-  // ── Quotation (was Penjualan) ──
+  // ── Sales (was Quotation, was Penjualan) ──
   {
-    label: 'Quotation',
+    label: 'Sales',
     children: [
       {
         label: 'POS',
@@ -259,9 +251,9 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
     ],
   },
 
-  // ── Finance (was Keuangan) ──
+  // ── Accounting (was Finance, was Keuangan) ──
   {
-    label: 'Finance',
+    label: 'Accounting',
     children: [
       {
         label: 'Chart of Accounts',
@@ -272,9 +264,15 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
         ],
       },
       {
-        label: 'Mutasi',
+        label: 'Jurnal',
         children: [
           { label: 'Buat Jurnal', key: 'finance.journal.create' },
+        ],
+      },
+      {
+        label: 'Transfer Kas/Bank',
+        children: [
+          { label: 'Buat Transfer Kas/Bank', key: 'finance.journal.create' },
         ],
       },
       {
@@ -470,11 +468,11 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
     label: 'Report',
     children: [
       {
-        label: 'Expense',
+        label: 'Purchase',
         children: [{ label: 'Lihat Laporan', key: 'finance.report.view' }],
       },
       {
-        label: 'Quotation',
+        label: 'Sales',
         children: [{ label: 'Lihat Laporan', key: 'sales.history.view' }],
       },
       {

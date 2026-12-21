@@ -12,7 +12,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   'menu.sales': 'Menu Sales',
   'menu.master-data': 'Menu Master Data',
   'menu.inventory': 'Menu Inventory',
-  'menu.finance': 'Menu Finance',
+  'menu.finance': 'Menu Accounting',
   'menu.purchasing': 'Menu Purchasing',
   'menu.hr': 'Menu HR',
   'menu.users': 'Menu Users',
@@ -106,9 +106,9 @@ export const PERMISSION_LABELS: Record<string, string> = {
   'finance.coa.view': 'Lihat Chart of Accounts',
   'finance.coa.create': 'Tambah COA',
   'finance.coa.edit': 'Edit COA',
-  'finance.journal.create': 'Buat Jurnal Umum',
+  'finance.journal.create': 'Buat Jurnal',
   'finance.expense.view': 'Lihat Pengeluaran',
-  'finance.expense.create': 'Buat / Edit Pengeluaran',
+  'finance.expense.create': 'Kelola Expense',
   'finance.expense.approve': 'Setujui / Tolak Pengeluaran',
   'finance.expense.pay': 'Bayar Pengeluaran',
   'finance.expense.delete': 'Hapus Pengeluaran',
@@ -183,7 +183,7 @@ export function groupForPermission(key: string): string {
   if (key.startsWith('sales.') || key.startsWith('action.pos')) return 'Penjualan / POS';
   if (key.startsWith('service.') || key.startsWith('action.service')) return 'Servis';
   if (key.startsWith('inventory.')) return 'Inventory';
-  if (key.startsWith('finance.')) return 'Keuangan';
+  if (key.startsWith('finance.')) return 'Accounting';
   if (key.startsWith('purchasing.')) return 'Purchase';
   if (key.startsWith('hr.')) return 'Karyawan / HR';
   if (key.startsWith('users.') || key.startsWith('roles.')) return 'User & Role';
@@ -197,7 +197,7 @@ export const PERMISSION_GROUP_ORDER = [
   'Penjualan / POS',
   'Servis',
   'Inventory',
-  'Keuangan',
+  'Accounting',
   'Purchase',
   'Karyawan / HR',
   'User & Role',

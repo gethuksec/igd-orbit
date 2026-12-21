@@ -134,6 +134,7 @@ import COADetail from './pages/finance/coa/COADetail';
 import JournalEntriesList from './pages/finance/journal/JournalEntriesList';
 import JournalEntryDetail from './pages/finance/journal/JournalEntryDetail';
 import JournalEntryForm from './pages/finance/journal/JournalEntryForm';
+import CashTransferList from './pages/finance/cash-transfer/CashTransferList';
 import ExpensesList from './pages/finance/expenses/ExpensesList';
 import ExpenseDetail from './pages/finance/expenses/ExpenseDetail';
 import ExpenseForm from './pages/finance/expenses/ExpenseForm';
@@ -1241,6 +1242,16 @@ function App() {
               }
             />
             <Route
+              path="/finance/cash-transfer"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <CashTransferList />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/finance/expenses"
               element={
                 <ProtectedRoute>
@@ -1823,7 +1834,7 @@ function App() {
             {/* New-module placeholder pages (sidebar restructure 2026-08-22) */}
             <Route
               path="/purchasing/invoices"
-              element={<Navigate to="/finance/expenses" replace />}
+              element={<Navigate to="/purchasing/po" replace />}
             />
             <Route
               path="/purchasing/returns"
@@ -1975,25 +1986,27 @@ function App() {
             />
             {/* Report section placeholders */}
             <Route
-              path="/reports/expense"
+              path="/reports/purchase"
               element={
                 <ProtectedRoute>
                   <DashboardLayout>
-                    <PlaceholderPage title="Laporan Expense" description="Rekap laporan pengeluaran" />
+                    <PlaceholderPage title="Laporan Purchase" description="Rekap laporan pembelian" />
                   </DashboardLayout>
                 </ProtectedRoute>
               }
             />
+            <Route path="/reports/expense" element={<Navigate to="/reports/purchase" replace />} />
             <Route
-              path="/reports/quotation"
+              path="/reports/sales"
               element={
                 <ProtectedRoute>
                   <DashboardLayout>
-                    <PlaceholderPage title="Laporan Quotation" description="Rekap laporan penjualan" />
+                    <PlaceholderPage title="Laporan Sales" description="Rekap laporan penjualan" />
                   </DashboardLayout>
                 </ProtectedRoute>
               }
             />
+            <Route path="/reports/quotation" element={<Navigate to="/reports/sales" replace />} />
             <Route
               path="/reports/service"
               element={
