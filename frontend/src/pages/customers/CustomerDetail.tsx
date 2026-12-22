@@ -71,6 +71,20 @@ function Field({ label, value, mono }: { label: string; value?: string | number 
 const genderLabel = (g?: string | null) =>
   g === 'L' ? 'Laki-laki' : g === 'P' ? 'Perempuan' : '—';
 
+const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
+  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+  const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+  const result: (number | '...')[] = [];
+  let prev = 0;
+  for (const p of sorted) {
+    if (p - prev > 1) result.push('...');
+    result.push(p);
+    prev = p;
+  }
+  return result;
+};
+
 export default function CustomerDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -189,7 +203,7 @@ export default function CustomerDetail() {
 
   // ── Riwayat Transaksi state ──
   const [rwPage, setRwPage] = useState(1);
-  const [rwLimit, setRwLimit] = useState<10 | 20 | 50>(10);
+  const [rwLimit, setRwLimit] = useState<10 | 20 | 50 | 100>(10);
   const [rwType, setRwType] = useState('');
   const [rwStatus, setRwStatus] = useState('');
   const [rwSearch, setRwSearch] = useState('');
@@ -220,7 +234,7 @@ export default function CustomerDetail() {
 
   // ── Saldo Deposit state ──
   const [depPage, setDepPage] = useState(1);
-  const [depLimit, setDepLimit] = useState<10 | 20 | 50>(10);
+  const [depLimit, setDepLimit] = useState<10 | 20 | 50 | 100>(10);
   const [depDir, setDepDir] = useState('');
   const [depSearch, setDepSearch] = useState('');
   const [depDateFrom, setDepDateFrom] = useState('');
@@ -296,6 +310,7 @@ export default function CustomerDetail() {
   const txColumns: Column<any>[] = [
     {
       key: 'ref',
+      stickyLeft: true,
       header: 'No. Transaksi',
       cell: (t: any) =>
         t.type === 'sales' ? (
@@ -340,6 +355,7 @@ export default function CustomerDetail() {
   const depColumns: Column<any>[] = [
     {
       key: 'ref',
+      stickyLeft: true,
       header: 'No. Transaksi',
       cell: (d: any) => (
         <span className="font-mono text-sm font-medium tabular-nums whitespace-nowrap" title={d.referenceId || d.id}>
@@ -381,25 +397,44 @@ export default function CustomerDetail() {
     noun: string,
     setPage: (p: number) => void,
     limit: number,
-    setLimit: (l: 10 | 20 | 50) => void,
+    setLimit: (l: 10 | 20 | 50 | 100) => void,
   ) => (
-    <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-700 flex flex-wrap items-center justify-between gap-3">
+    <div className="px-4 sm:px-6 py-4 border-t border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <RowsPerPageSelect
         value={limit as 10 | 20 | 50 | 100}
-        options={[10, 20, 50]}
+        options={[10, 20, 50, 100]}
         onChange={(v) => {
-          setLimit(v as 10 | 20 | 50);
+          setLimit(v as 10 | 20 | 50 | 100);
           setPage(1);
         }}
       />
-      <div className="text-sm text-gray-600 dark:text-gray-400">
+      <div className="text-center text-sm text-gray-600 dark:text-gray-400 sm:text-left">
         Menampilkan {shown} dari <span className="font-medium tabular-nums">{total}</span> {noun}
         <span className="ml-2 text-gray-500 dark:text-gray-500">(Halaman {page} dari {totalPages})</span>
       </div>
-      <div className="flex items-center gap-1">
+      <div className="flex items-center justify-between gap-1 sm:justify-end">
         <Button variant="outline" size="sm" onClick={() => setPage(page - 1)} disabled={page <= 1}>
           Sebelumnya
         </Button>
+        <span className="hidden items-center gap-1 sm:flex">
+          {getPageNumbers(page, totalPages).map((n, i) =>
+            n === '...' ? (
+              <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                …
+              </span>
+            ) : (
+              <Button
+                key={n}
+                variant={n === page ? 'default' : 'outline'}
+                size="sm"
+                className={n === page ? 'bg-primary text-white' : ''}
+                onClick={() => setPage(n)}
+              >
+                {n}
+              </Button>
+            ),
+          )}
+        </span>
         <Button variant="outline" size="sm" onClick={() => setPage(page + 1)} disabled={page >= totalPages}>
           Selanjutnya
         </Button>
@@ -765,6 +800,7 @@ export default function CustomerDetail() {
             isLoading={txLoading}
             emptyMessage="Belum ada transaksi"
             emptyIcon={<ShoppingCart className="w-10 h-10 opacity-30" />}
+            scrollHeightClass="max-h-[68vh]"
           />
           {pager(txMeta.page, Math.max(1, txMeta.totalPages), txMeta.total, txRows.length, 'transaksi', setRwPage, rwLimit, setRwLimit)}
         </div>
@@ -828,6 +864,7 @@ export default function CustomerDetail() {
             isLoading={depLoading}
             emptyMessage="Belum ada riwayat deposit"
             emptyIcon={<Wrench className="w-10 h-10 opacity-30" />}
+            scrollHeightClass="max-h-[68vh]"
           />
           {pager(depMeta.page, Math.max(1, depMeta.totalPages), depMeta.total, depRows.length, 'entri', setDepPage, depLimit, setDepLimit)}
         </div>
