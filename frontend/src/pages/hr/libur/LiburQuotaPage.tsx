@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Users } from "lucide-react";
+import { CalendarDays, Pencil, Users } from "lucide-react";
 import { liburService, type LiburQuotaRow } from "@/services/libur.service";
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot } from "@/components/shared";
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -26,6 +26,20 @@ function monthOptions(back: number, forward: number): { value: string; label: st
 
 type QuotaFilter = "all" | "aman" | "lebih" | "menunggu";
 
+const getPageNumbers = (current: number, totalPages: number): (number | "...")[] => {
+  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+  const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+  const result: (number | "...")[] = [];
+  let prev = 0;
+  for (const p of sorted) {
+    if (p - prev > 1) result.push("...");
+    result.push(p);
+    prev = p;
+  }
+  return result;
+};
+
 export default function LiburQuotaPage() {
   const queryClient = useQueryClient();
   const [period, setPeriod] = useState(currentPeriod());
@@ -36,10 +50,10 @@ export default function LiburQuotaPage() {
   const [globalDays, setGlobalDays] = useState("4");
   const [overrideTarget, setOverrideTarget] = useState<LiburQuotaRow | null>(null);
   const [overrideDays, setOverrideDays] = useState("");
-  const limit = 20;
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ["libur-quotas", period, page, searchTerm],
+    queryKey: ["libur-quotas", period, page, limit, searchTerm],
     queryFn: () =>
       liburService.getQuotas({ period, page, limit, search: searchTerm || undefined }),
   });
@@ -89,6 +103,7 @@ export default function LiburQuotaPage() {
   const columns: Column<LiburQuotaRow>[] = [
     {
       key: "employee",
+      stickyLeft: true,
       header: "Karyawan",
       cell: (row) => (
         <div>
@@ -141,13 +156,9 @@ export default function LiburQuotaPage() {
       header: "Status",
       cell: (row) =>
         row.isOverQuota ? (
-          <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-800">
-            Lebih {row.overQuotaDays} hari
-          </span>
+          <StatusDot tone="bad">Lebih {row.overQuotaDays} hari</StatusDot>
         ) : row.pending > 0 ? (
-          <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">
-            {row.pending} menunggu SPV
-          </span>
+          <StatusDot tone="warn">{row.pending} menunggu SPV</StatusDot>
         ) : row.remaining === 0 ? (
           <StatusDot tone="off">Pas</StatusDot>
         ) : (
@@ -241,6 +252,8 @@ export default function LiburQuotaPage() {
       />
 
       <DataTable
+        actionsPosition="left"
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={rows}
         keyExtractor={(r: LiburQuotaRow) => r.employeeId}
@@ -248,37 +261,77 @@ export default function LiburQuotaPage() {
         emptyMessage="Tidak ada data kuota libur"
         emptyIcon={<CalendarDays className="w-16 h-16" />}
         actions={(row: LiburQuotaRow) => (
-          <div className="flex items-center justify-end gap-1">
-            <Button
-              variant="outline"
-              size="sm"
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              title="Edit jatah khusus"
+              aria-label="Edit jatah khusus"
               onClick={() => {
                 setOverrideTarget(row);
                 setOverrideDays(String(row.quotaDays));
               }}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
-              Edit
-            </Button>
+              <Pencil className="h-4 w-4" />
+            </button>
           </div>
         )}
       />
 
+      {/* Pagination */}
       {!isLoading && rows.length > 0 && (
-        <div className="bg-gradient-to-r from-gray-50 dark:from-gray-900 to-gray-100 dark:to-gray-800 px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-700">
-          <div className="flex items-center justify-between">
-            <div className="text-sm text-muted-foreground">
-              Menampilkan <span className="font-bold text-foreground">{rows.length}</span> dari{" "}
-              <span className="font-bold text-foreground">{total}</span> karyawan
-              <span className="ml-2 text-muted-foreground">(Halaman {page} dari {totalPages})</span>
-            </div>
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={() => setPage(page - 1)} disabled={page === 1}>
-                Sebelumnya
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => setPage(page + 1)} disabled={page >= totalPages}>
-                Selanjutnya
-              </Button>
-            </div>
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+            Menampilkan <span className="font-medium tabular-nums">{rows.length}</span> dari{" "}
+            <span className="font-medium tabular-nums">{total}</span> karyawan
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {page} dari {totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page - 1)}
+              disabled={page === 1}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(page, totalPages).map((n, i) =>
+                n === "..." ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === page ? "default" : "outline"}
+                    size="sm"
+                    className={n === page ? "bg-primary text-white" : ""}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page + 1)}
+              disabled={page >= totalPages}
+            >
+              Selanjutnya
+            </Button>
           </div>
         </div>
       )}
