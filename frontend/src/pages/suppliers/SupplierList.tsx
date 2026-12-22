@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
-import { formatCurrency, formatNumber, formatDate } from "@/utils/format";
+import { formatCurrency, formatNumber } from "@/utils/format";
 import { generateCode10 } from "@/utils/generateCode";
 
 type StatusFilter = "all" | "active" | "inactive";
@@ -33,7 +33,7 @@ const defaultForm: SimpleFormData = {
   isActive: true,
 };
 
-// Headline order (IGDERP-312): Aksi, Kode, Nama, Telepon, Alamat, Hutang, Piutang, Log
+// Headline order (IGDERP-312): Aksi, Nama, Kode, Telepon, Alamat, Hutang, Piutang, Status, Terakhir Diupdate
 export default function SupplierList() {
   const [searchTerm, setSearchTerm] = useState("");
   const [page, setPage] = useState(1);
@@ -219,16 +219,22 @@ export default function SupplierList() {
     totalPages: 1,
   };
 
-  const columns: Column<any>[] = [
-    {
-      key: "code",
-      header: "Kode",
-      cell: (supplier) => (
-        <div className="text-sm font-mono text-foreground whitespace-nowrap">
-          {supplier.supplierCode || "-"}
+  const formatDate = (dateStr: string) => {
+    if (!dateStr) return '-';
+    const date = new Date(dateStr);
+    return (
+      <div>
+        <div className="text-sm font-medium text-foreground">
+          {date.toLocaleDateString('id-ID', { year: 'numeric', month: 'short', day: 'numeric' })}
         </div>
-      ),
-    },
+        <div className="text-xs text-muted-foreground mt-0.5">
+          {date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+        </div>
+      </div>
+    );
+  };
+
+  const columns: Column<any>[] = [
     {
       key: "name",
       stickyLeft: true,
@@ -249,6 +255,15 @@ export default function SupplierList() {
               </div>
             )}
           </div>
+        </div>
+      ),
+    },
+    {
+      key: "code",
+      header: "Kode",
+      cell: (supplier) => (
+        <div className="text-sm font-mono text-foreground whitespace-nowrap">
+          {supplier.supplierCode || "-"}
         </div>
       ),
     },
@@ -295,22 +310,18 @@ export default function SupplierList() {
       ),
     },
     {
-      key: "log",
-      header: "Log",
+      key: "isActive",
+      header: "Status",
       cell: (supplier) => (
-        <div className="text-sm text-muted-foreground whitespace-nowrap">
-          <div>
-            {supplier.createdAt
-              ? formatDate(supplier.createdAt, "dd MMM yyyy")
-              : "-"}
-          </div>
-          {supplier.updatedAt && supplier.updatedAt !== supplier.createdAt && (
-            <div className="text-xs">
-              Ubah {formatDate(supplier.updatedAt, "dd MMM yyyy")}
-            </div>
-          )}
-        </div>
+        <StatusDot tone={supplier.isActive ? "ok" : "off"}>
+          {supplier.isActive ? "Aktif" : "Tidak Aktif"}
+        </StatusDot>
       ),
+    },
+    {
+      key: "updatedAt",
+      header: "Terakhir Diupdate",
+      cell: (supplier) => formatDate(supplier.updatedAt),
     },
   ];
 

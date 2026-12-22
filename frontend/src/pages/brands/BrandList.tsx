@@ -172,7 +172,30 @@ export default function BrandList() {
     </div>
   );
 
+  const formatDate = (dateStr: string) => {
+    if (!dateStr) return '-';
+    const date = new Date(dateStr);
+    return (
+      <div>
+        <div className="text-sm font-medium text-foreground">
+          {date.toLocaleDateString('id-ID', { year: 'numeric', month: 'short', day: 'numeric' })}
+        </div>
+        <div className="text-xs text-muted-foreground mt-0.5">
+          {date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+        </div>
+      </div>
+    );
+  };
+
   const columns: Column<any>[] = [
+    {
+      key: "name",
+      stickyLeft: true,
+      header: "Merk",
+      cell: (brand) => (
+        <div className="text-[15px] font-medium text-foreground">{brand.name}</div>
+      ),
+    },
     {
       key: "code",
       header: "Kode",
@@ -180,14 +203,6 @@ export default function BrandList() {
         <div className="text-sm font-mono font-medium tabular-nums text-foreground">
           {brand.code || "-"}
         </div>
-      ),
-    },
-    {
-      key: "name",
-      stickyLeft: true,
-      header: "Merk",
-      cell: (brand) => (
-        <div className="text-[15px] font-medium text-foreground">{brand.name}</div>
       ),
     },
     {
@@ -212,6 +227,11 @@ export default function BrandList() {
           {brand.isActive ? "Aktif" : "Tidak Aktif"}
         </StatusDot>
       ),
+    },
+    {
+      key: "updatedAt",
+      header: "Terakhir Diupdate",
+      cell: (brand) => formatDate(brand.updatedAt),
     },
   ];
 

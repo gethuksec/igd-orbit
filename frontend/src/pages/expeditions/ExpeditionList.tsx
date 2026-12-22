@@ -9,14 +9,13 @@ import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { formatDate } from "@/utils/format";
 import { generateCode10 } from "@/utils/generateCode";
 
 type StatusFilter = "all" | "active" | "inactive";
 
 const defaultFormData = { code: "", name: "", description: "", isActive: true };
 
-// Headline order (IGDERP-312): Aksi, Kode, Nama, Keterangan, Status, Log
+// Headline order (IGDERP-312): Aksi, Nama, Kode, Keterangan, Status, Terakhir Diupdate
 export default function ExpeditionList() {
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState("");
@@ -176,16 +175,22 @@ export default function ExpeditionList() {
     return result;
   };
 
-  const columns: Column<any>[] = [
-    {
-      key: "code",
-      header: "Kode",
-      cell: (expedition) => (
-        <div className="text-sm font-mono text-foreground whitespace-nowrap">
-          {expedition.code || "-"}
+  const formatDate = (dateStr: string) => {
+    if (!dateStr) return '-';
+    const date = new Date(dateStr);
+    return (
+      <div>
+        <div className="text-sm font-medium text-foreground">
+          {date.toLocaleDateString('id-ID', { year: 'numeric', month: 'short', day: 'numeric' })}
         </div>
-      ),
-    },
+        <div className="text-xs text-muted-foreground mt-0.5">
+          {date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+        </div>
+      </div>
+    );
+  };
+
+  const columns: Column<any>[] = [
     {
       key: "name",
       stickyLeft: true,
@@ -198,6 +203,15 @@ export default function ExpeditionList() {
           <div className="text-[15px] font-medium text-foreground whitespace-nowrap">
             {expedition.name}
           </div>
+        </div>
+      ),
+    },
+    {
+      key: "code",
+      header: "Kode",
+      cell: (expedition) => (
+        <div className="text-sm font-mono text-foreground whitespace-nowrap">
+          {expedition.code || "-"}
         </div>
       ),
     },
@@ -220,22 +234,9 @@ export default function ExpeditionList() {
       ),
     },
     {
-      key: "log",
-      header: "Log",
-      cell: (expedition) => (
-        <div className="text-sm text-muted-foreground whitespace-nowrap">
-          <div>
-            {expedition.createdAt
-              ? formatDate(expedition.createdAt, "dd MMM yyyy")
-              : "-"}
-          </div>
-          {expedition.updatedAt && expedition.updatedAt !== expedition.createdAt && (
-            <div className="text-xs">
-              Ubah {formatDate(expedition.updatedAt, "dd MMM yyyy")}
-            </div>
-          )}
-        </div>
-      ),
+      key: "updatedAt",
+      header: "Terakhir Diupdate",
+      cell: (expedition) => formatDate(expedition.updatedAt),
     },
   ];
 

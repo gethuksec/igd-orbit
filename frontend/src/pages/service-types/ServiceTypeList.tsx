@@ -15,12 +15,13 @@ import { serviceTypesService } from '../../services/service-types.service';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot } from '@/components/shared';
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from '@/components/shared';
 import type { Column } from '@/components/shared';
-import { formatDateTimeId } from '@/lib/utils';
 
 export default function ServiceTypeList() {
   const [searchTerm, setSearchTerm] = useState('');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [serviceTypeToDelete, setServiceTypeToDelete] = useState<{ id: string; name: string } | null>(null);
   const queryClient = useQueryClient();
@@ -49,12 +50,14 @@ export default function ServiceTypeList() {
 
   useEffect(() => {
     const debounce = setTimeout(() => {
+      setPage(1);
       refetch();
     }, 500);
     return () => clearTimeout(debounce);
   }, [searchTerm, refetch]);
 
   useEffect(() => {
+    setPage(1);
     refetch();
   }, [statusFilter, refetch]);
 
@@ -159,6 +162,39 @@ export default function ServiceTypeList() {
     return `${Math.floor(hours / 24)} hari`;
   };
 
+  const totalPages = Math.max(1, Math.ceil(serviceTypes.length / limit));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedServiceTypes = serviceTypes.slice((currentPage - 1) * limit, currentPage * limit);
+
+  const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
+
+  const formatDate = (dateStr: string) => {
+    if (!dateStr) return '-';
+    const date = new Date(dateStr);
+    return (
+      <div>
+        <div className="text-sm font-medium text-foreground">
+          {date.toLocaleDateString('id-ID', { year: 'numeric', month: 'short', day: 'numeric' })}
+        </div>
+        <div className="text-xs text-muted-foreground mt-0.5">
+          {date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+        </div>
+      </div>
+    );
+  };
+
   const columns: Column<any>[] = [
     {
       key: 'name',
@@ -220,11 +256,7 @@ export default function ServiceTypeList() {
     {
       key: 'updatedAt',
       header: 'Terakhir Diupdate',
-      cell: (r: any) => (
-        <div className='text-sm tabular-nums text-muted-foreground'>
-          {formatDateTimeId(r.updatedAt)}
-        </div>
-      ),
+      cell: (st) => formatDate(st.updatedAt),
     },
   ];
 
@@ -296,7 +328,7 @@ export default function ServiceTypeList() {
         actionsPosition="left"
         scrollHeightClass="max-h-[68vh]"
         columns={columns}
-        data={serviceTypes}
+        data={paginatedServiceTypes}
         keyExtractor={(st: any) => st.id}
         isLoading={isLoading}
         emptyMessage="Tidak ada layanan ditemukan"
@@ -333,6 +365,63 @@ export default function ServiceTypeList() {
           </div>
         )}
       />
+
+      {!isLoading && serviceTypes.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+            Menampilkan {paginatedServiceTypes.length} dari{' '}
+            <span className="font-medium tabular-nums">{serviceTypes.length}</span> layanan
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {currentPage} dari {totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(currentPage - 1)}
+              disabled={currentPage === 1}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(currentPage, totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === currentPage ? 'default' : 'outline'}
+                    size="sm"
+                    className={n === currentPage ? 'bg-primary text-white' : ''}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(currentPage + 1)}
+              disabled={currentPage >= totalPages}
+            >
+              Selanjutnya
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Form Modal */}
       <Dialog
