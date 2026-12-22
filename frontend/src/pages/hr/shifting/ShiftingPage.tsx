@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { ArrowRightLeft, Settings2 } from "lucide-react";
+import { ArrowRightLeft, Pencil, Settings2, UserPlus } from "lucide-react";
 import { rosterService, shiftsService, type RosterRow, type ShiftSetting } from "@/services/shifts.service";
 import { divisionsService } from "@/services/divisions.service";
 import { api } from "@/services/api";
-import { BreadcrumbHeader, FilterToolbar, DataTable, StatusDot } from "@/components/shared";
+import { BreadcrumbHeader, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -25,6 +25,20 @@ function monthLabel(iso: string): string {
   const d = new Date(`${iso}T00:00:00`);
   return d.toLocaleDateString("id-ID", { month: "long", year: "numeric" });
 }
+
+const getPageNumbers = (current: number, totalPages: number): (number | "...")[] => {
+  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+  const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+  const result: (number | "...")[] = [];
+  let prev = 0;
+  for (const p of sorted) {
+    if (p - prev > 1) result.push("...");
+    result.push(p);
+    prev = p;
+  }
+  return result;
+};
 
 interface Option {
   value: string;
@@ -122,7 +136,7 @@ export default function ShiftingPage() {
   const [rangeTo, setRangeTo] = useState(nm.end);
   const [deptIds, setDeptIds] = useState<string[]>([]);
   const [divIds, setDivIds] = useState<string[]>([]);
-  const limit = 20;
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
 
   const isNextMonth = rangeFrom === nm.start && rangeTo === nm.end;
 
@@ -154,7 +168,7 @@ export default function ShiftingPage() {
   }, [divisions, deptIds]);
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ["shift-roster", rangeFrom, rangeTo, statusFilter, deptIds, divIds, searchTerm, page],
+    queryKey: ["shift-roster", rangeFrom, rangeTo, statusFilter, deptIds, divIds, searchTerm, page, limit],
     queryFn: () =>
       rosterService.getRoster({
         start: rangeFrom,
@@ -178,6 +192,7 @@ export default function ShiftingPage() {
   const columns: Column<RosterRow>[] = [
     {
       key: "employee",
+      stickyLeft: true,
       header: "Karyawan",
       cell: (row) => (
         <span>
@@ -339,6 +354,8 @@ export default function ShiftingPage() {
       )}
 
       <DataTable
+        actionsPosition="left"
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={rows}
         keyExtractor={(r: RosterRow) => r.employee.id}
@@ -346,47 +363,88 @@ export default function ShiftingPage() {
         emptyMessage="Tidak ada karyawan pada cakupan ini"
         emptyIcon={<ArrowRightLeft className="w-16 h-16" />}
         actions={(row: RosterRow) => (
-          <div className="flex items-center justify-end gap-1">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!isNextMonth}
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
               title={isNextMonth ? "Assign roster" : "Hanya untuk bulan depan"}
-              onClick={() => goAssign(row)}
-            >
-              Assign
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
+              aria-label="Assign roster"
               disabled={!isNextMonth}
-              title={isNextMonth ? "Edit roster" : "Hanya untuk bulan depan"}
               onClick={() => goAssign(row)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
             >
-              Edit
-            </Button>
+              <UserPlus className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              title={isNextMonth ? "Edit roster" : "Hanya untuk bulan depan"}
+              aria-label="Edit roster"
+              disabled={!isNextMonth}
+              onClick={() => goAssign(row)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+            >
+              <Pencil className="h-4 w-4" />
+            </button>
           </div>
         )}
       />
 
-      <div className="flex items-center justify-between text-sm text-muted-foreground">
-        <span className="font-medium tabular-nums">
-          Page {page} / {totalPages} · {total} karyawan
-        </span>
-        <span className="flex gap-2">
-          <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-            ‹
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={page >= totalPages}
-            onClick={() => setPage((p) => p + 1)}
-          >
-            ›
-          </Button>
-        </span>
-      </div>
+      {/* Pagination */}
+      {!isLoading && rows.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+            Menampilkan {rows.length} dari{" "}
+            <span className="font-medium tabular-nums">{total}</span> karyawan
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {page} dari {totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page - 1)}
+              disabled={page <= 1}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(page, totalPages).map((n, i) =>
+                n === "..." ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === page ? "default" : "outline"}
+                    size="sm"
+                    className={n === page ? "bg-primary text-white" : ""}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page + 1)}
+              disabled={page >= totalPages}
+            >
+              Selanjutnya
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* IGDERP-265 v2: roster input window (release = roster submitted flag) */}
       <Dialog open={settingOpen} onOpenChange={setSettingOpen}>

@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Stamp } from "lucide-react";
+import { Check, Eye, Stamp, X } from "lucide-react";
 import { hrService, leaveTypeName, type LeaveRequest } from "@/services/hr.service";
 import { leaveTypesService } from "@/services/leave-types.service";
 import { formatDate } from "@/utils/format";
-import { BreadcrumbHeader, FilterToolbar, DataTable, StatusDot } from "@/components/shared";
+import { BreadcrumbHeader, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -19,6 +19,20 @@ function statusPill(status: string) {
   if (status === "cancelled") return <StatusDot tone="off">Dibatalkan</StatusDot>;
   return <StatusDot tone="warn">Menunggu</StatusDot>;
 }
+
+const getPageNumbers = (current: number, totalPages: number): (number | "...")[] => {
+  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+  const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+  const result: (number | "...")[] = [];
+  let prev = 0;
+  for (const p of sorted) {
+    if (p - prev > 1) result.push("...");
+    result.push(p);
+    prev = p;
+  }
+  return result;
+};
 
 export default function ApprovalCutiPage() {
   const queryClient = useQueryClient();
@@ -35,6 +49,8 @@ export default function ApprovalCutiPage() {
   const [statusFilter, setStatusFilter] = useState("pending");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const [detail, setDetail] = useState<LeaveRequest | null>(null);
   const [rejectTarget, setRejectTarget] = useState<LeaveRequest | null>(null);
   const [rejectReason, setRejectReason] = useState("");
@@ -70,6 +86,11 @@ export default function ApprovalCutiPage() {
       leaveTypeName(r.leaveType).toLowerCase().includes(s)
     );
   });
+
+  const total = rows.length;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const currentPage = Math.min(page, totalPages);
+  const pagedRows = rows.slice((currentPage - 1) * limit, currentPage * limit);
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["approval-cuti"] });
 
@@ -125,6 +146,7 @@ export default function ApprovalCutiPage() {
   const columns: Column<LeaveRequest>[] = [
     {
       key: "employee",
+      stickyLeft: true,
       header: "Karyawan",
       cell: (r) => (
         <span>
@@ -154,7 +176,10 @@ export default function ApprovalCutiPage() {
 
       <FilterToolbar
         searchValue={searchTerm}
-        onSearchChange={setSearchTerm}
+        onSearchChange={(v) => {
+          setSearchTerm(v);
+          setPage(1);
+        }}
         searchPlaceholder="Cari nama / kode karyawan..."
         fields={[
           {
@@ -177,12 +202,14 @@ export default function ApprovalCutiPage() {
           if (key === "status") setStatusFilter(v || "pending");
           if (key === "dateFrom") setDateFrom(v);
           if (key === "dateTo") setDateTo(v);
+          setPage(1);
         }}
         onReset={() => {
           setStatusFilter("pending");
           setSearchTerm("");
           setDateFrom("");
           setDateTo("");
+          setPage(1);
         }}
       />
 
@@ -193,45 +220,132 @@ export default function ApprovalCutiPage() {
       )}
 
       <DataTable
+        actionsPosition="left"
         scrollHeightClass="max-h-[68vh]"
         columns={columns}
-        data={rows}
+        data={pagedRows}
         keyExtractor={(r: LeaveRequest) => r.id}
         isLoading={isLoading}
         emptyMessage="Tidak ada pengajuan pada filter ini"
         emptyIcon={<Stamp className="w-16 h-16" />}
         actions={(r: LeaveRequest) => (
-          <div className="flex items-center justify-end gap-1">
+          <div className="flex items-center justify-end gap-2">
             {r.status === "pending" && canStep1 ? (
               <>
-                <Button size="sm" onClick={() => approveMutation.mutate(r.id)} disabled={approveMutation.isPending}>
-                  Setujui
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => setRejectTarget(r)}>
-                  Tolak
-                </Button>
+                <button
+                  type="button"
+                  title="Setujui"
+                  aria-label="Setujui"
+                  onClick={() => approveMutation.mutate(r.id)}
+                  disabled={approveMutation.isPending}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                >
+                  <Check className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  title="Tolak"
+                  aria-label="Tolak"
+                  onClick={() => setRejectTarget(r)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </>
             ) : r.status === "manager_approved" && canStep2 ? (
               <>
-                <Button
-                  size="sm"
+                <button
+                  type="button"
+                  title="Final"
+                  aria-label="Final"
                   onClick={() => approveHrMutation.mutate(r.id)}
                   disabled={approveHrMutation.isPending}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
                 >
-                  Final
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => setRejectTarget(r)}>
-                  Tolak
-                </Button>
+                  <Check className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  title="Tolak"
+                  aria-label="Tolak"
+                  onClick={() => setRejectTarget(r)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </>
             ) : (
-              <Button variant="outline" size="sm" onClick={() => setDetail(r)}>
-                Detail
-              </Button>
+              <button
+                type="button"
+                title="Detail"
+                aria-label="Detail"
+                onClick={() => setDetail(r)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <Eye className="h-4 w-4" />
+              </button>
             )}
           </div>
         )}
       />
+
+      {/* Pagination */}
+      {!isLoading && rows.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+            Menampilkan {pagedRows.length} dari{" "}
+            <span className="font-medium tabular-nums">{total}</span> pengajuan
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {currentPage} dari {totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(currentPage - 1)}
+              disabled={currentPage === 1}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(currentPage, totalPages).map((n, i) =>
+                n === "..." ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === currentPage ? "default" : "outline"}
+                    size="sm"
+                    className={n === currentPage ? "bg-primary text-white" : ""}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(currentPage + 1)}
+              disabled={currentPage >= totalPages}
+            >
+              Selanjutnya
+            </Button>
+          </div>
+        </div>
+      )}
 
       <Dialog open={detail !== null} onOpenChange={(o) => !o && setDetail(null)}>
         <DialogContent>
