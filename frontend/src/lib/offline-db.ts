@@ -54,9 +54,11 @@ export interface PendingIntake {
   serviceNumber?: string;
 }
 
-// IGDERP-240: in-progress intake draft (form survives reload; photos included).
+// IGDERP-240: explicit F3 intake draft (form + photos survive reload + offline).
+// `source` distinguishes manual F3 drafts from legacy silent autosaves.
 export interface ServiceDraft {
   key: string;
+  source: 'manual';
   form: any;
   rows: any[];
   selectedLayanan: string[];
@@ -192,10 +194,16 @@ export const serviceDraftStore = {
       // quota — draft is best-effort
     }
   },
-  async load(): Promise<ServiceDraft | null> {
+  async loadManual(): Promise<ServiceDraft | null> {
     try {
       const row = await tx<ServiceDraft | undefined>('service-draft', 'readonly', (s) => s.get('current'));
-      return row || null;
+      if (!row) return null;
+      // Ignore + drop legacy silent autosaves; only explicit F3 drafts restore.
+      if (row.source !== 'manual') {
+        await tx('service-draft', 'readwrite', (s) => s.delete('current'));
+        return null;
+      }
+      return row;
     } catch {
       return null;
     }
