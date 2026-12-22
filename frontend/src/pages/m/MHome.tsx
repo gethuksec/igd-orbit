@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { ClipboardList, Loader2, MapPin, Users, Wallet } from 'lucide-react';
+import { Bell, ClipboardList, Loader2, MapPin, Users, Wallet } from 'lucide-react';
 import { branchesService } from '../../services/branches.service';
 import { hrService } from '../../services/hr.service';
 import { shiftsService } from '../../services/shifts.service';
 import { isManagerLike, useMe } from './MobileShell';
+import { useUnreadNotificationCount } from '@/hooks/useNotifications';
 
 function todayStr() {
   const d = new Date();
@@ -37,6 +38,8 @@ export default function MHome() {
   const navigate = useNavigate();
   const { data: me } = useMe();
   const mgr = isManagerLike(me);
+  const { data: unreadData } = useUnreadNotificationCount();
+  const unreadCount = unreadData?.unreadCount ?? 0;
   const today = todayStr();
 
   const myEmpId = me?.employee?.id;
@@ -118,8 +121,23 @@ export default function MHome() {
               {[position, outlet].filter(Boolean).join(' · ') || me?.email}
             </p>
           </div>
-          <div className="w-11 h-11 rounded-full bg-white/25 text-white font-ess-display font-bold flex items-center justify-center shrink-0">
-            {initials}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              aria-label="Notifikasi"
+              onClick={() => navigate('/m/inbox')}
+              className="relative w-10 h-10 rounded-full bg-white/20 text-white flex items-center justify-center active:scale-95 transition"
+            >
+              <Bell className="w-5 h-5" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-white text-amber-600 text-[10px] font-bold flex items-center justify-center border border-amber-200">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+            <div className="w-11 h-11 rounded-full bg-white/25 text-white font-ess-display font-bold flex items-center justify-center shrink-0">
+              {initials}
+            </div>
           </div>
         </div>
         <div className="flex items-center justify-between mt-3">

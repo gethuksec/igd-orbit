@@ -69,6 +69,7 @@ import { isBranchVisible } from '@/components/shared/PermissionAccordion';
 import { PERMISSION_CATALOG } from '@/config/permission-catalog';
 import type { PermissionNode } from '@/types/permission';
 import { MenuItem, MenuGroup, NavbarUserMenu } from '@/components/shared';
+import NotificationBell from '@/components/shared/NotificationBell';
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -465,6 +466,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
           label: 'General',
           children: [
             { icon: ScanBarcode, label: 'Barcode Setting', path: '/admin/general/barcode', permission: 'users.user.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
+            { icon: Bell, label: 'Notification Settings', path: '/admin/general/notifications', permission: 'users.user.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
           ],
         },
         {
@@ -723,7 +725,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       );
     });
 
-  // ======== SIDEBAR CONTENT ========
+  // SIDEBAR CONTENT
   const renderSidebarContent = () => (
     <>
       {/* Logo */}
@@ -903,11 +905,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
             {/* Right: Notifications & User */}
             <div className="flex items-center gap-3 flex-shrink-0">
-              {/* Notifications */}
-              <Button variant="ghost" size="icon" className="relative" aria-label="Notifications">
-                <Bell className="w-5 h-5" />
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-primary-600 rounded-full" />
-              </Button>
+              <NotificationBell />
 
               <NavbarUserMenu />
             </div>

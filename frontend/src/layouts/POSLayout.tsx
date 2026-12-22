@@ -1,6 +1,5 @@
-import { Bell } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { NavbarUserMenu } from '@/components/shared/NavbarUserMenu';
+import NotificationBell from '@/components/shared/NotificationBell';
 
 interface POSLayoutProps {
   children: React.ReactNode;
@@ -21,10 +20,7 @@ export default function POSLayout({ children }: POSLayoutProps) {
           {/* Right: Notifications + Account */}
           <div className="flex items-center gap-3 flex-shrink-0">
             {/* Notifications */}
-            <Button variant="ghost" size="icon" className="relative" aria-label="Notifications">
-              <Bell className="w-5 h-5" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-primary-600 rounded-full" />
-            </Button>
+            <NotificationBell />
 
             {/* User Menu */}
             <NavbarUserMenu />

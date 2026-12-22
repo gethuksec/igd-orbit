@@ -15,6 +15,7 @@ import { RecordCountDto, OpnameItemDto } from './dto/record-count.dto';
 import { AddAssignmentDto } from './dto/add-assignment.dto';
 import { UpsertApproverSettingDto } from './dto/upsert-approver-setting.dto';
 import { Decimal } from '@prisma/client/runtime/library';
+import { NotificationsService, RecipientResolverService } from '../notifications';
 
 const ACTIVE_STATUSES = ['draft', 'counting'] as const;
 
@@ -37,7 +38,98 @@ export class StockOpnameService {
     @Optional() private costing?: CostingService,
     @Optional() private coaResolver?: CoaResolverService,
     @Optional() private journalEntries?: JournalEntriesService,
+    @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly recipientResolver?: RecipientResolverService,
   ) {}
+
+  private async notifyOpnameStarted(
+    opname: { id?: string; opnameNumber?: string; branchId?: string | null },
+    counterUserIds: string[],
+    actorId: string,
+  ) {
+    if (!this.notifications || !opname.id || counterUserIds.length === 0) return;
+    try {
+      await this.notifications.dispatch({
+        eventType: 'inventory.opname.started',
+        recipientUserIds: counterUserIds,
+        actorId,
+        title: 'Stock Opname Dimulai',
+        body: `Sesi stock opname ${opname.opnameNumber ?? opname.id} telah dimulai. Anda ditugaskan sebagai penghitung.`,
+        actionUrl: `/inventory/opname/${opname.id}`,
+        entityType: 'stock_opname',
+        entityId: opname.id,
+        branchId: opname.branchId ?? null,
+      });
+    } catch {
+      // Notification failures must not break opname start.
+    }
+  }
+
+  private async notifyOpnameCompleted(
+    opname: { id?: string; opnameNumber?: string; branchId?: string | null },
+    actorId: string,
+  ) {
+    if (!this.notifications || !this.recipientResolver || !opname.id) return;
+    try {
+      const recipientUserIds = await this.recipientResolver.resolveOpnameApprovers(
+        opname.branchId ?? null,
+      );
+      if (!recipientUserIds.length) return;
+      await this.notifications.dispatch({
+        eventType: 'inventory.opname.completed',
+        recipientUserIds,
+        actorId,
+        title: 'Stock Opname Selesai Dihitung',
+        body: `Stock opname ${opname.opnameNumber ?? opname.id} selesai dihitung dan menunggu persetujuan.`,
+        actionUrl: `/inventory/opname/${opname.id}`,
+        entityType: 'stock_opname',
+        entityId: opname.id,
+        branchId: opname.branchId ?? null,
+      });
+    } catch {
+      // Notification failures must not break opname completion.
+    }
+  }
+
+  private async notifyOpnameDecided(
+    opname: {
+      id?: string;
+      opnameNumber?: string;
+      branchId?: string | null;
+      startedBy?: string | null;
+    },
+    actorId: string,
+    decision: 'disetujui' | 'dibatalkan',
+  ) {
+    if (!this.notifications || !opname.id) return;
+    try {
+      const assignments: any[] = await this.prisma.opnameAssignment.findMany({
+        where: { opnameId: opname.id },
+        select: { userId: true },
+      });
+      const recipientUserIds = [
+        ...new Set(
+          [opname.startedBy, ...(assignments ?? []).map((a) => a.userId)].filter(
+            (id): id is string => typeof id === 'string' && id.length > 0,
+          ),
+        ),
+      ];
+      if (!recipientUserIds.length) return;
+      await this.notifications.dispatch({
+        eventType: 'inventory.opname.decided',
+        recipientUserIds,
+        actorId,
+        title: 'Keputusan Stock Opname',
+        body: `Stock opname ${opname.opnameNumber ?? opname.id} telah ${decision}.`,
+        actionUrl: `/inventory/opname/${opname.id}`,
+        entityType: 'stock_opname',
+        entityId: opname.id,
+        branchId: opname.branchId ?? null,
+      });
+    } catch {
+      // Notification failures must not break opname decisions.
+    }
+  }
 
   private generateOpnameNumber(): string {
     const date = new Date();
@@ -297,7 +389,7 @@ export class StockOpnameService {
 
     // Create opname with items
     const code = await this.generateUniqueOpnameCode(this.prisma);
-    return await this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const opname = await tx.stockOpname.create({
         data: {
           opnameNumber: this.generateOpnameNumber(),
@@ -378,6 +470,19 @@ export class StockOpnameService {
         },
       });
     });
+    const counterUserIds = [
+      ...new Set((assignments ?? []).map((a) => a.userId).filter(Boolean)),
+    ];
+    void this.notifyOpnameStarted(
+      {
+        id: result?.id,
+        opnameNumber: result?.opnameNumber ?? code,
+        branchId: result?.branchId ?? effectiveBranchId,
+      },
+      counterUserIds,
+      userId,
+    );
+    return result;
   }
 
   async findAll(branchId?: string, status?: string, branchIds?: string[], viewer?: { roles?: string[] }, startDate?: string, endDate?: string) {
@@ -1228,7 +1333,7 @@ export class StockOpnameService {
       );
     }
 
-    return this.prisma.stockOpname.update({
+    const updated = await this.prisma.stockOpname.update({
       where: { id: opnameId },
       data: {
         status: 'cancelled',
@@ -1251,6 +1356,17 @@ export class StockOpnameService {
         warehouse: true,
       },
     });
+    void this.notifyOpnameDecided(
+      {
+        id: updated?.id ?? opname.id,
+        opnameNumber: updated?.opnameNumber ?? opname.opnameNumber,
+        branchId: updated?.branchId ?? opname.branchId ?? null,
+        startedBy: updated?.startedBy ?? opname.startedBy,
+      },
+      userId,
+      'dibatalkan',
+    );
+    return updated;
   }
 
   async recordCount(opnameId: string, dto: RecordCountDto, userId: string, userRoles?: string[]) {
@@ -1485,7 +1601,7 @@ export class StockOpnameService {
       return sum + Number(item.discrepancyValue || 0);
     }, 0);
 
-    return this.prisma.stockOpname.update({
+    const updated = await this.prisma.stockOpname.update({
       where: { id: opnameId },
       data: {
         status: 'completed',
@@ -1509,6 +1625,15 @@ export class StockOpnameService {
         warehouse: true,
       },
     });
+    void this.notifyOpnameCompleted(
+      {
+        id: updated?.id ?? opname.id,
+        opnameNumber: updated?.opnameNumber ?? opname.opnameNumber,
+        branchId: updated?.branchId ?? opname.branchId ?? null,
+      },
+      userId,
+    );
+    return updated;
   }
 
   /**
@@ -1559,7 +1684,7 @@ export class StockOpnameService {
       throw new ForbiddenException('Hanya approver yang ditetapkan untuk sesi ini yang dapat menyetujui');
     }
 
-    return await this.prisma.$transaction(async (tx) => {
+    const updated = await this.prisma.$transaction(async (tx) => {
       const netVarianceValue = opname.items.reduce((sum, item) => {
         if (item.physicalQuantity === null || item.physicalQuantity === undefined) return sum;
         const variance = new Decimal(item.physicalQuantity).minus(
@@ -1751,5 +1876,16 @@ export class StockOpnameService {
         },
       });
     });
+    void this.notifyOpnameDecided(
+      {
+        id: updated?.id ?? opname.id,
+        opnameNumber: updated?.opnameNumber ?? opname.opnameNumber,
+        branchId: updated?.branchId ?? opname.branchId ?? null,
+        startedBy: updated?.startedBy ?? opname.startedBy,
+      },
+      userId,
+      'disetujui',
+    );
+    return updated;
   }
 }

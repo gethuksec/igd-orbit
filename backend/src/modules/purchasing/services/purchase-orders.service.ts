@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../../shared/services/prisma.service';
 import { buildPerWordOrSearch } from '../../../shared/services/search.utils';
@@ -16,6 +17,7 @@ import {
   isPermissionWithinDefaults,
 } from '../../../shared/utils/permissions.util';
 import { Decimal } from '@prisma/client/runtime/library';
+import { NotificationsService, RecipientResolverService } from '../../notifications';
 
 /**
  * S2 (cda254f1): overdue = due date has passed and the PO is still live.
@@ -35,7 +37,60 @@ export function isPurchaseOrderOverdue(
 
 @Injectable()
 export class PurchaseOrdersService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private notifications?: NotificationsService,
+    @Optional() private recipientResolver?: RecipientResolverService,
+  ) {}
+
+  private formatAmount(val: any): string {
+    const amount = typeof val?.toNumber === 'function' ? val.toNumber() : Number(val ?? 0);
+    return amount.toLocaleString('id-ID');
+  }
+
+  private async safeNotify(
+    input: {
+      eventType: string;
+      title: string;
+      body: string;
+      po: { id: string; branchId: string };
+      actorId: string;
+      recipientUserIds?: string[];
+      priority?: 'normal' | 'high';
+      metadata?: Record<string, any>;
+    },
+    resolveRecipients?: (resolver: RecipientResolverService) => Promise<string[]>,
+  ) {
+    const notifications = this.notifications;
+    const resolver = this.recipientResolver;
+    if (!notifications) return;
+    try {
+      let recipientUserIds = input.recipientUserIds ?? [];
+      if (resolveRecipients) {
+        if (!resolver) return;
+        recipientUserIds = await resolveRecipients(resolver);
+      }
+      await notifications.dispatch({
+        eventType: input.eventType,
+        recipientUserIds,
+        actorId: input.actorId,
+        title: input.title,
+        body: input.body,
+        actionUrl: `/purchasing/po/${input.po.id}`,
+        mobileUrl: `/m/po/${input.po.id}`,
+        entityType: 'purchase_order',
+        entityId: input.po.id,
+        branchId: input.po.branchId,
+        priority: input.priority,
+        metadata: input.metadata,
+      });
+    } catch (error: any) {
+      console.warn(
+        `[notifications] PO ${input.eventType} skipped:`,
+        error?.message ?? error,
+      );
+    }
+  }
 
   /**
    * Generate PO number: PO-YYYYMMDD-XXXXXX
@@ -228,7 +283,7 @@ export class PurchaseOrdersService {
     }
 
     // Create PO
-    return await this.prisma.purchaseOrder.create({
+    const po = await this.prisma.purchaseOrder.create({
       data: {
         poNumber: this.generatePONumber(),
         supplierId: dto.supplier_id,
@@ -269,6 +324,19 @@ export class PurchaseOrdersService {
         },
       },
     });
+
+    await this.safeNotify(
+      {
+        eventType: 'purchasing.po.submitted',
+        title: `Purchase Order ${po.poNumber} Diajukan`,
+        body: `PO ${po.poNumber} senilai Rp ${this.formatAmount(po.totalAmount)} menunggu persetujuan.`,
+        po,
+        actorId: userId,
+      },
+      (resolver) => resolver.resolveApprovalSettingUsers('PURCHASE_ORDER', po.branchId),
+    );
+
+    return po;
   }
 
   /**
@@ -684,7 +752,7 @@ export class PurchaseOrdersService {
     const isSuper = userRoles.includes('SUPERADMIN');
     if (!po.approvedBy && (isCSO || isSuper)) {
       if (isSuper) {
-        return await this.prisma.purchaseOrder.update({
+        const updated = await this.prisma.purchaseOrder.update({
           where: { id },
           data: {
             status: 'approved',
@@ -707,6 +775,15 @@ export class PurchaseOrdersService {
             },
           },
         });
+        await this.safeNotify({
+          eventType: 'purchasing.po.decided',
+          title: `Purchase Order ${updated.poNumber} Disetujui`,
+          body: `PO ${updated.poNumber} telah disetujui.`,
+          po: updated,
+          actorId: userId,
+          recipientUserIds: updated.createdBy ? [updated.createdBy] : [],
+        });
+        return updated;
       }
       if (totalAmount >= 5000000 && totalAmount <= 50000000) {
         // Needs CFO approval too
@@ -737,7 +814,7 @@ export class PurchaseOrdersService {
         });
       } else if (totalAmount > 50000000) {
         // Needs CFO and Owner notification
-        return await this.prisma.purchaseOrder.update({
+        const updated = await this.prisma.purchaseOrder.update({
           where: { id },
           data: {
             status: 'pending', // Still pending for CFO approval
@@ -762,9 +839,21 @@ export class PurchaseOrdersService {
             },
           },
         });
+        await this.safeNotify(
+          {
+            eventType: 'purchasing.po.owner_escalated',
+            title: `Purchase Order ${updated.poNumber} Perlu Persetujuan Owner`,
+            body: `PO ${updated.poNumber} senilai Rp ${this.formatAmount(updated.totalAmount)} memerlukan persetujuan CFO/Owner.`,
+            po: updated,
+            actorId: userId,
+            priority: 'high',
+          },
+          (resolver) => resolver.resolveUsersByRoles(['CFO', 'OWNER']),
+        );
+        return updated;
       } else {
         // < 5M: CSO can fully approve
-        return await this.prisma.purchaseOrder.update({
+        const updated = await this.prisma.purchaseOrder.update({
           where: { id },
           data: {
             status: 'approved',
@@ -789,12 +878,21 @@ export class PurchaseOrdersService {
             },
           },
         });
+        await this.safeNotify({
+          eventType: 'purchasing.po.decided',
+          title: `Purchase Order ${updated.poNumber} Disetujui`,
+          body: `PO ${updated.poNumber} telah disetujui.`,
+          po: updated,
+          actorId: userId,
+          recipientUserIds: updated.createdBy ? [updated.createdBy] : [],
+        });
+        return updated;
       }
     }
 
     // Second approval (CFO)
     if (po.approvedBy && !po.approvedBy2 && isCFO) {
-      return await this.prisma.purchaseOrder.update({
+      const updated = await this.prisma.purchaseOrder.update({
         where: { id },
         data: {
           status: 'approved',
@@ -819,6 +917,15 @@ export class PurchaseOrdersService {
           },
         },
       });
+      await this.safeNotify({
+        eventType: 'purchasing.po.decided',
+        title: `Purchase Order ${updated.poNumber} Disetujui`,
+        body: `PO ${updated.poNumber} telah disetujui.`,
+        po: updated,
+        actorId: userId,
+        recipientUserIds: updated.createdBy ? [updated.createdBy] : [],
+      });
+      return updated;
     }
 
     throw new BadRequestException('Purchase order is already fully approved or cannot be approved');
@@ -855,7 +962,7 @@ export class PurchaseOrdersService {
       throw new ForbiddenException('You do not have authority to reject this purchase order');
     }
 
-    return await this.prisma.purchaseOrder.update({
+    const updated = await this.prisma.purchaseOrder.update({
       where: { id },
       data: {
         status: 'rejected',
@@ -878,6 +985,17 @@ export class PurchaseOrdersService {
         },
       },
     });
+
+    await this.safeNotify({
+      eventType: 'purchasing.po.decided',
+      title: `Purchase Order ${updated.poNumber} Ditolak`,
+      body: `PO ${updated.poNumber} ditolak. Alasan: ${dto.reason}`,
+      po: updated,
+      actorId: userId,
+      recipientUserIds: updated.createdBy ? [updated.createdBy] : [],
+    });
+
+    return updated;
   }
 
 }

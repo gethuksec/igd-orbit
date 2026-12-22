@@ -55,6 +55,10 @@ model User {
   labelSettings          LabelSetting[]           @relation("LabelSettingUpdatedBy")
   grEvents               GoodsReceiptEvent[]     @relation("GoodsReceiptEventActor")
   poEditLogs             PurchaseOrderEditLog[] @relation("PurchaseOrderEditLogActor")
+  notifications          Notification[]
+  notificationPreferences NotificationPreference[]
+  pushSubscriptions      PushSubscription[]
+  notificationDeliveryLogs NotificationDeliveryLog[]
 
   @@index([email])
   @@index([username])
@@ -3544,4 +3548,99 @@ model AuditLog {
   @@index([statusCode, createdAt(sort: Desc)])
   @@index([entityId])
   @@map("audit_logs")
+}
+
+// ============================================
+// NOTIFICATIONS
+// ============================================
+
+model Notification {
+  id          String    @id @default(uuid())
+  userId      String    @map("user_id")
+  type        String
+  category    String
+  priority    String    @default("normal")
+  title       String
+  body        String
+  actionUrl   String?   @map("action_url")
+  mobileUrl   String?   @map("mobile_url")
+  entityType  String?   @map("entity_type")
+  entityId    String?   @map("entity_id")
+  branchId    String?   @map("branch_id")
+  metadata    Json?
+  dedupeKey   String?   @map("dedupe_key")
+  readAt      DateTime? @map("read_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, readAt, createdAt(sort: Desc)])
+  @@index([userId, category, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+model NotificationRule {
+  id             String   @id @default(uuid())
+  eventType      String   @unique @map("event_type")
+  category       String
+  isEnabled      Boolean  @default(true) @map("is_enabled")
+  inAppEnabled   Boolean  @default(true) @map("in_app_enabled")
+  pushEnabled    Boolean  @default(true) @map("push_enabled")
+  emailEnabled   Boolean  @default(false) @map("email_enabled")
+  updatedBy      String?  @map("updated_by")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@map("notification_rules")
+}
+
+model NotificationPreference {
+  id               String   @id @default(uuid())
+  userId           String   @unique @map("user_id")
+  inAppEnabled     Boolean  @default(true) @map("in_app_enabled")
+  emailEnabled     Boolean  @default(true) @map("email_enabled")
+  pushEnabled      Boolean  @default(true) @map("push_enabled")
+  mutedCategories  String[] @default([]) @map("muted_categories")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+model PushSubscription {
+  id          String    @id @default(uuid())
+  userId      String    @map("user_id")
+  endpoint    String    @unique
+  p256dh      String
+  auth        String
+  userAgent   String?   @map("user_agent")
+  lastUsedAt  DateTime? @map("last_used_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+model NotificationDeliveryLog {
+  id             String   @id @default(uuid())
+  notificationId String?  @map("notification_id")
+  userId         String   @map("user_id")
+  eventType      String   @map("event_type")
+  channel        String
+  status         String
+  target         String?
+  errorMessage   String?  @map("error_message")
+  attempts       Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([status, channel])
+  @@map("notification_delivery_logs")
 }

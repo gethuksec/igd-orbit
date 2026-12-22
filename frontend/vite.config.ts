@@ -15,6 +15,7 @@ export default defineConfig({
       strategies: 'generateSW',
       devOptions: { enabled: false },
       workbox: {
+        importScripts: ['/sw-push.js'],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],

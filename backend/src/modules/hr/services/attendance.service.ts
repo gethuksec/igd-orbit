@@ -3,8 +3,10 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../../shared/services/prisma.service';
+import { NotificationsService, RecipientResolverService } from '../../notifications';
 import { StorageService } from '../../../shared/services/storage.service';
 import { FileTokenService } from '../../../shared/services/file-token.service';
 import { assertFileMagic } from '../../../shared/utils/file-magic';
@@ -204,7 +206,48 @@ export class AttendanceService {
     private prisma: PrismaService,
     private shifts: ShiftsService,
     private fileTokens: FileTokenService,
+    @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly recipientResolver?: RecipientResolverService,
   ) {}
+
+  private formatDate(date: Date | string): string {
+    const d = new Date(date);
+    if (Number.isNaN(d.getTime())) return '-';
+    return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+
+  private notifyOvertime(
+    eventType: string,
+    resolveRecipients: (resolver: RecipientResolverService) => Promise<string[]>,
+    input: {
+      actorId: string;
+      title: string;
+      body: string;
+      overtimeId: string;
+      branchId?: string | null;
+    },
+  ): void {
+    if (!this.notifications || !this.recipientResolver) return;
+    void (async () => {
+      try {
+        const recipientUserIds = await resolveRecipients(this.recipientResolver!);
+        await this.notifications!.dispatch({
+          eventType,
+          recipientUserIds,
+          actorId: input.actorId,
+          title: input.title,
+          body: input.body,
+          actionUrl: '/hr/attendance',
+          mobileUrl: `/m/lembur/${input.overtimeId}`,
+          entityType: 'overtime_request',
+          entityId: input.overtimeId,
+          branchId: input.branchId ?? null,
+        });
+      } catch {
+        // Notification side effects must never break overtime flows.
+      }
+    })();
+  }
 
   /**
    * Signed byte URL for an attendance selfie (IGDERP-254 pattern — raw
@@ -765,6 +808,19 @@ export class AttendanceService {
       },
     });
 
+    const requesterName = overtimeRequest.employee?.user?.fullName ?? 'Karyawan';
+    this.notifyOvertime(
+      'hr.overtime.submitted',
+      (resolver) => resolver.resolveN1Approvers(employee.id),
+      {
+        actorId: userId,
+        title: 'Pengajuan Lembur',
+        body: `${requesterName} mengajukan lembur tanggal ${this.formatDate(date)} selama ${dto.hours} jam.`,
+        overtimeId: overtimeRequest.id,
+        branchId: employee.branchId ?? null,
+      },
+    );
+
     return overtimeRequest;
   }
 
@@ -794,7 +850,7 @@ export class AttendanceService {
     // (or SUPERADMIN/OWNER bypass) may take step 1.
     await assertN1Approver(this.prisma, overtimeRequest.employeeId, userId, userRoles);
 
-    return this.prisma.overtimeRequest.update({
+    const updated = await this.prisma.overtimeRequest.update({
       where: { id: overtimeId },
       data: {
         status: 'manager_approved',
@@ -802,6 +858,29 @@ export class AttendanceService {
         managerApprovedAt: new Date(),
       },
     });
+
+    const requesterUserId = overtimeRequest.requestedBy;
+    this.notifyOvertime(
+      'hr.overtime.manager_approved',
+      async (resolver) => {
+        const emp = await this.prisma.employee.findUnique({
+          where: { id: overtimeRequest.employeeId },
+          select: { branchId: true },
+        });
+        return [
+          ...(await resolver.resolveHrFinalizers(emp?.branchId ?? null)),
+          ...(requesterUserId ? [requesterUserId] : []),
+        ];
+      },
+      {
+        actorId: userId,
+        title: 'Lembur Disetujui Atasan',
+        body: `Pengajuan lembur tanggal ${this.formatDate(overtimeRequest.date)} (${overtimeRequest.hours} jam) telah disetujui atasan dan menunggu persetujuan HR.`,
+        overtimeId: overtimeRequest.id,
+      },
+    );
+
+    return updated;
   }
 
   /**
@@ -852,6 +931,18 @@ export class AttendanceService {
       });
     }
 
+    const requesterUserId = overtimeRequest.requestedBy;
+    this.notifyOvertime(
+      'hr.overtime.decided',
+      async () => (requesterUserId ? [requesterUserId] : []),
+      {
+        actorId: userId,
+        title: 'Lembur Disetujui',
+        body: `Pengajuan lembur tanggal ${this.formatDate(overtimeRequest.date)} (${overtimeRequest.hours} jam) telah disetujui HR.`,
+        overtimeId: overtimeRequest.id,
+      },
+    );
+
     return updatedRequest;
   }
 
@@ -881,7 +972,7 @@ export class AttendanceService {
       throw new BadRequestException('Overtime request is not awaiting your decision');
     }
 
-    return this.prisma.overtimeRequest.update({
+    const updated = await this.prisma.overtimeRequest.update({
       where: { id: overtimeId },
       data: {
         status: 'rejected',
@@ -890,6 +981,20 @@ export class AttendanceService {
         rejectionReason: reason,
       },
     });
+
+    const requesterUserId = overtimeRequest.requestedBy;
+    this.notifyOvertime(
+      'hr.overtime.decided',
+      async () => (requesterUserId ? [requesterUserId] : []),
+      {
+        actorId: userId,
+        title: 'Lembur Ditolak',
+        body: `Pengajuan lembur tanggal ${this.formatDate(overtimeRequest.date)} (${overtimeRequest.hours} jam) ditolak. Alasan: ${reason ?? '-'}`,
+        overtimeId: overtimeRequest.id,
+      },
+    );
+
+    return updated;
   }
 
   /**

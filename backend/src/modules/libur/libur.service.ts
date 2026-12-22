@@ -4,8 +4,10 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services';
+import { NotificationsService, RecipientResolverService } from '../notifications';
 import { buildPerWordOrSearch } from '../../shared/services/search.utils';
 import { ShiftsService } from '../shifts/shifts.service';
 import { assertN1Approver } from '../hr/services/n1-approver';
@@ -32,7 +34,48 @@ export class LiburService {
   constructor(
     private prisma: PrismaService,
     private shifts: ShiftsService,
+    @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly recipientResolver?: RecipientResolverService,
   ) {}
+
+  private formatDate(date: Date | string): string {
+    const d = new Date(date);
+    if (Number.isNaN(d.getTime())) return '-';
+    return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+
+  private notifyLibur(
+    eventType: string,
+    resolveRecipients: (resolver: RecipientResolverService) => Promise<string[]>,
+    input: {
+      actorId: string;
+      title: string;
+      body: string;
+      requestId: string;
+      branchId?: string | null;
+    },
+  ): void {
+    if (!this.notifications || !this.recipientResolver) return;
+    void (async () => {
+      try {
+        const recipientUserIds = await resolveRecipients(this.recipientResolver!);
+        await this.notifications!.dispatch({
+          eventType,
+          recipientUserIds,
+          actorId: input.actorId,
+          title: input.title,
+          body: input.body,
+          actionUrl: '/hr/libur',
+          mobileUrl: `/m/libur/${input.requestId}`,
+          entityType: 'libur_request',
+          entityId: input.requestId,
+          branchId: input.branchId ?? null,
+        });
+      } catch {
+        // Notification side effects must never break libur flows.
+      }
+    })();
+  }
 
   /** Current month as 'YYYY-MM' (local time). */
   currentPeriod(now: Date = new Date()): string {
@@ -263,7 +306,7 @@ export class LiburService {
       throw new ConflictException('Libur request for this employee and date already exists');
     }
 
-    return db.liburRequest.create({
+    const created = await db.liburRequest.create({
       data: {
         employeeId: dto.employeeId,
         date,
@@ -273,10 +316,23 @@ export class LiburService {
         requestedBy,
       },
       include: { employee: { include: { user: true } } },
-    }).then(async (created: any) => ({
-      ...created,
-      consecutiveWarning: await this.findConsecutiveWarning(dto.employeeId, targetPeriod, date),
-    }));
+    });
+    const consecutiveWarning = await this.findConsecutiveWarning(dto.employeeId, targetPeriod, date);
+
+    const requesterName = created.employee?.user?.fullName ?? employee.user?.fullName ?? 'Karyawan';
+    this.notifyLibur(
+      'hr.libur.submitted',
+      (resolver) => resolver.resolveN1Approvers(dto.employeeId),
+      {
+        actorId: requestedBy,
+        title: 'Pengajuan Libur',
+        body: `${requesterName} mengajukan libur tanggal ${this.formatDate(date)} (${kind === 'current' ? 'bulan ini' : 'bulan depan'}).`,
+        requestId: created.id,
+        branchId: employee.branchId ?? null,
+      },
+    );
+
+    return { ...created, consecutiveWarning };
   }
 
   // ---------- IGDERP-265 gaps: two-step approval + bulk + rules ----------
@@ -357,10 +413,26 @@ export class LiburService {
       },
       include: { employee: { include: { user: true } } },
     });
-    return {
-      ...updated,
-      consecutiveWarning: await this.findConsecutiveWarning(req.employeeId, req.targetPeriod, req.date),
-    };
+    const consecutiveWarning = await this.findConsecutiveWarning(
+      req.employeeId,
+      req.targetPeriod,
+      req.date,
+    );
+
+    const requesterName = updated.employee?.user?.fullName ?? 'Karyawan';
+    this.notifyLibur(
+      'hr.libur.manager_approved',
+      (resolver) => resolver.resolveHrFinalizers(updated.employee?.branchId ?? null),
+      {
+        actorId: userId,
+        title: 'Libur Disetujui Atasan',
+        body: `Pengajuan libur ${requesterName} tanggal ${this.formatDate(req.date)} telah disetujui atasan dan menunggu persetujuan HR.`,
+        requestId: id,
+        branchId: updated.employee?.branchId ?? null,
+      },
+    );
+
+    return { ...updated, consecutiveWarning };
   }
 
   /** Atasan step 1: reject (terminal — HR cannot revive). N+1 only. */
@@ -372,7 +444,7 @@ export class LiburService {
     // N+1: only the requester's direct parent title in the same branch
     // (or SUPERADMIN/OWNER bypass) may take the atasan step.
     await assertN1Approver(this.prisma, req.employeeId, userId, userRoles);
-    return db.liburRequest.update({
+    const updated = await db.liburRequest.update({
       where: { id },
       data: {
         status: 'rejected',
@@ -386,6 +458,22 @@ export class LiburService {
       },
       include: { employee: { include: { user: true } } },
     });
+
+    const requesterUserId = req.requestedBy;
+    const requesterName = updated.employee?.user?.fullName ?? 'Karyawan';
+    this.notifyLibur(
+      'hr.libur.decided',
+      async () => (requesterUserId ? [requesterUserId] : []),
+      {
+        actorId: userId,
+        title: 'Libur Ditolak',
+        body: `Pengajuan libur ${requesterName} tanggal ${this.formatDate(req.date)} ditolak. Alasan: ${dto.reason ?? '-'}`,
+        requestId: updated.id,
+        branchId: updated.employee?.branchId ?? null,
+      },
+    );
+
+    return updated;
   }
 
   /**
@@ -466,11 +554,30 @@ export class LiburService {
     const used = await db.liburRequest.count({
       where: { employeeId: req.employeeId, targetPeriod: req.targetPeriod, status: 'approved' },
     });
+    const consecutiveWarning = await this.findConsecutiveWarning(
+      req.employeeId,
+      req.targetPeriod,
+      req.date,
+    );
+
+    const requesterUserId = req.requestedBy;
+    const requesterName = updated.employee?.user?.fullName ?? 'Karyawan';
+    this.notifyLibur(
+      'hr.libur.decided',
+      async () => (requesterUserId ? [requesterUserId] : []),
+      {
+        actorId: decidedBy,
+        title: 'Libur Disetujui',
+        body: `Pengajuan libur ${requesterName} tanggal ${this.formatDate(req.date)} telah disetujui HR.`,
+        requestId: id,
+        branchId: req.employee?.branchId ?? updated.employee?.branchId ?? null,
+      },
+    );
 
     return {
       ...updated,
       overQuota: used > quotaDays,
-      consecutiveWarning: await this.findConsecutiveWarning(req.employeeId, req.targetPeriod, req.date),
+      consecutiveWarning,
     };
   }
 
@@ -508,7 +615,7 @@ export class LiburService {
     if (!req) throw new NotFoundException('Libur request not found');
     if (req.status !== 'pending') throw new BadRequestException('Only pending requests can be rejected');
 
-    return db.liburRequest.update({
+    const updated = await db.liburRequest.update({
       where: { id },
       data: {
         status: 'rejected',
@@ -518,6 +625,22 @@ export class LiburService {
       },
       include: { employee: { include: { user: true } } },
     });
+
+    const requesterUserId = req.requestedBy;
+    const requesterName = updated.employee?.user?.fullName ?? 'Karyawan';
+    this.notifyLibur(
+      'hr.libur.decided',
+      async () => (requesterUserId ? [requesterUserId] : []),
+      {
+        actorId: decidedBy,
+        title: 'Libur Ditolak',
+        body: `Pengajuan libur ${requesterName} tanggal ${this.formatDate(req.date)} ditolak. Alasan: ${dto.reason ?? '-'}`,
+        requestId: id,
+        branchId: updated.employee?.branchId ?? null,
+      },
+    );
+
+    return updated;
   }
 
   async cancelRequest(id: string) {

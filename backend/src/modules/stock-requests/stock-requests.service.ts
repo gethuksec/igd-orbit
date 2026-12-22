@@ -2,11 +2,13 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
 import { slugifyBranchName, shortToken } from '../branches/branches.service';
+import { NotificationsService, RecipientResolverService } from '../notifications';
 import { CreateStockRequestDto } from './dto/create-stock-request.dto';
 import { UpdateStockRequestStatusDto } from './dto/update-stock-request-status.dto';
 import {
@@ -30,10 +32,75 @@ const TERMINAL_STATUS = new Set(['RECEIVED', 'REJECTED', 'CANCELLED']);
 
 /** Staff roles shown on the public intake dropdown (outlet-scoped). */
 const INTAKE_STAFF_ROLES = ['ASA', 'CS', 'CSO'];
+const INVENTORY_ALERT_ROLES = ['SODO', 'HS', 'SPV-SC', 'MP', 'SPV', 'MGR'];
 
 @Injectable()
 export class StockRequestsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly recipientResolver?: RecipientResolverService,
+  ) {}
+
+  private async notifyStockRequestCreated(
+    req: any,
+    branch: { id: string; name: string },
+  ) {
+    if (!this.notifications || !this.recipientResolver) return;
+    try {
+      const recipientUserIds = await this.recipientResolver.resolveUsersByRoles(
+        INVENTORY_ALERT_ROLES,
+        req.branchId,
+      );
+      if (!recipientUserIds.length) return;
+      await this.notifications.dispatch({
+        eventType: 'inventory.stock_request.created',
+        recipientUserIds,
+        title: 'Request Stok Baru',
+        body: `Request stok ${req.requestNumber} dari ${branch.name} menunggu tindak lanjut.`,
+        actionUrl: '/inventory/requests',
+        entityType: 'stock_request',
+        entityId: req.id,
+        branchId: req.branchId,
+      });
+    } catch {
+      // Notification failures must not break stock request creation.
+    }
+  }
+
+  private async notifyStockRequestDecided(
+    req: any,
+    status: string,
+    reason: string,
+    decidedBy?: string,
+  ) {
+    if (!this.notifications || !req?.staffUserId) return;
+    try {
+      const statusLabel =
+        status === 'APPROVED'
+          ? 'disetujui'
+          : status === 'REJECTED'
+            ? 'ditolak'
+            : status === 'CANCELLED'
+              ? 'dibatalkan'
+              : `diperbarui menjadi ${status}`;
+      const reasonSuffix =
+        reason && (status === 'REJECTED' || status === 'CANCELLED') ? `: ${reason}` : '';
+      await this.notifications.dispatch({
+        eventType: 'inventory.stock_request.decided',
+        recipientUserIds: [req.staffUserId],
+        actorId: decidedBy ?? null,
+        title: 'Keputusan Request Stok',
+        body: `Request stok ${req.requestNumber} telah ${statusLabel}${reasonSuffix}.`,
+        actionUrl: '/inventory/requests',
+        entityType: 'stock_request',
+        entityId: req.id,
+        branchId: req.branchId,
+      });
+    } catch {
+      // Notification failures must not break stock request updates.
+    }
+  }
 
   // ─── Public intake ───
 
@@ -388,6 +455,7 @@ export class StockRequestsService {
       },
       include: { items: { orderBy: { sortOrder: 'asc' } } },
     });
+    void this.notifyStockRequestCreated(created, branch);
     return {
       ...created,
       outlet: { id: branch.id, code: branch.code, name: branch.name },
@@ -541,6 +609,7 @@ export class StockRequestsService {
       },
       include: { items: { orderBy: { sortOrder: 'asc' } } },
     });
+    void this.notifyStockRequestDecided(updated, target, reason, decidedBy);
     return updated;
   }
 

@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { ClipboardList, Home, Inbox, User, Users } from 'lucide-react';
 import { api } from '../../services/api';
 import { hrService } from '../../services/hr.service';
+import { useNotificationSocket } from '@/hooks/useNotifications';
 
 export interface MeUser {
   id: string;
@@ -86,6 +87,8 @@ export default function MobileShell() {
   const navigate = useNavigate();
   const location = useLocation();
   const isLogin = location.pathname.startsWith('/m/login');
+
+  useNotificationSocket(!isLogin && !!me);
 
   // Stitch badge: the server's awaitingDecision already counts only items the
   // caller may decide (IGDERP-391), so the badge no longer needs a role guess.

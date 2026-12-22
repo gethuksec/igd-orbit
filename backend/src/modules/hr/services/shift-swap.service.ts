@@ -3,8 +3,10 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../../shared/services/prisma.service';
+import { NotificationsService, RecipientResolverService } from '../../notifications';
 import { ShiftSwapRequestDto } from '../dto/shift-swap-request.dto';
 import { RejectShiftSwapDto } from '../dto/reject-shift-swap.dto';
 import { assertN1Approver } from './n1-approver';
@@ -17,7 +19,50 @@ import { assertN1Approver } from './n1-approver';
  */
 @Injectable()
 export class ShiftSwapService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly recipientResolver?: RecipientResolverService,
+  ) {}
+
+  private formatDate(date: Date | string): string {
+    const d = new Date(date);
+    if (Number.isNaN(d.getTime())) return '-';
+    return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+
+  private notifySwap(
+    eventType: string,
+    resolveRecipients: (resolver: RecipientResolverService) => Promise<string[]>,
+    input: {
+      actorId: string;
+      title: string;
+      body: string;
+      swapId: string;
+      branchId?: string | null;
+    },
+  ): void {
+    if (!this.notifications || !this.recipientResolver) return;
+    void (async () => {
+      try {
+        const recipientUserIds = await resolveRecipients(this.recipientResolver!);
+        await this.notifications!.dispatch({
+          eventType,
+          recipientUserIds,
+          actorId: input.actorId,
+          title: input.title,
+          body: input.body,
+          actionUrl: '/hr/shifts',
+          mobileUrl: `/m/shift/${input.swapId}`,
+          entityType: 'shift_swap_request',
+          entityId: input.swapId,
+          branchId: input.branchId ?? null,
+        });
+      } catch {
+        // Notification side effects must never break shift swap flows.
+      }
+    })();
+  }
 
   async requestSwap(dto: ShiftSwapRequestDto, userId: string) {
     const employee = await this.prisma.employee.findUnique({ where: { userId } });
@@ -64,7 +109,7 @@ export class ShiftSwapService {
       throw new BadRequestException('A pending swap request already exists for this date');
     }
 
-    return this.prisma.shiftSwapRequest.create({
+    const created = await this.prisma.shiftSwapRequest.create({
       data: {
         employeeId: employee.id,
         targetEmployeeId: dto.target_employee_id,
@@ -82,6 +127,25 @@ export class ShiftSwapService {
         toShift: true,
       },
     });
+
+    const requesterName = created.employee?.user?.fullName ?? 'Karyawan';
+    const targetName = created.targetEmployee?.user?.fullName ?? 'Karyawan';
+    this.notifySwap(
+      'hr.shift_swap.submitted',
+      async (resolver) => [
+        ...(await resolver.resolveN1Approvers(employee.id)),
+        ...(target.userId ? [target.userId] : []),
+      ],
+      {
+        actorId: userId,
+        title: 'Pengajuan Tukar Shift',
+        body: `${requesterName} mengajukan tukar shift dengan ${targetName} pada ${this.formatDate(date)}.`,
+        swapId: created.id,
+        branchId: employee.branchId ?? null,
+      },
+    );
+
+    return created;
   }
 
   async findAll(employeeId?: string, status?: string) {
@@ -114,7 +178,7 @@ export class ShiftSwapService {
     // (or SUPERADMIN/OWNER bypass) may take step 1.
     await assertN1Approver(this.prisma, swap.employeeId, userId, userRoles);
 
-    return this.prisma.shiftSwapRequest.update({
+    const updated = await this.prisma.shiftSwapRequest.update({
       where: { id: swapId },
       data: {
         status: 'manager_approved',
@@ -122,6 +186,25 @@ export class ShiftSwapService {
         managerApprovedAt: new Date(),
       },
     });
+
+    this.notifySwap(
+      'hr.shift_swap.manager_approved',
+      async (resolver) => {
+        const emp = await this.prisma.employee.findUnique({
+          where: { id: swap.employeeId },
+          select: { branchId: true },
+        });
+        return resolver.resolveHrFinalizers(emp?.branchId ?? null);
+      },
+      {
+        actorId: userId,
+        title: 'Tukar Shift Disetujui Atasan',
+        body: `Pengajuan tukar shift tanggal ${this.formatDate(swap.date)} telah disetujui atasan dan menunggu persetujuan HR.`,
+        swapId: swap.id,
+      },
+    );
+
+    return updated;
   }
 
   async approveHr(swapId: string, userId: string, userRoles: string[]) {
@@ -148,6 +231,25 @@ export class ShiftSwapService {
     // Swap the two employees' assignments covering the date.
     // Assignment rows span ranges: requester takes target shift, target takes requester shift.
     await this.swapAssignmentsForDate(swap);
+
+    this.notifySwap(
+      'hr.shift_swap.decided',
+      async () => {
+        const target = await this.prisma.employee.findUnique({
+          where: { id: swap.targetEmployeeId },
+          select: { userId: true },
+        });
+        return [swap.requestedBy, target?.userId].filter(
+          (id): id is string => typeof id === 'string' && id.length > 0,
+        );
+      },
+      {
+        actorId: userId,
+        title: 'Tukar Shift Disetujui',
+        body: `Pengajuan tukar shift tanggal ${this.formatDate(swap.date)} telah disetujui HR.`,
+        swapId: swap.id,
+      },
+    );
 
     return approved;
   }
@@ -233,7 +335,7 @@ export class ShiftSwapService {
       throw new BadRequestException('Shift swap request is not awaiting your decision');
     }
 
-    return this.prisma.shiftSwapRequest.update({
+    const updated = await this.prisma.shiftSwapRequest.update({
       where: { id: swapId },
       data: {
         status: 'rejected',
@@ -242,6 +344,27 @@ export class ShiftSwapService {
         rejectionReason: dto.reason,
       },
     });
+
+    this.notifySwap(
+      'hr.shift_swap.decided',
+      async () => {
+        const target = await this.prisma.employee.findUnique({
+          where: { id: swap.targetEmployeeId },
+          select: { userId: true },
+        });
+        return [swap.requestedBy, target?.userId].filter(
+          (id): id is string => typeof id === 'string' && id.length > 0,
+        );
+      },
+      {
+        actorId: userId,
+        title: 'Tukar Shift Ditolak',
+        body: `Pengajuan tukar shift tanggal ${this.formatDate(swap.date)} ditolak. Alasan: ${dto.reason ?? '-'}`,
+        swapId: swap.id,
+      },
+    );
+
+    return updated;
   }
 
   async cancel(swapId: string, userId: string) {
@@ -253,9 +376,41 @@ export class ShiftSwapService {
     if (!['pending', 'manager_approved'].includes(swap.status)) {
       throw new BadRequestException('Only undecided shift swaps can be cancelled');
     }
-    return this.prisma.shiftSwapRequest.update({
+    const cancelled = await this.prisma.shiftSwapRequest.update({
       where: { id: swapId },
       data: { status: 'cancelled', cancelledBy: userId, cancelledAt: new Date() },
     });
+
+    this.notifySwap(
+      'hr.shift_swap.cancelled',
+      async (resolver) => {
+        const [emp, target] = await Promise.all([
+          this.prisma.employee.findUnique({
+            where: { id: swap.employeeId },
+            select: { branchId: true },
+          }),
+          this.prisma.employee.findUnique({
+            where: { id: swap.targetEmployeeId },
+            select: { userId: true },
+          }),
+        ]);
+        const pendingApprovers =
+          swap.status === 'pending'
+            ? await resolver.resolveN1Approvers(swap.employeeId)
+            : await resolver.resolveHrFinalizers(emp?.branchId ?? null);
+        return [
+          ...(target?.userId ? [target.userId] : []),
+          ...pendingApprovers,
+        ];
+      },
+      {
+        actorId: userId,
+        title: 'Tukar Shift Dibatalkan',
+        body: `Pengajuan tukar shift tanggal ${this.formatDate(swap.date)} dibatalkan.`,
+        swapId: swap.id,
+      },
+    );
+
+    return cancelled;
   }
 }

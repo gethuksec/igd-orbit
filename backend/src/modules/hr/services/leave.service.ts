@@ -3,8 +3,10 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../../shared/services/prisma.service';
+import { NotificationsService, RecipientResolverService } from '../../notifications';
 import { StorageService } from '../../../shared/services/storage.service';
 import { assertFileMagic } from '../../../shared/utils/file-magic';
 import { extname } from 'path';
@@ -19,7 +21,50 @@ import { assertN1Approver } from './n1-approver';
 export class LeaveService {
   private readonly storage = new StorageService();
 
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly recipientResolver?: RecipientResolverService,
+  ) {}
+
+  private formatDate(date: Date | string): string {
+    const d = new Date(date);
+    if (Number.isNaN(d.getTime())) return '-';
+    return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+
+  private notifyLeave(
+    eventType: string,
+    resolveRecipients: (resolver: RecipientResolverService) => Promise<string[]>,
+    input: {
+      actorId: string;
+      title: string;
+      body: string;
+      leaveId: string;
+      branchId?: string | null;
+    },
+  ): void {
+    if (!this.notifications || !this.recipientResolver) return;
+    void (async () => {
+      try {
+        const recipientUserIds = await resolveRecipients(this.recipientResolver!);
+        await this.notifications!.dispatch({
+          eventType,
+          recipientUserIds,
+          actorId: input.actorId,
+          title: input.title,
+          body: input.body,
+          actionUrl: '/hr/leave',
+          mobileUrl: `/m/cuti/${input.leaveId}`,
+          entityType: 'leave_request',
+          entityId: input.leaveId,
+          branchId: input.branchId ?? null,
+        });
+      } catch {
+        // Notification side effects must never break leave flows.
+      }
+    })();
+  }
 
   /**
    * IGDERP-275: leave supporting-document upload (sick note, etc.).
@@ -308,6 +353,19 @@ export class LeaveService {
       },
     });
 
+    const requesterName = leaveRequest.employee?.user?.fullName ?? 'Karyawan';
+    this.notifyLeave(
+      'hr.leave.submitted',
+      (resolver) => resolver.resolveN1Approvers(employee.id),
+      {
+        actorId: userId,
+        title: 'Pengajuan Cuti',
+        body: `${requesterName} mengajukan ${leaveType.name} tanggal ${this.formatDate(startDate)} s/d ${this.formatDate(endDate)} (${totalDays} hari).`,
+        leaveId: leaveRequest.id,
+        branchId: employee.branchId ?? leaveRequest.employee?.branchId ?? null,
+      },
+    );
+
     return leaveRequest;
   }
 
@@ -337,7 +395,7 @@ export class LeaveService {
     // (or SUPERADMIN/OWNER bypass) may take step 1.
     await assertN1Approver(this.prisma, leaveRequest.employeeId, userId, userRoles);
 
-    return this.prisma.leaveRequest.update({
+    const updated = await this.prisma.leaveRequest.update({
       where: { id: leaveId },
       data: {
         status: 'manager_approved',
@@ -350,6 +408,25 @@ export class LeaveService {
         },
       },
     });
+
+    const requesterUserId = leaveRequest.requestedBy;
+    const requesterName = updated.employee?.user?.fullName ?? 'Karyawan';
+    this.notifyLeave(
+      'hr.leave.manager_approved',
+      async (resolver) => [
+        ...(await resolver.resolveHrFinalizers(leaveRequest.employee?.branchId ?? null)),
+        ...(requesterUserId ? [requesterUserId] : []),
+      ],
+      {
+        actorId: userId,
+        title: 'Cuti Disetujui Atasan',
+        body: `Pengajuan cuti ${requesterName} tanggal ${this.formatDate(leaveRequest.startDate)} s/d ${this.formatDate(leaveRequest.endDate)} telah disetujui atasan dan menunggu persetujuan HR.`,
+        leaveId: leaveRequest.id,
+        branchId: leaveRequest.employee?.branchId ?? null,
+      },
+    );
+
+    return updated;
   }
 
   /**
@@ -421,6 +498,20 @@ export class LeaveService {
       current.setDate(current.getDate() + 1);
     }
 
+    const requesterUserId = leaveRequest.requestedBy;
+    const requesterName = approved.employee?.user?.fullName ?? 'Karyawan';
+    this.notifyLeave(
+      'hr.leave.decided',
+      async () => (requesterUserId ? [requesterUserId] : []),
+      {
+        actorId: userId,
+        title: 'Cuti Disetujui',
+        body: `Pengajuan cuti ${requesterName} tanggal ${this.formatDate(leaveRequest.startDate)} s/d ${this.formatDate(leaveRequest.endDate)} telah disetujui HR.`,
+        leaveId: leaveRequest.id,
+        branchId: leaveRequest.employee?.branchId ?? null,
+      },
+    );
+
     return approved;
   }
 
@@ -468,6 +559,20 @@ export class LeaveService {
       },
     });
 
+    const requesterUserId = leaveRequest.requestedBy;
+    const requesterName = rejected.employee?.user?.fullName ?? 'Karyawan';
+    this.notifyLeave(
+      'hr.leave.decided',
+      async () => (requesterUserId ? [requesterUserId] : []),
+      {
+        actorId: userId,
+        title: 'Cuti Ditolak',
+        body: `Pengajuan cuti ${requesterName} tanggal ${this.formatDate(leaveRequest.startDate)} s/d ${this.formatDate(leaveRequest.endDate)} ditolak. Alasan: ${dto.reason ?? '-'}`,
+        leaveId: leaveRequest.id,
+        branchId: rejected.employee?.branchId ?? null,
+      },
+    );
+
     return rejected;
   }
 
@@ -498,6 +603,8 @@ export class LeaveService {
       throw new BadRequestException('Cannot cancel leave that has already started');
     }
 
+    const previousStatus: string = leaveRequest.status;
+    const wasPending = previousStatus === 'pending';
     // Update leave request
     const cancelled = await this.prisma.leaveRequest.update({
       where: { id: leaveId },
@@ -529,6 +636,22 @@ export class LeaveService {
       }
       current.setDate(current.getDate() + 1);
     }
+
+    const requesterName = cancelled.employee?.user?.fullName ?? 'Karyawan';
+    this.notifyLeave(
+      'hr.leave.cancelled',
+      (resolver) =>
+        wasPending
+          ? resolver.resolveN1Approvers(leaveRequest.employeeId)
+          : resolver.resolveHrFinalizers(leaveRequest.employee?.branchId ?? null),
+      {
+        actorId: userId,
+        title: 'Cuti Dibatalkan',
+        body: `Pengajuan cuti ${requesterName} tanggal ${this.formatDate(leaveRequest.startDate)} s/d ${this.formatDate(leaveRequest.endDate)} dibatalkan. Alasan: ${dto.reason ?? '-'}`,
+        leaveId: leaveRequest.id,
+        branchId: leaveRequest.employee?.branchId ?? null,
+      },
+    );
 
     return cancelled;
   }
