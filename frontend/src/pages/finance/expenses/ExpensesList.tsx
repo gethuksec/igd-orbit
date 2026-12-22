@@ -50,7 +50,7 @@ const DEFAULT_FILTERS: ExpenseFilterValues = {
 
 const EXPENSE_TRAIL = [
   { label: 'Beranda', href: '/admin' },
-  { label: 'Finance' },
+  { label: 'Accounting' },
   { label: 'Expense' },
 ];
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BreadcrumbHeader } from '@/components/shared';
+import { BreadcrumbHeader, DataTable, RowsPerPageSelect, type Column } from '@/components/shared';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -9,6 +9,7 @@ import {
   Plus,
   XCircle,
   FileText,
+  DollarSign,
 } from 'lucide-react';
 import {
   financeService,
@@ -17,6 +18,9 @@ import {
 import { toast } from 'sonner';
 import { FormSelect } from '@/components/ui/form-select';
 import CoaSelect from '@/components/shared/CoaSelect';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
 
 const PAYMENT_ROLES = ['SUPERADMIN', 'OWNER', 'SPV-FO', 'AO'];
 const WRITE_OFF_ROLES = ['SUPERADMIN', 'OWNER', 'SPV-FO'];
@@ -42,11 +46,27 @@ function getCurrentUserRoles(): string[] {
   return [];
 }
 
+function getPageNumbers(current: number, totalPages: number): (number | '...')[] {
+  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+  const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+  const result: (number | '...')[] = [];
+  let prev = 0;
+  for (const p of sorted) {
+    if (p - prev > 1) result.push('...');
+    result.push(p);
+    prev = p;
+  }
+  return result;
+}
+
 export default function ARDetail() {
   const { customerId } = useParams<{ customerId: string }>();
   const queryClient = useQueryClient();
   const [showPaymentForm, setShowPaymentForm] = useState(false);
   const [selectedARId, setSelectedARId] = useState<string>('');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const roles = getCurrentUserRoles().map((role) => role.toUpperCase());
   const canRecordPayment = roles.some((role) => PAYMENT_ROLES.includes(role));
   const canWriteOff = roles.some((role) => WRITE_OFF_ROLES.includes(role));
@@ -88,10 +108,16 @@ export default function ARDetail() {
   });
 
   const writeOffMutation = useMutation({
-    mutationFn: (data: { write_off_date: string; reason: string; notes?: string }) => {
-      const ar = arList?.find((ar) => ar.id === selectedARId);
+    mutationFn: ({
+      arId,
+      data,
+    }: {
+      arId: string;
+      data: { write_off_date: string; reason: string; notes?: string };
+    }) => {
+      const ar = arList?.find((ar) => ar.id === arId);
       if (!ar) throw new Error('AR not found');
-      return financeService.writeOffAR(selectedARId, data);
+      return financeService.writeOffAR(arId, data);
     },
     onSuccess: () => {
       toast.success('Write-off berhasil');
@@ -111,6 +137,15 @@ export default function ARDetail() {
       minimumFractionDigits: 0,
     }).format(amount);
   };
+
+  const formatInvoiceDate = (value: string) =>
+    new Date(value).toLocaleDateString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+
+  const formatDueDate = (value: string) => new Date(value).toLocaleDateString('id-ID');
 
   const getAgingColor = (days: number) => {
     if (days <= 30) return 'text-green-600 dark:text-green-400';
@@ -167,6 +202,157 @@ export default function ARDetail() {
 
   const customer = arList[0]?.customer;
   const totalOutstanding = arList.reduce((sum, ar) => sum + ar.outstandingAmount, 0);
+  const totalPages = Math.max(1, Math.ceil(arList.length / limit));
+  const paginatedAR = arList.slice((page - 1) * limit, page * limit);
+
+  const renderStatusBadge = (status: AccountsReceivable['status']) => (
+    <Badge variant="outline" className={cn('font-medium', getStatusColor(status))}>
+      {status === 'open'
+        ? 'Open'
+        : status === 'partial'
+          ? 'Partial'
+          : status === 'paid'
+            ? 'Paid'
+            : 'Written Off'}
+    </Badge>
+  );
+
+  const columns: Column<AccountsReceivable>[] = [
+    {
+      key: 'transactionNumber',
+      header: 'Invoice',
+      stickyLeft: true,
+      frozenWidth: 190,
+      cell: (ar) => (
+        <Link
+          to={
+            ar.transactionType === 'SALES'
+              ? `/sales/transactions/${ar.transactionId}`
+              : `/service-orders/${ar.transactionId}`
+          }
+          className="font-mono text-sm font-medium tabular-nums text-primary hover:underline"
+        >
+          {ar.transactionNumber}
+        </Link>
+      ),
+    },
+    {
+      key: 'invoiceDate',
+      header: 'Tanggal',
+      cell: (ar) => (
+        <div>
+          <div className="whitespace-nowrap font-mono text-sm tabular-nums text-foreground">
+            {formatInvoiceDate(ar.invoiceDate)}
+          </div>
+          <div className="font-mono text-xs tabular-nums text-muted-foreground">
+            Due: {formatDueDate(ar.dueDate)}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'originalAmount',
+      header: 'Original Amount',
+      headerClassName: 'text-right',
+      className: 'text-right',
+      cell: (ar) => (
+        <span className="whitespace-nowrap font-mono text-sm font-semibold tabular-nums text-foreground">
+          {formatCurrency(ar.originalAmount)}
+        </span>
+      ),
+    },
+    {
+      key: 'paidAmount',
+      header: 'Paid Amount',
+      headerClassName: 'text-right',
+      className: 'text-right',
+      cell: (ar) => (
+        <span className="whitespace-nowrap font-mono text-sm font-semibold tabular-nums text-green-600 dark:text-green-400">
+          {formatCurrency(ar.paidAmount)}
+        </span>
+      ),
+    },
+    {
+      key: 'outstandingAmount',
+      header: 'Outstanding',
+      headerClassName: 'text-right',
+      className: 'text-right',
+      cell: (ar) => (
+        <span className="whitespace-nowrap font-mono text-sm font-bold tabular-nums text-foreground">
+          {formatCurrency(ar.outstandingAmount)}
+        </span>
+      ),
+    },
+    {
+      key: 'agingDays',
+      header: 'Aging Days',
+      cell: (ar) => (
+        <div>
+          <div className={`whitespace-nowrap text-sm font-semibold ${getAgingColor(ar.agingDays)}`}>
+            {ar.agingDays} days
+          </div>
+          <div className="text-xs text-muted-foreground">{ar.agingBucket}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (ar) => <span className="whitespace-nowrap">{renderStatusBadge(ar.status)}</span>,
+    },
+  ];
+
+  const renderActions = (ar: AccountsReceivable) => {
+    const canAct = ar.status !== 'paid' && ar.status !== 'written_off';
+    return (
+      <>
+        {canAct && canRecordPayment && (
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            title="Record Payment"
+            aria-label={`Catat Pembayaran ${ar.transactionNumber}`}
+            className="h-8 w-8 rounded-lg border text-muted-foreground hover:bg-muted hover:text-foreground"
+            onClick={() => {
+              setSelectedARId(ar.id);
+              setPaymentForm({
+                ...paymentForm,
+                amount: ar.outstandingAmount,
+              });
+              setShowPaymentForm(true);
+            }}
+          >
+            <DollarSign className="h-4 w-4" />
+          </Button>
+        )}
+        {canAct && canWriteOff && (
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            title="Write Off"
+            aria-label={`Write Off ${ar.transactionNumber}`}
+            className="h-8 w-8 rounded-lg border text-muted-foreground hover:bg-muted hover:text-foreground"
+            onClick={() => {
+              const reason = prompt('Masukkan alasan write-off:');
+              if (reason) {
+                writeOffMutation.mutate({
+                  arId: ar.id,
+                  data: {
+                    write_off_date: new Date().toISOString().split('T')[0],
+                    reason,
+                  },
+                });
+              }
+            }}
+          >
+            <XCircle className="h-4 w-4" />
+          </Button>
+        )}
+      </>
+    );
+  };
 
   return (
     <div className="w-full space-y-3">
@@ -175,178 +361,175 @@ export default function ARDetail() {
 
       {/* Customer Info */}
       {customer && (
-        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100 mb-4">Informasi Customer</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="rounded-xl border border-border bg-card p-4">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Nama</label>
-              <div className="text-base text-gray-900 dark:text-gray-100 bg-gray-50 dark:bg-gray-950 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700">
-                {customer.name}
-              </div>
+              <p className="text-xs font-medium text-muted-foreground">Nama</p>
+              <p className="text-sm font-medium text-foreground">{customer.name}</p>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Telepon</label>
-              <div className="text-base text-gray-900 dark:text-gray-100 bg-gray-50 dark:bg-gray-950 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700">
-                {customer.phone || '-'}
-              </div>
+              <p className="text-xs font-medium text-muted-foreground">Telepon</p>
+              <p className="text-sm text-foreground">{customer.phone || '-'}</p>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Total Outstanding</label>
-              <div className="text-lg font-bold text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-950 px-4 py-2 rounded-lg border border-primary-200 dark:border-primary-800">
+              <p className="text-xs font-medium text-muted-foreground">Total Outstanding</p>
+              <p className="font-mono text-base font-semibold tabular-nums text-foreground">
                 {formatCurrency(totalOutstanding)}
-              </div>
+              </p>
             </div>
           </div>
         </div>
       )}
 
       {/* AR Items */}
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
-            <FileText className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-            Invoice Items ({arList.length})
-          </h2>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-            <thead className="bg-gradient-to-r from-gray-50 dark:from-gray-900 via-gray-50 dark:via-gray-900 to-gray-100 dark:to-gray-800">
-              <tr>
-                <th className="px-4 py-3 text-left text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  Invoice
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  Tanggal
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  Original Amount
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  Paid Amount
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  Outstanding
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  Aging Days
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  Status
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody className="bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800">
-              {arList.map((ar: AccountsReceivable) => (
-                <tr
-                  key={ar.id}
-                  className="hover:bg-gradient-to-r hover:from-gray-50 dark:hover:from-gray-900 hover:to-white dark:hover:to-gray-900 transition-all duration-200"
-                >
-                  <td className="px-4 py-3">
+      <div className="flex items-center gap-2">
+        <FileText className="h-4 w-4 text-primary" />
+        <h2 className="text-sm font-semibold text-foreground">
+          Invoice Items ({arList.length})
+        </h2>
+      </div>
+
+      {/* Desktop table (>=md). Mobile uses compact cards below. */}
+      <div className="hidden md:block">
+        <DataTable
+          actionsPosition="left"
+          actionsWidth={96}
+          scrollHeightClass="max-h-[68vh]"
+          columns={columns}
+          data={paginatedAR}
+          keyExtractor={(ar) => ar.id}
+          isLoading={isLoading}
+          emptyMessage="Tidak ada invoice ditemukan"
+          emptyIcon={<Receipt className="h-16 w-16 text-muted-foreground" />}
+          actions={renderActions}
+        />
+      </div>
+
+      {/* Mobile cards (<md) */}
+      <div className="md:hidden">
+        {paginatedAR.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-card px-4 py-10 text-center">
+            <Receipt className="h-10 w-10 text-muted-foreground" />
+            <p className="text-sm font-medium text-muted-foreground">Tidak ada invoice ditemukan</p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {paginatedAR.map((ar) => (
+              <article
+                key={ar.id}
+                className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-border bg-card p-4 shadow-sm"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
                     <Link
                       to={
                         ar.transactionType === 'SALES'
                           ? `/sales/transactions/${ar.transactionId}`
                           : `/service-orders/${ar.transactionId}`
                       }
-                      className="font-mono text-sm font-semibold text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 hover:underline"
+                      className="block truncate font-mono text-sm font-medium tabular-nums text-primary hover:underline"
                     >
                       {ar.transactionNumber}
                     </Link>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <div className="text-sm text-gray-900 dark:text-gray-100">
-                      {new Date(ar.invoiceDate).toLocaleDateString('id-ID', {
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric',
-                      })}
-                    </div>
-                    <div className="text-xs text-gray-500 dark:text-gray-400">
-                      Due: {new Date(ar.dueDate).toLocaleDateString('id-ID')}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap text-right">
-                    <div className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                    <p className="mt-0.5 font-mono text-xs tabular-nums text-muted-foreground">
+                      {formatInvoiceDate(ar.invoiceDate)} · Due: {formatDueDate(ar.dueDate)}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {renderActions(ar)}
+                  </div>
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-xs text-muted-foreground">Outstanding</span>
+                  <span className="font-mono text-base font-semibold tabular-nums text-foreground">
+                    {formatCurrency(ar.outstandingAmount)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <p className="text-xs text-muted-foreground">Original Amount</p>
+                    <p className="font-mono text-xs tabular-nums text-foreground">
                       {formatCurrency(ar.originalAmount)}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap text-right">
-                    <div className="text-sm font-semibold text-green-600 dark:text-green-400">
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">Paid Amount</p>
+                    <p className="font-mono text-xs tabular-nums text-green-600 dark:text-green-400">
                       {formatCurrency(ar.paidAmount)}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap text-right">
-                    <div className="text-sm font-bold text-gray-900 dark:text-gray-100">
-                      {formatCurrency(ar.outstandingAmount)}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <div className={`text-sm font-semibold ${getAgingColor(ar.agingDays)}`}>
-                      {ar.agingDays} days
-                    </div>
-                    <div className="text-xs text-gray-500 dark:text-gray-400">{ar.agingBucket}</div>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${getStatusColor(
-                        ar.status,
-                      )}`}
-                    >
-                      {ar.status === 'open'
-                        ? 'Open'
-                        : ar.status === 'partial'
-                          ? 'Partial'
-                          : ar.status === 'paid'
-                            ? 'Paid'
-                            : 'Written Off'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      {ar.status !== 'paid' && ar.status !== 'written_off' && canRecordPayment && (
-                        <button
-                          onClick={() => {
-                            setSelectedARId(ar.id);
-                            setPaymentForm({
-                              ...paymentForm,
-                              amount: ar.outstandingAmount,
-                            });
-                            setShowPaymentForm(true);
-                          }}
-                          className="inline-flex items-center gap-1 text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 hover:underline text-sm"
-                        >
-                          <Plus className="w-4 h-4" />
-                          <span>Pay</span>
-                        </button>
-                      )}
-                      {ar.status !== 'paid' && ar.status !== 'written_off' && canWriteOff && (
-                        <button
-                          onClick={() => {
-                            const reason = prompt('Masukkan alasan write-off:');
-                            if (reason) {
-                              writeOffMutation.mutate({
-                                write_off_date: new Date().toISOString().split('T')[0],
-                                reason,
-                              });
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 hover:underline text-sm"
-                        >
-                          <XCircle className="w-4 h-4" />
-                          <span>Write Off</span>
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-2 border-t border-border pt-2">
+                  <span className={`text-xs font-semibold ${getAgingColor(ar.agingDays)}`}>
+                    {ar.agingDays} days · {ar.agingBucket}
+                  </span>
+                  {renderStatusBadge(ar.status)}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
       </div>
+
+      {!isLoading && arList.length > 0 && (
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(value) => {
+              setLimit(value as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-muted-foreground sm:text-left">
+            Menampilkan {paginatedAR.length} dari{' '}
+            <span className="font-medium tabular-nums text-foreground">{arList.length}</span>{' '}
+            invoice
+            <span className="ml-2">
+              (Halaman {page} dari {totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page - 1)}
+              disabled={page <= 1}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(page, totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`ellipsis-${i}`} className="px-1 text-muted-foreground">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    type="button"
+                    variant={n === page ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page + 1)}
+              disabled={page >= totalPages}
+            >
+              Selanjutnya
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Payment Form Modal */}
       {showPaymentForm && (
