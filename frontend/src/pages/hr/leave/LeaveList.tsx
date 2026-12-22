@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { BreadcrumbHeader, FilterToolbar, StatusDot, StatCard } from '@/components/shared';
+import { useState, useEffect } from 'react';
+import { BreadcrumbHeader, FilterToolbar, StatusDot, StatCard, DataTable, RowsPerPageSelect } from '@/components/shared';
+import type { Column } from '@/components/shared';
+import { Button } from '@/components/ui/button';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Calendar, User, CheckCircle, XCircle, Clock, AlertCircle, Eye } from 'lucide-react';
@@ -11,6 +13,12 @@ export default function LeaveList() {
   const [statusFilter, setStatusFilter] = useState<string>('pending');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
+
+  useEffect(() => {
+    setPage(1);
+  }, [searchTerm, statusFilter, startDate, endDate]);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['leave-requests', statusFilter, startDate, endDate],
@@ -47,22 +55,30 @@ export default function LeaveList() {
     );
   });
 
+  const totalPages = Math.max(1, Math.ceil(filteredRequests.length / limit));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedRequests = filteredRequests.slice((currentPage - 1) * limit, currentPage * limit);
+
+  const getPageNumbers = (current: number, total: number): (number | '...')[] => {
+    if (total <= 5) return Array.from({ length: total }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, total]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= total).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
+
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'pending':
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-yellow-100 dark:bg-yellow-950 text-yellow-800 dark:text-yellow-200">
-            <Clock className="w-3 h-3" />
-            Pending
-          </span>
-        );
+        return <StatusDot tone="warn">Pending</StatusDot>;
       case 'manager_approved':
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-200">
-            <Clock className="w-3 h-3" />
-            Disetujui Atasan
-          </span>
-        );
+        return <StatusDot tone="info">Disetujui Atasan</StatusDot>;
       case 'approved':
         return <StatusDot tone="ok">Approved</StatusDot>;
       case 'rejected':
@@ -93,8 +109,57 @@ export default function LeaveList() {
     }
   };
 
+  const columns: Column<LeaveRequest>[] = [
+    {
+      key: 'employee',
+      header: 'Karyawan',
+      stickyLeft: true,
+      cell: (request: LeaveRequest) => (
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg border bg-muted text-muted-foreground">
+            <User className="h-5 w-5" />
+          </div>
+          <div>
+            <div className="text-[15px] font-medium text-gray-900 dark:text-gray-100">
+              {request.employee?.user?.fullName || request.employee?.nip || 'N/A'}
+            </div>
+            <div className="text-xs text-gray-500 dark:text-gray-400">{request.employee?.nip}</div>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'leaveType',
+      header: 'Tipe Cuti',
+      cell: (request: LeaveRequest) => (
+        <div className="text-[15px] font-medium text-gray-900 dark:text-gray-100">{getLeaveTypeLabel(request)}</div>
+      ),
+    },
+    {
+      key: 'period',
+      header: 'Periode',
+      cell: (request: LeaveRequest) => (
+        <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
+          {formatDate(request.startDate)} - {formatDate(request.endDate)}
+        </div>
+      ),
+    },
+    {
+      key: 'totalDays',
+      header: 'Total Hari',
+      cell: (request: LeaveRequest) => (
+        <span className="font-mono text-xs text-muted-foreground">{request.totalDays} hari</span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (request: LeaveRequest) => getStatusBadge(request.status),
+    },
+  ];
+
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full space-y-3">
       {/* Header */}
       <BreadcrumbHeader title="Cuti & Izin" subtitle="Kelola cuti dan izin karyawan">
         <Link
@@ -171,114 +236,128 @@ export default function LeaveList() {
       </div>
 
       {/* Table */}
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 overflow-hidden">
-        {isLoading ? (
-          <div className="p-12 text-center">
-            <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-green-600"></div>
-            <p className="mt-4 text-gray-600 dark:text-gray-400">Memuat data...</p>
+      {isLoading ? (
+        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-12 text-center">
+          <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-green-600"></div>
+          <p className="mt-4 text-gray-600 dark:text-gray-400">Memuat data...</p>
+        </div>
+      ) : error ? (
+        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-12 text-center">
+          <AlertCircle className="w-12 h-12 text-red-500 dark:text-red-400 mx-auto mb-4" />
+          <p className="text-red-600 dark:text-red-400">Gagal memuat data cuti</p>
+        </div>
+      ) : filteredRequests.length === 0 ? (
+        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-12 text-center">
+          <Calendar className="w-12 h-12 text-gray-400 dark:text-gray-500 mx-auto mb-4" />
+          <p className="text-gray-600 dark:text-gray-400">Tidak ada data cuti</p>
+        </div>
+      ) : (
+        <>
+          {/* Desktop table (>=md). */}
+          <div className="hidden md:block">
+            <DataTable
+              actionsPosition="left"
+              scrollHeightClass="max-h-[68vh]"
+              columns={columns}
+              data={paginatedRequests}
+              keyExtractor={(request: LeaveRequest) => request.id}
+              isLoading={isLoading}
+              emptyMessage="Tidak ada data cuti"
+              emptyIcon={<Calendar className="w-16 h-16" />}
+              actions={(request: LeaveRequest) => (
+                <div className="flex items-center justify-end gap-2">
+                  <Link
+                    to={`/hr/leave/${request.id}`}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    title="Detail"
+                  >
+                    <Eye className="w-4 h-4" />
+                  </Link>
+                </div>
+              )}
+            />
           </div>
-        ) : error ? (
-          <div className="p-12 text-center">
-            <AlertCircle className="w-12 h-12 text-red-500 dark:text-red-400 mx-auto mb-4" />
-            <p className="text-red-600 dark:text-red-400">Gagal memuat data cuti</p>
-          </div>
-        ) : filteredRequests.length === 0 ? (
-          <div className="p-12 text-center">
-            <Calendar className="w-12 h-12 text-gray-400 dark:text-gray-500 mx-auto mb-4" />
-            <p className="text-gray-600 dark:text-gray-400">Tidak ada data cuti</p>
-          </div>
-        ) : (
-          <>
-            {/* Mobile cards (IGDERP-275) */}
-            <div className="md:hidden divide-y divide-gray-200 dark:divide-gray-700">
-              {filteredRequests.map((request) => (
-                <Link key={request.id} to={`/hr/leave/${request.id}`} className="block p-4 active:bg-gray-50 dark:active:bg-gray-800">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-gray-900 dark:text-gray-100 truncate">
-                        {request.employee?.user?.fullName || request.employee?.nip || 'N/A'}
-                      </p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                        {getLeaveTypeLabel(request)} · {request.totalDays} hari
-                      </p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                        {formatDate(request.startDate)} - {formatDate(request.endDate)}
-                      </p>
-                    </div>
-                    {getStatusBadge(request.status)}
+
+          {/* Mobile cards (IGDERP-275) */}
+          <div className="md:hidden bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 overflow-hidden divide-y divide-gray-200 dark:divide-gray-700">
+            {paginatedRequests.map((request) => (
+              <Link key={request.id} to={`/hr/leave/${request.id}`} className="block p-4 active:bg-gray-50 dark:active:bg-gray-800">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-gray-900 dark:text-gray-100 truncate">
+                      {request.employee?.user?.fullName || request.employee?.nip || 'N/A'}
+                    </p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                      {getLeaveTypeLabel(request)} · {request.totalDays} hari
+                    </p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                      {formatDate(request.startDate)} - {formatDate(request.endDate)}
+                    </p>
                   </div>
-                </Link>
-              ))}
-            </div>
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-gray-50 dark:bg-gray-950 border-b border-gray-200 dark:border-gray-700">
-                  <tr>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                      Karyawan
-                    </th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                      Tipe Cuti
-                    </th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                      Periode
-                    </th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                      Total Hari
-                    </th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                      Status
-                    </th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white dark:bg-gray-900 divide-y divide-gray-200 dark:divide-gray-700">
-                  {filteredRequests.map((request) => (
-                    <tr key={request.id} className="hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="flex items-center gap-3">
-                          <div className="flex h-10 w-10 items-center justify-center rounded-lg border bg-muted text-muted-foreground">
-                            <User className="h-5 w-5" />
-                          </div>
-                          <div>
-                            <div className="text-[15px] font-medium text-gray-900 dark:text-gray-100">
-                              {request.employee?.user?.fullName || request.employee?.nip || 'N/A'}
-                            </div>
-                            <div className="text-xs text-gray-500 dark:text-gray-400">{request.employee?.nip}</div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-[15px] font-medium text-gray-900 dark:text-gray-100">{getLeaveTypeLabel(request)}</div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                          {formatDate(request.startDate)} - {formatDate(request.endDate)}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <span className="font-mono text-xs text-muted-foreground">{request.totalDays} hari</span>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">{getStatusBadge(request.status)}</td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <Link
-                          to={`/hr/leave/${request.id}`}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                          title="Detail"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-      </div>
+                  {getStatusBadge(request.status)}
+                </div>
+              </Link>
+            ))}
+          </div>
+        </>
+      )}
+
+      {!isLoading && !error && filteredRequests.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+            Menampilkan {paginatedRequests.length} dari{' '}
+            <span className="font-medium tabular-nums">{filteredRequests.length}</span> cuti
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {currentPage} dari {totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(Math.max(1, currentPage - 1))}
+              disabled={currentPage === 1}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(currentPage, totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === currentPage ? 'default' : 'outline'}
+                    size="sm"
+                    className={n === currentPage ? 'bg-primary text-white' : ''}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
+              disabled={currentPage === totalPages}
+            >
+              Selanjutnya
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
