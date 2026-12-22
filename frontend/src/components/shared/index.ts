@@ -12,6 +12,7 @@ export { default as CoaSelect } from './CoaSelect';
 export type { CoaSelectProps } from './CoaSelect';
 export { MenuGroup } from './MenuGroup';
 export { ThemeToggle } from './ThemeToggle';
+export { NavbarUserMenu } from './NavbarUserMenu';
 export { ExportButton, datedFilename } from './ExportButton';
 export { ImportDialog, ImportStepper, ImportNotice, ImportDropzone, ImportFooter, ImportProgress, IMPORT_STEPS } from './ImportDialog';
 export { saveBlob } from './file';

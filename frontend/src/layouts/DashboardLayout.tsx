@@ -1,5 +1,5 @@
 import { useState, useEffect, type ReactNode } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
   Users,
@@ -11,7 +11,7 @@ import {
   Menu,
   X,
   ChevronDown,
-  LogOut,
+  ChevronRight,
   Settings,
   ShieldCheck,
   User,
@@ -59,22 +59,16 @@ import {
 import type { Branch } from '@/services/public.service';
 import { publicService } from '@/services/public.service';
 import { useBranchStore } from '@/stores/branchStore';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { cn } from '@/lib/utils';
 import { isBranchVisible } from '@/components/shared/PermissionAccordion';
 import { PERMISSION_CATALOG } from '@/config/permission-catalog';
 import type { PermissionNode } from '@/types/permission';
-import { MenuItem, MenuGroup, ThemeToggle } from '@/components/shared';
+import { MenuItem, MenuGroup, NavbarUserMenu } from '@/components/shared';
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -92,6 +86,8 @@ const getUser = () => {
 };
 
 const SIDEBAR_WIDTH = 280;
+const SIDEBAR_COLLAPSED_DESKTOP = 64;
+const SIDEBAR_COLLAPSED_MOBILE = 56;
 
 const FINANCE_ROLES = ['SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'AO'];
 
@@ -162,9 +158,9 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>({});
+  const [openFlyoutKey, setOpenFlyoutKey] = useState<string | null>(null);
   const user = getUser();
   const { setBranches } = useBranchStore();
-  const navigate = useNavigate();
   const location = useLocation();
 
   // Menu keys are namespaced: top-level = lowercase label, nested = `<parent>-<label>`
@@ -209,7 +205,15 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         return next;
       });
     }
+    setOpenFlyoutKey(null);
+    if (isMobile) setSidebarOpen(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname]);
+
+  // Close any open flyout when the sidebar expands
+  useEffect(() => {
+    if (sidebarOpen) setOpenFlyoutKey(null);
+  }, [sidebarOpen]);
 
   // Handle responsive behavior
   useEffect(() => {
@@ -226,12 +230,6 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     window.addEventListener('resize', checkMobile);
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
-
-  const handleLogout = () => {
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('user');
-    navigate('/login');
-  };
 
   // Load branches (reference list only — D7: no global selection, pages filter themselves)
   useEffect(() => {
@@ -656,139 +654,235 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       );
     });
 
-  const initial = user?.fullName?.charAt(0).toUpperCase() || 'A';
+  const isLeafActive = (item: MenuItem, siblings: MenuItem[]): boolean =>
+    item.path
+      ? isActive(item.path) &&
+        !siblings.some(
+          (sib) =>
+            sib !== item &&
+            sib.path &&
+            sib.path.length > item.path!.length &&
+            isActive(sib.path)
+        )
+      : false;
+
+  // Recursive flyout renderer for collapsed sidebar popovers (supports 3rd-level subgroups)
+  const renderFlyoutItems = (items: MenuItem[], parentKey: string): ReactNode[] =>
+    items.map((child) => {
+      const subKey = menuKeyFor(child, parentKey);
+      const Icon = child.icon;
+      const hasChildren = child.children && child.children.length > 0;
+
+      if (hasChildren) {
+        const isExpanded = expandedMenus[subKey] ?? false;
+        return (
+          <Collapsible
+            key={subKey}
+            open={isExpanded}
+            onOpenChange={() => toggleMenu(subKey)}
+          >
+            <CollapsibleTrigger asChild>
+              <button
+                type="button"
+                className="flex items-center justify-between gap-2 w-full px-2.5 py-2 rounded-md text-sm text-foreground/80 hover:bg-muted hover:text-foreground transition-colors"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{child.label}</span>
+                </span>
+                {isExpanded ? (
+                  <ChevronDown className="w-4 h-4 shrink-0" />
+                ) : (
+                  <ChevronRight className="w-4 h-4 shrink-0" />
+                )}
+              </button>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="ml-3 mt-0.5 pl-2.5 border-l border-border space-y-0.5">
+              {renderFlyoutItems(child.children!, subKey)}
+            </CollapsibleContent>
+          </Collapsible>
+        );
+      }
+
+      const leafActive = isLeafActive(child, items);
+      return (
+        <Link
+          key={child.path || child.label}
+          to={child.path || '#'}
+          onClick={() => setOpenFlyoutKey(null)}
+          className={cn(
+            'flex items-center gap-2 px-2.5 py-2 rounded-md text-sm transition-colors',
+            leafActive
+              ? 'bg-primary-50 dark:bg-primary-950 text-primary-700 dark:text-primary-300 font-semibold'
+              : 'text-foreground/80 hover:bg-muted hover:text-foreground'
+          )}
+        >
+          <Icon className="w-4 h-4 shrink-0" />
+          <span className="truncate">{child.label}</span>
+        </Link>
+      );
+    });
 
   // ======== SIDEBAR CONTENT ========
   const renderSidebarContent = () => (
     <>
       {/* Logo */}
-      <div className="flex items-center h-16 px-6 border-b shrink-0">
-        <div className="flex items-center gap-3">
-          <img src="/logo/igd-group.png" alt="IGD Group Logo" className="h-10 w-auto object-contain flex-shrink-0" />
-          <p className="text-lg font-extrabold tracking-wide text-foreground">ORBIT</p>
-          <p className="text-xs text-muted-foreground font-medium">v1.0</p>
+      {sidebarOpen ? (
+        <div className="flex items-center h-16 px-6 border-b shrink-0">
+          <div className="flex items-center gap-3">
+            <img src="/logo/igd-group.png" alt="IGD Group Logo" className="h-10 w-auto object-contain flex-shrink-0" />
+            <p className="text-lg font-extrabold tracking-wide text-foreground">ORBIT</p>
+            <p className="text-xs text-muted-foreground font-medium">v1.0</p>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="flex items-center justify-center h-16 px-2 border-b shrink-0">
+          <img src="/logo/igd-group.png" alt="IGD Group Logo" className="h-8 w-auto object-contain" />
+        </div>
+      )}
 
-      {/* Navigation Menu */}
-      <ScrollArea className="flex-1 px-4 py-6">
-        <nav className="space-y-1">
-          {menuItems.map((item) => {
-            const Icon = item.icon;
-            const menuKey = menuKeyFor(item);
-            const hasChildren = item.children && item.children.length > 0;
-            const isExpanded = expandedMenus[menuKey] ?? false;
-            const parentActive = isParentActive(item);
-            const itemActive = item.path ? isActive(item.path) : false;
+      {sidebarOpen ? (
+        /* Navigation Menu — expanded */
+        <ScrollArea className="flex-1 px-4 py-6">
+          <nav className="space-y-1">
+            {menuItems.map((item) => {
+              const Icon = item.icon;
+              const menuKey = menuKeyFor(item);
+              const hasChildren = item.children && item.children.length > 0;
+              const isExpanded = expandedMenus[menuKey] ?? false;
+              const parentActive = isParentActive(item);
+              const itemActive = item.path ? isActive(item.path) : false;
 
-            if (hasChildren) {
+              if (hasChildren) {
+                return (
+                  <MenuGroup
+                    key={menuKey}
+                    icon={Icon}
+                    label={item.label}
+                    isExpanded={isExpanded}
+                    isActive={parentActive}
+                    onToggle={() => toggleMenu(menuKey)}
+                  >
+                    {renderMenuItems(item.children!, menuKey)}
+                  </MenuGroup>
+                );
+              }
+
               return (
-                <MenuGroup
-                  key={menuKey}
+                <MenuItem
+                  key={item.path || item.label}
                   icon={Icon}
                   label={item.label}
-                  isExpanded={isExpanded}
-                  isActive={parentActive}
-                  onToggle={() => toggleMenu(menuKey)}
-                >
-                  {renderMenuItems(item.children!, menuKey)}
-                </MenuGroup>
+                  path={item.path || '#'}
+                  isActive={itemActive}
+                />
               );
-            }
+            })}
+          </nav>
+        </ScrollArea>
+      ) : (
+        /* Navigation Menu — collapsed icon rail with flyouts */
+        <TooltipProvider delayDuration={200}>
+          <ScrollArea className="flex-1 px-1.5 py-4">
+            <nav className="flex flex-col items-center space-y-1.5">
+              {menuItems.map((item) => {
+                const Icon = item.icon;
+                const menuKey = menuKeyFor(item);
+                const hasChildren = item.children && item.children.length > 0;
+                const itemActive = item.path ? isActive(item.path) : false;
 
-            return (
-              <MenuItem
-                key={item.path || item.label}
-                icon={Icon}
-                label={item.label}
-                path={item.path || '#'}
-                isActive={itemActive}
-              />
-            );
-          })}
-        </nav>
-      </ScrollArea>
+                if (!hasChildren) {
+                  return (
+                    <Tooltip key={menuKey}>
+                      <TooltipTrigger asChild>
+                        <Link
+                          to={item.path || '#'}
+                          className={cn(
+                            'h-10 w-10 flex items-center justify-center rounded-lg transition-colors',
+                            itemActive
+                              ? 'bg-gradient-to-r from-primary-600 to-primary-500 text-white shadow-md'
+                              : 'text-foreground hover:bg-muted'
+                          )}
+                        >
+                          <Icon className="w-5 h-5" />
+                        </Link>
+                      </TooltipTrigger>
+                      <TooltipContent side="right">{item.label}</TooltipContent>
+                    </Tooltip>
+                  );
+                }
 
-      {/* User Info at Bottom */}      <Separator />
-      <div className="p-4">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" className="flex items-center gap-3 w-full px-3 py-2 h-auto rounded-lg justify-start">
-              <Avatar className="h-8 w-8 shrink-0">
-                <AvatarFallback className="bg-gradient-to-r from-primary-600 to-primary-500 text-white text-sm">
-                  {initial}
-                </AvatarFallback>
-              </Avatar>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-semibold text-foreground truncate">
-                  {user?.fullName || 'Admin'}
-                  {user?.role?.name && (
-                    <span className="text-xs font-normal text-muted-foreground ml-1">
-                      ({user.role.name})
-                    </span>
-                  )}
-                </p>
-                <p className="text-xs text-muted-foreground truncate">
-                  {user?.email || user?.role?.code || 'Administrator'}
-                </p>
-              </div>
-              <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" side="top" className="w-56 mb-2">
-            <DropdownMenuItem onClick={() => navigate('/profile')}>
-              <User className="w-4 h-4 mr-2" />
-              Profil
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => navigate('/settings')}>
-              <Settings className="w-4 h-4 mr-2" />
-              Pengaturan
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={handleLogout} className="text-red-600 dark:text-red-400 focus:text-red-600 dark:focus:text-red-400">
-              <LogOut className="w-4 h-4 mr-2" />
-              Keluar
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+                const flyoutOpen = openFlyoutKey === menuKey;
+                const parentActive = isParentActive(item);
+                return (
+                  <Popover
+                    key={menuKey}
+                    open={flyoutOpen}
+                    onOpenChange={(open) => setOpenFlyoutKey(open ? menuKey : null)}
+                  >
+                    <Tooltip open={flyoutOpen ? false : undefined}>
+                      <TooltipTrigger asChild>
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            aria-label={item.label}
+                            className={cn(
+                              'h-10 w-10 flex items-center justify-center rounded-lg transition-colors',
+                              parentActive
+                                ? 'bg-gradient-to-r from-primary-600 to-primary-500 text-white shadow-md'
+                                : flyoutOpen
+                                  ? 'bg-muted text-foreground'
+                                  : 'text-foreground hover:bg-muted'
+                            )}
+                          >
+                            <Icon className="w-5 h-5" />
+                          </button>
+                        </PopoverTrigger>
+                      </TooltipTrigger>
+                      <TooltipContent side="right">{item.label}</TooltipContent>
+                    </Tooltip>
+                    <PopoverContent
+                      side="right"
+                      align="start"
+                      sideOffset={8}
+                      className="w-60 p-2 max-h-[75vh] overflow-y-auto"
+                    >
+                      <div className="px-2.5 py-1.5 mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border">
+                        {item.label}
+                      </div>
+                      {renderFlyoutItems(item.children!, menuKey)}
+                    </PopoverContent>
+                  </Popover>
+                );
+              })}
+            </nav>
+          </ScrollArea>
+        </TooltipProvider>
+      )}
     </>
   );
 
+  const collapsedWidth = isMobile ? SIDEBAR_COLLAPSED_MOBILE : SIDEBAR_COLLAPSED_DESKTOP;
+  const mainOffset = !isMobile && sidebarOpen ? SIDEBAR_WIDTH : collapsedWidth;
+
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-950 w-full overflow-x-hidden">
-      {/* Desktop Sidebar */}
+      {/* Unified fixed sidebar (icon rail when collapsed, full panel when expanded) */}
       <aside
-        className={`fixed top-0 left-0 z-40 h-screen transition-all duration-300 ease-in-out bg-white dark:bg-gray-900 border-r border-border shadow-xl hidden lg:block ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
-        style={{ width: `${SIDEBAR_WIDTH}px` }}
+        className="fixed top-0 left-0 z-40 h-screen bg-white dark:bg-gray-900 border-r border-border shadow-xl transition-all duration-300 ease-in-out"
+        style={{ width: `${sidebarOpen ? SIDEBAR_WIDTH : collapsedWidth}px` }}
       >
-        <div className="flex flex-col h-full">
+        <div className="flex flex-col h-full overflow-hidden">
           {renderSidebarContent()}
         </div>
       </aside>
 
-      {/* Mobile Sidebar (Sheet) */}
-      <Sheet>
-        <SheetContent side="left" className="p-0 w-[280px]">
-          <div className="flex flex-col h-full">
-            {renderSidebarContent()}
-          </div>
-        </SheetContent>
-
-        {/* Mobile hamburger — must be inside <Sheet> */}
-        <SheetTrigger className="lg:hidden p-2 text-muted-foreground hover:bg-muted rounded-lg transition-colors flex-shrink-0" aria-label="Open sidebar">
-          <Menu className="w-5 h-5" />
-        </SheetTrigger>
-      </Sheet>
-
       {/* Main Content */}
       <div
-        className="transition-all duration-300 ease-in-out w-full"
+        className="transition-all duration-300 ease-in-out"
         style={{
-          marginLeft: sidebarOpen ? `${SIDEBAR_WIDTH}px` : '0px',
-          width: sidebarOpen ? `calc(100% - ${SIDEBAR_WIDTH}px)` : '100%',
+          marginLeft: `${mainOffset}px`,
+          width: `calc(100% - ${mainOffset}px)`,
         }}
       >
         {/* Top Bar */}
@@ -796,12 +890,11 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
           <div className="flex items-center justify-between h-16 px-4">
             {/* Left: Toggle */}
             <div className="flex items-center gap-4 flex-1 min-w-0">
-              {/* Desktop toggle */}
               <Button
                 variant="ghost"
                 size="icon"
                 onClick={() => setSidebarOpen(!sidebarOpen)}
-                className="flex-shrink-0 hidden lg:inline-flex"
+                className="inline-flex flex-shrink-0"
                 aria-label="Toggle sidebar"
               >
                 {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -810,54 +903,13 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
             {/* Right: Notifications & User */}
             <div className="flex items-center gap-3 flex-shrink-0">
-            {/* Notifications */}
-              <ThemeToggle />
+              {/* Notifications */}
               <Button variant="ghost" size="icon" className="relative" aria-label="Notifications">
                 <Bell className="w-5 h-5" />
                 <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-primary-600 rounded-full" />
               </Button>
 
-              {/* User Menu — shadcn DropdownMenu + Avatar */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" className="flex items-center gap-2 px-3 py-2 h-auto">
-                    <Avatar className="h-8 w-8">
-                      <AvatarFallback className="bg-gradient-to-r from-primary-600 to-primary-500 text-white text-sm">
-                        {initial}
-                      </AvatarFallback>
-                    </Avatar>
-                    <div className="hidden md:flex flex-col items-start">
-                      <span className="text-sm font-semibold text-foreground">
-                        {user?.fullName || 'Admin'}
-                        {user?.role?.name && (
-                          <span className="text-xs font-normal text-muted-foreground ml-1">
-                            ({user.role.name})
-                          </span>
-                        )}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {user?.role?.code || 'ADMIN'}
-                      </span>
-                    </div>
-                    <ChevronDown className="w-4 h-4 text-muted-foreground hidden md:block" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuItem onClick={() => navigate('/profile')}>
-                    <User className="w-4 h-4 mr-2" />
-                    Profil
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => navigate('/settings')}>
-                    <Settings className="w-4 h-4 mr-2" />
-                    Pengaturan
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={handleLogout} className="text-red-600 dark:text-red-400 focus:text-red-600 dark:focus:text-red-400">
-                    <LogOut className="w-4 h-4 mr-2" />
-                    Keluar
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <NavbarUserMenu />
             </div>
           </div>
         </header>
@@ -868,10 +920,10 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         </main>
       </div>
 
-      {/* Mobile Overlay (for desktop sidebar toggle on mobile — Sheet handles this) */}
+      {/* Mobile backdrop — collapses the expanded sidebar on click */}
       {sidebarOpen && isMobile && (
         <div
-          className="fixed inset-0 z-30 bg-black/50 transition-opacity duration-300 lg:hidden"
+          className="fixed inset-0 z-30 bg-black/50 transition-opacity duration-300"
           onClick={() => setSidebarOpen(false)}
         />
       )}
