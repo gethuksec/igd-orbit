@@ -1,10 +1,15 @@
 import { useState, useMemo } from 'react';
-import { BreadcrumbHeader, FilterToolbar } from '@/components/shared';
+import {
+  BreadcrumbHeader,
+  DataTable,
+  FilterToolbar,
+  StatCard,
+  type Column,
+} from '@/components/shared';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   FileText,
-  Loader2,
   ChevronDown,
   ChevronRight,
   Eye,
@@ -18,6 +23,12 @@ import {
 import { financeService, type ChartOfAccount } from '../../../services/finance.service';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+
+type FlatAccount = ChartOfAccount & {
+  level: number;
+  hasChildren: boolean;
+  isExpanded: boolean;
+};
 
 function formatSubType(value: string): string {
   return value.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -117,6 +128,24 @@ export default function COAList() {
     return expanded;
   }, [accountTree, searchTerm]);
 
+  // Flatten only visible tree rows, preserving hierarchy via indentation.
+  const visibleRows = useMemo(() => {
+    const rows: FlatAccount[] = [];
+    const walk = (nodes: ChartOfAccount[], level: number) => {
+      for (const node of nodes) {
+        const hasChildren = Boolean(node.children && node.children.length > 0);
+        const isExpanded =
+          expandedAccounts.has(node.id) || autoExpandedAccounts.has(node.id);
+        rows.push({ ...node, level, hasChildren, isExpanded });
+        if (hasChildren && isExpanded) {
+          walk(node.children || [], level + 1);
+        }
+      }
+    };
+    walk(filteredTree, 0);
+    return rows;
+  }, [filteredTree, expandedAccounts, autoExpandedAccounts]);
+
   const toggleAccount = (accountId: string) => {
     const newExpanded = new Set(expandedAccounts);
     if (newExpanded.has(accountId)) {
@@ -130,17 +159,17 @@ export default function COAList() {
   const getAccountTypeIcon = (type: string) => {
     switch (type) {
       case 'ASSET':
-        return <Wallet className="w-4 h-4 text-green-600 dark:text-green-400" />;
+        return <Wallet className="w-5 h-5" />;
       case 'LIABILITY':
-        return <TrendingDown className="w-4 h-4 text-red-600 dark:text-red-400" />;
+        return <TrendingDown className="w-5 h-5" />;
       case 'EQUITY':
-        return <Target className="w-4 h-4 text-blue-600 dark:text-blue-400" />;
+        return <Target className="w-5 h-5" />;
       case 'REVENUE':
-        return <TrendingUp className="w-4 h-4 text-green-500 dark:text-green-400" />;
+        return <TrendingUp className="w-5 h-5" />;
       case 'EXPENSE':
-        return <TrendingDown className="w-4 h-4 text-orange-600 dark:text-orange-400" />;
+        return <TrendingDown className="w-5 h-5" />;
       default:
-        return <DollarSign className="w-4 h-4 text-gray-600 dark:text-gray-400" />;
+        return <DollarSign className="w-5 h-5" />;
     }
   };
 
@@ -161,88 +190,104 @@ export default function COAList() {
     }
   };
 
-  const renderAccountTree = (nodes: ChartOfAccount[], level: number = 0) => {
-    return nodes.map((account) => {
-      const hasChildren = account.children && account.children.length > 0;
-      const isExpanded =
-        expandedAccounts.has(account.id) || autoExpandedAccounts.has(account.id);
-      const indent = level * 24;
-
-      return (
-        <div key={account.id}>
-          <div
-            className={`flex items-center gap-3 px-4 py-3 hover:bg-gray-50 border-b border-gray-100 transition-colors ${
-              account.isHeader ? 'bg-gray-50 dark:bg-gray-950 font-semibold' : ''
-            }`}
-            style={{ paddingLeft: `${16 + indent}px` }}
-          >
-            {hasChildren ? (
-              <button
-                onClick={() => toggleAccount(account.id)}
-                className="p-1 hover:bg-gray-200 dark:hover:bg-gray-700 rounded transition-colors"
-              >
-                {isExpanded ? (
-                  <ChevronDown className="w-4 h-4 text-gray-600 dark:text-gray-400" />
-                ) : (
-                  <ChevronRight className="w-4 h-4 text-gray-600 dark:text-gray-400" />
-                )}
-              </button>
-            ) : (
-              <div className="w-6" />
-            )}
-
-            <div className="flex items-center gap-2 flex-1">
-              {getAccountTypeIcon(account.accountType)}
-              <div className="flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-sm text-gray-600 dark:text-gray-400">{account.code}</span>
-                  <Link
-                    to={`/finance/coa/${account.id}`}
-                    className="font-medium text-gray-900 dark:text-gray-100 hover:text-primary-600 dark:hover:text-primary-400 hover:underline"
-                  >
-                    {account.name}
-                  </Link>
-                  {account.isHeader && (
-                    <span className="text-xs px-2 py-0.5 bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded">
-                      Header
-                    </span>
-                  )}
-                </div>
-                {account.description && (
-                  <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{account.description}</div>
-                )}
-              </div>
-              <span
-                className={`text-xs px-2 py-1 rounded border font-medium ${getAccountTypeColor(
-                  account.accountType,
-                )}`}
-              >
-                {account.accountType}
-              </span>
-              {account.accountSubType && (
-                <Badge
-                  variant="outline"
-                  className="text-[10px] font-medium text-muted-foreground"
-                  title="Tipe Akun"
-                >
-                  {formatSubType(account.accountSubType)}
-                </Badge>
+  const columns: Column<FlatAccount>[] = [
+    {
+      key: 'account',
+      header: 'Akun',
+      stickyLeft: true,
+      frozenWidth: 320,
+      cell: (account) => (
+        <div
+          className="flex items-start gap-2"
+          style={{ paddingLeft: `${account.level * 20}px` }}
+        >
+          {account.hasChildren ? (
+            <button
+              type="button"
+              onClick={() => toggleAccount(account.id)}
+              aria-label={
+                account.isExpanded
+                  ? `Tutup sub akun ${account.name}`
+                  : `Buka sub akun ${account.name}`
+              }
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              {account.isExpanded ? (
+                <ChevronDown className="h-4 w-4" />
+              ) : (
+                <ChevronRight className="h-4 w-4" />
               )}
+            </button>
+          ) : (
+            <span className="h-6 w-6 shrink-0" />
+          )}
+          <span className="mt-0.5 shrink-0 text-muted-foreground">
+            {getAccountTypeIcon(account.accountType)}
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-sm tabular-nums text-muted-foreground">
+                {account.code}
+              </span>
               <Link
                 to={`/finance/coa/${account.id}`}
-                className="p-2 text-gray-600 dark:text-gray-400 hover:bg-primary-50 dark:hover:bg-primary-950 hover:text-primary-600 dark:hover:text-primary-400 rounded transition-colors"
+                className="font-medium text-foreground hover:text-primary hover:underline"
               >
-                <Eye className="w-4 h-4" />
+                {account.name}
               </Link>
+              {account.isHeader && (
+                <Badge variant="outline" className="text-[10px] font-medium text-muted-foreground">
+                  Header
+                </Badge>
+              )}
             </div>
+            {account.description && (
+              <div className="mt-0.5 text-xs text-muted-foreground">{account.description}</div>
+            )}
           </div>
-          {hasChildren && isExpanded && (
-            <div>{renderAccountTree(account.children || [], level + 1)}</div>
-          )}
         </div>
-      );
-    });
-  };
+      ),
+    },
+    {
+      key: 'accountType',
+      header: 'Tipe',
+      cell: (account) => (
+        <Badge
+          variant="outline"
+          className={`font-medium ${getAccountTypeColor(account.accountType)}`}
+        >
+          {account.accountType}
+        </Badge>
+      ),
+    },
+    {
+      key: 'accountSubType',
+      header: 'Sub Tipe',
+      cell: (account) =>
+        account.accountSubType ? (
+          <Badge
+            variant="outline"
+            className="text-[10px] font-medium text-muted-foreground"
+            title="Tipe Akun"
+          >
+            {formatSubType(account.accountSubType)}
+          </Badge>
+        ) : (
+          <span className="text-xs text-muted-foreground">-</span>
+        ),
+    },
+  ];
+
+  const renderActions = (account: FlatAccount) => (
+    <Link
+      to={`/finance/coa/${account.id}`}
+      title="Lihat Detail"
+      aria-label={`Lihat ${account.name}`}
+      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+    >
+      <Eye className="h-4 w-4" />
+    </Link>
+  );
 
   const accountTypeCounts = useMemo(() => {
     if (!accounts) return {};
@@ -266,26 +311,19 @@ export default function COAList() {
       </BreadcrumbHeader>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-4">
-          <div className="flex items-center gap-2 mb-2">
-            <FileText className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-            <span className="text-sm font-medium text-gray-600 dark:text-gray-400">Total Accounts</span>
-          </div>
-          <p className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-            {isLoading ? '-' : accounts?.length || 0}
-          </p>
-        </div>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3 lg:grid-cols-6">
+        <StatCard
+          icon={<FileText className="h-5 w-5" />}
+          label="Total Accounts"
+          value={isLoading ? '-' : accounts?.length || 0}
+        />
         {['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE'].map((type) => (
-          <div key={type} className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-4">
-            <div className="flex items-center gap-2 mb-2">
-              {getAccountTypeIcon(type)}
-              <span className="text-sm font-medium text-gray-600 dark:text-gray-400">{type}</span>
-            </div>
-            <p className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-              {isLoading ? '-' : accountTypeCounts[type] || 0}
-            </p>
-          </div>
+          <StatCard
+            key={type}
+            icon={getAccountTypeIcon(type)}
+            label={type}
+            value={isLoading ? '-' : accountTypeCounts[type] || 0}
+          />
         ))}
       </div>
 
@@ -322,48 +360,36 @@ export default function COAList() {
       />
 
       {/* Accounts Tree */}
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 overflow-hidden">
-        {isLoading ? (
-          <div className="px-4 py-16 text-center">
-            <div className="flex flex-col items-center gap-4">
-              <Loader2 className="w-16 h-16 text-primary-600 dark:text-primary-400 animate-spin" />
-              <p className="text-gray-600 dark:text-gray-400 font-semibold text-lg">Memuat Chart of Accounts...</p>
-            </div>
+      {error ? (
+        <div className="rounded-md border border-border bg-card px-4 py-16 text-center">
+          <div className="flex flex-col items-center gap-4">
+            <FileText className="h-16 w-16 text-muted-foreground" />
+            <p className="text-lg font-medium text-muted-foreground">
+              {(error as Error).message || 'Terjadi kesalahan'}
+            </p>
           </div>
-        ) : error ? (
-          <div className="px-4 py-16 text-center">
-            <div className="flex flex-col items-center gap-4">
-              <FileText className="w-16 h-16 text-gray-400 dark:text-gray-500" />
-              <p className="text-gray-600 dark:text-gray-400 font-semibold text-lg">
-                {(error as Error).message || 'Terjadi kesalahan'}
-              </p>
-            </div>
-          </div>
-        ) : filteredTree.length === 0 ? (
-          <div className="px-4 py-16 text-center">
-            <div className="flex flex-col items-center gap-4">
-              <FileText className="w-16 h-16 text-gray-400 dark:text-gray-500" />
-              <p className="text-gray-600 dark:text-gray-400 font-semibold text-lg">
-                {accounts?.length === 0
-                  ? 'Chart of Accounts belum memiliki data.'
-                  : 'Tidak ada akun ditemukan'}
-              </p>
-            </div>
-          </div>
-        ) : (
-          <div className="divide-y divide-gray-100 dark:divide-gray-800">
-            <div className="bg-gradient-to-r from-gray-50 dark:from-gray-900 via-gray-50 dark:via-gray-900 to-gray-100 dark:to-gray-800 px-4 py-3 border-b border-gray-200 dark:border-gray-700">
-              <div className="grid grid-cols-12 gap-4 text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                <div className="col-span-1">Expand</div>
-                <div className="col-span-7">Account</div>
-                <div className="col-span-2">Type</div>
-                <div className="col-span-2 text-right">Actions</div>
-              </div>
-            </div>
-            {renderAccountTree(filteredTree)}
-          </div>
-        )}
-      </div>
+        </div>
+      ) : (
+        <DataTable<FlatAccount>
+          actionsPosition="left"
+          actionsWidth={64}
+          scrollHeightClass="max-h-[68vh]"
+          columns={columns}
+          data={visibleRows}
+          keyExtractor={(account) => account.id}
+          isLoading={isLoading}
+          emptyMessage={
+            accounts?.length === 0
+              ? 'Chart of Accounts belum memiliki data.'
+              : 'Tidak ada akun ditemukan'
+          }
+          emptyIcon={<FileText className="h-16 w-16 text-muted-foreground" />}
+          actions={renderActions}
+          rowProps={(account) =>
+            account.isHeader ? { className: 'bg-muted/40 font-semibold' } : null
+          }
+        />
+      )}
     </div>
   );
 }

@@ -7,10 +7,12 @@ import {
   DataTable,
   FilterToolbar,
   RowsPerPageSelect,
+  StatCard,
+  StatusDot,
   type Column,
+  type StatusTone,
 } from '@/components/shared';
 import CoaSelect from '@/components/shared/CoaSelect';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -44,6 +46,12 @@ const STATUS_LABELS: Record<APRow['status'], string> = {
   unpaid: 'Belum Lunas',
   partial: 'Sebagian',
   paid: 'Lunas',
+};
+
+const STATUS_TONES: Record<APRow['status'], StatusTone> = {
+  unpaid: 'bad',
+  partial: 'warn',
+  paid: 'ok',
 };
 
 function getCurrentUserRoles(): string[] {
@@ -173,9 +181,6 @@ export default function APList() {
     setNotes('');
   };
 
-  const badgeVariant = (rowStatus: APRow['status']) =>
-    rowStatus === 'paid' ? 'default' : rowStatus === 'partial' ? 'outline' : 'destructive';
-
   const columns: Column<APRow>[] = [
     {
       key: 'poNumber',
@@ -240,7 +245,7 @@ export default function APList() {
       key: 'status',
       header: 'Status',
       cell: (row) => (
-        <Badge variant={badgeVariant(row.status)}>{STATUS_LABELS[row.status]}</Badge>
+        <StatusDot tone={STATUS_TONES[row.status]}>{STATUS_LABELS[row.status]}</StatusDot>
       ),
     },
   ];
@@ -248,9 +253,9 @@ export default function APList() {
   const renderActions = (row: APRow) => (
     <button
       type="button"
-      title="Bayar Hutang"
+      title={canPay ? 'Bayar Hutang' : 'Tidak memiliki akses pembayaran'}
       aria-label={`Bayar ${row.poNumber}`}
-      disabled={row.remaining <= 0}
+      disabled={!canPay || row.remaining <= 0}
       onClick={() => openPayment(row)}
       className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
     >
@@ -264,33 +269,21 @@ export default function APList() {
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <div className="rounded-xl border border-border bg-card p-3.5">
-          <div className="mb-1 flex items-center gap-1.5">
-            <Wallet className="h-3.5 w-3.5 text-primary" />
-            <span className="text-xs font-medium text-muted-foreground">Total Hutang</span>
-          </div>
-          <p className="font-mono text-base font-semibold tabular-nums text-foreground">
-            {isLoading ? '-' : formatCurrency(summary.total)}
-          </p>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-3.5">
-          <div className="mb-1 flex items-center gap-1.5">
-            <CheckCircle2 className="h-3.5 w-3.5 text-green-600 dark:text-green-400" />
-            <span className="text-xs font-medium text-muted-foreground">Sudah Dibayar</span>
-          </div>
-          <p className="font-mono text-base font-semibold tabular-nums text-green-600 dark:text-green-400">
-            {isLoading ? '-' : formatCurrency(summary.paid)}
-          </p>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-3.5">
-          <div className="mb-1 flex items-center gap-1.5">
-            <Clock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-            <span className="text-xs font-medium text-muted-foreground">Sisa Hutang</span>
-          </div>
-          <p className="font-mono text-base font-semibold tabular-nums text-amber-600 dark:text-amber-400">
-            {isLoading ? '-' : formatCurrency(summary.remaining)}
-          </p>
-        </div>
+        <StatCard
+          icon={<Wallet className="h-5 w-5" />}
+          label="Total Hutang"
+          value={isLoading ? '-' : formatCurrency(summary.total)}
+        />
+        <StatCard
+          icon={<CheckCircle2 className="h-5 w-5" />}
+          label="Sudah Dibayar"
+          value={isLoading ? '-' : formatCurrency(summary.paid)}
+        />
+        <StatCard
+          icon={<Clock className="h-5 w-5" />}
+          label="Sisa Hutang"
+          value={isLoading ? '-' : formatCurrency(summary.remaining)}
+        />
       </div>
 
       <FilterToolbar
@@ -337,7 +330,7 @@ export default function APList() {
           isLoading={isLoading}
           emptyMessage="Tidak ada hutang pembelian"
           emptyIcon={<Wallet className="h-16 w-16 text-muted-foreground" />}
-          {...(canPay ? { actions: renderActions } : {})}
+          actions={renderActions}
         />
       </div>
 
@@ -372,18 +365,16 @@ export default function APList() {
               >
                 <div className="flex min-w-0 items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2.5">
-                    {canPay && (
-                      <button
-                        type="button"
-                        title="Bayar Hutang"
-                        aria-label={`Bayar ${row.poNumber}`}
-                        disabled={row.remaining <= 0}
-                        onClick={() => openPayment(row)}
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
-                      >
-                        <Wallet className="h-4 w-4" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      title={canPay ? 'Bayar Hutang' : 'Tidak memiliki akses pembayaran'}
+                      aria-label={`Bayar ${row.poNumber}`}
+                      disabled={!canPay || row.remaining <= 0}
+                      onClick={() => openPayment(row)}
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+                    >
+                      <Wallet className="h-4 w-4" />
+                    </button>
                     <div className="min-w-0">
                       <p className="truncate font-mono text-sm font-medium text-foreground">
                         {row.poNumber}
@@ -393,9 +384,9 @@ export default function APList() {
                       </p>
                     </div>
                   </div>
-                  <Badge variant={badgeVariant(row.status)}>
+                  <StatusDot tone={STATUS_TONES[row.status]}>
                     {STATUS_LABELS[row.status]}
-                  </Badge>
+                  </StatusDot>
                 </div>
                 <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                   <span className="truncate">{row.supplier?.name || '-'}</span>

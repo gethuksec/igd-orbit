@@ -14,6 +14,7 @@ import {
   DataTable,
   FilterToolbar,
   RowsPerPageSelect,
+  StatCard,
   type Column,
 } from '@/components/shared';
 import { Button } from '@/components/ui/button';
@@ -163,52 +164,32 @@ export default function ARList() {
       <BreadcrumbHeader title="Piutang" subtitle="Laporan aging piutang usaha" />
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <div className="rounded-xl border border-border bg-card p-3.5">
-          <div className="flex items-center gap-1.5 mb-1">
-            <DollarSign className="h-3.5 w-3.5 text-primary" />
-            <span className="text-xs font-medium text-muted-foreground">Total Outstanding</span>
-          </div>
-          <p className="font-mono text-base font-semibold tabular-nums text-foreground">
-            {isLoading ? '-' : formatCurrency(totalOutstanding)}
-          </p>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-3.5">
-          <div className="flex items-center gap-1.5 mb-1">
-            <TrendingUp className="h-3.5 w-3.5 text-green-600 dark:text-green-400" />
-            <span className="text-xs font-medium text-muted-foreground">Current</span>
-          </div>
-          <p className="font-mono text-base font-semibold tabular-nums text-green-600 dark:text-green-400">
-            {isLoading ? '-' : formatCurrency(totalCurrent)}
-          </p>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-3.5">
-          <div className="flex items-center gap-1.5 mb-1">
-            <AlertTriangle className="h-3.5 w-3.5 text-yellow-600 dark:text-yellow-400" />
-            <span className="text-xs font-medium text-muted-foreground">30 Days</span>
-          </div>
-          <p className="font-mono text-base font-semibold tabular-nums text-yellow-600 dark:text-yellow-400">
-            {isLoading ? '-' : formatCurrency(totalDays30)}
-          </p>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-3.5">
-          <div className="flex items-center gap-1.5 mb-1">
-            <AlertTriangle className="h-3.5 w-3.5 text-orange-600 dark:text-orange-400" />
-            <span className="text-xs font-medium text-muted-foreground">60 Days</span>
-          </div>
-          <p className="font-mono text-base font-semibold tabular-nums text-orange-600 dark:text-orange-400">
-            {isLoading ? '-' : formatCurrency(totalDays60)}
-          </p>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-3.5">
-          <div className="flex items-center gap-1.5 mb-1">
-            <AlertTriangle className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
-            <span className="text-xs font-medium text-muted-foreground">90+ Days</span>
-          </div>
-          <p className="font-mono text-base font-semibold tabular-nums text-red-600 dark:text-red-400">
-            {isLoading ? '-' : formatCurrency(totalDays90Plus)}
-          </p>
-        </div>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+        <StatCard
+          icon={<DollarSign className="h-5 w-5" />}
+          label="Total Outstanding"
+          value={isLoading ? '-' : formatCurrency(totalOutstanding)}
+        />
+        <StatCard
+          icon={<TrendingUp className="h-5 w-5" />}
+          label="Current"
+          value={isLoading ? '-' : formatCurrency(totalCurrent)}
+        />
+        <StatCard
+          icon={<AlertTriangle className="h-5 w-5" />}
+          label="30 Days"
+          value={isLoading ? '-' : formatCurrency(totalDays30)}
+        />
+        <StatCard
+          icon={<AlertTriangle className="h-5 w-5" />}
+          label="60 Days"
+          value={isLoading ? '-' : formatCurrency(totalDays60)}
+        />
+        <StatCard
+          icon={<AlertTriangle className="h-5 w-5" />}
+          label="90+ Days"
+          value={isLoading ? '-' : formatCurrency(totalDays90Plus)}
+        />
       </div>
 
       {/* Toolbar: search inline + filter popup (IGDERP-110) */}

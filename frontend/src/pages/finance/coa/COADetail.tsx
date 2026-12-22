@@ -1,5 +1,12 @@
+import { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { BreadcrumbHeader, DataTable, type Column } from '@/components/shared';
+import {
+  BreadcrumbHeader,
+  DataTable,
+  RowsPerPageSelect,
+  StatusDot,
+  type Column,
+} from '@/components/shared';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -10,14 +17,30 @@ import {
   TrendingUp,
   TrendingDown,
   Target,
-  Building2,
   Eye,
 } from 'lucide-react';
 import { financeService, type ChartOfAccount } from '../../../services/finance.service';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+
+function getPageNumbers(current: number, totalPages: number): (number | '...')[] {
+  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+  const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+  const result: (number | '...')[] = [];
+  let prev = 0;
+  for (const p of sorted) {
+    if (p - prev > 1) result.push('...');
+    result.push(p);
+    prev = p;
+  }
+  return result;
+}
 
 export default function COADetail() {
   const { id } = useParams<{ id: string }>();
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
 
   const { data: account, isLoading, error } = useQuery({
     queryKey: ['chart-of-account', id],
@@ -133,16 +156,9 @@ export default function COADetail() {
       key: 'status',
       header: 'Status',
       cell: (child) => (
-        <Badge
-          variant="outline"
-          className={
-            child.isHeader
-              ? 'border-border bg-muted text-muted-foreground'
-              : 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300'
-          }
-        >
+        <StatusDot tone={child.isHeader ? 'off' : 'info'}>
           {child.isHeader ? 'Header' : 'Transaction'}
-        </Badge>
+        </StatusDot>
       ),
     },
   ];
@@ -157,6 +173,11 @@ export default function COADetail() {
       <Eye className="h-4 w-4" />
     </Link>
   );
+
+  const children = account.children ?? [];
+  const totalPages = Math.max(1, Math.ceil(children.length / limit));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedChildren = children.slice((currentPage - 1) * limit, currentPage * limit);
 
   return (
     <div className="w-full space-y-3">
@@ -200,17 +221,9 @@ export default function COADetail() {
           <div>
             <label className="block text-xs font-medium text-muted-foreground mb-1">Status</label>
             <div className="text-sm text-foreground">
-              {account.isHeader ? (
-                <span className="inline-flex items-center gap-2">
-                  <Building2 className="w-4 h-4" />
-                  Header Account
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-2">
-                  <FileText className="w-4 h-4" />
-                  Transaction Account
-                </span>
-              )}
+              <StatusDot tone={account.isHeader ? 'off' : 'info'}>
+                {account.isHeader ? 'Header Account' : 'Transaction Account'}
+              </StatusDot>
             </div>
           </div>
 
@@ -229,11 +242,9 @@ export default function COADetail() {
           <div>
             <label className="block text-xs font-medium text-muted-foreground mb-1">Status Aktif</label>
             <div className="text-sm">
-              {account.isActive ? (
-                <span className="text-green-600 dark:text-green-400 font-semibold">Aktif</span>
-              ) : (
-                <span className="text-red-600 dark:text-red-400 font-semibold">Tidak Aktif</span>
-              )}
+              <StatusDot tone={account.isActive ? 'ok' : 'off'}>
+                {account.isActive ? 'Aktif' : 'Tidak Aktif'}
+              </StatusDot>
             </div>
           </div>
 
@@ -261,15 +272,17 @@ export default function COADetail() {
               actionsWidth={64}
               scrollHeightClass="max-h-[68vh]"
               columns={columns}
-              data={account.children}
+              data={paginatedChildren}
               keyExtractor={(child) => child.id}
+              emptyMessage="Tidak ada sub akun ditemukan"
+              emptyIcon={<FileText className="h-16 w-16 text-muted-foreground" />}
               actions={renderChildActions}
             />
           </div>
 
           {/* Mobile cards (<md) */}
           <div className="md:hidden space-y-3">
-            {account.children.map((child) => (
+            {paginatedChildren.map((child) => (
               <article
                 key={child.id}
                 className="rounded-xl border border-border bg-card p-4 shadow-sm"
@@ -310,6 +323,66 @@ export default function COADetail() {
               </article>
             ))}
           </div>
+
+          {children.length > 0 && (
+            <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+              <RowsPerPageSelect
+                value={limit}
+                options={[10, 20, 50, 100]}
+                onChange={(value) => {
+                  setLimit(value as 10 | 20 | 50 | 100);
+                  setPage(1);
+                }}
+              />
+              <div className="text-center text-sm text-muted-foreground sm:text-left">
+                Menampilkan {paginatedChildren.length} dari{' '}
+                <span className="font-medium tabular-nums text-foreground">{children.length}</span>{' '}
+                sub akun
+                <span className="ml-2">
+                  (Halaman {currentPage} dari {totalPages})
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-1 sm:justify-end">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage(currentPage - 1)}
+                  disabled={currentPage <= 1}
+                >
+                  Sebelumnya
+                </Button>
+                <span className="hidden items-center gap-1 sm:flex">
+                  {getPageNumbers(currentPage, totalPages).map((n, i) =>
+                    n === '...' ? (
+                      <span key={`ellipsis-${i}`} className="px-1 text-muted-foreground">
+                        …
+                      </span>
+                    ) : (
+                      <Button
+                        key={n}
+                        type="button"
+                        variant={n === currentPage ? 'default' : 'outline'}
+                        size="sm"
+                        onClick={() => setPage(n)}
+                      >
+                        {n}
+                      </Button>
+                    ),
+                  )}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage(currentPage + 1)}
+                  disabled={currentPage >= totalPages}
+                >
+                  Selanjutnya
+                </Button>
+              </div>
+            </div>
+          )}
         </section>
       )}
 

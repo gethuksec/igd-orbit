@@ -1,26 +1,27 @@
 import { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { BreadcrumbHeader, DataTable, type Column } from '@/components/shared';
+import {
+  BreadcrumbHeader,
+  DataTable,
+  StatusDot,
+  type Column,
+  type StatusTone,
+} from '@/components/shared';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Loader2,
   ReceiptText,
   CheckCircle,
-  XCircle,
-  Clock,
   Edit,
   RotateCcw,
-  FileText,
   DollarSign,
-  AlertCircle,
   Trash2,
 } from 'lucide-react';
 import { financeService, type JournalEntry, type JournalLine } from '../../../services/finance.service';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { cn } from '@/lib/utils';
 import {
   Dialog,
   DialogContent,
@@ -40,14 +41,11 @@ const STATUS_LABELS: Record<JournalEntry['status'], string> = {
   reversed: 'Dibalik',
 };
 
-const STATUS_BADGE_CLASSES: Record<JournalEntry['status'], string> = {
-  draft: 'border-border bg-muted text-muted-foreground dark:border-gray-700',
-  posted:
-    'border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950/50 dark:text-green-300',
-  locked:
-    'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300',
-  reversed:
-    'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300',
+const STATUS_TONES: Record<JournalEntry['status'], StatusTone> = {
+  draft: 'off',
+  posted: 'ok',
+  locked: 'info',
+  reversed: 'bad',
 };
 
 function getCurrentUserRoles(): string[] {
@@ -72,25 +70,10 @@ function getCurrentUserRoles(): string[] {
 }
 
 function BalanceStatusBadge({ isBalanced }: { isBalanced: boolean }) {
-  if (isBalanced) {
-    return (
-      <Badge
-        variant="outline"
-        className="gap-1.5 border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950/50 dark:text-green-300"
-      >
-        <CheckCircle className="h-3.5 w-3.5" />
-        Seimbang
-      </Badge>
-    );
-  }
   return (
-    <Badge
-      variant="outline"
-      className="gap-1.5 border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300"
-    >
-      <AlertCircle className="h-3.5 w-3.5" />
-      Tidak seimbang
-    </Badge>
+    <StatusDot tone={isBalanced ? 'ok' : 'bad'}>
+      {isBalanced ? 'Seimbang' : 'Tidak seimbang'}
+    </StatusDot>
   );
 }
 
@@ -160,23 +143,6 @@ export default function JournalEntryDetail() {
 
   const calculateTotalCredit = (entry: JournalEntry) => {
     return entry.lines.reduce((sum, line) => sum + (line.credit_amount || 0), 0);
-  };
-
-  const getStatusColor = (status: JournalEntry['status']) => {
-    return STATUS_BADGE_CLASSES[status] ?? 'border-border bg-muted text-muted-foreground';
-  };
-
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case 'draft':
-        return <Clock className="w-4 h-4" />;
-      case 'posted':
-        return <CheckCircle className="w-4 h-4" />;
-      case 'reversed':
-        return <XCircle className="w-4 h-4" />;
-      default:
-        return <FileText className="w-4 h-4" />;
-    }
   };
 
   if (isLoading) {
@@ -346,13 +312,9 @@ export default function JournalEntryDetail() {
           <div>
             <label className="mb-1 block text-xs font-medium text-muted-foreground">Status</label>
             <div>
-              <Badge
-                variant="outline"
-                className={cn('gap-1.5 font-medium', getStatusColor(entry.status))}
-              >
-                {getStatusIcon(entry.status)}
+              <StatusDot tone={STATUS_TONES[entry.status] ?? 'off'}>
                 {STATUS_LABELS[entry.status] ?? entry.status}
-              </Badge>
+              </StatusDot>
             </div>
           </div>
           <div className="md:col-span-2">
