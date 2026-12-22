@@ -60,19 +60,23 @@ function emptyRow(): ItemRow {
   };
 }
 
-export default function SmartRepairPage() {
-  const navigate = useNavigate();
-  // IGDERP-187: price override gated — tier auto-fill is the default
-  const { hasPermission } = usePermissions();
-  const canEditPrice = hasPermission('service.price.edit');
-  const [form, setForm] = useState({
-    outlet: '', warehouseId: '', receivedDate: isoLocal(), promisedDate: isoLocal(new Date(Date.now() + 24 * 3600 * 1000)),
+function initialForm(outlet = '', warehouseId = '') {
+  return {
+    outlet, warehouseId, receivedDate: isoLocal(), promisedDate: isoLocal(new Date(Date.now() + 24 * 3600 * 1000)),
     customerId: '', customerName: '', customerPhone: '', customerSubdistrict: '',
     deviceType: 'handphone',
     deviceUnit: '', deviceColor: '', deviceSerial: '', complaint: '',
     technicianId: '', recipientStaffId: '', downPayment: '', internalNotes: '',
     warrantyDays: '30',
-  });
+  };
+}
+
+export default function SmartRepairPage() {
+  const navigate = useNavigate();
+  // IGDERP-187: price override gated — tier auto-fill is the default
+  const { hasPermission } = usePermissions();
+  const canEditPrice = hasPermission('service.price.edit');
+  const [form, setForm] = useState(initialForm);
   const [customerSearch, setCustomerSearch] = useState('');
   const [showCustomerResults, setShowCustomerResults] = useState(false);
   const [estimasiAuto, setEstimasiAuto] = useState(true);
@@ -111,8 +115,6 @@ export default function SmartRepairPage() {
   const [syncing, setSyncing] = useState(false);
   // Idempotency key for the in-progress intake — stable across retries, rotated after save/queue
   const intakeKeyRef = useRef(crypto.randomUUID());
-  const draftLoadedRef = useRef(false);
-  const draftSaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const refreshPending = useCallback(async () => {
     try {
@@ -189,13 +191,10 @@ export default function SmartRepairPage() {
     };
   }, [refreshPending, navigate]);
 
-  // Draft restore (once) — form + foto survive reload via IndexedDB
+  // Restore only an explicit F3 draft; normal page entry starts blank.
   useEffect(() => {
-    serviceDraftStore.load().then((d) => {
-      if (!d) {
-        draftLoadedRef.current = true;
-        return;
-      }
+    serviceDraftStore.loadManual().then((d) => {
+      if (!d) return;
       // Tgl Terima auto hari ini — jangan restore tanggal basi dari draft kemarin
       setForm((f) => ({ ...f, ...d.form, receivedDate: isoLocal() }));
       setRows(d.rows || []);
@@ -204,28 +203,8 @@ export default function SmartRepairPage() {
       setLayananCost(d.layananCost || {});
       setLayananNotes(d.layananNotes || {});
       if (d.photoBlobs?.length) setDocFiles(d.photoBlobs as unknown as File[]);
-      draftLoadedRef.current = true;
-    }).catch(() => {
-      draftLoadedRef.current = true;
     });
   }, []);
-
-  // Draft autosave (debounced 1.5s)
-  useEffect(() => {
-    if (!draftLoadedRef.current) return;
-    if (draftSaveTimer.current) clearTimeout(draftSaveTimer.current);
-    draftSaveTimer.current = setTimeout(() => {
-      serviceDraftStore.save({
-        key: 'current',
-        form, rows, selectedLayanan, checklist, layananCost, layananNotes,
-        photoBlobs: [...docFiles],
-        savedAt: Date.now(),
-      });
-    }, 1500);
-    return () => {
-      if (draftSaveTimer.current) clearTimeout(draftSaveTimer.current);
-    };
-  }, [form, rows, selectedLayanan, checklist, layananCost, layananNotes, docFiles]);
 
   const authHeader = useCallback(() => ({ Authorization: 'Bearer ' + localStorage.getItem('access_token') }), []);
   // IGDERP-240: masters fall back to IndexedDB cache when offline (max 7 hari)
@@ -382,26 +361,37 @@ export default function SmartRepairPage() {
   const resetIntakeForm = () => {
     const outlet = form.outlet;
     const warehouseId = form.warehouseId;
-    setForm({
-      outlet, warehouseId, receivedDate: isoLocal(), promisedDate: isoLocal(new Date(Date.now() + 24 * 3600 * 1000)),
-      customerId: '', customerName: '', customerPhone: '', customerSubdistrict: '',
-      deviceType: 'handphone', deviceUnit: '', deviceColor: '', deviceSerial: '', complaint: '',
-      technicianId: '', recipientStaffId: '', downPayment: '', internalNotes: '',
-      warrantyDays: '30',
-    });
+    setForm(initialForm(outlet, warehouseId));
     setCustomerSearch('');
+    setShowCustomerResults(false);
+    setEstimasiAuto(true);
     setRows([]);
     setSelectedLayanan([]);
     setChecklist([]);
+    setOpenCustomer(false);
+    setOpenKelengkapan(false);
+    setOpenLayanan(false);
+    setOpenBarang(false);
+    setQuickCustomer({ greeting: '', name: '', phone: '', subdistrict: '' });
+    setNewCompleteness({ name: '', conditionNote: '' });
+    setNewLayanan('');
+    setProductDraft(null);
+    setProductSearch('');
+    setProductDraftQty(1);
+    setProductDraftWarranty(0);
+    setBarangWarehouseId('');
     setLayananCost({});
     setLayananNotes({});
     setDocFiles([]);
-    setEstimasiManual(false);
-    setEstimasiValue('');
+    setNewLayananCost('');
+    setNewLayananTags([]);
     setLockType('none');
     setLockValue('');
-    setProductDraft(null);
-    setProductSearch('');
+    setOpenLock(false);
+    setEstimasiManual(false);
+    setEstimasiValue('');
+    setCustomerTierId(null);
+    intakeKeyRef.current = crypto.randomUUID();
     serviceDraftStore.clear();
   };
 
@@ -423,7 +413,6 @@ export default function SmartRepairPage() {
       toast.error('Gagal antre — IndexedDB tidak tersedia, jangan tutup halaman');
       return;
     }
-    intakeKeyRef.current = crypto.randomUUID();
     refreshPending();
     resetIntakeForm();
     toast.success('Offline — intake masuk antrean, terkirim otomatis saat online');
@@ -469,11 +458,12 @@ export default function SmartRepairPage() {
   };
 
   useHotkeys('f2', (e) => { e.preventDefault(); handleSave(); }, { enableOnFormTags: true });
-  // IGDERP-240: F3 = real local draft (IndexedDB, survives reload + offline)
+  // IGDERP-240: F3 = explicit manual draft (only saved draft restored on entry)
   useHotkeys('f3', (e) => {
     e.preventDefault();
     serviceDraftStore.save({
       key: 'current',
+      source: 'manual',
       form, rows, selectedLayanan, checklist, layananCost, layananNotes,
       photoBlobs: [...docFiles],
       savedAt: Date.now(),
