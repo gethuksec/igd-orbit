@@ -14,9 +14,9 @@ import {
   DataTable,
   FilterToolbar,
   RowsPerPageSelect,
+  StatusDot,
   type Column,
 } from '@/components/shared';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -29,7 +29,6 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { cn } from '@/lib/utils';
 
 interface CreateFormState {
   transfer_date: string;
@@ -123,21 +122,11 @@ function getPageNumbers(current: number, totalPages: number): (number | '...')[]
 
 function StatusBadge({ status }: { status: string }) {
   const normalized = status?.toLowerCase();
-  const isPosted = normalized === 'posted';
-  const isReversed = normalized === 'reversed';
+  const tone = normalized === 'posted' ? 'ok' : normalized === 'reversed' ? 'bad' : 'off';
   return (
-    <Badge
-      variant="outline"
-      className={cn(
-        'font-medium capitalize',
-        isPosted &&
-          'border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950/50 dark:text-green-300',
-        isReversed &&
-          'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300',
-      )}
-    >
+    <StatusDot tone={tone} className="capitalize">
       {normalized || status}
-    </Badge>
+    </StatusDot>
   );
 }
 

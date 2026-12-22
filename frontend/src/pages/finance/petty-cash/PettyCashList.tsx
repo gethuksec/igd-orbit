@@ -9,10 +9,10 @@ import {
   DataTable,
   FilterToolbar,
   RowsPerPageSelect,
+  StatusDot,
   type Column,
 } from '@/components/shared';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 
 function getPageNumbers(current: number, totalPages: number): (number | '...')[] {
@@ -31,17 +31,9 @@ function getPageNumbers(current: number, totalPages: number): (number | '...')[]
 
 function PettyCashStatusBadge({ isActive }: { isActive: boolean }) {
   return (
-    <Badge
-      variant="outline"
-      className={cn(
-        'font-medium',
-        isActive
-          ? 'border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950/50 dark:text-green-300'
-          : 'border-border bg-muted text-muted-foreground dark:border-gray-700',
-      )}
-    >
+    <StatusDot tone={isActive ? 'ok' : 'off'}>
       {isActive ? 'Aktif' : 'Tidak Aktif'}
-    </Badge>
+    </StatusDot>
   );
 }
 

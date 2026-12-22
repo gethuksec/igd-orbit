@@ -20,13 +20,14 @@ import {
   DataTable,
   FilterToolbar,
   RowsPerPageSelect,
+  StatusDot,
   type Column,
+  type StatusTone,
 } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ExpenseFilterDialog, type ExpenseFilterValues } from './ExpenseFilterDialog';
 import { usePermissions } from '@/hooks/usePermissions';
-import { cn } from '@/lib/utils';
 
 type ExpenseRow = Expense & {
   branch?: { id: string; name: string; code?: string } | null;
@@ -62,15 +63,12 @@ const STATUS_LABELS: Record<ExpenseStatus, string> = {
   paid: 'Dibayar',
 };
 
-const STATUS_BADGE_CLASSES: Record<ExpenseStatus, string> = {
-  draft: 'border-border bg-muted text-muted-foreground dark:border-gray-700',
-  pending:
-    'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300',
-  approved:
-    'border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950/50 dark:text-green-300',
-  rejected:
-    'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300',
-  paid: 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300',
+const STATUS_TONES: Record<ExpenseStatus, StatusTone> = {
+  draft: 'off',
+  pending: 'warn',
+  approved: 'ok',
+  rejected: 'bad',
+  paid: 'info',
 };
 
 const PAYMENT_LABELS: Record<'cash' | 'transfer' | 'qris', string> = {
@@ -155,11 +153,7 @@ function getPageNumbers(current: number, totalPages: number): (number | '...')[]
 }
 
 function ExpenseStatusBadge({ status }: { status: ExpenseStatus }) {
-  return (
-    <Badge variant="outline" className={cn('font-medium', STATUS_BADGE_CLASSES[status])}>
-      {STATUS_LABELS[status]}
-    </Badge>
-  );
+  return <StatusDot tone={STATUS_TONES[status]}>{STATUS_LABELS[status]}</StatusDot>;
 }
 
 function FilterChip({
@@ -261,6 +255,8 @@ export default function ExpensesList() {
     {
       key: 'expenseNumber',
       header: 'No Voucher',
+      stickyLeft: true,
+      frozenWidth: 190,
       cell: (expense) => (
         <Link
           to={`/finance/expenses/${expense.id}`}

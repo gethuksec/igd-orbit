@@ -1,5 +1,12 @@
 import { useState } from 'react';
-import { BreadcrumbHeader, DataTable, RowsPerPageSelect, type Column } from '@/components/shared';
+import {
+  BreadcrumbHeader,
+  DataTable,
+  RowsPerPageSelect,
+  StatusDot,
+  type Column,
+  type StatusTone,
+} from '@/components/shared';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -19,11 +26,23 @@ import { toast } from 'sonner';
 import { FormSelect } from '@/components/ui/form-select';
 import CoaSelect from '@/components/shared/CoaSelect';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { cn } from '@/lib/utils';
 
 const PAYMENT_ROLES = ['SUPERADMIN', 'OWNER', 'SPV-FO', 'AO'];
 const WRITE_OFF_ROLES = ['SUPERADMIN', 'OWNER', 'SPV-FO'];
+
+const STATUS_LABELS: Record<AccountsReceivable['status'], string> = {
+  open: 'Open',
+  partial: 'Partial',
+  paid: 'Paid',
+  written_off: 'Written Off',
+};
+
+const STATUS_TONES: Record<AccountsReceivable['status'], StatusTone> = {
+  open: 'warn',
+  partial: 'info',
+  paid: 'ok',
+  written_off: 'bad',
+};
 
 function getCurrentUserRoles(): string[] {
   try {
@@ -154,21 +173,6 @@ export default function ARDetail() {
     return 'text-red-600 dark:text-red-400';
   };
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'open':
-        return 'bg-yellow-100 dark:bg-yellow-950 text-yellow-800 dark:text-yellow-200 border-yellow-200 dark:border-yellow-800';
-      case 'partial':
-        return 'bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-200 border-blue-200 dark:border-blue-800';
-      case 'paid':
-        return 'bg-green-100 dark:bg-green-950 text-green-800 dark:text-green-200 border-green-200 dark:border-green-800';
-      case 'written_off':
-        return 'bg-red-100 dark:bg-red-950 text-red-800 dark:text-red-200 border-red-200 dark:border-red-800';
-      default:
-        return 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 border-gray-200 dark:border-gray-700';
-    }
-  };
-
   if (isLoading) {
     return (
       <div className="w-full space-y-3">
@@ -206,15 +210,9 @@ export default function ARDetail() {
   const paginatedAR = arList.slice((page - 1) * limit, page * limit);
 
   const renderStatusBadge = (status: AccountsReceivable['status']) => (
-    <Badge variant="outline" className={cn('font-medium', getStatusColor(status))}>
-      {status === 'open'
-        ? 'Open'
-        : status === 'partial'
-          ? 'Partial'
-          : status === 'paid'
-            ? 'Paid'
-            : 'Written Off'}
-    </Badge>
+    <StatusDot tone={STATUS_TONES[status] ?? 'off'}>
+      {STATUS_LABELS[status] ?? status}
+    </StatusDot>
   );
 
   const columns: Column<AccountsReceivable>[] = [
