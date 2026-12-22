@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { toast } from "sonner";
-import { formatDateTimeId } from "@/lib/utils";
 
 type StatusFilter = "all" | "active" | "inactive";
 
@@ -127,6 +126,21 @@ export default function DeviceTypeList() {
     return result;
   };
 
+  const formatDate = (dateStr: string) => {
+    if (!dateStr) return '-';
+    const date = new Date(dateStr);
+    return (
+      <div>
+        <div className="text-sm font-medium text-foreground">
+          {date.toLocaleDateString('id-ID', { year: 'numeric', month: 'short', day: 'numeric' })}
+        </div>
+        <div className="text-xs text-muted-foreground mt-0.5">
+          {date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+        </div>
+      </div>
+    );
+  };
+
   const columns: Column<any>[] = [
     {
       key: "name",
@@ -145,6 +159,16 @@ export default function DeviceTypeList() {
       ),
     },
     {
+      key: "sortOrder",
+      header: "Urutan",
+      cell: (item) => (
+        <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <ListOrdered className="w-4 h-4" />
+          <span className="font-mono">{item.sortOrder}</span>
+        </div>
+      ),
+    },
+    {
       key: "isActive",
       header: "Status",
       cell: (item) => (
@@ -156,21 +180,7 @@ export default function DeviceTypeList() {
     {
       key: "updatedAt",
       header: "Terakhir Diupdate",
-      cell: (r: any) => (
-        <div className="text-sm tabular-nums text-muted-foreground">
-          {formatDateTimeId(r.updatedAt)}
-        </div>
-      ),
-    },
-    {
-      key: "sortOrder",
-      header: "Urutan",
-      cell: (item) => (
-        <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
-          <ListOrdered className="w-4 h-4" />
-          <span className="font-mono">{item.sortOrder}</span>
-        </div>
-      ),
+      cell: (item) => formatDate(item.updatedAt),
     },
   ];
 
