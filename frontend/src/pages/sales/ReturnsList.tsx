@@ -1,9 +1,17 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Search, Eye, Loader2, FileX2 } from 'lucide-react';
+import { Eye, FileX2 } from 'lucide-react';
 import { salesService } from '../../services/sales.service';
-import { BreadcrumbHeader, StatusDot } from '@/components/shared';
+import {
+  BreadcrumbHeader,
+  StatusDot,
+  FilterToolbar,
+  DataTable,
+  RowsPerPageSelect,
+} from '@/components/shared';
+import type { Column } from '@/components/shared';
+import { Button } from '@/components/ui/button';
 
 const SETTLEMENT_TONE: Record<string, { label: string; tone: 'ok' | 'warn' | 'off' | 'bad' }> = {
   cash: { label: 'Tunai', tone: 'ok' },
@@ -19,10 +27,10 @@ const SETTLEMENT_TONE: Record<string, { label: string; tone: 'ok' | 'warn' | 'of
 export default function ReturnsList() {
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
-  const limit = 20;
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ['sales-returns', page, searchTerm],
+    queryKey: ['sales-returns', page, limit, searchTerm],
     queryFn: () =>
       salesService.getReturns({
         page,
@@ -53,6 +61,103 @@ export default function ReturnsList() {
     return <StatusDot tone={s.tone}>{s.label}</StatusDot>;
   };
 
+  const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
+
+  const columns: Column<any>[] = [
+    {
+      key: 'returnNumber',
+      header: 'No. retur',
+      stickyLeft: true,
+      cell: (r) => (
+        <span className="text-sm font-medium text-primary-600 dark:text-primary-400">
+          {r.returnNumber}
+        </span>
+      ),
+    },
+    {
+      key: 'transactionNumber',
+      header: 'No. faktur',
+      cell: (r) => (
+        <span className="whitespace-nowrap text-sm font-medium text-gray-900 dark:text-gray-100">
+          {r.transaction?.transactionNumber || '-'}
+        </span>
+      ),
+    },
+    {
+      key: 'createdAt',
+      header: 'Tanggal',
+      cell: (r) => (
+        <span className="whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
+          {r.createdAt ? new Date(r.createdAt).toLocaleDateString('id-ID') : '-'}
+        </span>
+      ),
+    },
+    {
+      key: 'customer',
+      header: 'Pelanggan',
+      cell: (r) => (
+        <span className="whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
+          {r.customer?.name || '-'}
+        </span>
+      ),
+    },
+    {
+      key: 'reason',
+      header: 'Alasan',
+      cell: (r) => (
+        <span className="block max-w-[200px] truncate text-sm text-gray-900 dark:text-gray-100" title={r.reason}>
+          {r.reason}
+        </span>
+      ),
+    },
+    {
+      key: 'settlementType',
+      header: 'Penyelesaian',
+      cell: (r) => (
+        <>
+          {badge(r.settlementType)}
+          {r.refundMethod && (
+            <div className="mt-0.5 text-[11px] capitalize text-muted-foreground">
+              via {String(r.refundMethod).replace('-', ' ')}
+            </div>
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'coa',
+      header: 'Akun',
+      cell: (r) => (
+        <span className="whitespace-nowrap text-sm text-gray-600 dark:text-gray-400">
+          {r.coa ? `${r.coa.code} — ${r.coa.name}` : '-'}
+        </span>
+      ),
+    },
+    {
+      key: 'refundAmount',
+      header: 'Total',
+      className: 'text-right',
+      headerClassName: 'text-right',
+      cell: (r) => (
+        <span className="whitespace-nowrap text-right text-sm font-medium tabular-nums text-primary-600 dark:text-primary-400">
+          {formatCurrency(r.refundAmount)}
+        </span>
+      ),
+    },
+  ];
+
   return (
     <div className="w-full space-y-3">
       <BreadcrumbHeader
@@ -76,136 +181,99 @@ export default function ReturnsList() {
         </div>
       )}
 
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-4">
-        <div className="relative">
-          <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-            <Search className="h-5 w-5 text-gray-400 dark:text-gray-500" />
-          </div>
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Cari nomor retur, nomor faktur, atau pelanggan..."
-            className="block w-full pl-12 pr-4 py-3 border border-input rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-sm transition-all"
-          />
-        </div>
-      </div>
+      <FilterToolbar
+        searchValue={searchTerm}
+        onSearchChange={setSearchTerm}
+        searchPlaceholder="Cari nomor retur, nomor faktur, atau pelanggan..."
+        fields={[]}
+        values={{}}
+        onFieldChange={() => {}}
+        onReset={() => {
+          setSearchTerm('');
+          setPage(1);
+        }}
+      />
 
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-            <thead className="bg-gray-50 dark:bg-gray-950">
-              <tr>
-                <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground">No. retur</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground">No. faktur</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground">Tanggal</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground">Pelanggan</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground">Alasan</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground">Penyelesaian</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground">Akun</th>
-                <th className="px-4 py-3 text-right text-xs font-medium text-muted-foreground">Total</th>
-                <th className="px-4 py-3 text-right text-xs font-medium text-muted-foreground">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800">
-              {isLoading ? (
-                <tr>
-                  <td colSpan={9} className="px-4 py-16 text-center">
-                    <div className="flex flex-col items-center gap-4">
-                      <Loader2 className="w-12 h-12 text-primary-600 dark:text-primary-400 animate-spin" />
-                      <p className="text-gray-600 dark:text-gray-400 font-medium">Memuat data retur...</p>
-                    </div>
-                  </td>
-                </tr>
-              ) : returns.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="px-4 py-16 text-center">
-                    <div className="flex flex-col items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-lg border bg-muted text-muted-foreground">
-                        <FileX2 className="h-5 w-5" />
-                      </div>
-                      <p className="text-gray-600 dark:text-gray-400 font-medium">Belum ada retur</p>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                returns.map((r: any) => (
-                  <tr key={r.id} className="hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors border-b border-gray-100 dark:border-gray-800">
-                    <td className="px-4 py-3 whitespace-nowrap text-sm font-medium text-primary-600 dark:text-primary-400">
-                      {r.returnNumber}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-sm font-medium text-gray-900 dark:text-gray-100">
-                      {r.transaction?.transactionNumber || '-'}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
-                      {r.createdAt ? new Date(r.createdAt).toLocaleDateString('id-ID') : '-'}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
-                      {r.customer?.name || '-'}
-                    </td>
-                    <td className="px-4 py-3 text-sm text-gray-900 dark:text-gray-100 max-w-[200px] truncate" title={r.reason}>
-                      {r.reason}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      {badge(r.settlementType)}
-                      {r.refundMethod && (
-                        <div className="text-[11px] text-muted-foreground mt-0.5 capitalize">
-                          via {String(r.refundMethod).replace('-', ' ')}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-600 dark:text-gray-400">
-                      {r.coa ? `${r.coa.code} — ${r.coa.name}` : '-'}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-right text-sm font-medium tabular-nums text-primary-600 dark:text-primary-400">
-                      {formatCurrency(r.refundAmount)}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-right">
-                      {r.transactionId && (
-                        <Link
-                          to={`/sales/transactions/${r.transactionId}`}
-                          className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-gray-200 dark:border-gray-700 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950"
-                          title="Lihat Detail Transaksi"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </Link>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {!isLoading && returns.length > 0 && (
-          <div className="bg-gray-50 dark:bg-gray-950 px-4 py-3 border-t border-gray-200 dark:border-gray-700 flex items-center justify-between">
-            <div className="text-sm text-gray-600 dark:text-gray-400">
-              Menampilkan <span className="font-medium text-gray-900 dark:text-gray-100">{returns.length}</span> dari{' '}
-              <span className="font-medium text-gray-900 dark:text-gray-100">{pagination.total}</span> retur
-              <span className="ml-2 text-gray-500 dark:text-gray-400">
-                (Halaman {pagination.page} dari {pagination.totalPages})
-              </span>
-            </div>
-            <div className="flex gap-2">
-              <button
-                onClick={() => setPage(page - 1)}
-                disabled={page === 1}
-                className="px-5 py-2.5 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-white dark:hover:bg-gray-800 hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-400 transition-all disabled:opacity-50 disabled:cursor-not-allowed font-medium"
+      <DataTable
+        actionsPosition="left"
+        columns={columns}
+        data={returns}
+        keyExtractor={(r) => r.id}
+        isLoading={isLoading}
+        emptyMessage="Belum ada retur"
+        emptyIcon={<FileX2 className="w-16 h-16" />}
+        scrollHeightClass="max-h-[68vh]"
+        actions={(r) => (
+          <div className="flex items-center gap-2">
+            {r.transactionId && (
+              <Link
+                to={`/sales/transactions/${r.transactionId}`}
+                title="Lihat Detail Transaksi"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               >
-                Sebelumnya
-              </button>
-              <button
-                onClick={() => setPage(page + 1)}
-                disabled={page >= pagination.totalPages}
-                className="px-5 py-2.5 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-white dark:hover:bg-gray-800 hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-400 transition-all disabled:opacity-50 disabled:cursor-not-allowed font-medium"
-              >
-                Selanjutnya
-              </button>
-            </div>
+                <Eye className="h-4 w-4" />
+              </Link>
+            )}
           </div>
         )}
-      </div>
+      />
+
+      {!isLoading && returns.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+            Menampilkan {returns.length} dari{' '}
+            <span className="font-medium tabular-nums">{pagination.total}</span> retur
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {pagination.page} dari {pagination.totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page - 1)}
+              disabled={page === 1}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === pagination.page ? 'default' : 'outline'}
+                    size="sm"
+                    className={n === pagination.page ? 'bg-primary text-white' : ''}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page + 1)}
+              disabled={page >= pagination.totalPages}
+            >
+              Selanjutnya
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
