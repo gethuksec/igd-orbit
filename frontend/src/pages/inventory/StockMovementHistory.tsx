@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Loader2,
   Package,
   ArrowUp,
   ArrowDown,
@@ -10,7 +9,9 @@ import {
   TrendingUp,
   TrendingDown,
 } from 'lucide-react';
-import { BreadcrumbHeader, FilterToolbar } from '@/components/shared';
+import { BreadcrumbHeader, FilterToolbar, DataTable, RowsPerPageSelect } from '@/components/shared';
+import type { Column } from '@/components/shared';
+import { Button } from '@/components/ui/button';
 import { inventoryService } from '../../services/inventory.service';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
 
@@ -23,13 +24,14 @@ export default function StockMovementHistory() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [page, setPage] = useState(1);
-  const limit = 20;
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const { branchId, setBranchId } = useBranchFilter();
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: [
       'inventory-movements',
       page,
+      limit,
       searchTerm,
       mode,
       selectedMovementType,
@@ -116,6 +118,153 @@ export default function StockMovementHistory() {
     }
     return notes || '-';
   };
+
+  const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
+
+  const columns: Column<any>[] = [
+    {
+      key: 'createdAt',
+      header: 'Tanggal',
+      cell: (movement) => (
+        <>
+          <div className="text-sm text-gray-900 dark:text-gray-100">
+            {new Date(movement.createdAt).toLocaleDateString('id-ID', {
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric',
+            })}
+          </div>
+          <div className="text-xs text-gray-500 dark:text-gray-400">
+            {new Date(movement.createdAt).toLocaleTimeString('id-ID', {
+              hour: '2-digit',
+              minute: '2-digit',
+            })}
+          </div>
+        </>
+      ),
+    },
+    {
+      key: 'product',
+      header: 'Produk',
+      stickyLeft: true,
+      cell: (movement) => (
+        <>
+          <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
+            {movement.product?.name || '-'}
+          </div>
+          <div className="text-xs text-gray-500 dark:text-gray-400">SKU: {movement.product?.sku || '-'}</div>
+        </>
+      ),
+    },
+    {
+      key: 'branch',
+      header: 'Cabang',
+      cell: (movement) => <div className="text-sm text-gray-900 dark:text-gray-100 whitespace-nowrap">{movement.branch?.name || '-'}</div>,
+    },
+    {
+      key: 'warehouse',
+      header: 'Gudang',
+      cell: (movement) => <div className="text-sm text-gray-900 dark:text-gray-100 whitespace-nowrap">{movement.warehouse?.name || '-'}</div>,
+    },
+    {
+      key: 'movementType',
+      header: 'Tipe',
+      cell: (movement) => (
+        <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground whitespace-nowrap">
+          {getMovementIcon(movement.movementType)}
+          {movement.movementType}
+        </span>
+      ),
+    },
+    {
+      key: 'quantityBefore',
+      header: 'Sebelum',
+      headerClassName: 'text-right',
+      className: 'text-right',
+      cell: (movement) => (
+        <div className="text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100 whitespace-nowrap">
+          {movement.quantityBefore || 0}
+        </div>
+      ),
+    },
+    {
+      key: 'quantityChange',
+      header: 'Perubahan',
+      headerClassName: 'text-right',
+      className: 'text-right',
+      cell: (movement) => (
+        <div
+          className={`text-sm font-medium tabular-nums flex items-center justify-end gap-1 whitespace-nowrap ${
+            movement.quantityChange > 0
+              ? 'text-green-600 dark:text-green-400'
+              : movement.quantityChange < 0
+                ? 'text-red-600 dark:text-red-400'
+                : 'text-gray-900 dark:text-gray-100'
+          }`}
+        >
+          {movement.quantityChange > 0 ? (
+            <TrendingUp className="w-4 h-4" />
+          ) : movement.quantityChange < 0 ? (
+            <TrendingDown className="w-4 h-4" />
+          ) : null}
+          {movement.quantityChange > 0 ? '+' : ''}
+          {movement.quantityChange}
+        </div>
+      ),
+    },
+    {
+      key: 'quantityAfter',
+      header: 'Sesudah',
+      headerClassName: 'text-right',
+      className: 'text-right',
+      cell: (movement) => (
+        <div className="text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100 whitespace-nowrap">
+          {movement.quantityAfter || 0}
+        </div>
+      ),
+    },
+    {
+      key: 'reference',
+      header: 'Referensi',
+      cell: (movement) => {
+        const referenceLink = getReferenceLink(movement.referenceType, movement.referenceId, movement.notes);
+        return referenceLink ? (
+          <Link
+            to={referenceLink}
+            className="text-sm text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 hover:underline"
+          >
+            {movement.referenceType}
+          </Link>
+        ) : (
+          <span className="text-sm text-gray-500 dark:text-gray-400">{movement.referenceType || '-'}</span>
+        );
+      },
+    },
+    {
+      key: 'notes',
+      header: 'Catatan',
+      cell: (movement) => {
+        const displayNotes = getDisplayNotes(movement.referenceType, movement.notes, movement.referenceId);
+        return (
+          <div className="text-sm text-gray-900 dark:text-gray-100 max-w-xs truncate" title={displayNotes}>
+            {displayNotes}
+          </div>
+        );
+      },
+    },
+  ];
 
   return (
     <div className="w-full space-y-3">
@@ -222,195 +371,73 @@ export default function StockMovementHistory() {
         }}
       />
 
-      {/* Movements Table */}
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-            <thead className="border-b border-gray-200 dark:border-gray-700">
-              <tr>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                  Tanggal
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                  Produk
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                  Cabang
-                </th>
-                {/* IGDERP-194: warehouse column */}
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                  Gudang
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                  Tipe
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-medium text-gray-700 dark:text-gray-300">
-                  Sebelum
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-medium text-gray-700 dark:text-gray-300">
-                  Perubahan
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-medium text-gray-700 dark:text-gray-300">
-                  Sesudah
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                  Referensi
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                  Catatan
-                </th>
-              </tr>
-            </thead>
-            <tbody className="bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800">
-              {isLoading ? (
-                <tr>
-                  <td colSpan={10} className="px-4 py-16 text-center">
-                    <div className="flex flex-col items-center gap-4">
-                      <Loader2 className="w-16 h-16 text-primary-600 dark:text-primary-400 animate-spin" />
-                      <p className="text-gray-600 dark:text-gray-400 font-semibold text-lg">Memuat data perpindahan...</p>
-                    </div>
-                  </td>
-                </tr>
-              ) : movements.length === 0 ? (
-                <tr>
-                  <td colSpan={10} className="px-4 py-16 text-center">
-                    <div className="flex flex-col items-center gap-4">
-                      <div className="p-4 bg-gray-100 dark:bg-gray-800 rounded-full">
-                        <Package className="w-16 h-16 text-gray-400 dark:text-gray-500" />
-                      </div>
-                      <p className="text-gray-600 dark:text-gray-400 font-semibold text-lg">Tidak ada perpindahan ditemukan</p>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                movements.map((movement: any) => {
-                  const referenceLink = getReferenceLink(movement.referenceType, movement.referenceId, movement.notes);
-                  const displayNotes = getDisplayNotes(movement.referenceType, movement.notes, movement.referenceId);
-                  return (
-                    <tr
-                      key={movement.id}
-                      className="hover:bg-muted transition-colors border-b border-gray-100 dark:border-gray-800"
-                    >
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <div className="text-sm text-gray-900 dark:text-gray-100">
-                          {new Date(movement.createdAt).toLocaleDateString('id-ID', {
-                            day: '2-digit',
-                            month: 'short',
-                            year: 'numeric',
-                          })}
-                        </div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400">
-                          {new Date(movement.createdAt).toLocaleTimeString('id-ID', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                          {movement.product?.name || '-'}
-                        </div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400">SKU: {movement.product?.sku || '-'}</div>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <div className="text-sm text-gray-900 dark:text-gray-100">{movement.branch?.name || '-'}</div>
-                      </td>
-                      {/* IGDERP-194 */}
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <div className="text-sm text-gray-900 dark:text-gray-100">{movement.warehouse?.name || '-'}</div>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
-                          {getMovementIcon(movement.movementType)}
-                          {movement.movementType}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-right">
-                        <div className="text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100">
-                          {movement.quantityBefore || 0}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-right">
-                        <div
-                          className={`text-sm font-medium tabular-nums flex items-center justify-end gap-1 ${
-                            movement.quantityChange > 0
-                              ? 'text-green-600 dark:text-green-400'
-                              : movement.quantityChange < 0
-                                ? 'text-red-600 dark:text-red-400'
-                                : 'text-gray-900 dark:text-gray-100'
-                          }`}
-                        >
-                          {movement.quantityChange > 0 ? (
-                            <TrendingUp className="w-4 h-4" />
-                          ) : movement.quantityChange < 0 ? (
-                            <TrendingDown className="w-4 h-4" />
-                          ) : null}
-                          {movement.quantityChange > 0 ? '+' : ''}
-                          {movement.quantityChange}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-right">
-                        <div className="text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100">
-                          {movement.quantityAfter || 0}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        {referenceLink ? (
-                          <Link
-                            to={referenceLink}
-                            className="text-sm text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 hover:underline"
-                          >
-                            {movement.referenceType}
-                          </Link>
-                        ) : (
-                          <span className="text-sm text-gray-500 dark:text-gray-400">{movement.referenceType || '-'}</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="text-sm text-gray-900 dark:text-gray-100 max-w-xs truncate" title={displayNotes}>
-                          {displayNotes}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+      <DataTable
+        columns={columns}
+        data={movements}
+        keyExtractor={(movement: any) => movement.id}
+        isLoading={isLoading}
+        emptyMessage="Tidak ada perpindahan ditemukan"
+        emptyIcon={<Package className="w-16 h-16" />}
+        scrollHeightClass="max-h-[68vh]"
+      />
 
-        {/* Pagination */}
-        {!isLoading && movements.length > 0 && (
-          <div className="border bg-muted px-4 py-3 rounded-xl">
-            <div className="flex items-center justify-between">
-              <div className="text-sm text-gray-600 dark:text-gray-400">
-                Menampilkan <span className="font-medium tabular-nums text-gray-900 dark:text-gray-100">{movements.length}</span> dari{' '}
-                <span className="font-medium tabular-nums text-gray-900 dark:text-gray-100">{pagination.total}</span> perpindahan
-                <span className="ml-2 text-gray-500 dark:text-gray-400">
-                  (Halaman {pagination.page} dari {pagination.totalPages})
-                </span>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => setPage(page - 1)}
-                  disabled={page === 1}
-                  className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  Sebelumnya
-                </button>
-                <button
-                  onClick={() => setPage(page + 1)}
-                  disabled={page >= pagination.totalPages}
-                  className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  Selanjutnya
-                </button>
-              </div>
-            </div>
+      {/* Pagination */}
+      {!isLoading && movements.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+            Menampilkan {movements.length} dari{' '}
+            <span className="font-medium tabular-nums">{pagination.total}</span> perpindahan
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {pagination.page} dari {pagination.totalPages})
+            </span>
           </div>
-        )}
-      </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page - 1)}
+              disabled={page === 1}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === pagination.page ? 'default' : 'outline'}
+                    size="sm"
+                    className={n === pagination.page ? 'bg-primary text-white' : ''}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page + 1)}
+              disabled={page >= pagination.totalPages}
+            >
+              Selanjutnya
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
-

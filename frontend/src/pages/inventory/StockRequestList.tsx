@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Eye, Clock, Package, CheckCircle } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -21,7 +22,8 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
-import { BreadcrumbHeader, FilterToolbar, StatusDot } from '@/components/shared';
+import { BreadcrumbHeader, FilterToolbar, StatusDot, StatCard, DataTable, RowsPerPageSelect } from '@/components/shared';
+import type { Column } from '@/components/shared';
 import { usePermissions } from '@/hooks/usePermissions';
 import { api } from '@/services/api';
 import {
@@ -32,7 +34,6 @@ import {
   type StockRequest,
 } from '@/services/stock-requests.service';
 
-const PAGE_SIZE = 20;
 
 const STATUS_TONE: Record<string, 'ok' | 'warn' | 'off' | 'bad'> = {
   SUBMITTED: 'off',
@@ -384,6 +385,7 @@ function DetailDrawer({ id, onClose }: { id: string | null; onClose: () => void 
 
 export default function StockRequestList() {
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [branchId, setBranchId] = useState('');
@@ -406,11 +408,11 @@ export default function StockRequestList() {
   });
 
   const list = useQuery({
-    queryKey: ['stock-requests', page, search, status, branchId, requestType],
+    queryKey: ['stock-requests', page, limit, search, status, branchId, requestType],
     queryFn: () =>
       stockRequestsService.list({
         page,
-        limit: PAGE_SIZE,
+        limit,
         search: search || undefined,
         status: status || undefined,
         branchId: branchId || undefined,
@@ -419,7 +421,62 @@ export default function StockRequestList() {
   });
 
   const docs: StockRequest[] = list.data?.data || [];
-  const meta = list.data?.meta;
+  const meta = list.data?.meta || { page: 1, limit, total: docs.length, totalPages: 1 };
+
+  const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
+
+  const columns: Column<StockRequest>[] = [
+    {
+      key: 'requestNumber',
+      header: 'No. Request',
+      stickyLeft: true,
+      cell: (d) => (
+        <>
+          <span className="text-[15px] font-medium whitespace-nowrap">{d.requestNumber}</span>
+          <div className="text-xs text-gray-500 dark:text-gray-400">{fmtDate(d.createdAt)}</div>
+        </>
+      ),
+    },
+    {
+      key: 'outlet',
+      header: 'Outlet / Pengaju',
+      cell: (d) => (
+        <>
+          {d.outlet ? `${d.outlet.name} (${d.outlet.code})` : '-'}
+          <div className="text-xs text-gray-500 dark:text-gray-400">
+            {d.staffName} • {d.requestType === 'EXIT' ? 'Tidak jadi beli' : d.requestType === 'LIMIT' ? 'Stok habis' : d.requestType || '-'} • {d.customerName || d.memberRef || (d.customerType === 'MEMBER' ? 'Member' : 'User')}
+          </div>
+        </>
+      ),
+    },
+    {
+      key: 'itemCount',
+      header: 'Jumlah Produk',
+      cell: (d) => d.itemCount ?? d.items?.length ?? '-',
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (d) => (
+        <>
+          {statusBadge(d.status)}
+          {d.poNumber && <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">{d.poNumber}</div>}
+        </>
+      ),
+    },
+  ];
 
   return (
     <div className="w-full space-y-4">
@@ -428,25 +485,10 @@ export default function StockRequestList() {
         subtitle="Periksa & setujui permintaan stok dari outlet — PO dibuat manual di Purchasing"
       />
 
-      <div className="flex gap-3">
-        <Card className="min-w-[150px] border-red-100">
-          <CardContent className="p-4">
-            <div className="text-2xl font-medium tabular-nums text-red-600 dark:text-red-400">{stats.data?.waiting ?? '…'}</div>
-            <div className="text-xs text-gray-500 dark:text-gray-400">Menunggu diperiksa</div>
-          </CardContent>
-        </Card>
-        <Card className="min-w-[150px]">
-          <CardContent className="p-4">
-            <div className="text-2xl font-medium tabular-nums">{stats.data?.inProgress ?? '…'}</div>
-            <div className="text-xs text-gray-500 dark:text-gray-400">Dalam proses</div>
-          </CardContent>
-        </Card>
-        <Card className="min-w-[150px]">
-          <CardContent className="p-4">
-            <div className="text-2xl font-medium tabular-nums">{stats.data?.receivedThisMonth ?? '…'}</div>
-            <div className="text-xs text-gray-500 dark:text-gray-400">Diterima bulan ini</div>
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <StatCard icon={<Clock className="h-5 w-5" />} label="Menunggu diperiksa" value={stats.data?.waiting ?? '…'} />
+        <StatCard icon={<Package className="h-5 w-5" />} label="Dalam proses" value={stats.data?.inProgress ?? '…'} />
+        <StatCard icon={<CheckCircle className="h-5 w-5" />} label="Diterima bulan ini" value={stats.data?.receivedThisMonth ?? '…'} />
       </div>
 
       {canApprove && <IntakeLinksCard />}
@@ -502,66 +544,84 @@ export default function StockRequestList() {
         }}
       />
 
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6">
-        {list.isLoading ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">Memuat request…</p>
-        ) : docs.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">Belum ada request stok.</p>
-        ) : (
-          <>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>No. Request</TableHead>
-                  <TableHead>Outlet / Pengaju</TableHead>
-                  <TableHead>Jumlah Produk</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Aksi</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {docs.map((d) => (
-                  <TableRow key={d.id} className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800" onClick={() => setOpenId(d.id)}>
-                    <TableCell>
-                      <span className="text-[15px] font-medium whitespace-nowrap">{d.requestNumber}</span>
-                      <div className="text-xs text-gray-500 dark:text-gray-400">{fmtDate(d.createdAt)}</div>
-                    </TableCell>
-                    <TableCell>
-                      {d.outlet ? `${d.outlet.name} (${d.outlet.code})` : '-'}
-                      <div className="text-xs text-gray-500 dark:text-gray-400">{d.staffName} • {d.requestType === 'EXIT' ? 'Tidak jadi beli' : d.requestType === 'LIMIT' ? 'Stok habis' : d.requestType || '-'} • {d.customerName || d.memberRef || (d.customerType === 'MEMBER' ? 'Member' : 'User')}</div>
-                    </TableCell>
-                    <TableCell>{d.itemCount ?? d.items?.length ?? '-'}</TableCell>
-                    <TableCell>
-                      {statusBadge(d.status)}
-                      {d.poNumber && <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">{d.poNumber}</div>}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button variant="outline" size="sm" onClick={(e) => { e.stopPropagation(); setOpenId(d.id); }}>
-                        Lihat
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            {meta && meta.totalPages > 1 && (
-              <div className="flex items-center justify-between mt-4">
-                <p className="text-sm text-gray-500 dark:text-gray-400">
-                  Halaman {meta.page} dari {meta.totalPages} (<span className="font-medium tabular-nums">{meta.total}</span> request)
-                </p>
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-                    Sebelumnya
-                  </Button>
-                  <Button variant="outline" size="sm" disabled={page >= meta.totalPages} onClick={() => setPage((p) => p + 1)}>
-                    Berikutnya
-                  </Button>
-                </div>
-              </div>
-            )}
-          </>
+      <DataTable
+        actionsPosition="left"
+        columns={columns}
+        data={docs}
+        keyExtractor={(d) => d.id}
+        isLoading={list.isLoading}
+        emptyMessage="Belum ada request stok."
+        scrollHeightClass="max-h-[68vh]"
+        onRowClick={(d) => setOpenId(d.id)}
+        actions={(d) => (
+          <button
+            type="button"
+            title="Lihat Detail"
+            onClick={(e) => { e.stopPropagation(); setOpenId(d.id); }}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <Eye className="h-4 w-4" />
+          </button>
         )}
-      </div>
+      />
+
+      {/* Pagination */}
+      {!list.isLoading && docs.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+            Menampilkan {docs.length} dari{' '}
+            <span className="font-medium tabular-nums">{meta.total}</span> request
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {meta.page} dari {meta.totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page - 1)}
+              disabled={page === 1}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(meta.page, meta.totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === meta.page ? 'default' : 'outline'}
+                    size="sm"
+                    className={n === meta.page ? 'bg-primary text-white' : ''}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page + 1)}
+              disabled={page >= meta.totalPages}
+            >
+              Selanjutnya
+            </Button>
+          </div>
+        </div>
+      )}
 
       <DetailDrawer id={openId} onClose={() => setOpenId(null)} />
     </div>
