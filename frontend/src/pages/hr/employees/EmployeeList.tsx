@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { BreadcrumbHeader, FilterToolbar, RowsPerPageSelect, StatCard, StatusDot } from '@/components/shared';
+import { BreadcrumbHeader, FilterToolbar, RowsPerPageSelect, StatCard, StatusDot, DataTable } from '@/components/shared';
+import type { Column } from '@/components/shared';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Users, User, Building2, Briefcase, Calendar, CheckCircle, XCircle, AlertCircle, Eye, Edit, Save, Plus } from 'lucide-react';
@@ -7,6 +8,7 @@ import { formatDate, formatDateForInput } from '@/utils/format';
 import { useBranchStore } from '@/stores/branchStore';
 import { api } from '@/services/api';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
 import IntakeDialog from '@/components/hr/IntakeDialog';
 import { toast } from 'sonner';
 import { FormSelect } from '@/components/ui/form-select';
@@ -203,8 +205,126 @@ export default function EmployeeList() {
 
   const isPending = updateMutation.isPending;
 
+  const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
+
+  const columns: Column<any>[] = [
+    {
+      key: 'name',
+      header: 'Karyawan',
+      stickyLeft: true,
+      cell: (user: any) => (
+        <Link to={`/hr/employees/${user.id}`} className="flex items-center gap-3 hover:opacity-80 transition-opacity cursor-pointer">
+          <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg border bg-muted text-muted-foreground">
+            <User className="h-5 w-5" />
+          </div>
+          <div>
+            <div className="text-[15px] font-medium text-gray-900 dark:text-gray-100">{user.fullName || user.email}</div>
+            <div className="text-xs text-gray-500 dark:text-gray-400">{user.email}</div>
+            {user.phone && <div className="text-xs text-gray-500 dark:text-gray-400">{user.phone}</div>}
+          </div>
+        </Link>
+      ),
+    },
+    {
+      key: 'nip',
+      header: 'NIP',
+      cell: (user: any) => (
+        /* NIP optional — empty shows a follow-up badge until HR fills it. */
+        user.employee?.nip ? (
+          <span className="font-mono text-sm font-semibold text-gray-900 dark:text-gray-100">{user.employee.nip}</span>
+        ) : (
+          <span className="rounded bg-amber-100 dark:bg-amber-900 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+            belum diisi
+          </span>
+        )
+      ),
+    },
+    {
+      key: 'position',
+      header: 'Posisi',
+      cell: (user: any) => (
+        <>
+          <div className="flex items-center gap-2">
+            <Briefcase className="w-4 h-4 text-gray-400 dark:text-gray-500" />
+            <div className="text-[15px] font-medium text-gray-900 dark:text-gray-100">{user.employee?.position || user.employee?.positionDetail?.name || '-'}</div>
+            {/* IGDERP-380: current grade = active contract grade */}
+            {(user.employee as any)?.grade && (
+              <span className="font-mono text-xs text-muted-foreground">
+                G{(user.employee as any).grade.rank}
+              </span>
+            )}
+          </div>
+          {user.employee?.department && (
+            <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">{user.employee.department.name}</div>
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'branch',
+      header: 'Cabang',
+      cell: (user: any) => (
+        user.employee?.branch ? (
+          <div className="flex items-center gap-2">
+            <Building2 className="w-4 h-4 text-gray-400 dark:text-gray-500" />
+            <div>
+              <div className="text-[15px] font-medium text-gray-900 dark:text-gray-100">{user.employee.branch.name}</div>
+              <div className="text-xs text-gray-500 dark:text-gray-400">{user.employee.branch.code}</div>
+            </div>
+          </div>
+        ) : <span className="text-sm text-gray-400 dark:text-gray-500">-</span>
+      ),
+    },
+    {
+      key: 'hireDate',
+      header: 'Tanggal masuk',
+      cell: (user: any) => (
+        user.employee?.hireDate ? (
+          <div className="flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-gray-400 dark:text-gray-500" />
+            <div className="text-[15px] font-medium text-gray-900 dark:text-gray-100">{formatDate(user.employee.hireDate)}</div>
+          </div>
+        ) : <span className="text-sm text-gray-400 dark:text-gray-500">-</span>
+      ),
+    },
+    {
+      key: 'employmentType',
+      header: 'Tipe',
+      cell: (user: any) => (
+        user.employee?.employmentType ? (
+          <StatusDot tone={fromApiEmploymentType(user.employee.employmentType) === 'PKWT' ? 'warn' : 'ok'}>
+            {fromApiEmploymentType(user.employee.employmentType) || user.employee.employmentType}
+          </StatusDot>
+        ) : <span className="text-sm text-gray-400 dark:text-gray-500">-</span>
+      ),
+    },
+    {
+      key: 'isActive',
+      header: 'Status',
+      cell: (user: any) => (
+        user.employee?.isActive ? (
+          <StatusDot tone="ok">Aktif</StatusDot>
+        ) : (
+          <StatusDot tone="off">Tidak Aktif</StatusDot>
+        )
+      ),
+    },
+  ];
+
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full space-y-3">
       {/* Header */}
       <BreadcrumbHeader title="Data Karyawan" subtitle="Kelola data karyawan dan informasi HR">
         <button
@@ -259,157 +379,92 @@ export default function EmployeeList() {
       </div>
 
       {/* Table */}
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 overflow-hidden">
-        {isLoading ? (
-          <div className="p-12 text-center">
-            <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
-            <p className="mt-4 text-gray-600 dark:text-gray-400">Memuat data...</p>
-          </div>
-        ) : error ? (
-          <div className="p-12 text-center">
-            <AlertCircle className="w-12 h-12 text-red-500 dark:text-red-400 mx-auto mb-4" />
-            <p className="text-red-600 dark:text-red-400">Gagal memuat data karyawan</p>
-          </div>
-        ) : filteredEmployees.length === 0 ? (
-          <div className="p-12 text-center">
-            <Users className="w-12 h-12 text-gray-400 dark:text-gray-500 mx-auto mb-4" />
-            <p className="text-gray-600 dark:text-gray-400">Tidak ada data karyawan</p>
-          </div>
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-gray-50 dark:bg-gray-950 border-b border-gray-200 dark:border-gray-700">
-                  <tr>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">Karyawan</th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">NIP</th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">Posisi</th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">Cabang</th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">Tanggal masuk</th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">Tipe</th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">Status</th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white dark:bg-gray-900 divide-y divide-gray-200 dark:divide-gray-700">
-                  {filteredEmployees.map((user: any) => (
-                    <tr key={user.id} className="hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <Link to={`/hr/employees/${user.id}`} className="flex items-center gap-3 hover:opacity-80 transition-opacity cursor-pointer">
-                          <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg border bg-muted text-muted-foreground">
-                            <User className="h-5 w-5" />
-                          </div>
-                          <div>
-                            <div className="text-[15px] font-medium text-gray-900 dark:text-gray-100">{user.fullName || user.email}</div>
-                            <div className="text-xs text-gray-500 dark:text-gray-400">{user.email}</div>
-                            {user.phone && <div className="text-xs text-gray-500 dark:text-gray-400">{user.phone}</div>}
-                          </div>
-                        </Link>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        {/* NIP optional — empty shows a follow-up badge until HR fills it. */}
-                        {user.employee?.nip ? (
-                          <span className="font-mono text-sm font-semibold text-gray-900 dark:text-gray-100">{user.employee.nip}</span>
-                        ) : (
-                          <span className="rounded bg-amber-100 dark:bg-amber-900 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
-                            belum diisi
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="flex items-center gap-2">
-                          <Briefcase className="w-4 h-4 text-gray-400 dark:text-gray-500" />
-                          <div className="text-[15px] font-medium text-gray-900 dark:text-gray-100">{user.employee?.position || user.employee?.positionDetail?.name || '-'}</div>
-                          {/* IGDERP-380: current grade = active contract grade */}
-                          {(user.employee as any)?.grade && (
-                            <span className="font-mono text-xs text-muted-foreground">
-                              G{(user.employee as any).grade.rank}
-                            </span>
-                          )}
-                        </div>
-                        {user.employee?.department && (
-                          <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">{user.employee.department.name}</div>
-                        )}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        {user.employee?.branch ? (
-                          <div className="flex items-center gap-2">
-                            <Building2 className="w-4 h-4 text-gray-400 dark:text-gray-500" />
-                            <div>
-                              <div className="text-[15px] font-medium text-gray-900 dark:text-gray-100">{user.employee.branch.name}</div>
-                              <div className="text-xs text-gray-500 dark:text-gray-400">{user.employee.branch.code}</div>
-                            </div>
-                          </div>
-                        ) : <span className="text-sm text-gray-400 dark:text-gray-500">-</span>}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        {user.employee?.hireDate ? (
-                          <div className="flex items-center gap-2">
-                            <Calendar className="w-4 h-4 text-gray-400 dark:text-gray-500" />
-                            <div className="text-[15px] font-medium text-gray-900 dark:text-gray-100">{formatDate(user.employee.hireDate)}</div>
-                          </div>
-                        ) : <span className="text-sm text-gray-400 dark:text-gray-500">-</span>}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="flex items-center gap-2">
-                          {user.employee?.employmentType ? (
-                            <StatusDot tone={fromApiEmploymentType(user.employee.employmentType) === 'PKWT' ? 'warn' : 'ok'}>
-                              {fromApiEmploymentType(user.employee.employmentType) || user.employee.employmentType}
-                            </StatusDot>
-                          ) : <span className="text-sm text-gray-400 dark:text-gray-500">-</span>}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        {user.employee?.isActive ? (
-                          <StatusDot tone="ok">Aktif</StatusDot>
-                        ) : (
-                          <StatusDot tone="off">Tidak Aktif</StatusDot>
-                        )}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="flex items-center gap-2">
-                          <Link to={`/hr/employees/${user.id}`} title="Detail" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-                            <Eye className="h-4 w-4" />
-                          </Link>
-                          <button type="button" onClick={() => openEditModal(user)} title="Edit" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-                            <Edit className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {!isLoading && filteredEmployees.length > 0 && (
-              <div className="px-6 py-4 border-t border-gray-200 dark:border-gray-700 flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <RowsPerPageSelect
-                    value={limit}
-                    options={[10, 20, 50, 100]}
-                    onChange={(v) => {
-                      setLimit(v as 10 | 20 | 50 | 100);
-                      setPage(1);
-                    }}
-                  />
-                  <div className="text-sm tabular-nums text-gray-600 dark:text-gray-400">
-                    Menampilkan {(page - 1) * limit + 1} - {Math.min(page * limit, pagination.total)} dari {pagination.total}
-                  </div>
-                </div>
-                {pagination.totalPages > 1 && (
-                  <div className="flex gap-2">
-                    <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}
-                      className="px-4 py-2 border border-gray-200 dark:border-gray-700 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-50 dark:hover:bg-gray-800 font-medium transition-all">Previous</button>
-                    <button onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))} disabled={page === pagination.totalPages}
-                      className="px-4 py-2 border border-gray-200 dark:border-gray-700 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-50 dark:hover:bg-gray-800 font-medium transition-all">Next</button>
-                  </div>
-                )}
+      {error ? (
+        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-12 text-center">
+          <AlertCircle className="w-12 h-12 text-red-500 dark:text-red-400 mx-auto mb-4" />
+          <p className="text-red-600 dark:text-red-400">Gagal memuat data karyawan</p>
+        </div>
+      ) : (
+        <>
+          <DataTable
+            actionsPosition="left"
+            scrollHeightClass="max-h-[68vh]"
+            columns={columns}
+            data={filteredEmployees}
+            keyExtractor={(user: any) => user.id}
+            isLoading={isLoading}
+            emptyMessage="Tidak ada data karyawan"
+            emptyIcon={<Users className="w-16 h-16" />}
+            actions={(user: any) => (
+              <div className="flex items-center justify-end gap-2">
+                <Link to={`/hr/employees/${user.id}`} title="Detail" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+                  <Eye className="h-4 w-4" />
+                </Link>
+                <button type="button" onClick={() => openEditModal(user)} title="Edit" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+                  <Edit className="h-4 w-4" />
+                </button>
               </div>
             )}
-          </>
-        )}
-      </div>
+          />
+
+          {!isLoading && filteredEmployees.length > 0 && (
+            <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <RowsPerPageSelect
+                value={limit}
+                options={[10, 20, 50, 100]}
+                onChange={(v) => {
+                  setLimit(v as 10 | 20 | 50 | 100);
+                  setPage(1);
+                }}
+              />
+              <div className="text-center text-sm tabular-nums text-gray-700 dark:text-gray-300 sm:text-left">
+                Menampilkan {(page - 1) * limit + 1} - {Math.min(page * limit, pagination.total)} dari{' '}
+                <span className="font-medium tabular-nums">{pagination.total}</span> karyawan
+                <span className="ml-2 text-gray-500 dark:text-gray-400">
+                  (Halaman {pagination.page} dari {pagination.totalPages})
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-1 sm:justify-end">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page === 1}
+                >
+                  Sebelumnya
+                </Button>
+                <span className="hidden items-center gap-1 sm:flex">
+                  {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+                    n === '...' ? (
+                      <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                        …
+                      </span>
+                    ) : (
+                      <Button
+                        key={n}
+                        variant={n === pagination.page ? 'default' : 'outline'}
+                        size="sm"
+                        className={n === pagination.page ? 'bg-primary text-white' : ''}
+                        onClick={() => setPage(n)}
+                      >
+                        {n}
+                      </Button>
+                    ),
+                  )}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
+                  disabled={page === pagination.totalPages}
+                >
+                  Selanjutnya
+                </Button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
 
       {/* Add/Edit Employee Modal */}
       <Dialog open={showAddModal} onOpenChange={(o) => { if (!o) closeAddModal(); }}>

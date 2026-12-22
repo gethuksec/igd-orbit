@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
-import { BreadcrumbHeader, FilterToolbar, StatusDot, StatCard } from '@/components/shared';
+import { BreadcrumbHeader, FilterToolbar, StatusDot, StatCard, DataTable, RowsPerPageSelect } from '@/components/shared';
+import type { Column } from '@/components/shared';
+import { Button } from '@/components/ui/button';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Banknote, CheckCircle, AlertCircle, DollarSign, Eye, CheckSquare } from 'lucide-react';
@@ -36,6 +38,12 @@ export default function PayrollList() {
     const year = searchParams.get('periodYear');
     return year ? parseInt(year, 10) : undefined;
   });
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
+
+  useEffect(() => {
+    setPage(1);
+  }, [searchTerm, statusFilter, periodMonth, periodYear]);
 
   // Update URL when period changes
   useEffect(() => {
@@ -187,8 +195,109 @@ export default function PayrollList() {
 
   const totalPayroll = filteredPayrolls.reduce((sum, p) => sum + (p.nettSalary || 0), 0);
 
+  const totalPages = Math.max(1, Math.ceil(filteredPayrolls.length / limit));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedPayrolls = filteredPayrolls.slice((currentPage - 1) * limit, currentPage * limit);
+
+  const getPageNumbers = (current: number, total: number): (number | '...')[] => {
+    if (total <= 5) return Array.from({ length: total }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, total]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= total).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
+
+  const canApprovePayroll = (payroll: Payroll) =>
+    (isCHR && payroll.status === 'draft' && !payroll.approvedBy) ||
+    (isCFO && payroll.status === 'draft' && payroll.approvedBy && !payroll.approvedBy2);
+
+  const columns: Column<Payroll>[] = [
+    {
+      key: 'payrollNumber',
+      header: 'Nomor Payroll',
+      stickyLeft: true,
+      cell: (payroll: Payroll) => (
+        <Link
+          to={`/hr/payroll/${payroll.id}`}
+          className="font-mono text-[15px] font-medium text-primary-600 dark:text-primary-400 hover:text-primary-800 dark:hover:text-primary-200 hover:underline"
+        >
+          {payroll.payrollNumber}
+        </Link>
+      ),
+    },
+    ...(canBulkApprove
+      ? [{
+          key: 'select',
+          header: 'Pilih',
+          cell: (payroll: Payroll) =>
+            canApprovePayroll(payroll) ? (
+              <input
+                type="checkbox"
+                checked={selectedPayrolls.includes(payroll.id)}
+                onChange={() => handleSelectPayroll(payroll.id)}
+                className="w-4 h-4 text-primary-600 dark:text-primary-400 border-gray-300 dark:border-gray-600 rounded focus:ring-primary-500"
+              />
+            ) : null,
+        } as Column<Payroll>]
+      : []),
+    {
+      key: 'employee',
+      header: 'Karyawan',
+      cell: (payroll: Payroll) => (
+        <>
+          <div className="text-[15px] font-medium text-gray-900 dark:text-gray-100">
+            {payroll.employee?.user?.fullName || payroll.employee?.nip || 'N/A'}
+          </div>
+          <div className="text-xs text-gray-500 dark:text-gray-400">{payroll.employee?.nip}</div>
+        </>
+      ),
+    },
+    {
+      key: 'period',
+      header: 'Periode',
+      cell: (payroll: Payroll) => (
+        <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
+          {new Date(2000, payroll.periodMonth - 1).toLocaleString('id-ID', { month: 'long' })}{' '}
+          {payroll.periodYear}
+        </div>
+      ),
+    },
+    {
+      key: 'totalEarnings',
+      header: 'Total Earnings',
+      cell: (payroll: Payroll) => (
+        <div className="text-sm font-medium tabular-nums text-primary-600 dark:text-primary-400">{formatCurrency(payroll.totalEarnings)}</div>
+      ),
+    },
+    {
+      key: 'totalDeductions',
+      header: 'Total Deductions',
+      cell: (payroll: Payroll) => (
+        <div className="text-sm font-medium tabular-nums text-red-600 dark:text-red-400">{formatCurrency(payroll.totalDeductions)}</div>
+      ),
+    },
+    {
+      key: 'nettSalary',
+      header: 'Nett Salary',
+      cell: (payroll: Payroll) => (
+        <div className="text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100">{formatCurrency(payroll.nettSalary)}</div>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (payroll: Payroll) => getStatusBadge(payroll),
+    },
+  ];
+
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full space-y-3">
       {/* Header */}
       <BreadcrumbHeader title="Payroll" subtitle="Kelola penggajian karyawan">
         <div className="flex items-center gap-4">
@@ -282,145 +391,127 @@ export default function PayrollList() {
       </div>
 
       {/* Table */}
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 overflow-hidden">
-        {isLoading ? (
-          <div className="p-12 text-center">
-            <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
-            <p className="mt-4 text-gray-600 dark:text-gray-400">Memuat data...</p>
-          </div>
-        ) : error ? (
-          <div className="p-12 text-center">
-            <AlertCircle className="w-12 h-12 text-red-500 dark:text-red-400 mx-auto mb-4" />
-            <p className="text-red-600 dark:text-red-400">Gagal memuat data payroll</p>
-          </div>
-        ) : filteredPayrolls.length === 0 ? (
-          <div className="p-12 text-center">
-            <Banknote className="w-12 h-12 text-gray-400 dark:text-gray-500 mx-auto mb-4" />
-            <p className="text-gray-600 dark:text-gray-400 mb-2">Tidak ada data payroll</p>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              {periodMonth || periodYear
-                ? `untuk periode ${periodMonth ? `Bulan ${periodMonth}` : ''} ${periodYear || ''}`
-                : 'Silakan hitung payroll terlebih dahulu atau ubah filter periode'}
-            </p>
-            {!periodMonth && !periodYear && (
-              <Link
-                to="/hr/payroll/calculate"
-                className="mt-4 inline-block px-6 py-3 bg-primary-600 text-white rounded-lg font-semibold hover:bg-primary-700 transition-colors"
-              >
-                Hitung Payroll
-              </Link>
-            )}
-          </div>
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-gray-50 dark:bg-gray-950 border-b border-gray-200 dark:border-gray-700">
-                  <tr>
-                    {canBulkApprove && (
-                      <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300 w-12">
-                        <input
-                          type="checkbox"
-                          checked={selectedPayrolls.length === getApprovablePayrolls().length && getApprovablePayrolls().length > 0}
-                          onChange={handleSelectAll}
-                          className="w-4 h-4 text-primary-600 dark:text-primary-400 border-gray-300 dark:border-gray-600 rounded focus:ring-primary-500"
-                        />
-                      </th>
-                    )}
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                      Nomor Payroll
-                    </th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                      Karyawan
-                    </th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                      Periode
-                    </th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                      Total Earnings
-                    </th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                      Total Deductions
-                    </th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                      Nett Salary
-                    </th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                      Status
-                    </th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-700 dark:text-gray-300">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white dark:bg-gray-900 divide-y divide-gray-200 dark:divide-gray-700">
-                  {filteredPayrolls.map((payroll) => {
-                    const canApproveThis = 
-                      (isCHR && payroll.status === 'draft' && !payroll.approvedBy) ||
-                      (isCFO && payroll.status === 'draft' && payroll.approvedBy && !payroll.approvedBy2);
-
-                    return (
-                    <tr key={payroll.id} className="hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
-                      {canBulkApprove && (
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          {canApproveThis && (
-                            <input
-                              type="checkbox"
-                              checked={selectedPayrolls.includes(payroll.id)}
-                              onChange={() => handleSelectPayroll(payroll.id)}
-                              className="w-4 h-4 text-primary-600 dark:text-primary-400 border-gray-300 dark:border-gray-600 rounded focus:ring-primary-500"
-                            />
-                          )}
-                        </td>
-                      )}
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <Link
-                          to={`/hr/payroll/${payroll.id}`}
-                          className="font-mono text-[15px] font-medium text-primary-600 dark:text-primary-400 hover:text-primary-800 dark:hover:text-primary-200 hover:underline"
-                        >
-                          {payroll.payrollNumber}
-                        </Link>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-[15px] font-medium text-gray-900 dark:text-gray-100">
-                          {payroll.employee?.user?.fullName || payroll.employee?.nip || 'N/A'}
-                        </div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400">{payroll.employee?.nip}</div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                          {new Date(2000, payroll.periodMonth - 1).toLocaleString('id-ID', { month: 'long' })}{' '}
-                          {payroll.periodYear}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm font-medium tabular-nums text-primary-600 dark:text-primary-400">{formatCurrency(payroll.totalEarnings)}</div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm font-medium tabular-nums text-red-600 dark:text-red-400">{formatCurrency(payroll.totalDeductions)}</div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100">{formatCurrency(payroll.nettSalary)}</div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">{getStatusBadge(payroll)}</td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <Link
-                          to={`/hr/payroll/${payroll.id}`}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                          title="Detail"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </Link>
-                      </td>
-                    </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+      {isLoading ? (
+        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-12 text-center">
+          <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
+          <p className="mt-4 text-gray-600 dark:text-gray-400">Memuat data...</p>
+        </div>
+      ) : error ? (
+        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-12 text-center">
+          <AlertCircle className="w-12 h-12 text-red-500 dark:text-red-400 mx-auto mb-4" />
+          <p className="text-red-600 dark:text-red-400">Gagal memuat data payroll</p>
+        </div>
+      ) : filteredPayrolls.length === 0 ? (
+        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-12 text-center">
+          <Banknote className="w-12 h-12 text-gray-400 dark:text-gray-500 mx-auto mb-4" />
+          <p className="text-gray-600 dark:text-gray-400 mb-2">Tidak ada data payroll</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400">
+            {periodMonth || periodYear
+              ? `untuk periode ${periodMonth ? `Bulan ${periodMonth}` : ''} ${periodYear || ''}`
+              : 'Silakan hitung payroll terlebih dahulu atau ubah filter periode'}
+          </p>
+          {!periodMonth && !periodYear && (
+            <Link
+              to="/hr/payroll/calculate"
+              className="mt-4 inline-block px-6 py-3 bg-primary-600 text-white rounded-lg font-semibold hover:bg-primary-700 transition-colors"
+            >
+              Hitung Payroll
+            </Link>
+          )}
+        </div>
+      ) : (
+        <>
+          {canBulkApprove && (
+            <div className="flex items-center gap-2 px-1 text-sm text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={selectedPayrolls.length === getApprovablePayrolls().length && getApprovablePayrolls().length > 0}
+                onChange={handleSelectAll}
+                className="w-4 h-4 text-primary-600 dark:text-primary-400 border-gray-300 dark:border-gray-600 rounded focus:ring-primary-500"
+              />
+              <span>Pilih semua payroll yang dapat di-approve ({getApprovablePayrolls().length})</span>
             </div>
-          </>
-        )}
-      </div>
+          )}
+          <DataTable
+            actionsPosition="left"
+            scrollHeightClass="max-h-[68vh]"
+            columns={columns}
+            data={paginatedPayrolls}
+            keyExtractor={(payroll: Payroll) => payroll.id}
+            isLoading={isLoading}
+            emptyMessage="Tidak ada data payroll"
+            emptyIcon={<Banknote className="w-16 h-16" />}
+            actions={(payroll: Payroll) => (
+              <div className="flex items-center justify-end gap-2">
+                <Link
+                  to={`/hr/payroll/${payroll.id}`}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  title="Detail"
+                >
+                  <Eye className="w-4 h-4" />
+                </Link>
+              </div>
+            )}
+          />
+        </>
+      )}
+
+      {!isLoading && !error && filteredPayrolls.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+            Menampilkan {paginatedPayrolls.length} dari{' '}
+            <span className="font-medium tabular-nums">{filteredPayrolls.length}</span> payroll
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {currentPage} dari {totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(Math.max(1, currentPage - 1))}
+              disabled={currentPage === 1}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(currentPage, totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === currentPage ? 'default' : 'outline'}
+                    size="sm"
+                    className={n === currentPage ? 'bg-primary text-white' : ''}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
+              disabled={currentPage === totalPages}
+            >
+              Selanjutnya
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
