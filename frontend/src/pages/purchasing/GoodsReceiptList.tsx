@@ -1,18 +1,10 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Package, Eye, Plus, AlertCircle, Loader2, Printer } from 'lucide-react';
-import { BreadcrumbHeader, FilterToolbar, StatusDot } from '@/components/shared';
+import { Package, Eye, Plus, AlertCircle, Printer } from 'lucide-react';
+import { BreadcrumbHeader, FilterToolbar, StatusDot, DataTable, RowsPerPageSelect } from '@/components/shared';
+import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { purchasingService, type GoodsReceipt } from '@/services/purchasing.service';
 import { labelPrintingService } from '@/services/labelPrinting.service';
 import { formatDate } from '@/utils/format';
@@ -31,7 +23,7 @@ export default function GoodsReceiptList() {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [page, setPage] = useState(1);
-  const limit = 20;
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const { branchId, setBranchId } = useBranchFilter();
   const navigate = useNavigate();
 
@@ -75,6 +67,68 @@ export default function GoodsReceiptList() {
     const meta = STATUS_TONE[status];
     return meta ? <StatusDot tone={meta.tone}>{meta.label}</StatusDot> : null;
   };
+
+  const pagination = {
+    page: data?.page || page,
+    limit: data?.limit || limit,
+    total,
+    totalPages: data?.totalPages || 1,
+  };
+
+  const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
+
+  const columns: Column<GoodsReceipt>[] = [
+    {
+      key: 'grNumber',
+      header: 'Nomor GR',
+      stickyLeft: true,
+      cell: (gr) => (
+        <Link
+          to={`/purchasing/goods-receipt/${gr.id}`}
+          className="font-mono font-medium text-primary hover:underline"
+        >
+          {gr.grNumber}
+        </Link>
+      ),
+    },
+    {
+      key: 'poNumber',
+      header: 'PO Number',
+      cell: (gr) =>
+        gr.purchaseOrder?.poNumber ? (
+          <Link
+            to={`/purchasing/po/${gr.purchaseOrderId}`}
+            className="font-mono text-primary hover:underline"
+          >
+            {gr.purchaseOrder.poNumber}
+          </Link>
+        ) : (
+          <span className="text-muted-foreground">-</span>
+        ),
+    },
+    {
+      key: 'receiptDate',
+      header: 'Tanggal',
+      cell: (gr) => <span className="text-sm">{formatDate(gr.receiptDate)}</span>,
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (gr) => getStatusBadge(gr.status),
+    },
+  ];
 
   return (
     <div className="w-full space-y-6">
@@ -130,103 +184,93 @@ export default function GoodsReceiptList() {
         }}
       />
 
-      <Card>
-        <CardContent className="p-0">
-          {isLoading ? (
-            <div className="p-12 text-center">
-              <Loader2 className="w-8 h-8 animate-spin mx-auto mb-4 text-primary" />
-              <p className="text-muted-foreground">Memuat data...</p>
-            </div>
-          ) : error ? (
-            <div className="p-12 text-center">
-              <AlertCircle className="w-12 h-12 text-destructive mx-auto mb-4" />
-              <p className="text-destructive">Gagal memuat data goods receipt</p>
-            </div>
-          ) : goodsReceipts.length === 0 ? (
-            <div className="p-12 text-center">
-              <Package className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
-              <p className="text-muted-foreground">Tidak ada data goods receipt</p>
-            </div>
-          ) : (
-            <>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Nomor GR</TableHead>
-                    <TableHead>PO Number</TableHead>
-                    <TableHead>Tanggal</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="w-16">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {goodsReceipts.map((gr: GoodsReceipt) => (
-                    <TableRow key={gr.id}>
-                      <TableCell>
-                        <Link
-                          to={`/purchasing/goods-receipt/${gr.id}`}
-                          className="font-mono font-medium text-primary hover:underline"
-                        >
-                          {gr.grNumber}
-                        </Link>
-                      </TableCell>
-                      <TableCell>
-                        {gr.purchaseOrder?.poNumber ? (
-                          <Link
-                            to={`/purchasing/po/${gr.purchaseOrderId}`}
-                            className="font-mono text-primary hover:underline"
-                          >
-                            {gr.purchaseOrder.poNumber}
-                          </Link>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <span className="text-sm">{formatDate(gr.receiptDate)}</span>
-                      </TableCell>
-                      <TableCell>{getStatusBadge(gr.status)}</TableCell>
-                      <TableCell>
-                        <Button asChild size="icon" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" title="Lihat detail">
-                          <Link to={`/purchasing/goods-receipt/${gr.id}`}>
-                            <Eye />
-                          </Link>
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+      {error ? (
+        <div className="p-12 text-center">
+          <AlertCircle className="w-12 h-12 text-destructive mx-auto mb-4" />
+          <p className="text-destructive">Gagal memuat data goods receipt</p>
+        </div>
+      ) : (
+        <>
+          <DataTable
+            actionsPosition="left"
+            columns={columns}
+            data={goodsReceipts}
+            keyExtractor={(gr) => gr.id}
+            isLoading={isLoading}
+            emptyMessage="Tidak ada data goods receipt"
+            emptyIcon={<Package className="w-16 h-16" />}
+            scrollHeightClass="max-h-[68vh]"
+            actions={(gr) => (
+              <div className="flex items-center gap-2">
+                <Link
+                  to={`/purchasing/goods-receipt/${gr.id}`}
+                  title="Lihat Detail"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Eye className="h-4 w-4" />
+                </Link>
+              </div>
+            )}
+          />
 
-              {data && data.totalPages > 1 && (
-                <div className="px-6 py-4 border-t flex items-center justify-between">
-                  <div className="text-sm text-muted-foreground">
-                    Menampilkan {((page - 1) * limit) + 1} - {Math.min(page * limit, total)} dari {total}
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
-                      disabled={page === 1}
-                    >
-                      Sebelumnya
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage((p) => Math.min(data.totalPages, p + 1))}
-                      disabled={page >= data.totalPages}
-                    >
-                      Selanjutnya
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </>
+          {!isLoading && goodsReceipts.length > 0 && (
+            <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <RowsPerPageSelect
+                value={limit}
+                options={[10, 20, 50, 100]}
+                onChange={(v) => {
+                  setLimit(v as 10 | 20 | 50 | 100);
+                  setPage(1);
+                }}
+              />
+              <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+                Menampilkan {goodsReceipts.length} dari{' '}
+                <span className="font-medium tabular-nums">{pagination.total}</span> goods receipt
+                <span className="ml-2 text-gray-500 dark:text-gray-400">
+                  (Halaman {pagination.page} dari {pagination.totalPages})
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-1 sm:justify-end">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage(page - 1)}
+                  disabled={page === 1}
+                >
+                  Sebelumnya
+                </Button>
+                <span className="hidden items-center gap-1 sm:flex">
+                  {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+                    n === '...' ? (
+                      <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                        …
+                      </span>
+                    ) : (
+                      <Button
+                        key={n}
+                        variant={n === pagination.page ? 'default' : 'outline'}
+                        size="sm"
+                        className={n === pagination.page ? 'bg-primary text-white' : ''}
+                        onClick={() => setPage(n)}
+                      >
+                        {n}
+                      </Button>
+                    ),
+                  )}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage(page + 1)}
+                  disabled={page >= pagination.totalPages}
+                >
+                  Selanjutnya
+                </Button>
+              </div>
+            </div>
           )}
-        </CardContent>
-      </Card>
+        </>
+      )}
     </div>
   );
 }
