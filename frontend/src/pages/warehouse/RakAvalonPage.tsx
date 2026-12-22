@@ -25,6 +25,7 @@ import {
   BreadcrumbHeader,
   FilterToolbar,
   DataTable,
+  RowsPerPageSelect,
   type Column,
 } from "@/components/shared";
 import { Button } from "@/components/ui/button";
@@ -102,6 +103,8 @@ export default function RakAvalonPage() {
   const canRequestCorrection = hasPermission("inventory.rack.correction.request");
 
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const [armedDeleteId, setArmedDeleteId] = useState<string | null>(null);
 
   // IGDERP-353 dialog state (ported from RackTab).
@@ -146,6 +149,24 @@ export default function RakAvalonPage() {
       `${a.code} ${a.category || ""} ${a.grade || ""}`.toLowerCase().includes(q),
     );
   }, [detail, search]);
+
+  const totalPages = Math.max(1, Math.ceil(avalons.length / limit));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedAvalons = avalons.slice((currentPage - 1) * limit, currentPage * limit);
+
+  const getPageNumbers = (current: number, pages: number): (number | "...")[] => {
+    if (pages <= 5) return Array.from({ length: pages }, (_, i) => i + 1);
+    const set = new Set<number>([1, current - 1, current, current + 1, pages]);
+    const sorted = [...set].filter((p) => p >= 1 && p <= pages).sort((a, b) => a - b);
+    const result: (number | "...")[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push("...");
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
 
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ["physical-rack", warehouseId] });
@@ -402,19 +423,26 @@ export default function RakAvalonPage() {
 
         <FilterToolbar
           searchValue={search}
-          onSearchChange={setSearch}
+          onSearchChange={(v) => {
+            setSearch(v);
+            setPage(1);
+          }}
           searchPlaceholder="Cari kode, kategori, grade..."
           fields={[]}
           values={{}}
           onFieldChange={() => undefined}
-          onReset={() => setSearch("")}
+          onReset={() => {
+            setSearch("");
+            setPage(1);
+          }}
         />
 
         <DataTable
           actionsPosition="left"
+          actionsWidth={canEditCapacity ? (canRequestCorrection ? 208 : 168) : 128}
           scrollHeightClass="max-h-[68vh]"
           columns={columns}
-          data={avalons}
+          data={paginatedAvalons}
           keyExtractor={(a) => a.id}
           isLoading={detailQuery.isLoading}
           emptyMessage="Tidak ada avalon ditemukan"
@@ -424,17 +452,19 @@ export default function RakAvalonPage() {
               <button
                 type="button"
                 title="Transfer stok antar avalon"
+                aria-label="Transfer stok antar avalon"
                 onClick={() => openTransfer(a)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               >
                 <ArrowRightLeft className="h-4 w-4" />
               </button>
               <button
                 type="button"
                 title={a.isMarkedFull ? "Buka kembali (lepas tanda penuh)" : "Tandai penuh"}
+                aria-label={a.isMarkedFull ? "Buka kembali (lepas tanda penuh)" : "Tandai penuh"}
                 onClick={() => markFull.mutate({ rackId: a.id, value: !a.isMarkedFull })}
                 disabled={markFull.isPending}
-                className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-muted ${
+                className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors hover:bg-muted disabled:opacity-50 ${
                   a.isMarkedFull ? "text-orange-600 dark:text-orange-400" : "text-muted-foreground hover:text-foreground"
                 }`}
               >
@@ -444,8 +474,9 @@ export default function RakAvalonPage() {
                 <button
                   type="button"
                   title="Koreksi stok avalon"
+                  aria-label="Koreksi stok avalon"
                   onClick={() => openCorrection(a)}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
                   <ClipboardList className="h-4 w-4" />
                 </button>
@@ -454,8 +485,9 @@ export default function RakAvalonPage() {
                 <button
                   type="button"
                   title="Ubah kapasitas avalon (maks 30)"
+                  aria-label="Ubah kapasitas avalon (maks 30)"
                   onClick={() => openCapacity(a)}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
                   <Settings2 className="h-4 w-4" />
                 </button>
@@ -464,6 +496,11 @@ export default function RakAvalonPage() {
                 <button
                   type="button"
                   title={
+                    armedDeleteId === a.id
+                      ? "Klik lagi untuk hapus avalon kosong ini"
+                      : "Hapus avalon kosong"
+                  }
+                  aria-label={
                     armedDeleteId === a.id
                       ? "Klik lagi untuk hapus avalon kosong ini"
                       : "Hapus avalon kosong"
@@ -493,10 +530,58 @@ export default function RakAvalonPage() {
         />
 
         {!detailQuery.isLoading && avalons.length > 0 && (
-          <div className="border bg-muted px-4 py-3 rounded-xl">
-            <div className="text-sm text-muted-foreground">
-              Menampilkan <span className="font-medium tabular-nums text-foreground">{avalons.length}</span>{" "}
-              dari <span className="font-medium tabular-nums text-foreground">{avalons.length}</span> avalon
+          <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <RowsPerPageSelect
+              value={limit}
+              options={[10, 20, 50, 100]}
+              onChange={(v) => {
+                setLimit(v as 10 | 20 | 50 | 100);
+                setPage(1);
+              }}
+            />
+            <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+              Menampilkan {paginatedAvalons.length} dari{" "}
+              <span className="font-medium tabular-nums">{avalons.length}</span> avalon
+              <span className="ml-2 text-gray-500 dark:text-gray-400">
+                (Halaman {currentPage} dari {totalPages})
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-1 sm:justify-end">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={currentPage <= 1}
+                onClick={() => setPage(currentPage - 1)}
+              >
+                Sebelumnya
+              </Button>
+              <span className="hidden items-center gap-1 sm:flex">
+                {getPageNumbers(currentPage, totalPages).map((n, i) =>
+                  n === "..." ? (
+                    <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                      …
+                    </span>
+                  ) : (
+                    <Button
+                      key={n}
+                      variant={n === currentPage ? "default" : "outline"}
+                      size="sm"
+                      className={n === currentPage ? "bg-primary text-white" : ""}
+                      onClick={() => setPage(n)}
+                    >
+                      {n}
+                    </Button>
+                  ),
+                )}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage(currentPage + 1)}
+              >
+                Selanjutnya
+              </Button>
             </div>
           </div>
         )}

@@ -8,8 +8,10 @@ import {
   Warehouse,
   Download,
   CheckCircle,
+  Eye,
 } from 'lucide-react';
-import { BreadcrumbHeader, StatCard, FilterToolbar } from '@/components/shared';
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable } from '@/components/shared';
+import type { Column } from '@/components/shared';
 import { inventoryService } from '../../services/inventory.service';
 import { api } from '@/services/api';
 
@@ -64,6 +66,65 @@ export default function LowStockAlerts() {
     link.download = `low-stock-alerts-${new Date().toISOString().split('T')[0]}.csv`;
     link.click();
   };
+
+  const columns: Column<any>[] = [
+    {
+      key: 'product',
+      header: 'Produk',
+      stickyLeft: true,
+      cell: (item) => (
+        <div className="flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 flex-none" />
+          <div>
+            <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
+              {item.product?.name || '-'}
+            </div>
+            <div className="text-xs text-gray-500 dark:text-gray-400">SKU: {item.product?.sku || '-'}</div>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'quantityAvailable',
+      header: 'Stok tersedia',
+      headerClassName: 'text-right',
+      className: 'text-right',
+      cell: (item) => (
+        <div className="text-sm font-medium tabular-nums text-red-600 dark:text-red-400">{item.quantityAvailable}</div>
+      ),
+    },
+    {
+      key: 'reorderPoint',
+      header: 'Reorder point',
+      headerClassName: 'text-right',
+      className: 'text-right',
+      cell: (item) => (
+        <div className="text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100">{item.reorderPoint}</div>
+      ),
+    },
+    {
+      key: 'suggestedOrderQuantity',
+      header: 'Saran order',
+      headerClassName: 'text-right',
+      className: 'text-right',
+      cell: (item) => (
+        <div className="text-sm font-medium tabular-nums text-blue-600 dark:text-blue-400">
+          {item.suggestedOrderQuantity}
+        </div>
+      ),
+    },
+    {
+      key: 'estimatedCost',
+      header: 'Estimasi biaya',
+      headerClassName: 'text-right',
+      className: 'text-right',
+      cell: (item) => (
+        <div className="text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100">
+          {formatCurrency(item.estimatedCost || 0)}
+        </div>
+      ),
+    },
+  ];
 
   return (
     <div className="w-full space-y-3">
@@ -125,74 +186,28 @@ export default function LowStockAlerts() {
         </div>
       ) : alerts && alerts.items && alerts.items.length > 0 ? (
         Object.entries(alerts.byBranch || {}).map(([branchName, items]: [string, any]) => (
-          <div key={branchName} className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6">
-            <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100 mb-4 flex items-center gap-2">
+          <div key={branchName} className="space-y-2">
+            <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
               <Warehouse className="w-5 h-5 text-primary-600 dark:text-primary-400" />
               {branchName} ({items.length} item)
             </h2>
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="border-b border-gray-200 dark:border-gray-700">
-                  <tr>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300">Produk</th>
-                    <th className="px-4 py-3 text-right text-xs font-medium text-gray-700 dark:text-gray-300">
-                      Stok tersedia
-                    </th>
-                    <th className="px-4 py-3 text-right text-xs font-medium text-gray-700 dark:text-gray-300">
-                      Reorder point
-                    </th>
-                    <th className="px-4 py-3 text-right text-xs font-medium text-gray-700 dark:text-gray-300">
-                      Saran order
-                    </th>
-                    <th className="px-4 py-3 text-right text-xs font-medium text-gray-700 dark:text-gray-300">
-                      Estimasi biaya
-                    </th>
-                    <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 dark:text-gray-300">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                  {items.map((item: any) => (
-                    <tr key={item.id} className="hover:bg-gray-50 dark:hover:bg-gray-800">
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400" />
-                          <div>
-                            <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                              {item.product?.name || '-'}
-                            </div>
-                            <div className="text-xs text-gray-500 dark:text-gray-400">SKU: {item.product?.sku || '-'}</div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="text-sm font-medium tabular-nums text-red-600 dark:text-red-400">{item.quantityAvailable}</div>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100">{item.reorderPoint}</div>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="text-sm font-medium tabular-nums text-blue-600 dark:text-blue-400">
-                          {item.suggestedOrderQuantity}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100">
-                          {formatCurrency(item.estimatedCost || 0)}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        <Link
-                          to={`/products/${item.productId}`}
-                          className="text-sm text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 hover:underline"
-                        >
-                          Lihat Produk
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              actionsPosition="left"
+              columns={columns}
+              data={items}
+              keyExtractor={(item: any) => item.id}
+              emptyMessage="Tidak ada peringatan stok rendah"
+              scrollHeightClass="max-h-[68vh]"
+              actions={(item: any) => (
+                <Link
+                  to={`/products/${item.productId}`}
+                  title="Lihat Produk"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Eye className="h-4 w-4" />
+                </Link>
+              )}
+            />
           </div>
         ))
       ) : (

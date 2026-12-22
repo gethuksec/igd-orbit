@@ -91,7 +91,8 @@ export function DataTable<T>({
   rowProps,
   scrollHeightClass,
 }: DataTableProps<T>) {
-  const leftActions = actionsPosition === 'left' && !!actions;
+  const leftLayout = actionsPosition === 'left';
+  const leftActions = leftLayout && !!actions;
   // Frozen data columns stack left-to-right past the actions column.
   const frozenOffset = new Map<string, number>();
   {
@@ -102,7 +103,7 @@ export function DataTable<T>({
       acc += c.frozenWidth ?? DEFAULT_FROZEN_W;
     }
   }
-  const isFrozen = (col: Column<T>) => leftActions && frozenOffset.has(col.key);
+  const isFrozen = (col: Column<T>) => frozenOffset.has(col.key);
   const frozenLeft = (col: Column<T>) => frozenOffset.get(col.key) ?? 0;
   // Solid surfaces so frozen cells paint over horizontally-scrolled content.
   // IGDERP-367: header row is sticky top-0 everywhere (frozen corners ride
@@ -169,7 +170,7 @@ export function DataTable<T>({
   // classes as progressive enhancement + horizontal (left) freezing.
   if (isLoading) {
     return (
-      <div className={cn('rounded-md border', leftActions && 'bg-white dark:bg-gray-900', className)}>
+      <div className={cn('rounded-md border', leftLayout && 'bg-white dark:bg-gray-900', className)}>
         <Table wrapperClassName={scrollWrap} className={tableCls}>
           <TableHeader className={theadSticky}>
             <TableRow>
@@ -231,7 +232,7 @@ export function DataTable<T>({
   }
 
   return (
-    <div className={cn('rounded-md border', leftActions && 'bg-white dark:bg-gray-900', className)}>
+    <div className={cn('rounded-md border', leftLayout && 'bg-white dark:bg-gray-900', className)}>
       <Table wrapperClassName={scrollWrap} className={tableCls}>
         <TableHeader className={theadSticky}>
           <TableRow>

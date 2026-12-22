@@ -1,19 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, Eye, Loader2, Package, Clock, Boxes, Banknote } from 'lucide-react';
-import { BreadcrumbHeader, StatCard, StatusDot } from '@/components/shared';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import { ChevronDown, Eye, Package, Clock, Boxes, Banknote } from 'lucide-react';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+  BreadcrumbHeader,
+  StatCard,
+  StatusDot,
+  FilterToolbar,
+  DataTable,
+  RowsPerPageSelect,
+} from '@/components/shared';
+import type { Column } from '@/components/shared';
+import { Button } from '@/components/ui/button';
 import { purchasingService, type PurchaseReturn } from '@/services/purchasing.service';
 import { formatCurrency, formatDate } from '@/utils/format';
 
@@ -22,6 +20,8 @@ const fmtQty = (n: number) => new Intl.NumberFormat('id-ID').format(n);
 export default function PurchaseReturnList() {
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState('');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(100);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -36,16 +36,24 @@ export default function PurchaseReturnList() {
   }, []);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['purchase-returns', searchTerm],
+    queryKey: ['purchase-returns', page, limit, searchTerm],
     queryFn: () =>
       purchasingService.getPurchaseReturns({
-        limit: 100,
+        page,
+        limit,
         search: searchTerm || undefined,
       }),
   });
 
   const returns = data?.data || [];
   const total = data?.total || 0;
+
+  const pagination = {
+    page: data?.page || page,
+    limit: data?.limit || limit,
+    total,
+    totalPages: data?.totalPages || 1,
+  };
 
   const now = new Date();
   const isThisMonth = (d: string) => {
@@ -56,6 +64,90 @@ export default function PurchaseReturnList() {
   const openCount = returns.filter((r) => r.status !== 'completed').length;
   const totalQty = returns.reduce((s, r) => s + Number(r.totalQty || 0), 0);
   const monthValue = thisMonth.reduce((s, r) => s + Number(r.totalValue || 0), 0);
+
+  const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
+
+  const columns: Column<PurchaseReturn>[] = [
+    {
+      key: 'returnNumber',
+      header: 'No. Retur',
+      stickyLeft: true,
+      cell: (r) => <span className="font-medium">{r.returnNumber}</span>,
+    },
+    {
+      key: 'createdAt',
+      header: 'Tanggal',
+      cell: (r) => formatDate(r.createdAt),
+    },
+    {
+      key: 'invoiceNumber',
+      header: 'No. Invoice',
+      cell: (r) => r.invoiceNumber || '-',
+    },
+    {
+      key: 'supplier',
+      header: 'Supplier',
+      cell: (r) => (
+        <>
+          <div>{r.supplier?.name || '-'}</div>
+          <div className="text-xs text-gray-500 dark:text-gray-400">{r.supplier?.customerCode}</div>
+        </>
+      ),
+    },
+    {
+      key: 'purchaseOrder',
+      header: 'No. PO',
+      cell: (r) =>
+        r.purchaseOrder?.poNumber ? (
+          r.purchaseOrder.poNumber
+        ) : (
+          <span className="text-gray-400 dark:text-gray-500">
+            — <span className="text-xs">(manual)</span>
+          </span>
+        ),
+    },
+    {
+      key: 'items',
+      header: 'Produk / Qty',
+      cell: (r) => (
+        <>
+          <div className="font-medium">{r.items?.length || 0} produk</div>
+          <div className="text-xs text-gray-500 dark:text-gray-400">{fmtQty(Number(r.totalQty || 0))} unit</div>
+        </>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (r) =>
+        r.status === 'completed' ? (
+          <StatusDot tone="ok">Selesai</StatusDot>
+        ) : (
+          <StatusDot tone="warn">Pending</StatusDot>
+        ),
+    },
+    {
+      key: 'totalValue',
+      header: 'Nilai',
+      className: 'text-right',
+      headerClassName: 'text-right',
+      cell: (r) => (
+        <span className="font-medium">{formatCurrency(Number(r.totalValue || 0))}</span>
+      ),
+    },
+  ];
 
   return (
     <div className="space-y-6">
@@ -95,83 +187,101 @@ export default function PurchaseReturnList() {
         <StatCard icon={<Banknote className="h-5 w-5" />} label="Nilai Retur · Bulan Ini" value={formatCurrency(monthValue)} />
       </div>
 
-      <Card>
-        <CardContent className="pt-6">
-          <Input
-            placeholder="Cari nomor retur, nomor invoice, nomor PO, atau supplier..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="mb-4"
+      <FilterToolbar
+        searchValue={searchTerm}
+        onSearchChange={(v) => {
+          setSearchTerm(v);
+          setPage(1);
+        }}
+        searchPlaceholder="Cari nomor retur, nomor invoice, nomor PO, atau supplier..."
+        fields={[]}
+        values={{}}
+        onFieldChange={() => {}}
+        onReset={() => {
+          setSearchTerm('');
+          setPage(1);
+        }}
+      />
+
+      <DataTable
+        actionsPosition="left"
+        columns={columns}
+        data={returns}
+        keyExtractor={(r) => r.id}
+        isLoading={isLoading}
+        emptyMessage="Belum ada retur pembelian"
+        emptyIcon={<Package className="w-16 h-16" />}
+        scrollHeightClass="max-h-[68vh]"
+        actions={(r) => (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              title="Lihat Detail"
+              onClick={() => navigate(`/purchasing/returns/${r.id}`)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <Eye className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+      />
+
+      {!isLoading && returns.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
           />
-          {isLoading ? (
-            <div className="flex justify-center py-12">
-              <Loader2 className="w-6 h-6 animate-spin text-gray-400 dark:text-gray-500" />
-            </div>
-          ) : returns.length === 0 ? (
-            <div className="text-center py-12 text-gray-500 dark:text-gray-400">Belum ada retur pembelian</div>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>No. Retur</TableHead>
-                  <TableHead>Tanggal</TableHead>
-                  <TableHead>No. Invoice</TableHead>
-                  <TableHead>Supplier</TableHead>
-                  <TableHead>No. PO</TableHead>
-                  <TableHead>Produk / Qty</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Nilai</TableHead>
-                  <TableHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {returns.map((r: PurchaseReturn) => (
-                  <TableRow key={r.id}>
-                    <TableCell className="font-medium">{r.returnNumber}</TableCell>
-                    <TableCell>{formatDate(r.createdAt)}</TableCell>
-                    <TableCell>{r.invoiceNumber || '-'}</TableCell>
-                    <TableCell>
-                      <div>{r.supplier?.name || '-'}</div>
-                      <div className="text-xs text-gray-500 dark:text-gray-400">{r.supplier?.customerCode}</div>
-                    </TableCell>
-                    <TableCell>
-                      {r.purchaseOrder?.poNumber ? (
-                        r.purchaseOrder.poNumber
-                      ) : (
-                        <span className="text-gray-400 dark:text-gray-500">
-                          — <span className="text-xs">(manual)</span>
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <div className="font-medium">{r.items?.length || 0} produk</div>
-                      <div className="text-xs text-gray-500 dark:text-gray-400">{fmtQty(Number(r.totalQty || 0))} unit</div>
-                    </TableCell>
-                    <TableCell>
-                      {r.status === 'completed' ? (
-                        <StatusDot tone="ok">Selesai</StatusDot>
-                      ) : (
-                        <StatusDot tone="warn">Pending</StatusDot>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right font-medium">{formatCurrency(Number(r.totalValue || 0))}</TableCell>
-                    <TableCell>
-                      <Button size="sm" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" title="Lihat detail" onClick={() => navigate(`/purchasing/returns/${r.id}`)}>
-                        <Eye className="w-4 h-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-          {!isLoading && returns.length > 0 && (
-            <div className="text-right text-sm text-gray-500 dark:text-gray-400 mt-4">
-              Menampilkan {returns.length} dari {total} retur
-            </div>
-          )}
-        </CardContent>
-      </Card>
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+            Menampilkan {returns.length} dari{' '}
+            <span className="font-medium tabular-nums">{pagination.total}</span> retur
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {pagination.page} dari {pagination.totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page - 1)}
+              disabled={page === 1}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === pagination.page ? 'default' : 'outline'}
+                    size="sm"
+                    className={n === pagination.page ? 'bg-primary text-white' : ''}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page + 1)}
+              disabled={page >= pagination.totalPages}
+            >
+              Selanjutnya
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

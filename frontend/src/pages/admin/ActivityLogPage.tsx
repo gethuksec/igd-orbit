@@ -111,6 +111,20 @@ export default function ActivityLogPage() {
   const logs = data?.data || [];
   const pagination = data?.meta || { page: 1, limit, total: 0, totalPages: 1 };
 
+  const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
+
   const filterFields: FilterField[] = useMemo(
     () => [
       {
@@ -182,6 +196,7 @@ export default function ActivityLogPage() {
   const columns: Column<AuditLogEntry>[] = [
     {
       key: 'createdAt',
+      stickyLeft: true,
       header: 'Waktu',
       cell: (log) => (
         <div className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
@@ -328,6 +343,7 @@ export default function ActivityLogPage() {
       />
 
       <DataTable
+        actionsPosition="left"
         columns={columns}
         data={logs}
         keyExtractor={(log) => log.id}
@@ -341,6 +357,7 @@ export default function ActivityLogPage() {
             <button
               type="button"
               title="Lihat detail"
+              aria-label="Lihat detail"
               onClick={(e) => {
                 e.stopPropagation();
                 openDetail(log);
@@ -354,28 +371,46 @@ export default function ActivityLogPage() {
       />
 
       {!isLoading && logs.length > 0 && (
-        <div className="flex items-center justify-between">
-          <div className="text-sm text-muted-foreground">
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
             Menampilkan{' '}
-            <span className="font-medium tabular-nums text-foreground">{logs.length}</span> dari{' '}
-            <span className="font-medium tabular-nums text-foreground">{pagination.total}</span>{' '}
-            log
-            <span className="ml-2 text-muted-foreground/70">
+            <span className="font-medium tabular-nums">{logs.length}</span> dari{' '}
+            <span className="font-medium tabular-nums">{pagination.total}</span> log
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
               (Halaman {pagination.page} dari {pagination.totalPages})
             </span>
           </div>
-          <div className="flex items-center gap-2">
-            <RowsPerPageSelect
-              value={limit}
-              options={[10, 20, 50, 100]}
-              onChange={(v) => {
-                setLimit(v as 10 | 20 | 50 | 100);
-                setPage(1);
-              }}
-            />
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
             <Button variant="outline" size="sm" onClick={() => setPage(page - 1)} disabled={page === 1}>
               Sebelumnya
             </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === pagination.page ? 'default' : 'outline'}
+                    size="sm"
+                    className={n === pagination.page ? 'bg-primary text-white' : ''}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
             <Button
               variant="outline"
               size="sm"

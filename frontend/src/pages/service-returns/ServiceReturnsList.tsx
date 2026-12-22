@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Plus, Eye, Package } from 'lucide-react';
 import { serviceReturnsService } from '../../services/service-returns.service';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
-import { BreadcrumbHeader, DataTable, FilterToolbar, StatusDot } from '@/components/shared';
+import { BreadcrumbHeader, DataTable, FilterToolbar, StatusDot, RowsPerPageSelect } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 
@@ -13,11 +13,11 @@ export default function ServiceReturnsList() {
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [selectedReturnType, setSelectedReturnType] = useState<string>('ALL');
   const [page, setPage] = useState(1);
-  const limit = 20;
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const { branchId, setBranchId } = useBranchFilter();
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['service-returns', page, searchTerm, selectedStatus, selectedReturnType, branchId],
+    queryKey: ['service-returns', page, limit, searchTerm, selectedStatus, selectedReturnType, branchId],
     queryFn: () =>
       serviceReturnsService.getAll({
         page,
@@ -39,6 +39,20 @@ export default function ServiceReturnsList() {
 
   const returns = data?.data || [];
   const pagination = data?.meta || { page: 1, limit: 20, total: 0, totalPages: 1 };
+
+  const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
 
   const getStatusTone = (status: string): 'ok' | 'warn' | 'off' | 'bad' => {
     const s = status?.toLowerCase();
@@ -65,6 +79,7 @@ export default function ServiceReturnsList() {
   const columns: Column<any>[] = [
     {
       key: 'returnNumber',
+      stickyLeft: true,
       header: 'Return Number',
       cell: (ret) => (
         <Link
@@ -220,6 +235,8 @@ export default function ServiceReturnsList() {
       />
 
       <DataTable
+        actionsPosition="left"
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={returns}
         keyExtractor={(ret: any) => ret.id}
@@ -227,34 +244,63 @@ export default function ServiceReturnsList() {
         emptyMessage="Tidak ada data retur service"
         emptyIcon={<Package className="w-16 h-16" />}
         actions={(ret: any) => (
-          <Link to={`/service-returns/${ret.id}`}>
-            <Button size="sm" className="inline-flex h-8 items-center justify-center rounded-lg border px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" title="View">
-              <Eye className="w-4 h-4 mr-1" />
-              View
-            </Button>
-          </Link>
+          <div className="flex items-center justify-end gap-2">
+            <Link
+              to={`/service-returns/${ret.id}`}
+              title="Lihat Detail"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <Eye className="h-4 w-4" />
+            </Link>
+          </div>
         )}
       />
 
       {/* Pagination */}
-      {!isLoading && returns.length > 0 && pagination.totalPages > 1 && (
-        <div className="bg-white dark:bg-gray-900 px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between">
-          <div className="text-sm text-gray-700 dark:text-gray-300">
-            Menampilkan {((pagination.page - 1) * pagination.limit) + 1} sampai{' '}
-            {Math.min(pagination.page * pagination.limit, pagination.total)} dari{' '}
-            <span className="font-medium">{pagination.total}</span> data
+      {!isLoading && returns.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+            Menampilkan {returns.length} dari{' '}
+            <span className="font-medium tabular-nums">{pagination.total}</span> data
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {pagination.page} dari {pagination.totalPages})
+            </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
             <Button
               variant="outline"
               size="sm"
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={page === 1}
             >
-              Previous
+              Sebelumnya
             </Button>
-            <span className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg">
-              {pagination.page} / {pagination.totalPages}
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === pagination.page ? 'default' : 'outline'}
+                    size="sm"
+                    className={n === pagination.page ? 'bg-primary text-white' : ''}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
             </span>
             <Button
               variant="outline"
@@ -262,7 +308,7 @@ export default function ServiceReturnsList() {
               onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
               disabled={page >= pagination.totalPages}
             >
-              Next
+              Selanjutnya
             </Button>
           </div>
         </div>

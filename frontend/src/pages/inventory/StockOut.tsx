@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Upload } from 'lucide-react';
-import { BreadcrumbHeader, FilterToolbar, ExportButton } from '@/components/shared';
+import { BreadcrumbHeader, FilterToolbar, ExportButton, DataTable, RowsPerPageSelect } from '@/components/shared';
+import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -14,8 +15,6 @@ import { inventoryService } from '../../services/inventory.service';
 import type { StockOut } from '../../services/inventory.service';
 import StockOutForm from './StockOutForm';
 import StockImportModal from './StockImportModal';
-
-const PAGE_SIZE = 20;
 
 const formatCurrency = (amount: number) =>
   new Intl.NumberFormat('id-ID', {
@@ -48,6 +47,7 @@ const docMatchesProduct = (d: StockOut, q: string) =>
  */
 export default function StockOut() {
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const [search, setSearch] = useState('');
   const [branchId, setBranchId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
@@ -70,11 +70,11 @@ export default function StockOut() {
 
   const { data: result = { data: [], meta: { total: 0, page: 1, totalPages: 0 } } } =
     useQuery({
-      queryKey: ['stock-out-docs', page, branchId, warehouseId, operator, startDate, endDate],
+      queryKey: ['stock-out-docs', page, limit, branchId, warehouseId, operator, startDate, endDate],
       queryFn: () =>
         inventoryService.getStockOuts({
           page,
-          limit: PAGE_SIZE,
+          limit,
           ...(branchId ? { outletId: branchId } : {}),
           ...(warehouseId ? { warehouseId } : {}),
           ...(operator.trim() ? { operator: operator.trim() } : {}),
@@ -118,6 +118,80 @@ export default function StockOut() {
     setEndDate('');
     setPage(1);
   };
+
+  const meta = result.meta || { total: 0, page: 1, totalPages: 1 };
+  const totalPages = Math.max(1, meta.totalPages || 1);
+
+  const getPageNumbers = (current: number, total: number): (number | '...')[] => {
+    if (total <= 5) return Array.from({ length: total }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, total]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= total).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
+
+  const columns: Column<StockOut>[] = [
+    {
+      key: 'documentNumber',
+      header: 'No. dokumen',
+      stickyLeft: true,
+      cell: (doc) => (
+        <span className="text-sm font-medium text-primary-600 dark:text-primary-400 whitespace-nowrap">
+          {doc.documentNumber}
+        </span>
+      ),
+    },
+    {
+      key: 'documentDate',
+      header: 'Tanggal',
+      cell: (doc) => (
+        <span className="text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">
+          {new Date(doc.documentDate).toLocaleDateString('id-ID')}
+        </span>
+      ),
+    },
+    {
+      key: 'outlet',
+      header: 'Outlet',
+      cell: (doc) => <span className="text-sm text-gray-600 dark:text-gray-400">{doc.outlet?.name || 'Central Bad Stock'}</span>,
+    },
+    {
+      key: 'warehouse',
+      header: 'Gudang',
+      cell: (doc) => <span className="text-sm text-gray-600 dark:text-gray-400">{doc.warehouse?.name || '-'}</span>,
+    },
+    {
+      key: 'operator',
+      header: 'Operator',
+      cell: (doc) => <span className="text-sm text-gray-600 dark:text-gray-400">{doc.operatorName || '-'}</span>,
+    },
+    {
+      key: 'reason',
+      header: 'Alasan',
+      cell: (doc) => (
+        <span className="text-sm text-gray-600 dark:text-gray-400 block max-w-[220px] truncate" title={doc.reason}>
+          {doc.reason}
+        </span>
+      ),
+    },
+    {
+      key: 'totalValue',
+      header: 'Total nilai',
+      headerClassName: 'text-right',
+      className: 'text-right',
+      cell: (doc) => (
+        <span className="text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100 whitespace-nowrap">
+          {formatCurrency(doc.totalValue)}
+        </span>
+      ),
+    },
+  ];
 
   return (
     <div className="w-full space-y-4">
@@ -224,80 +298,70 @@ export default function StockOut() {
       />
 
       {/* ── Documents table ── */}
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6">
-        {docs.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            {result.meta.total === 0
-              ? 'Belum ada dokumen stok keluar.'
-              : 'Tidak ada dokumen yang cocok dengan pencarian.'}
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="border-b border-gray-200 dark:border-gray-700">
-                <tr>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300">No. dokumen</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300">Tanggal</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300">Outlet</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300">Gudang</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300">Operator</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300">Alasan</th>
-                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-700 dark:text-gray-300">Total nilai</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                {docs.map((doc: StockOut) => (
-                  <tr key={doc.id} className="hover:bg-gray-50 dark:hover:bg-gray-800">
-                    <td className="px-4 py-3 text-sm font-medium text-primary-600 dark:text-primary-400">
-                      {doc.documentNumber}
-                    </td>
-                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
-                      {new Date(doc.documentDate).toLocaleDateString('id-ID')}
-                    </td>
-                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
-                      {doc.outlet?.name || 'Central Bad Stock'}
-                    </td>
-                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">{doc.warehouse?.name || '-'}</td>
-                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">{doc.operatorName || '-'}</td>
-                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400 max-w-[220px] truncate">{doc.reason}</td>
-                    <td className="px-4 py-3 text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100 text-right">
-                      {formatCurrency(doc.totalValue)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+      <DataTable
+        columns={columns}
+        data={docs}
+        keyExtractor={(doc: StockOut) => doc.id}
+        emptyMessage={search.trim() || productText.trim() || operator.trim() || qty.trim() || startDate || endDate || warehouseId ? 'Tidak ada dokumen yang cocok dengan pencarian.' : 'Belum ada dokumen stok keluar.'}
+        scrollHeightClass="max-h-[68vh]"
+      />
 
-        {/* ── Pagination ── */}
-        {result.meta.totalPages > 1 && (
-          <div className="mt-4 flex items-center justify-between">
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              Total {result.meta.total} dokumen — halaman {result.meta.page} dari{' '}
-              {result.meta.totalPages}
-            </p>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                Sebelumnya
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={page >= result.meta.totalPages}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                Berikutnya
-              </Button>
-            </div>
+      {/* ── Pagination ── */}
+      {docs.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+            Total <span className="font-medium tabular-nums">{meta.total}</span> dokumen
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {meta.page} dari {totalPages})
+            </span>
           </div>
-        )}
-      </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              disabled={page <= 1}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(meta.page, totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === meta.page ? 'default' : 'outline'}
+                    size="sm"
+                    className={n === meta.page ? 'bg-primary text-white' : ''}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage((p) => p + 1)}
+              disabled={page >= totalPages}
+            >
+              Selanjutnya
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* ── Create modal (large: full form incl. import dialog) ── */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>

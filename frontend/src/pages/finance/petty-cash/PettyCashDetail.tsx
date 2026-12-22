@@ -23,6 +23,8 @@ import {
   BreadcrumbHeader,
   DataTable,
   RowsPerPageSelect,
+  StatCard,
+  StatusDot,
   type Column,
 } from '@/components/shared';
 import { Button } from '@/components/ui/button';
@@ -290,20 +292,9 @@ export default function PettyCashDetail() {
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-muted-foreground">Status</label>
-            {fund.isActive ? (
-              <Badge
-                variant="outline"
-                className="gap-1.5 border-green-200 bg-green-50 font-medium text-green-700 dark:border-green-800 dark:bg-green-950/50 dark:text-green-300"
-              >
-                <CheckCircle className="h-3.5 w-3.5" />
-                Aktif
-              </Badge>
-            ) : (
-              <Badge variant="outline" className="gap-1.5 font-medium text-muted-foreground">
-                <XCircle className="h-3.5 w-3.5" />
-                Tidak Aktif
-              </Badge>
-            )}
+            <StatusDot tone={fund.isActive ? 'ok' : 'off'}>
+              {fund.isActive ? 'Aktif' : 'Tidak Aktif'}
+            </StatusDot>
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-muted-foreground">Opening Balance</label>
@@ -365,28 +356,16 @@ export default function PettyCashDetail() {
 
       {/* Statistics */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <div className="flex items-center gap-3 rounded-xl border border-border bg-card p-4">
-          <div className="rounded-lg bg-red-100 p-2 dark:bg-red-950">
-            <TrendingDown className="h-4 w-4 text-red-600 dark:text-red-400" />
-          </div>
-          <div>
-            <p className="text-xs font-medium text-muted-foreground">Total Expenses</p>
-            <h3 className="font-mono text-lg font-semibold tabular-nums text-foreground">
-              {formatCurrency(totalExpenses)}
-            </h3>
-          </div>
-        </div>
-        <div className="flex items-center gap-3 rounded-xl border border-border bg-card p-4">
-          <div className="rounded-lg bg-green-100 p-2 dark:bg-green-950">
-            <TrendingUp className="h-4 w-4 text-green-600 dark:text-green-400" />
-          </div>
-          <div>
-            <p className="text-xs font-medium text-muted-foreground">Total Replenishments</p>
-            <h3 className="font-mono text-lg font-semibold tabular-nums text-foreground">
-              {formatCurrency(totalReplenishments)}
-            </h3>
-          </div>
-        </div>
+        <StatCard
+          icon={<TrendingDown className="h-5 w-5" />}
+          label="Total Expenses"
+          value={formatCurrency(totalExpenses)}
+        />
+        <StatCard
+          icon={<TrendingUp className="h-5 w-5" />}
+          label="Total Replenishments"
+          value={formatCurrency(totalReplenishments)}
+        />
       </div>
 
       {/* Transactions */}

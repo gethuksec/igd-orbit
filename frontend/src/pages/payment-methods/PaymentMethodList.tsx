@@ -2,12 +2,11 @@ import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, Edit, Trash2, Save, Loader2, Wallet, Lock } from "lucide-react";
 import { paymentMethodsService } from "../../services/payment-methods.service";
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable } from "@/components/shared";
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { formatDateTimeId } from "@/lib/utils";
 
 const EMPTY_FORM = { code: "", name: "", showInPos: true, showInSr: false, showInService: false };
 
@@ -44,7 +43,7 @@ export default function PaymentMethodList() {
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState("");
   const [page, setPage] = useState(1);
-  const limit = 20;
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
 
   // Modal state
   const [formModalOpen, setFormModalOpen] = useState(false);
@@ -54,7 +53,7 @@ export default function PaymentMethodList() {
   const [methodToDelete, setMethodToDelete] = useState<{ id: string; name: string } | null>(null);
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["payment-methods", page, searchTerm],
+    queryKey: ["payment-methods", page, limit, searchTerm],
     queryFn: () =>
       paymentMethodsService.getAll({
         page,
@@ -147,6 +146,35 @@ export default function PaymentMethodList() {
   const srCount = paymentMethods.filter((e: any) => e.showInSr).length;
   const svcCount = paymentMethods.filter((e: any) => e.showInService).length;
 
+  const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
+
+  const formatDate = (dateStr: string) => {
+    if (!dateStr) return '-';
+    const date = new Date(dateStr);
+    return (
+      <div>
+        <div className="text-sm font-medium text-foreground">
+          {date.toLocaleDateString('id-ID', { year: 'numeric', month: 'short', day: 'numeric' })}
+        </div>
+        <div className="text-xs text-muted-foreground mt-0.5">
+          {date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+        </div>
+      </div>
+    );
+  };
+
   const columns: Column<any>[] = [
     {
       key: "name",
@@ -174,13 +202,18 @@ export default function PaymentMethodList() {
       ),
     },
     {
+      key: "isActive",
+      header: "Status",
+      cell: (method) => (
+        <StatusDot tone={method.isActive ? "ok" : "off"}>
+          {method.isActive ? "Aktif" : "Tidak Aktif"}
+        </StatusDot>
+      ),
+    },
+    {
       key: "updatedAt",
       header: "Terakhir Diupdate",
-      cell: (r: any) => (
-        <div className="text-sm tabular-nums text-muted-foreground">
-          {formatDateTimeId(r.updatedAt)}
-        </div>
-      ),
+      cell: (method) => formatDate(method.updatedAt),
     },
   ];
 
@@ -240,6 +273,7 @@ export default function PaymentMethodList() {
 
       <DataTable
         actionsPosition="left"
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={paymentMethods}
         keyExtractor={(e: any) => e.id}
@@ -247,11 +281,11 @@ export default function PaymentMethodList() {
         emptyMessage="Tidak ada metode pembayaran ditemukan"
         emptyIcon={<Wallet className="w-16 h-16" />}
         actions={(method: any) => (
-          <div className="flex items-center justify-end gap-1">
+          <div className="flex items-center justify-end gap-2">
             {method.isSystem ? (
               <span
                 title="Metode sistem tidak dapat diubah"
-                className="inline-flex h-8 w-8 items-center justify-center text-muted-foreground"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground"
               >
                 <Lock className="h-4 w-4" />
               </span>
@@ -283,40 +317,58 @@ export default function PaymentMethodList() {
       />
 
       {!isLoading && paymentMethods.length > 0 && (
-        <div className="border bg-muted px-4 py-3 rounded-xl">
-          <div className="flex items-center justify-between">
-            <div className="text-sm text-muted-foreground">
-              Menampilkan{" "}
-              <span className="font-medium tabular-nums text-foreground">
-                {paymentMethods.length}
-              </span>{" "}
-              dari{" "}
-              <span className="font-medium tabular-nums text-foreground">
-                {pagination.total}
-              </span>{" "}
-              metode
-              <span className="ml-2 text-muted-foreground">
-                (Halaman {pagination.page} dari {pagination.totalPages})
-              </span>
-            </div>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPage(page - 1)}
-                disabled={page === 1}
-              >
-                Sebelumnya
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPage(page + 1)}
-                disabled={page >= pagination.totalPages}
-              >
-                Selanjutnya
-              </Button>
-            </div>
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+            Menampilkan {paymentMethods.length} dari{' '}
+            <span className="font-medium tabular-nums">{pagination.total}</span> metode
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {pagination.page} dari {pagination.totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page - 1)}
+              disabled={page === 1}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === pagination.page ? 'default' : 'outline'}
+                    size="sm"
+                    className={n === pagination.page ? 'bg-primary text-white' : ''}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page + 1)}
+              disabled={page >= pagination.totalPages}
+            >
+              Selanjutnya
+            </Button>
           </div>
         </div>
       )}

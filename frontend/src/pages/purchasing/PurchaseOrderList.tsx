@@ -3,25 +3,24 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { FileText, Eye, Plus, CheckCircle, XCircle, Clock, Package, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { purchasingService, type PurchaseOrder } from '@/services/purchasing.service';
 import { formatCurrency, formatDate } from '@/utils/format';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
-import { BreadcrumbHeader, FilterToolbar, StatCard, StatusDot } from '@/components/shared';
+import {
+  BreadcrumbHeader,
+  FilterToolbar,
+  StatCard,
+  StatusDot,
+  DataTable,
+  RowsPerPageSelect,
+} from '@/components/shared';
+import type { Column } from '@/components/shared';
 
 export default function PurchaseOrderList() {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [page, setPage] = useState(1);
-  const limit = 20;
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const { branchId, setBranchId } = useBranchFilter();
 
   const { data, isLoading, error } = useQuery({
@@ -96,6 +95,89 @@ export default function PurchaseOrderList() {
     { label: 'Rejected', value: statusCounts.rejected, icon: XCircle },
   ];
 
+  const pagination = {
+    page: data?.page || page,
+    limit: data?.limit || limit,
+    total,
+    totalPages: data?.totalPages || 1,
+  };
+
+  const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
+
+  const columns: Column<PurchaseOrder>[] = [
+    {
+      key: 'poNumber',
+      header: 'Nomor PO',
+      stickyLeft: true,
+      cell: (order) => (
+        <Link
+          to={`/purchasing/po/${order.id}`}
+          className="font-mono font-medium text-primary hover:underline"
+        >
+          {order.poNumber}
+        </Link>
+      ),
+    },
+    {
+      key: 'supplier',
+      header: 'Supplier',
+      cell: (order) => (
+        <>
+          <div className="font-medium text-sm">{order.supplier?.name || 'N/A'}</div>
+          <div className="text-xs text-muted-foreground">{order.supplier?.customerCode}</div>
+        </>
+      ),
+    },
+    {
+      key: 'orderDate',
+      header: 'Tanggal',
+      cell: (order) => (
+        <>
+          <div className="text-sm">{formatDate(order.orderDate)}</div>
+          {order.expectedDeliveryDate && (
+            <div className="text-xs text-muted-foreground">
+              Perkiraan: {formatDate(order.expectedDeliveryDate)}
+            </div>
+          )}
+          {order.dueDate && (
+            <div
+              className={`text-xs ${
+                order.isOverdue ? 'font-medium text-red-600 dark:text-red-400' : 'text-muted-foreground'
+              }`}
+            >
+              Jatuh tempo: {formatDate(order.dueDate)}
+              {order.isOverdue && ' (terlambat)'}
+            </div>
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'totalAmount',
+      header: 'Total',
+      cell: (order) => (
+        <div className="text-sm font-medium tabular-nums">{formatCurrency(order.totalAmount)}</div>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (order) => getStatusBadge(order.status),
+    },
+  ];
+
   return (
     <div className="w-full space-y-6">
       {/* Header */}
@@ -166,118 +248,101 @@ export default function PurchaseOrderList() {
       </div>
 
       {/* Table */}
-      <Card>
-        <CardContent className="p-0">
-          {isLoading ? (
-            <div className="p-12 text-center">
-              <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-              <p className="mt-4 text-muted-foreground">Memuat data...</p>
-            </div>
-          ) : error ? (
-            <div className="p-12 text-center">
-              <AlertCircle className="w-12 h-12 text-destructive mx-auto mb-4" />
-              <p className="text-destructive">Gagal memuat data purchase order</p>
-            </div>
-          ) : filteredOrders.length === 0 ? (
-            <div className="p-12 text-center">
-              <FileText className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
-              <p className="text-muted-foreground">Tidak ada data purchase order</p>
-              <Link to="/purchasing/po/new" className="mt-4 text-primary hover:underline inline-block">
+      {error ? (
+        <div className="p-12 text-center">
+          <AlertCircle className="w-12 h-12 text-destructive mx-auto mb-4" />
+          <p className="text-destructive">Gagal memuat data purchase order</p>
+        </div>
+      ) : (
+        <>
+          <DataTable
+            actionsPosition="left"
+            columns={columns}
+            data={filteredOrders}
+            keyExtractor={(order) => order.id}
+            isLoading={isLoading}
+            emptyMessage="Tidak ada data purchase order"
+            emptyIcon={<FileText className="w-16 h-16" />}
+            scrollHeightClass="max-h-[68vh]"
+            actions={(order) => (
+              <div className="flex items-center gap-2">
+                <Link
+                  to={`/purchasing/po/${order.id}`}
+                  title="Lihat Detail"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Eye className="h-4 w-4" />
+                </Link>
+              </div>
+            )}
+          />
+
+          {!isLoading && filteredOrders.length === 0 && (
+            <div className="text-center">
+              <Link to="/purchasing/po/new" className="text-primary hover:underline">
                 Buat PO baru
               </Link>
             </div>
-          ) : (
-            <>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Nomor PO</TableHead>
-                    <TableHead>Supplier</TableHead>
-                    <TableHead>Tanggal</TableHead>
-                    <TableHead>Total</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="w-16">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredOrders.map((order: PurchaseOrder) => (
-                    <TableRow key={order.id}>
-                      <TableCell>
-                        <Link
-                          to={`/purchasing/po/${order.id}`}
-                          className="font-mono font-medium text-primary hover:underline"
-                        >
-                          {order.poNumber}
-                        </Link>
-                      </TableCell>
-                      <TableCell>
-                        <div className="font-medium text-sm">{order.supplier?.name || 'N/A'}</div>
-                        <div className="text-xs text-muted-foreground">{order.supplier?.customerCode}</div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="text-sm">{formatDate(order.orderDate)}</div>
-                        {order.expectedDeliveryDate && (
-                          <div className="text-xs text-muted-foreground">
-                            Perkiraan: {formatDate(order.expectedDeliveryDate)}
-                          </div>
-                        )}
-                        {order.dueDate && (
-                          <div
-                            className={`text-xs ${
-                              order.isOverdue ? 'font-medium text-red-600 dark:text-red-400' : 'text-muted-foreground'
-                            }`}
-                          >
-                            Jatuh tempo: {formatDate(order.dueDate)}
-                            {order.isOverdue && ' (terlambat)'}
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <div className="text-sm font-medium tabular-nums">{formatCurrency(order.totalAmount)}</div>
-                      </TableCell>
-                      <TableCell>{getStatusBadge(order.status)}</TableCell>
-                      <TableCell>
-                        <Button asChild size="icon" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" title="Lihat detail">
-                          <Link to={`/purchasing/po/${order.id}`}>
-                            <Eye />
-                          </Link>
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-
-              {/* Pagination */}
-              {data && data.totalPages > 1 && (
-                <div className="px-6 py-4 border-t flex items-center justify-between">
-                  <div className="text-sm text-muted-foreground">
-                    Menampilkan {((page - 1) * limit) + 1} - {Math.min(page * limit, total)} dari {total}
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
-                      disabled={page === 1}
-                    >
-                      Sebelumnya
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage((p) => Math.min(data.totalPages, p + 1))}
-                      disabled={page >= data.totalPages}
-                    >
-                      Selanjutnya
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </>
           )}
-        </CardContent>
-      </Card>
+
+          {!isLoading && filteredOrders.length > 0 && (
+            <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <RowsPerPageSelect
+                value={limit}
+                options={[10, 20, 50, 100]}
+                onChange={(v) => {
+                  setLimit(v as 10 | 20 | 50 | 100);
+                  setPage(1);
+                }}
+              />
+              <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+                Menampilkan {filteredOrders.length} dari{' '}
+                <span className="font-medium tabular-nums">{pagination.total}</span> purchase order
+                <span className="ml-2 text-gray-500 dark:text-gray-400">
+                  (Halaman {pagination.page} dari {pagination.totalPages})
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-1 sm:justify-end">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage(page - 1)}
+                  disabled={page === 1}
+                >
+                  Sebelumnya
+                </Button>
+                <span className="hidden items-center gap-1 sm:flex">
+                  {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+                    n === '...' ? (
+                      <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                        …
+                      </span>
+                    ) : (
+                      <Button
+                        key={n}
+                        variant={n === pagination.page ? 'default' : 'outline'}
+                        size="sm"
+                        className={n === pagination.page ? 'bg-primary text-white' : ''}
+                        onClick={() => setPage(n)}
+                      >
+                        {n}
+                      </Button>
+                    ),
+                  )}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage(page + 1)}
+                  disabled={page >= pagination.totalPages}
+                >
+                  Selanjutnya
+                </Button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { GripVertical, Pencil } from 'lucide-react';
-import { DataTable, type Column } from '@/components/shared';
+import { DataTable, StatusDot, type Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { hrService, type KpiAspect } from '@/services/hr.service';
 
@@ -64,12 +64,15 @@ export function KpiAspectTable({
   const columns: Column<KpiAspect>[] = [
     {
       key: 'name',
+      stickyLeft: true,
       header: 'Aspek',
       cell: (a) => (
-        <span className="font-medium">
-          {a.name}{' '}
+        <span className="flex items-center gap-2 font-medium">
+          {a.name}
           {a.isActive === false && (
-            <span className="font-normal text-xs text-muted-foreground">(nonaktif)</span>
+            <StatusDot tone="off" className="text-xs">
+              Nonaktif
+            </StatusDot>
           )}
         </span>
       ),
@@ -107,6 +110,7 @@ export function KpiAspectTable({
               role="button"
               tabIndex={0}
               title="Seret untuk susun ulang"
+              aria-label="Seret untuk susun ulang"
               draggable
               onDragStart={(e) => {
                 dragId.current = a.id;
@@ -127,6 +131,7 @@ export function KpiAspectTable({
             <button
               type="button"
               title="Edit"
+              aria-label="Edit"
               onClick={() => onEdit(a)}
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >

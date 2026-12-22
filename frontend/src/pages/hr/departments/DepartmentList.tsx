@@ -3,8 +3,9 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/services/api";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { BreadcrumbHeader, FilterToolbar, StatusDot } from "@/components/shared";
-import { Loader2, Plus, Pencil, Trash2 } from "lucide-react";
+import { BreadcrumbHeader, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
+import type { Column } from "@/components/shared";
+import { Building2, Plus, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { FormSelect } from '@/components/ui/form-select';
 
@@ -38,15 +39,16 @@ const defaultForm: FormData = {
 export default function DepartmentList() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<Department | null>(null);
   const [form, setForm] = useState<FormData>(defaultForm);
   const queryClient = useQueryClient();
 
   const { data, isLoading } = useQuery({
-    queryKey: ["departments-list", page, search],
+    queryKey: ["departments-list", page, limit, search],
     queryFn: async () => {
-      const params = new URLSearchParams({ page: String(page), limit: "20" });
+      const params = new URLSearchParams({ page: String(page), limit: String(limit) });
       if (search) params.set("search", search);
       const res = await api.get("/departments?" + params.toString());
       return res.data as {
@@ -55,6 +57,23 @@ export default function DepartmentList() {
       };
     },
   });
+
+  const departments = data?.data || [];
+  const pagination = data?.meta || { page: 1, limit, total: 0, totalPages: 1 };
+
+  const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
 
   const createMutation = useMutation({
     mutationFn: (data: FormData) => api.post("/departments", data),
@@ -126,8 +145,71 @@ export default function DepartmentList() {
     }
   };
 
+  const columns: Column<Department>[] = [
+    {
+      key: "code",
+      header: "Kode",
+      stickyLeft: true,
+      cell: (dept) => (
+        <span className="font-mono text-sm text-gray-500 dark:text-gray-400">{dept.code}</span>
+      ),
+    },
+    {
+      key: "name",
+      header: "Nama",
+      cell: (dept) => (
+        <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{dept.name}</span>
+      ),
+    },
+    {
+      key: "level",
+      header: "Level",
+      headerClassName: "text-center",
+      className: "text-center",
+      cell: (dept) => (
+        <span className="font-mono text-xs text-muted-foreground">L{dept.level ?? 1}</span>
+      ),
+    },
+    {
+      key: "parentDepartment",
+      header: "Induk",
+      cell: (dept) => (
+        <span className="text-sm text-gray-500 dark:text-gray-400">
+          {dept.parentDepartment?.name || "—"}
+        </span>
+      ),
+    },
+    {
+      key: "branch",
+      header: "Cabang",
+      cell: (dept) => (
+        <span className="text-sm text-gray-500 dark:text-gray-400">{dept.branch?.name || "-"}</span>
+      ),
+    },
+    {
+      key: "employees",
+      header: "Jml Karyawan",
+      headerClassName: "text-center",
+      className: "text-center",
+      cell: (dept) => (
+        <span className="text-sm text-gray-500 dark:text-gray-400">{dept._count?.employees || 0}</span>
+      ),
+    },
+    {
+      key: "isActive",
+      header: "Status",
+      headerClassName: "text-center",
+      className: "text-center",
+      cell: (dept) => (
+        <StatusDot tone={dept.isActive ? "ok" : "off"}>
+          {dept.isActive ? "Aktif" : "Nonaktif"}
+        </StatusDot>
+      ),
+    },
+  ];
+
   return (
-    <div className="space-y-6">
+    <div className="w-full space-y-3">
       <BreadcrumbHeader title="Departemen" subtitle="Kelola departemen organisasi">
         <Button onClick={openCreate} className="flex items-center gap-2">
           <Plus className="w-4 h-4" /> Tambah Departemen
@@ -148,75 +230,86 @@ export default function DepartmentList() {
         onReset={() => {}}
       />
 
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
-        {isLoading ? (
-          <div className="flex justify-center py-12">
-            <Loader2 className="w-8 h-8 animate-spin text-primary-600 dark:text-primary-400" />
+      <DataTable
+        actionsPosition="left"
+        scrollHeightClass="max-h-[68vh]"
+        columns={columns}
+        data={departments}
+        keyExtractor={(dept: Department) => dept.id}
+        isLoading={isLoading}
+        emptyMessage="Belum ada data departemen"
+        emptyIcon={<Building2 className="w-16 h-16" />}
+        actions={(dept: Department) => (
+          <div className="flex items-center justify-end gap-2">
+            <button type="button" onClick={() => openEdit(dept)} title="Edit" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+              <Pencil className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => { if (confirm("Nonaktifkan departemen ini?")) deleteMutation.mutate(dept.id); }}
+              title="Nonaktifkan"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
           </div>
-        ) : (
-          <table className="w-full">
-            <thead className="bg-gray-50 dark:bg-gray-950 border-b border-gray-200 dark:border-gray-700">
-              <tr>
-                <th className="text-left px-6 py-3 text-xs font-medium text-gray-500 dark:text-gray-400">Kode</th>
-                <th className="text-left px-6 py-3 text-xs font-medium text-gray-500 dark:text-gray-400">Nama</th>
-                <th className="text-center px-6 py-3 text-xs font-medium text-gray-500 dark:text-gray-400">Level</th>
-                <th className="text-left px-6 py-3 text-xs font-medium text-gray-500 dark:text-gray-400">Induk</th>
-                <th className="text-left px-6 py-3 text-xs font-medium text-gray-500 dark:text-gray-400">Cabang</th>
-                <th className="text-center px-6 py-3 text-xs font-medium text-gray-500 dark:text-gray-400">Jml Karyawan</th>
-                <th className="text-center px-6 py-3 text-xs font-medium text-gray-500 dark:text-gray-400">Status</th>
-                <th className="text-right px-6 py-3 text-xs font-medium text-gray-500 dark:text-gray-400">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-              {data?.data?.map((dept) => (
-              <tr key={dept.id} className="hover:bg-gray-50 dark:hover:bg-gray-800">
-              <td className="px-6 py-4 text-sm font-mono text-gray-500 dark:text-gray-400">{dept.code}</td>
-              <td className="px-6 py-4 text-sm font-medium text-gray-900 dark:text-gray-100">{dept.name}</td>
-              <td className="px-6 py-4 text-sm text-center">
-                <span className="font-mono text-xs text-muted-foreground">L{dept.level ?? 1}</span>
-              </td>
-              <td className="px-6 py-4 text-sm text-gray-500 dark:text-gray-400">{dept.parentDepartment?.name || "—"}</td>
-              <td className="px-6 py-4 text-sm text-gray-500 dark:text-gray-400">{dept.branch?.name || "-"}</td>
-                  <td className="px-6 py-4 text-sm text-center text-gray-500 dark:text-gray-400">{dept._count?.employees || 0}</td>
-                  <td className="px-6 py-4 text-center">
-                    <StatusDot tone={dept.isActive ? "ok" : "off"}>
-                      {dept.isActive ? "Aktif" : "Nonaktif"}
-                    </StatusDot>
-                  </td>
-                  <td className="px-6 py-4 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      <button type="button" onClick={() => openEdit(dept)} title="Edit" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => { if (confirm("Nonaktifkan departemen ini?")) deleteMutation.mutate(dept.id); }}
-                        title="Nonaktifkan"
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {(!data?.data || data.data.length === 0) && (
-                <tr>
-                  <td colSpan={6} className="px-6 py-12 text-center text-gray-500 dark:text-gray-400">
-                    Belum ada data departemen
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
         )}
-      </div>
+      />
 
-      {data?.meta && data.meta.totalPages > 1 && (
-        <div className="flex justify-center gap-2">
-          <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Prev</Button>
-          <span className="px-4 py-2 text-sm text-gray-600 dark:text-gray-400">{data.meta.page} / {data.meta.totalPages}</span>
-          <Button variant="outline" size="sm" disabled={page >= data.meta.totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
+      {!isLoading && departments.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+            Menampilkan {departments.length} dari{' '}
+            <span className="font-medium tabular-nums">{pagination.total}</span> departemen
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {pagination.page} dari {pagination.totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page - 1)}
+              disabled={page <= 1}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === pagination.page ? 'default' : 'outline'}
+                    size="sm"
+                    className={n === pagination.page ? 'bg-primary text-white' : ''}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(page + 1)}
+              disabled={page >= pagination.totalPages}
+            >
+              Selanjutnya
+            </Button>
+          </div>
         </div>
       )}
 

@@ -8,12 +8,13 @@ import {
   DataTable,
   FilterToolbar,
   RowsPerPageSelect,
+  StatusDot,
   type Column,
+  type StatusTone,
 } from '@/components/shared';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { cn } from '@/lib/utils';
 import {
   Dialog,
   DialogContent,
@@ -32,14 +33,11 @@ const STATUS_LABELS: Record<JournalEntry['status'], string> = {
   reversed: 'Dibalik',
 };
 
-const STATUS_BADGE_CLASSES: Record<JournalEntry['status'], string> = {
-  draft: 'border-border bg-muted text-muted-foreground dark:border-gray-700',
-  posted:
-    'border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950/50 dark:text-green-300',
-  locked:
-    'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300',
-  reversed:
-    'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300',
+const STATUS_TONES: Record<JournalEntry['status'], StatusTone> = {
+  draft: 'off',
+  posted: 'ok',
+  locked: 'info',
+  reversed: 'bad',
 };
 
 function getCurrentUserRoles(): string[] {
@@ -88,12 +86,9 @@ function getPageNumbers(current: number, totalPages: number): (number | '...')[]
 
 function JournalStatusBadge({ status }: { status: JournalEntry['status'] }) {
   return (
-    <Badge
-      variant="outline"
-      className={cn('font-medium', STATUS_BADGE_CLASSES[status] ?? 'border-border bg-muted text-muted-foreground')}
-    >
+    <StatusDot tone={STATUS_TONES[status] ?? 'off'}>
       {STATUS_LABELS[status] ?? status}
-    </Badge>
+    </StatusDot>
   );
 }
 

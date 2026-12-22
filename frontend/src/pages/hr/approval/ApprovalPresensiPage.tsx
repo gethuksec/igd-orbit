@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlarmClock } from "lucide-react";
+import { AlarmClock, Check } from "lucide-react";
 import { hrService, type OvertimeRequest } from "@/services/hr.service";
 import { formatDate } from "@/utils/format";
-import { BreadcrumbHeader, FilterToolbar, DataTable, StatusDot } from "@/components/shared";
+import { BreadcrumbHeader, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -14,10 +14,26 @@ function statusPill(status: string) {
   return <StatusDot tone="warn">Menunggu</StatusDot>;
 }
 
+const getPageNumbers = (current: number, totalPages: number): (number | "...")[] => {
+  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+  const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+  const result: (number | "...")[] = [];
+  let prev = 0;
+  for (const p of sorted) {
+    if (p - prev > 1) result.push("...");
+    result.push(p);
+    prev = p;
+  }
+  return result;
+};
+
 export default function ApprovalPresensiPage() {
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("pending");
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["approval-overtime", statusFilter],
@@ -33,6 +49,11 @@ export default function ApprovalPresensiPage() {
     );
   });
 
+  const total = rows.length;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const currentPage = Math.min(page, totalPages);
+  const pagedRows = rows.slice((currentPage - 1) * limit, currentPage * limit);
+
   const approveMutation = useMutation({
     mutationFn: (id: string) => hrService.approveOvertime(id),
     onSuccess: () => {
@@ -45,6 +66,7 @@ export default function ApprovalPresensiPage() {
   const columns: Column<OvertimeRequest>[] = [
     {
       key: "employee",
+      stickyLeft: true,
       header: "Karyawan",
       cell: (r) => (
         <span>
@@ -77,7 +99,10 @@ export default function ApprovalPresensiPage() {
 
       <FilterToolbar
         searchValue={searchTerm}
-        onSearchChange={setSearchTerm}
+        onSearchChange={(v) => {
+          setSearchTerm(v);
+          setPage(1);
+        }}
         searchPlaceholder="Cari nama / kode karyawan..."
         fields={[
           {
@@ -94,11 +119,15 @@ export default function ApprovalPresensiPage() {
         ]}
         values={{ status: statusFilter }}
         onFieldChange={(key, v) => {
-          if (key === "status") setStatusFilter(v || "pending");
+          if (key === "status") {
+            setStatusFilter(v || "pending");
+            setPage(1);
+          }
         }}
         onReset={() => {
           setStatusFilter("pending");
           setSearchTerm("");
+          setPage(1);
         }}
       />
 
@@ -109,27 +138,89 @@ export default function ApprovalPresensiPage() {
       )}
 
       <DataTable
+        actionsPosition="left"
         scrollHeightClass="max-h-[68vh]"
         columns={columns}
-        data={rows}
+        data={pagedRows}
         keyExtractor={(r: OvertimeRequest) => r.id}
         isLoading={isLoading}
         emptyMessage="Tidak ada pengajuan lembur pada filter ini"
         emptyIcon={<AlarmClock className="w-16 h-16" />}
         actions={(r: OvertimeRequest) =>
           r.status === "pending" ? (
-            <div className="flex items-center justify-end gap-1">
-              <Button
-                size="sm"
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                title="Setujui"
+                aria-label="Setujui"
                 onClick={() => approveMutation.mutate(r.id)}
                 disabled={approveMutation.isPending}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
               >
-                Setujui
-              </Button>
+                <Check className="h-4 w-4" />
+              </button>
             </div>
           ) : undefined
         }
       />
+
+      {/* Pagination */}
+      {!isLoading && rows.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+            Menampilkan {pagedRows.length} dari{" "}
+            <span className="font-medium tabular-nums">{total}</span> pengajuan
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {currentPage} dari {totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(currentPage - 1)}
+              disabled={currentPage === 1}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(currentPage, totalPages).map((n, i) =>
+                n === "..." ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === currentPage ? "default" : "outline"}
+                    size="sm"
+                    className={n === currentPage ? "bg-primary text-white" : ""}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(currentPage + 1)}
+              disabled={currentPage >= totalPages}
+            >
+              Selanjutnya
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
