@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Loader2, RotateCcw, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import CoaSelect from '@/components/shared/CoaSelect';
+import { BreadcrumbHeader } from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -343,58 +344,61 @@ export default function CoaMappingsPanel() {
     }));
   };
 
+  const subtitle = canEdit
+    ? 'Atur akun kas/bank cabang dan akun default tiap modul.'
+    : 'Mode baca — hanya SUPERADMIN, OWNER, dan SPV-FO yang dapat mengubah mapping.';
+
   if (isLoading) {
     return (
-      <Card>
-        <CardContent className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          Memuat mapping CoA…
-        </CardContent>
-      </Card>
+      <div className="w-full space-y-3">
+        <BreadcrumbHeader title="Mapping CoA" subtitle={subtitle} />
+        <Card>
+          <CardContent className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Memuat mapping CoA…
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
   if (error) {
     return (
-      <Card>
-        <CardContent className="flex items-center justify-center gap-2 p-8 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4" />
-          {(error as Error).message || 'Gagal memuat mapping CoA'}
-        </CardContent>
-      </Card>
+      <div className="w-full space-y-3">
+        <BreadcrumbHeader title="Mapping CoA" subtitle={subtitle} />
+        <Card>
+          <CardContent className="flex items-center justify-center gap-2 p-8 text-sm text-destructive">
+            <AlertCircle className="h-4 w-4" />
+            {(error as Error).message || 'Gagal memuat mapping CoA'}
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">
-          {canEdit
-            ? 'Atur akun kas/bank cabang dan akun default tiap modul.'
-            : 'Mode baca — hanya SUPERADMIN, OWNER, dan SPV-FO yang dapat mengubah mapping.'}
-        </p>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-8 px-3 text-xs"
-            onClick={() => setResetOpen(true)}
-            disabled={!canEdit || resetMutation.isPending}
-          >
-            <RotateCcw />
-            Reset Default
-          </Button>
-          <Button
-            size="sm"
-            className="h-8 px-3 text-xs"
-            onClick={handleSave}
-            disabled={!canEdit || !dirty || saveMutation.isPending}
-          >
-            {saveMutation.isPending ? <Loader2 className="animate-spin" /> : <Save />}
-            Save Changes
-          </Button>
-        </div>
-      </div>
+    <div className="w-full space-y-3">
+      <BreadcrumbHeader title="Mapping CoA" subtitle={subtitle}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-8 px-3 text-xs"
+          onClick={() => setResetOpen(true)}
+          disabled={!canEdit || resetMutation.isPending}
+        >
+          <RotateCcw />
+          Reset Default
+        </Button>
+        <Button
+          size="sm"
+          className="h-8 px-3 text-xs"
+          onClick={handleSave}
+          disabled={!canEdit || !dirty || saveMutation.isPending}
+        >
+          {saveMutation.isPending ? <Loader2 className="animate-spin" /> : <Save />}
+          Save Changes
+        </Button>
+      </BreadcrumbHeader>
 
       <Card>
         <CardHeader className="px-4 py-3">

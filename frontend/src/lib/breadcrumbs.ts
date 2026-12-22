@@ -107,6 +107,7 @@ const TRAILS: Record<string, Crumb[]> = {
   // ── Accounting ───────────────────────────────────────────────
   '/finance': [{ label: 'Accounting' }],
   '/finance/coa': [{ label: 'Accounting' }, { label: 'Chart of Accounts' }],
+  '/finance/coa/mappings': [{ label: 'Accounting' }, { label: 'Chart of Accounts', href: '/finance/coa' }],
   '/finance/coa/:id': [{ label: 'Accounting' }, { label: 'Chart of Accounts', href: '/finance/coa' }],
   '/finance/journal': [{ label: 'Accounting' }, { label: 'Jurnal' }],
   '/finance/journal/new': [{ label: 'Accounting' }, { label: 'Jurnal', href: '/finance/journal' }],
