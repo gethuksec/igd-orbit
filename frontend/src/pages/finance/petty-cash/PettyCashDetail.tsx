@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { BreadcrumbHeader } from '@/components/shared';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -20,12 +19,37 @@ import {
 } from '../../../services/finance.service';
 import { toast } from 'sonner';
 import { FormSelect } from '@/components/ui/form-select';
+import {
+  BreadcrumbHeader,
+  DataTable,
+  RowsPerPageSelect,
+  type Column,
+} from '@/components/shared';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
+
+function getPageNumbers(current: number, totalPages: number): (number | '...')[] {
+  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+  const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+  const result: (number | '...')[] = [];
+  let prev = 0;
+  for (const p of sorted) {
+    if (p - prev > 1) result.push('...');
+    result.push(p);
+    prev = p;
+  }
+  return result;
+}
 
 export default function PettyCashDetail() {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const [showTransactionForm, setShowTransactionForm] = useState(false);
   const [showReconcileForm, setShowReconcileForm] = useState(false);
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
 
   const [transactionForm, setTransactionForm] = useState({
     transaction_date: new Date().toISOString().split('T')[0],
@@ -134,6 +158,85 @@ export default function PettyCashDetail() {
   const totalReplenishments =
     fund.transactions?.filter((t) => t.transactionType === 'replenishment').reduce((sum, t) => sum + t.amount, 0) || 0;
 
+  const transactions = fund.transactions ?? [];
+  const totalPages = Math.max(1, Math.ceil(transactions.length / limit));
+  const paginatedTransactions = transactions.slice((page - 1) * limit, page * limit);
+
+  const columns: Column<PettyCashTransaction>[] = [
+    {
+      key: 'date',
+      header: 'Tanggal',
+      cell: (transaction) => (
+        <span className="whitespace-nowrap font-mono text-sm tabular-nums text-muted-foreground">
+          {new Date(transaction.createdAt || transaction.transactionDate).toLocaleDateString('id-ID', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          })}
+        </span>
+      ),
+    },
+    {
+      key: 'type',
+      header: 'Tipe',
+      cell: (transaction) =>
+        transaction.transactionType === 'disbursement' ? (
+          <Badge
+            variant="outline"
+            className="gap-1.5 border-red-200 bg-red-50 font-medium text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300"
+          >
+            <TrendingDown className="h-3 w-3" />
+            Disbursement
+          </Badge>
+        ) : (
+          <Badge
+            variant="outline"
+            className="gap-1.5 border-green-200 bg-green-50 font-medium text-green-700 dark:border-green-800 dark:bg-green-950/50 dark:text-green-300"
+          >
+            <TrendingUp className="h-3 w-3" />
+            Replenishment
+          </Badge>
+        ),
+    },
+    {
+      key: 'description',
+      header: 'Deskripsi',
+      cell: (transaction) => (
+        <span className="block max-w-[280px] truncate text-sm text-foreground" title={transaction.description}>
+          {transaction.description}
+        </span>
+      ),
+    },
+    {
+      key: 'category',
+      header: 'Kategori',
+      cell: (transaction) => (
+        <span className="whitespace-nowrap text-sm text-muted-foreground">
+          {transaction.category || '-'}
+        </span>
+      ),
+    },
+    {
+      key: 'amount',
+      header: 'Jumlah',
+      headerClassName: 'text-right',
+      className: 'text-right',
+      cell: (transaction) => (
+        <span
+          className={cn(
+            'whitespace-nowrap font-mono text-sm font-semibold tabular-nums',
+            transaction.transactionType === 'disbursement'
+              ? 'text-red-600 dark:text-red-400'
+              : 'text-green-600 dark:text-green-400',
+          )}
+        >
+          {transaction.transactionType === 'disbursement' ? '-' : '+'}
+          {formatCurrency(transaction.amount)}
+        </span>
+      ),
+    },
+  ];
+
   return (
     <div className="w-full space-y-3">
       {/* Page Header */}
@@ -165,63 +268,66 @@ export default function PettyCashDetail() {
       </BreadcrumbHeader>
 
       {/* Fund Information */}
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+      <div className="rounded-xl border border-border bg-card p-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Nomor Fund</label>
-            <div className="text-base font-mono font-semibold text-gray-900 dark:text-gray-100 bg-gray-50 dark:bg-gray-950 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700">
+            <label className="mb-1 block text-xs font-medium text-muted-foreground">Nomor Fund</label>
+            <div className="rounded-lg border border-border bg-muted/50 px-3 py-2 font-mono text-sm font-semibold text-foreground">
               {fund.fundNumber}
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Cabang</label>
-            <div className="text-base text-gray-900 dark:text-gray-100 bg-gray-50 dark:bg-gray-950 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700">
+            <label className="mb-1 block text-xs font-medium text-muted-foreground">Cabang</label>
+            <div className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">
               {fund.branch?.name || '-'}
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Custodian</label>
-            <div className="text-base text-gray-900 dark:text-gray-100 bg-gray-50 dark:bg-gray-950 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700">
+            <label className="mb-1 block text-xs font-medium text-muted-foreground">Custodian</label>
+            <div className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">
               {fund.custodian?.name || '-'}
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Status</label>
+            <label className="mb-1 block text-xs font-medium text-muted-foreground">Status</label>
             {fund.isActive ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-semibold bg-green-100 dark:bg-green-950 text-green-800 dark:text-green-200 border border-green-200 dark:border-green-800">
-                <CheckCircle className="w-4 h-4" />
+              <Badge
+                variant="outline"
+                className="gap-1.5 border-green-200 bg-green-50 font-medium text-green-700 dark:border-green-800 dark:bg-green-950/50 dark:text-green-300"
+              >
+                <CheckCircle className="h-3.5 w-3.5" />
                 Aktif
-              </span>
+              </Badge>
             ) : (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-semibold bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 border border-gray-200 dark:border-gray-700">
-                <XCircle className="w-4 h-4" />
+              <Badge variant="outline" className="gap-1.5 font-medium text-muted-foreground">
+                <XCircle className="h-3.5 w-3.5" />
                 Tidak Aktif
-              </span>
+              </Badge>
             )}
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Opening Balance</label>
-            <div className="text-lg font-bold text-gray-900 dark:text-gray-100 bg-gray-50 dark:bg-gray-950 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700">
+            <label className="mb-1 block text-xs font-medium text-muted-foreground">Opening Balance</label>
+            <div className="rounded-lg border border-border bg-muted/50 px-3 py-2 font-mono text-base font-bold tabular-nums text-foreground">
               {formatCurrency(fund.openingBalance)}
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Current Balance</label>
+            <label className="mb-1 block text-xs font-medium text-muted-foreground">Current Balance</label>
             <div
-              className={`text-lg font-bold px-4 py-2 rounded-lg border ${
+              className={`rounded-lg border px-3 py-2 font-mono text-base font-bold tabular-nums ${
                 fund.currentBalance < fund.openingBalance * 0.2
-                  ? 'bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400 border-red-200 dark:border-red-800'
+                  ? 'border-red-200 bg-red-50 text-red-600 dark:border-red-800 dark:bg-red-950 dark:text-red-400'
                   : fund.currentBalance < fund.openingBalance * 0.5
-                    ? 'bg-yellow-50 dark:bg-yellow-950 text-yellow-600 dark:text-yellow-400 border-yellow-200 dark:border-yellow-800'
-                    : 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400 border-green-200 dark:border-green-800'
+                    ? 'border-yellow-200 bg-yellow-50 text-yellow-600 dark:border-yellow-800 dark:bg-yellow-950 dark:text-yellow-400'
+                    : 'border-green-200 bg-green-50 text-green-600 dark:border-green-800 dark:bg-green-950 dark:text-green-400'
               }`}
             >
               {formatCurrency(fund.currentBalance)}
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Periode Mulai</label>
-            <div className="text-base text-gray-900 dark:text-gray-100 bg-gray-50 dark:bg-gray-950 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700">
+            <label className="mb-1 block text-xs font-medium text-muted-foreground">Periode Mulai</label>
+            <div className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">
               {new Date(fund.periodStart).toLocaleDateString('id-ID', {
                 day: '2-digit',
                 month: 'long',
@@ -231,8 +337,8 @@ export default function PettyCashDetail() {
           </div>
           {fund.periodEnd && (
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Periode Akhir</label>
-              <div className="text-base text-gray-900 dark:text-gray-100 bg-gray-50 dark:bg-gray-950 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700">
+              <label className="mb-1 block text-xs font-medium text-muted-foreground">Periode Akhir</label>
+              <div className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">
                 {new Date(fund.periodEnd).toLocaleString('id-ID', {
                   day: '2-digit',
                   month: 'long',
@@ -245,10 +351,10 @@ export default function PettyCashDetail() {
 
         {/* Balance Alert */}
         {fund.currentBalance < fund.openingBalance * 0.2 && (
-          <div className="p-4 bg-red-50 dark:bg-red-950 border-l-4 border-red-500 rounded-lg">
+          <div className="mt-3 rounded-lg border-l-4 border-red-500 bg-red-50 p-3 dark:bg-red-950/50">
             <div className="flex items-center gap-2">
-              <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400" />
-              <p className="text-red-800 dark:text-red-200 font-semibold">
+              <AlertCircle className="h-4 w-4 text-red-600 dark:text-red-400" />
+              <p className="text-sm font-semibold text-red-800 dark:text-red-200">
                 Saldo rendah! Perlu replenishment. Saldo saat ini:{' '}
                 {formatCurrency(fund.currentBalance)}
               </p>
@@ -258,114 +364,169 @@ export default function PettyCashDetail() {
       </div>
 
       {/* Statistics */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="p-3 bg-red-100 dark:bg-red-950 rounded-xl">
-              <TrendingDown className="w-6 h-6 text-red-600 dark:text-red-400" />
-            </div>
-            <div>
-              <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Total Expenses</p>
-              <h3 className="text-2xl font-bold text-gray-900 dark:text-gray-100">{formatCurrency(totalExpenses)}</h3>
-            </div>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="flex items-center gap-3 rounded-xl border border-border bg-card p-4">
+          <div className="rounded-lg bg-red-100 p-2 dark:bg-red-950">
+            <TrendingDown className="h-4 w-4 text-red-600 dark:text-red-400" />
+          </div>
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">Total Expenses</p>
+            <h3 className="font-mono text-lg font-semibold tabular-nums text-foreground">
+              {formatCurrency(totalExpenses)}
+            </h3>
           </div>
         </div>
-        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="p-3 bg-green-100 dark:bg-green-950 rounded-xl">
-              <TrendingUp className="w-6 h-6 text-green-600 dark:text-green-400" />
-            </div>
-            <div>
-              <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Total Replenishments</p>
-              <h3 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-                {formatCurrency(totalReplenishments)}
-              </h3>
-            </div>
+        <div className="flex items-center gap-3 rounded-xl border border-border bg-card p-4">
+          <div className="rounded-lg bg-green-100 p-2 dark:bg-green-950">
+            <TrendingUp className="h-4 w-4 text-green-600 dark:text-green-400" />
+          </div>
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">Total Replenishments</p>
+            <h3 className="font-mono text-lg font-semibold tabular-nums text-foreground">
+              {formatCurrency(totalReplenishments)}
+            </h3>
           </div>
         </div>
       </div>
 
       {/* Transactions */}
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6">
-        <h3 className="text-xl font-bold text-gray-900 dark:text-gray-100 mb-4 flex items-center gap-2">
-          <FileText className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-          Transactions ({fund.transactions?.length || 0})
+      <div className="space-y-3">
+        <h3 className="flex items-center gap-2 text-base font-semibold text-foreground">
+          <FileText className="h-4 w-4 text-primary" />
+          Transactions ({transactions.length})
         </h3>
-        {fund.transactions && fund.transactions.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-              <thead className="bg-gradient-to-r from-gray-50 dark:from-gray-900 via-gray-50 dark:via-gray-900 to-gray-100 dark:to-gray-800">
-                <tr>
-                  <th className="px-4 py-3 text-left text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                    Tanggal
-                  </th>
-                  <th className="px-4 py-3 text-left text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                    Tipe
-                  </th>
-                  <th className="px-4 py-3 text-left text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                    Deskripsi
-                  </th>
-                  <th className="px-4 py-3 text-left text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                    Kategori
-                  </th>
-                  <th className="px-4 py-3 text-right text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
-                    Jumlah
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800">
-                {fund.transactions.map((transaction: PettyCashTransaction) => (
-                  <tr
-                    key={transaction.id}
-                    className="hover:bg-gradient-to-r hover:from-gray-50 dark:hover:from-gray-900 hover:to-white dark:hover:to-gray-900 transition-all duration-200"
-                  >
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="text-sm text-gray-900 dark:text-gray-100">
-                        {new Date(transaction.createdAt || transaction.transactionDate).toLocaleDateString('id-ID', {
-                          day: '2-digit',
-                          month: 'short',
-                          year: 'numeric',
-                        })}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      {transaction.transactionType === 'disbursement' ? (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-red-100 dark:bg-red-950 text-red-800 dark:text-red-200 border border-red-200 dark:border-red-800">
-                          <TrendingDown className="w-3 h-3" />
-                          Disbursement
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-green-100 dark:bg-green-950 text-green-800 dark:text-green-200 border border-green-200 dark:border-green-800">
-                          <TrendingUp className="w-3 h-3" />
-                          Replenishment
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="text-sm text-gray-900 dark:text-gray-100">{transaction.description}</div>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="text-sm text-gray-600 dark:text-gray-400">{transaction.category || '-'}</div>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-right">
-                      <div
-                        className={`text-sm font-semibold ${
-                          transaction.transactionType === 'disbursement' ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'
-                        }`}
+
+        {/* Desktop table (>=md). Mobile uses compact cards below. */}
+        <div className="hidden md:block">
+          <DataTable
+            scrollHeightClass="max-h-[68vh]"
+            columns={columns}
+            data={paginatedTransactions}
+            keyExtractor={(transaction) => transaction.id}
+            isLoading={isLoading}
+            emptyMessage="Belum ada transaksi"
+            emptyIcon={<FileText className="h-16 w-16 text-muted-foreground" />}
+          />
+        </div>
+
+        {/* Mobile cards (<md) */}
+        <div className="md:hidden">
+          {paginatedTransactions.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-card px-4 py-10 text-center">
+              <FileText className="h-10 w-10 text-muted-foreground" />
+              <p className="text-sm font-medium text-muted-foreground">Belum ada transaksi</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {paginatedTransactions.map((transaction) => (
+                <article
+                  key={transaction.id}
+                  className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-border bg-card p-4 shadow-sm"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    {transaction.transactionType === 'disbursement' ? (
+                      <Badge
+                        variant="outline"
+                        className="gap-1.5 border-red-200 bg-red-50 font-medium text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300"
                       >
-                        {transaction.transactionType === 'disbursement' ? '-' : '+'}
-                        {formatCurrency(transaction.amount)}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="text-center py-8">
-            <FileText className="w-16 h-16 text-gray-400 dark:text-gray-500 mx-auto mb-4" />
-            <p className="text-gray-600 dark:text-gray-400 font-semibold">Belum ada transaksi</p>
+                        <TrendingDown className="h-3 w-3" />
+                        Disbursement
+                      </Badge>
+                    ) : (
+                      <Badge
+                        variant="outline"
+                        className="gap-1.5 border-green-200 bg-green-50 font-medium text-green-700 dark:border-green-800 dark:bg-green-950/50 dark:text-green-300"
+                      >
+                        <TrendingUp className="h-3 w-3" />
+                        Replenishment
+                      </Badge>
+                    )}
+                    <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
+                      {new Date(transaction.createdAt || transaction.transactionDate).toLocaleDateString('id-ID', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })}
+                    </span>
+                  </div>
+                  <p className="text-sm text-foreground">{transaction.description}</p>
+                  <div className="flex items-baseline justify-between gap-2 border-t border-border pt-2">
+                    <span className="text-xs text-muted-foreground">{transaction.category || '-'}</span>
+                    <span
+                      className={cn(
+                        'font-mono text-base font-semibold tabular-nums',
+                        transaction.transactionType === 'disbursement'
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-green-600 dark:text-green-400',
+                      )}
+                    >
+                      {transaction.transactionType === 'disbursement' ? '-' : '+'}
+                      {formatCurrency(transaction.amount)}
+                    </span>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {transactions.length > 0 && (
+          <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <RowsPerPageSelect
+              value={limit}
+              options={[10, 20, 50, 100]}
+              onChange={(value) => {
+                setLimit(value as 10 | 20 | 50 | 100);
+                setPage(1);
+              }}
+            />
+            <div className="text-center text-sm text-muted-foreground sm:text-left">
+              Menampilkan {paginatedTransactions.length} dari{' '}
+              <span className="font-medium tabular-nums text-foreground">{transactions.length}</span>{' '}
+              transaksi
+              <span className="ml-2">
+                (Halaman {page} dari {totalPages})
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-1 sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setPage(page - 1)}
+                disabled={page <= 1}
+              >
+                Sebelumnya
+              </Button>
+              <span className="hidden items-center gap-1 sm:flex">
+                {getPageNumbers(page, totalPages).map((n, i) =>
+                  n === '...' ? (
+                    <span key={`ellipsis-${i}`} className="px-1 text-muted-foreground">
+                      …
+                    </span>
+                  ) : (
+                    <Button
+                      key={n}
+                      type="button"
+                      variant={n === page ? 'default' : 'outline'}
+                      size="sm"
+                      onClick={() => setPage(n)}
+                    >
+                      {n}
+                    </Button>
+                  ),
+                )}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setPage(page + 1)}
+                disabled={page >= totalPages}
+              >
+                Selanjutnya
+              </Button>
+            </div>
           </div>
         )}
       </div>

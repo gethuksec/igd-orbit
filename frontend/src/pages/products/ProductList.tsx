@@ -26,6 +26,7 @@ import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatDateTimeId } from "@/lib/utils";
 import { Button } from '../../components/ui/button';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { BreadcrumbHeader, StatCard, DataTable, FilterToolbar, ExportButton, datedFilename, StatusDot, RowsPerPageSelect } from '@/components/shared';
 import type { Column } from '@/components/shared';
 
@@ -283,18 +284,20 @@ export default function ProductList() {
           </Link>
           <div className="min-w-0 max-w-[200px]">
             <div className="flex items-center gap-2 min-w-0">
-              <div className="group/tooltip relative min-w-0">
-                <Link to={`/products/${product.id}`} className="block truncate text-[15px] font-medium text-foreground hover:text-primary-600 dark:hover:text-primary-400 transition-colors cursor-default">
-                  {product.name}
-                </Link>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Link to={`/products/${product.id}`} className="block min-w-0 truncate text-[15px] font-medium text-foreground hover:text-primary-600 dark:hover:text-primary-400 transition-colors cursor-default">
+                    {product.name}
+                  </Link>
+                </TooltipTrigger>
                 {/* IGDERP-367: opens downward — upward popups get clipped by the
                     bounded scroll container / hide behind the frozen header. */}
-                <div className="absolute left-0 top-full mt-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-lg rounded-lg p-3 text-gray-900 dark:text-gray-100 text-xs whitespace-normal break-words max-w-[280px] z-50 hidden group-hover/tooltip:block pointer-events-none">
+                <TooltipContent side="bottom" align="start" sideOffset={8} className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-lg rounded-lg p-3 text-gray-900 dark:text-gray-100 text-xs whitespace-normal break-words max-w-[280px] pointer-events-none">
                   <p className="font-semibold text-sm mb-1.5">{product.name}</p>
                   <p className="text-gray-500 dark:text-gray-400 mb-0.5">Harga Min. {formatCurrency(product.costPrice)}</p>
                   <p className="text-gray-500 dark:text-gray-400">Stok: {(product as any).stockSummary?.totalAvailable ?? (product as any).totalStock ?? 0}</p>
-                </div>
-              </div>
+                </TooltipContent>
+              </Tooltip>
               {(product as any).isService && (
                 <span className="inline-flex items-center rounded-md border px-1.5 py-0.5 text-xs text-muted-foreground">
                   Jasa
@@ -778,6 +781,7 @@ export default function ProductList() {
 
       {/* Desktop table (>=lg). Mobile uses ProductMobileCards below. */}
       <div className="hidden lg:block">
+      <TooltipProvider delayDuration={0}>
       <DataTable
         columns={columns}
         data={products}
@@ -820,6 +824,7 @@ export default function ProductList() {
           </div>
         )}
       />
+      </TooltipProvider>
       </div>
 
       {/* Mobile cards (<lg) — same data, actions, and delete flow as the table. */}

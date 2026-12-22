@@ -76,6 +76,15 @@ export class AuthService {
             role: true,
           },
         },
+        employee: {
+          select: {
+            position: {
+              select: {
+                name: true,
+              },
+            },
+          },
+        },
       },
     });
 
@@ -291,6 +300,7 @@ export class AuthService {
         fullName: user.fullName,
         phone: user.phone,
         profilePhotoUrl: user.profilePhotoUrl,
+        position: (user as any).employee?.position?.name ?? null,
         // IGDERP-298: generated-password accounts must rotate at next login.
         mustChangePassword: (user as any).mustChangePassword ?? false,
         roles,

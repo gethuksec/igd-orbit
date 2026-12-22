@@ -1,57 +1,23 @@
 import { useState, useMemo } from 'react';
 import { BreadcrumbHeader, FilterToolbar } from '@/components/shared';
-import { Link, useSearchParams } from 'react-router-dom';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   FileText,
   Loader2,
   ChevronDown,
   ChevronRight,
-  Sprout,
   Eye,
   DollarSign,
   TrendingUp,
   TrendingDown,
   Wallet,
   Target,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { financeService, type ChartOfAccount } from '../../../services/finance.service';
-import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import CoaMappingsPanel from './CoaMappingsPanel';
-
-const EDIT_ROLES = ['SUPERADMIN', 'OWNER', 'SPV-FO'];
-
-function getCurrentUserRoles(): string[] {
-  try {
-    const raw = localStorage.getItem('user');
-    if (!raw) return [];
-    const user = JSON.parse(raw);
-    if (Array.isArray(user?.roles) && user.roles.length > 0) {
-      return user.roles
-        .map((role: unknown) => {
-          if (typeof role === 'string') return role;
-          const r = role as { code?: string; role?: { code?: string } };
-          return r?.role?.code || r?.code || '';
-        })
-        .filter(Boolean);
-    }
-    if (user?.role?.code) return [user.role.code];
-  } catch {
-    // Ignore malformed local storage
-  }
-  return [];
-}
 
 function formatSubType(value: string): string {
   return value.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -61,37 +27,10 @@ export default function COAList() {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedType, setSelectedType] = useState<string>('all');
   const [expandedAccounts, setExpandedAccounts] = useState<Set<string>>(new Set());
-  const [seedConfirmOpen, setSeedConfirmOpen] = useState(false);
-  const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = searchParams.get('tab') === 'mappings' ? 'mappings' : 'accounts';
-  const queryClient = useQueryClient();
-  const canEdit = useMemo(
-    () => getCurrentUserRoles().some((role) => EDIT_ROLES.includes(role.toUpperCase())),
-    [],
-  );
-
-  const handleTabChange = (value: string) => {
-    const next = new URLSearchParams(searchParams);
-    if (value === 'mappings') next.set('tab', 'mappings');
-    else next.delete('tab');
-    setSearchParams(next, { replace: true });
-  };
 
   const { data: accounts, isLoading, error } = useQuery({
     queryKey: ['chart-of-accounts'],
     queryFn: () => financeService.getChartOfAccounts(),
-  });
-
-  const seedMutation = useMutation({
-    mutationFn: () => financeService.seedChartOfAccounts(),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['chart-of-accounts'] });
-      setSeedConfirmOpen(false);
-      toast.success('Chart of Accounts berhasil di-seed');
-    },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Gagal seed Chart of Accounts');
-    },
   });
 
   // Build tree structure
@@ -318,33 +257,14 @@ export default function COAList() {
     <div className="w-full space-y-3">
       {/* Page Header */}
       <BreadcrumbHeader title="Chart of Accounts" subtitle="Daftar akun akuntansi">
-        {canEdit && (
-          <Button
-            size="sm"
-            onClick={() => setSeedConfirmOpen(true)}
-            disabled={seedMutation.isPending}
-          >
-            {seedMutation.isPending ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Sprout className="w-4 h-4" />
-            )}
-            <span>Seed COA</span>
-          </Button>
-        )}
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/finance/coa/mappings">
+            <SlidersHorizontal className="w-4 h-4" />
+            <span>Mapping CoA</span>
+          </Link>
+        </Button>
       </BreadcrumbHeader>
 
-      <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-3">
-        <TabsList className="h-9">
-          <TabsTrigger value="accounts" className="text-xs">
-            Daftar Akun
-          </TabsTrigger>
-          <TabsTrigger value="mappings" className="text-xs">
-            Mapping CoA
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="accounts" className="mt-0 space-y-3">
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
         <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-4">
@@ -425,7 +345,7 @@ export default function COAList() {
               <FileText className="w-16 h-16 text-gray-400 dark:text-gray-500" />
               <p className="text-gray-600 dark:text-gray-400 font-semibold text-lg">
                 {accounts?.length === 0
-                  ? 'Chart of Accounts kosong. Klik "Seed COA" untuk mengisi data default.'
+                  ? 'Chart of Accounts belum memiliki data.'
                   : 'Tidak ada akun ditemukan'}
               </p>
             </div>
@@ -444,41 +364,6 @@ export default function COAList() {
           </div>
         )}
       </div>
-        </TabsContent>
-
-        <TabsContent value="mappings" className="mt-0">
-          <CoaMappingsPanel />
-        </TabsContent>
-      </Tabs>
-
-      <Dialog open={seedConfirmOpen} onOpenChange={setSeedConfirmOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Seed Chart of Accounts?</DialogTitle>
-            <DialogDescription>
-              Akun standar COA akan ditambahkan ke daftar akun yang sudah ada. Lanjutkan?
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setSeedConfirmOpen(false)}
-              disabled={seedMutation.isPending}
-            >
-              Batal
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => seedMutation.mutate()}
-              disabled={seedMutation.isPending}
-            >
-              {seedMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
-              Seed COA
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

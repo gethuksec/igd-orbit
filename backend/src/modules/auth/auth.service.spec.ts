@@ -94,3 +94,77 @@ describe('AuthService getCurrentUser employee block (IGDERP-373)', () => {
     await expect(service.getCurrentUser('u-1')).rejects.toBeInstanceOf(UnauthorizedException);
   });
 });
+
+describe('AuthService login position', () => {
+  let service: AuthService;
+  let prisma: any;
+  let validateUserSpy: jest.SpyInstance;
+
+  const baseUser = {
+    id: 'u-1',
+    email: 'budi@igdgroup.com',
+    username: 'budi',
+    fullName: 'Budi Santoso',
+    phone: '+6281288402190',
+    profilePhotoUrl: null,
+    mustChangePassword: false,
+    userBranches: [{ role: { code: 'STAFF', name: 'Staff' }, branchId: 'b-1' }],
+  };
+
+  beforeEach(async () => {
+    prisma = {
+      userBranch: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const redis = {
+      get: jest.fn().mockResolvedValue(null),
+      hset: jest.fn().mockResolvedValue(1),
+      expire: jest.fn().mockResolvedValue(1),
+      hgetall: jest.fn().mockResolvedValue({}),
+    };
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: PrismaService, useValue: prisma },
+        {
+          provide: PasswordService,
+          useValue: { generateResetToken: jest.fn().mockReturnValue('refresh-token') },
+        },
+        { provide: JwtService, useValue: { sign: jest.fn().mockReturnValue('access-token') } },
+        { provide: ConfigService, useValue: { get: jest.fn() } },
+        { provide: 'REDIS_CLIENT', useValue: redis },
+      ],
+    }).compile();
+    service = module.get<AuthService>(AuthService);
+    validateUserSpy = jest.spyOn(service, 'validateUser');
+  });
+
+  it('returns user.position from the linked employee position name', async () => {
+    validateUserSpy.mockResolvedValue({
+      ...baseUser,
+      employee: { position: { name: 'Manager Operasional' } },
+    });
+    const result: any = await service.login({
+      email: baseUser.email,
+      password: 'secret',
+    });
+    expect(result.user.position).toBe('Manager Operasional');
+  });
+
+  it('returns user.position null when the user has no employee', async () => {
+    validateUserSpy.mockResolvedValue({ ...baseUser, employee: null });
+    const result: any = await service.login({
+      email: baseUser.email,
+      password: 'secret',
+    });
+    expect(result.user.position).toBeNull();
+  });
+
+  it('returns user.position null when the employee has no position', async () => {
+    validateUserSpy.mockResolvedValue({ ...baseUser, employee: { position: null } });
+    const result: any = await service.login({
+      email: baseUser.email,
+      password: 'secret',
+    });
+    expect(result.user.position).toBeNull();
+  });
+});

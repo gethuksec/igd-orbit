@@ -19,6 +19,7 @@ import {
   ServiceDashboard,
 } from './pages/dashboard';
 import { InstallPrompt } from './components/InstallPrompt';
+import { PwaUpdatePrompt } from './components/PwaUpdatePrompt';
 import { useThemeStore } from './stores/themeStore';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { getHostApp } from './utils/hostApp';
@@ -131,6 +132,7 @@ import DeviceTypeList from './pages/device-types/DeviceTypeList';
 import FinanceLanding from './pages/finance/FinanceLanding';
 import COAList from './pages/finance/coa/COAList';
 import COADetail from './pages/finance/coa/COADetail';
+import CoaMappingsPanel from './pages/finance/coa/CoaMappingsPanel';
 import JournalEntriesList from './pages/finance/journal/JournalEntriesList';
 import JournalEntryDetail from './pages/finance/journal/JournalEntryDetail';
 import JournalEntryForm from './pages/finance/journal/JournalEntryForm';
@@ -1193,6 +1195,16 @@ function App() {
               }
             />
             <Route
+              path="/finance/coa/mappings"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <CoaMappingsPanel />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/finance/coa/:id"
               element={
                 <ProtectedRoute>
@@ -2188,6 +2200,7 @@ function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           <InstallPrompt />
+          <PwaUpdatePrompt />
         </BrowserRouter>
         <Toaster position="top-right" theme={resolvedTheme} />
       </QueryClientProvider>
