@@ -3,8 +3,10 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../../shared/services/prisma.service';
+import { NotificationsService, RecipientResolverService } from '../../notifications';
 import { CreateAttendanceCorrectionDto } from '../dto/attendance-correction.dto';
 
 /**
@@ -15,7 +17,50 @@ import { CreateAttendanceCorrectionDto } from '../dto/attendance-correction.dto'
  */
 @Injectable()
 export class AttendanceCorrectionService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly recipientResolver?: RecipientResolverService,
+  ) {}
+
+  private formatDate(date: Date | string): string {
+    const d = new Date(date);
+    if (Number.isNaN(d.getTime())) return '-';
+    return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+
+  private notifyCorrection(
+    eventType: string,
+    resolveRecipients: (resolver: RecipientResolverService) => Promise<string[]>,
+    input: {
+      actorId: string;
+      title: string;
+      body: string;
+      correctionId: string;
+      branchId?: string | null;
+    },
+  ): void {
+    if (!this.notifications || !this.recipientResolver) return;
+    void (async () => {
+      try {
+        const recipientUserIds = await resolveRecipients(this.recipientResolver!);
+        await this.notifications!.dispatch({
+          eventType,
+          recipientUserIds,
+          actorId: input.actorId,
+          title: input.title,
+          body: input.body,
+          actionUrl: '/hr/attendance',
+          mobileUrl: `/m/presensi/${input.correctionId}`,
+          entityType: 'attendance_correction',
+          entityId: input.correctionId,
+          branchId: input.branchId ?? null,
+        });
+      } catch {
+        // Notification side effects must never break correction flows.
+      }
+    })();
+  }
 
   private async ownEmployee(userId: string) {
     const employee = await this.prisma.employee.findUnique({ where: { userId } });
@@ -47,7 +92,7 @@ export class AttendanceCorrectionService {
       });
       attendanceId = att ? (att as any).id : null;
     }
-    return (this.prisma as any).attendanceCorrection.create({
+    const created = await (this.prisma as any).attendanceCorrection.create({
       data: {
         attendanceId,
         employeeId: employee.id,
@@ -59,6 +104,24 @@ export class AttendanceCorrectionService {
         requestedBy: userId,
       },
     });
+
+    const requesterName = employee.user?.fullName ?? 'Karyawan';
+    this.notifyCorrection(
+      'hr.attendance_correction.submitted',
+      async (resolver) => [
+        ...(await resolver.resolveN1Approvers(employee.id)),
+        ...(await resolver.resolveHrFinalizers(employee.branchId ?? null)),
+      ],
+      {
+        actorId: userId,
+        title: 'Pengajuan Koreksi Absensi',
+        body: `${requesterName} mengajukan koreksi absensi tanggal ${this.formatDate(date)}. Alasan: ${dto.reason}`,
+        correctionId: created.id,
+        branchId: employee.branchId ?? null,
+      },
+    );
+
+    return created;
   }
 
   async mine(userId: string) {
@@ -115,10 +178,25 @@ export class AttendanceCorrectionService {
         });
       }
     }
-    return (this.prisma as any).attendanceCorrection.update({
+    const updated = await (this.prisma as any).attendanceCorrection.update({
       where: { id },
       data: { status: 'approved', decidedBy: deciderId, decidedAt: new Date() },
     });
+
+    const requesterUserId = c.requestedBy;
+    this.notifyCorrection(
+      'hr.attendance_correction.decided',
+      async () => (requesterUserId ? [requesterUserId] : []),
+      {
+        actorId: deciderId,
+        title: 'Koreksi Absensi Disetujui',
+        body: `Pengajuan koreksi absensi tanggal ${this.formatDate(c.date)} telah disetujui.`,
+        correctionId: c.id,
+        branchId: c.employee?.branchId ?? null,
+      },
+    );
+
+    return updated;
   }
 
   async reject(id: string, deciderId: string, reason: string) {
@@ -126,10 +204,24 @@ export class AttendanceCorrectionService {
     if (!c) throw new NotFoundException('Koreksi tidak ditemukan');
     if (c.status !== 'pending') throw new BadRequestException('Koreksi sudah diproses');
     if (!reason?.trim()) throw new BadRequestException('Alasan penolakan wajib diisi');
-    return (this.prisma as any).attendanceCorrection.update({
+    const updated = await (this.prisma as any).attendanceCorrection.update({
       where: { id },
       data: { status: 'rejected', decidedBy: deciderId, decidedAt: new Date(), rejectReason: reason },
     });
+
+    const requesterUserId = c.requestedBy;
+    this.notifyCorrection(
+      'hr.attendance_correction.decided',
+      async () => (requesterUserId ? [requesterUserId] : []),
+      {
+        actorId: deciderId,
+        title: 'Koreksi Absensi Ditolak',
+        body: `Pengajuan koreksi absensi tanggal ${this.formatDate(c.date)} ditolak. Alasan: ${reason}`,
+        correctionId: c.id,
+      },
+    );
+
+    return updated;
   }
 
   assertManager(roles: string[] = []) {

@@ -154,6 +154,7 @@ import PurchaseReturnForm from './pages/purchasing/PurchaseReturnForm';
 import PurchaseReturnDetail from './pages/purchasing/PurchaseReturnDetail';
 import LabelPrintSheet from './pages/purchasing/LabelPrintSheet';
 import BarcodeSetting from './pages/admin/BarcodeSetting';
+import NotificationSettings from './pages/admin/NotificationSettings';
 import ServiceApprovalSettings from './pages/admin/ServiceApprovalSettings';
 import GeneralSettings from './pages/admin/GeneralSettings';
 import GoodsReceiptList from './pages/purchasing/GoodsReceiptList';
@@ -2074,6 +2075,16 @@ function App() {
                 <ProtectedRoute>
                   <DashboardLayout>
                     <BarcodeSetting />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/general/notifications"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <NotificationSettings />
                   </DashboardLayout>
                 </ProtectedRoute>
               }

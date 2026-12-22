@@ -1,6 +1,5 @@
 import { useNavigate } from 'react-router-dom';
 import {
-  Bell,
   ChevronDown,
   LogOut,
   Settings,
@@ -9,6 +8,7 @@ import {
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/shared/ThemeToggle';
+import NotificationBell from '@/components/shared/NotificationBell';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -57,11 +57,7 @@ export default function POSLayout({ children }: POSLayoutProps) {
           {/* Right: Notifications + Account */}
           <div className="flex items-center gap-3 flex-shrink-0">
             <ThemeToggle />
-            {/* Notifications */}
-            <Button variant="ghost" size="icon" className="relative" aria-label="Notifications">
-              <Bell className="w-5 h-5" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-primary-600 rounded-full" />
-            </Button>
+            <NotificationBell />
 
             {/* User Menu */}
             <DropdownMenu>

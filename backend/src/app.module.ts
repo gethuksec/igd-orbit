@@ -1,12 +1,14 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER } from '@nestjs/core';
+import { BullModule } from '@nestjs/bullmq';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { PrismaModule } from './shared/modules/prisma.module';
-import { appConfig, databaseConfig, redisConfig, jwtConfig } from './config';
+import { appConfig, databaseConfig, redisConfig, jwtConfig, notificationsConfig } from './config';
+import { resolveRedisOptions } from './shared/modules/redis.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 import { ProductsModule } from './modules/products/products.module';
@@ -39,6 +41,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { SuppliersModule } from './modules/suppliers/suppliers.module';
 import { PurchasingModule } from './modules/purchasing/purchasing.module';
 import { WebSocketModule } from './modules/websocket/websocket.module';
+import { NotificationsModule } from './modules/notifications';
 import { RolesModule } from './modules/roles/roles.module';
 import { MandatoryRulesModule } from './modules/mandatory-rules/mandatory-rules.module';
 import { CustomerTiersModule } from './modules/customer-tiers/customer-tiers.module';
@@ -59,8 +62,15 @@ import { FileAccessModule } from './modules/file-access/file-access.module';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [appConfig, databaseConfig, redisConfig, jwtConfig],
+      load: [appConfig, databaseConfig, redisConfig, jwtConfig, notificationsConfig],
       envFilePath: ['.env.local', '.env'],
+    }),
+    BullModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => ({
+        connection: resolveRedisOptions(configService.get('redis')),
+      }),
     }),
     PrismaModule,
     AuthModule,
@@ -112,6 +122,7 @@ import { FileAccessModule } from './modules/file-access/file-access.module';
     LabelPrintingModule,
     FileAccessModule,
     AuditLogsModule,
+    NotificationsModule,
   ],
   controllers: [AppController],
   providers: [

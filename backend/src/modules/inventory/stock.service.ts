@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { resolveProductPriceView } from '../../shared/utils/tier-pricing';
 import { StockAdjustmentDto } from './dto/stock-adjustment.dto';
@@ -8,10 +8,57 @@ import { Decimal } from '@prisma/client/runtime/library';
 import { assertNoFreezeOpname } from './opname-freeze.guard';
 import { recordOpenOpnameMovements } from './opname-movement.recorder';
 import { buildPerWordOrSearch } from '../../shared/services/search.utils';
+import { NotificationsService, RecipientResolverService } from '../notifications';
+
+const INVENTORY_ALERT_ROLES = ['SODO', 'HS', 'SPV-SC', 'MP', 'SPV', 'MGR'];
 
 @Injectable()
 export class StockService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly recipientResolver?: RecipientResolverService,
+  ) {}
+
+  private async notifyLowStock(params: {
+    productId: string;
+    productName?: string | null;
+    stockId: string;
+    branchId: string;
+    warehouseName?: string | null;
+    quantityAfter: number;
+    minStock: number;
+  }) {
+    if (!this.notifications || !this.recipientResolver) return;
+    try {
+      const recipientUserIds = await this.recipientResolver.resolveUsersByRoles(
+        INVENTORY_ALERT_ROLES,
+        params.branchId,
+      );
+      if (!recipientUserIds.length) return;
+      const dateKey = new Date().toISOString().slice(0, 10);
+      await this.notifications.dispatch({
+        eventType: 'inventory.low_stock',
+        recipientUserIds,
+        title: 'Peringatan Stok Menipis',
+        body: `Stok ${params.productName ?? params.productId}${
+          params.warehouseName ? ` di ${params.warehouseName}` : ''
+        } tersisa ${params.quantityAfter} (minimum ${params.minStock}).`,
+        actionUrl: '/inventory/low-stock',
+        entityType: 'product_stock',
+        entityId: params.stockId,
+        branchId: params.branchId,
+        dedupeKey: `low-stock-item:${params.productId}:${params.branchId}:${dateKey}`,
+        metadata: {
+          productId: params.productId,
+          quantityAvailable: params.quantityAfter,
+          minStock: params.minStock,
+        },
+      });
+    } catch {
+      // Notification failures must not break stock adjustments.
+    }
+  }
 
   async getStockSummary(query: ListStockDto) {
     const { branchId, warehouseId, categoryId, brandId, stockStatus, search, hideZero, page = 1, limit = 20 } = query;
@@ -289,8 +336,9 @@ export class StockService {
 
     const quantityBefore = Number(stock.quantityAvailable);
     const quantityAfter = quantityBefore + actualQuantityChange;
+    const minStock = Number(stock.minStock ?? 0);
 
-    return await this.prisma.$transaction(async (tx) => {
+    const updated = await this.prisma.$transaction(async (tx) => {
       const updatedStock = await tx.productStock.update({
         where: {
           productId_warehouseId: {
@@ -338,6 +386,21 @@ export class StockService {
 
       return updatedStock;
     });
+    if (minStock > 0 && quantityAfter <= minStock && quantityBefore > minStock) {
+      const branchId = updated?.branchId ?? effectiveBranchId ?? stock.branchId;
+      if (branchId) {
+        void this.notifyLowStock({
+          productId,
+          productName: product.name,
+          stockId: updated?.id ?? stock.id,
+          branchId,
+          warehouseName: warehouse.name,
+          quantityAfter,
+          minStock,
+        });
+      }
+    }
+    return updated;
   }
 
   async getLowStockAlerts(branchId?: string, branchIds?: string[]) {

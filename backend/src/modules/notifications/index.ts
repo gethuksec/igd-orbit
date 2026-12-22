@@ -1,0 +1,10 @@
+export { NotificationsModule } from './notifications.module';
+export { NotificationsService } from './notifications.service';
+export { NotificationsController } from './notifications.controller';
+export { RecipientResolverService } from './recipient-resolver.service';
+export * from './notifications.catalog';
+export * from './notifications.types';
+export * from './dto';
+export * from './channels/web-push.channel';
+export * from './channels/email.channel';
+export * from './channels/notifications.processor';

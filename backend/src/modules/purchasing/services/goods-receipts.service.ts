@@ -18,6 +18,7 @@ import { assertNoFreezeOpname } from '../../inventory/opname-freeze.guard';
 import { placeIntoRacks, rackDefaultCapacity } from '../../warehouses/rack-codegen';
 import { JournalEntriesService } from '../../finance/services/journal-entries.service';
 import { CoaResolverService } from '../../finance/services/coa-resolver.service';
+import { NotificationsService, RecipientResolverService } from '../../notifications';
 
 @Injectable()
 export class GoodsReceiptsService {
@@ -28,7 +29,49 @@ export class GoodsReceiptsService {
     @Optional() private costing?: CostingService,
     @Optional() private journalEntriesService?: JournalEntriesService,
     @Optional() private coaResolver?: CoaResolverService,
+    @Optional() private notifications?: NotificationsService,
+    @Optional() private recipientResolver?: RecipientResolverService,
   ) {}
+
+  private async safeNotify(
+    input: {
+      eventType: string;
+      title: string;
+      body: string;
+      gr: { id: string; branchId: string };
+      actorId: string;
+      recipientUserIds?: string[];
+    },
+    resolveRecipients?: (resolver: RecipientResolverService) => Promise<string[]>,
+  ) {
+    const notifications = this.notifications;
+    const resolver = this.recipientResolver;
+    if (!notifications) return;
+    try {
+      let recipientUserIds = input.recipientUserIds ?? [];
+      if (resolveRecipients) {
+        if (!resolver) return;
+        recipientUserIds = await resolveRecipients(resolver);
+      }
+      await notifications.dispatch({
+        eventType: input.eventType,
+        recipientUserIds,
+        actorId: input.actorId,
+        title: input.title,
+        body: input.body,
+        actionUrl: `/purchasing/gr/${input.gr.id}`,
+        mobileUrl: `/m/gr/${input.gr.id}`,
+        entityType: 'goods_receipt',
+        entityId: input.gr.id,
+        branchId: input.gr.branchId,
+      });
+    } catch (error: any) {
+      console.warn(
+        `[notifications] GR ${input.eventType} skipped:`,
+        error?.message ?? error,
+      );
+    }
+  }
 
   /** Append-only lifecycle event row (IGDERP-80 audit trail). */
   private async grEvent(
@@ -186,6 +229,18 @@ export class GoodsReceiptsService {
     await this.prisma.goodsReceiptEvent.create({
       data: { goodsReceiptId: gr.id, action: 'created', actorId: userId, note: 'GR dibuat' },
     });
+
+    await this.safeNotify(
+      {
+        eventType: 'purchasing.gr.submitted',
+        title: `Goods Receipt ${gr.grNumber} Diajukan`,
+        body: `Goods Receipt ${gr.grNumber} menunggu persetujuan.`,
+        gr,
+        actorId: userId,
+      },
+      (resolver) => resolver.resolveApprovalSettingUsers('GOODS_RECEIPT', gr.branchId),
+    );
+
     return gr;
   }
 
@@ -478,7 +533,7 @@ export class GoodsReceiptsService {
     if (badWarehouse) {
       await assertNoFreezeOpname(this.prisma, badWarehouse.id, 'receive stock');
     }
-    return await this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       // Update stock for each item
       for (const item of gr.items) {
         if (item.quantityAccepted.lessThanOrEqualTo(0)) {
@@ -850,6 +905,17 @@ export class GoodsReceiptsService {
         })),
       };
     });
+
+    await this.safeNotify({
+      eventType: 'purchasing.gr.decided',
+      title: `Goods Receipt ${gr.grNumber} Disetujui`,
+      body: `Goods Receipt ${gr.grNumber} telah disetujui.`,
+      gr,
+      actorId: userId,
+      recipientUserIds: gr.receivedBy ? [gr.receivedBy] : [],
+    });
+
+    return result;
   }
 
   /**
@@ -871,7 +937,7 @@ export class GoodsReceiptsService {
     // Check authority (default HS/SPV/CSO/OWNER, configurable via approval-settings)
     await this.approval.assertApprover('GOODS_RECEIPT', userId, userRoles);
 
-    return await this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.goodsReceipt.update({
         where: { id },
         data: {
@@ -904,6 +970,17 @@ export class GoodsReceiptsService {
       await this.grEvent(tx, id, 'rejected', userId, reason);
       return updated;
     });
+
+    await this.safeNotify({
+      eventType: 'purchasing.gr.decided',
+      title: `Goods Receipt ${gr.grNumber} Ditolak`,
+      body: `Goods Receipt ${gr.grNumber} ditolak. Alasan: ${reason}`,
+      gr,
+      actorId: userId,
+      recipientUserIds: gr.receivedBy ? [gr.receivedBy] : [],
+    });
+
+    return result;
   }
 
   /**

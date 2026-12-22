@@ -35,9 +35,29 @@ import { CoaResolverService } from '../finance/services/coa-resolver.service';
 import { buildPerWordSearch, buildPerWordOrSearch } from '../../shared/services/search.utils';
 import { MandatoryRulesService } from '../mandatory-rules/mandatory-rules.service';
 import { resolvePaymentMethodOrThrow } from '../payment-methods/payment-methods.service';
+import { NotificationsService, RecipientResolverService } from '../notifications';
 
 // IGDERP-136 fix round: DD MMM YYYY HH:mm WIB (server UTC → +7 eksplisit)
 const ID_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const SERVICE_STATUS_LABELS: Record<string, string> = {
+  pending: 'Menunggu',
+  diagnosed: 'Diagnosa',
+  'in-progress': 'Sedang Dikerjakan',
+  qc: 'Quality Control',
+  ready: 'Siap Diambil',
+  'ready-cancel': 'Batal Siap Diambil',
+  done: 'Selesai',
+  cancelled: 'Dibatalkan',
+};
+const NOTIFY_STATUS_TRANSITIONS = new Set([
+  'diagnosed',
+  'in-progress',
+  'qc',
+  'ready',
+  'ready-cancel',
+  'done',
+  'cancelled',
+]);
 function formatIdDateTime(d: Date): string {
   const wib = new Date(d.getTime() + 7 * 3600 * 1000);
   const p = (n: number) => String(n).padStart(2, '0');
@@ -70,11 +90,43 @@ export class ServiceOrdersService {
     private readonly mandatoryRules?: MandatoryRulesService,
     @Optional()
     private readonly coaResolverService?: CoaResolverService,
+    @Optional()
+    private readonly notificationsService?: NotificationsService,
+    @Optional()
+    private readonly recipientResolver?: RecipientResolverService,
   ) {}
   // IGDERP-254: direct instances (not DI) so existing `new Service(...)`
   // specs keep working; stateless, reads env per call.
   private readonly storage = new StorageService();
   private readonly fileTokens = new FileTokenService();
+
+  private async dispatchServiceNotification(
+    input: Parameters<NotificationsService['dispatch']>[0],
+  ): Promise<void> {
+    if (!this.notificationsService) return;
+    try {
+      await this.notificationsService.dispatch(input);
+    } catch (e: any) {
+      console.error(
+        '[notifications] dispatch failed:',
+        input?.eventType,
+        e?.message ?? e,
+      );
+    }
+  }
+
+  private async resolveBranchRoleUsers(
+    roles: string[],
+    branchId?: string | null,
+  ): Promise<string[]> {
+    if (!this.recipientResolver || !branchId) return [];
+    try {
+      return await this.recipientResolver.resolveUsersByRoles(roles, branchId);
+    } catch (e: any) {
+      console.error('[notifications] recipient resolve failed:', e?.message ?? e);
+      return [];
+    }
+  }
 
   /**
    * Calculate tax amount based on tax flags (E-BE2)
@@ -633,6 +685,19 @@ export class ServiceOrdersService {
       // IGDERP-136 round 5: feed tag dictionary from used layanan tags (non-fatal)
       const tags = layananRows.flatMap((r) => ServiceOrdersService.splitTags(r.notes));
       if (tags.length > 0) await this.recordTagUsage(tags);
+      if (assignedTechnicianId) {
+        await this.dispatchServiceNotification({
+          eventType: 'service.order.assigned',
+          recipientUserIds: [assignedTechnicianId],
+          actorId: userId,
+          title: 'Order Servis Ditugaskan',
+          body: `Anda ditugaskan menangani order servis ${order.serviceNumber}.`,
+          actionUrl: `/service/orders/${order.id}`,
+          entityType: 'service_order',
+          entityId: order.id,
+          branchId: order.branchId,
+        });
+      }
       return order;
     });
   }
@@ -1048,7 +1113,7 @@ export class ServiceOrdersService {
     //   },
     // });
 
-    return await this.prisma.$transaction(async (tx) => {
+    const updated = await this.prisma.$transaction(async (tx) => {
       const previousStatus = serviceOrder.status;
       const newStatus = serviceOrder.status === 'pending' ? 'diagnosed' : serviceOrder.status;
 
@@ -1078,6 +1143,19 @@ export class ServiceOrdersService {
 
       return updated;
     });
+
+    await this.dispatchServiceNotification({
+      eventType: 'service.order.assigned',
+      recipientUserIds: [dto.technicianId],
+      actorId: userId,
+      title: 'Order Servis Ditugaskan',
+      body: `Anda ditugaskan menangani order servis ${updated.serviceNumber}.`,
+      actionUrl: `/service/orders/${updated.id}`,
+      entityType: 'service_order',
+      entityId: updated.id,
+      branchId: updated.branchId ?? serviceOrder.branchId,
+    });
+    return updated;
   }
 
   /** IGDERP-134: Tambah Waktu — extend estimasi (promised_date) + SLA due & log, In Progress only */
@@ -1491,6 +1569,38 @@ export class ServiceOrdersService {
         } catch (e: any) {
           console.error('[IGDERP-138] No Service invoice generation failed:', e?.message, e);
         }
+      }
+      if (NOTIFY_STATUS_TRANSITIONS.has(dto.status)) {
+        const branchId = updated.branchId ?? serviceOrder.branchId;
+        const hsIds = await this.resolveBranchRoleUsers(['HS'], branchId);
+        const branchHeadId = (updated as any).branch?.headOfServiceId;
+        const csRecipient =
+          updated.recipientStaffId ?? serviceOrder.recipientStaffId ?? updated.createdBy ?? serviceOrder.createdBy;
+        const recipientUserIds = [
+          csRecipient,
+          updated.assignedTechnicianId,
+          branchHeadId,
+          ...hsIds,
+        ].filter((id): id is string => typeof id === 'string' && id.length > 0);
+        const previousLabel = SERVICE_STATUS_LABELS[serviceOrder.status] ?? serviceOrder.status;
+        const newLabel = SERVICE_STATUS_LABELS[dto.status] ?? dto.status;
+        const reason = dto.notes?.trim();
+        await this.dispatchServiceNotification({
+          eventType: 'service.order.status_changed',
+          recipientUserIds,
+          actorId: userId,
+          title: 'Status Order Servis Berubah',
+          body: `Order servis ${updated.serviceNumber} berubah dari ${previousLabel} ke ${newLabel}${reason ? ` — ${reason}` : ''}.`,
+          actionUrl: `/service/orders/${updated.id}`,
+          entityType: 'service_order',
+          entityId: updated.id,
+          branchId,
+          metadata: {
+            previousStatus: serviceOrder.status,
+            status: dto.status,
+            serviceNumber: updated.serviceNumber,
+          },
+        });
       }
       return updated;
     });
@@ -2566,7 +2676,7 @@ export class ServiceOrdersService {
       throw new BadRequestException('Feedback can only be collected for completed (done) services');
     }
 
-    return await this.prisma.$transaction(async (tx) => {
+    const updated = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.serviceOrder.update({
         where: { id: serviceOrderId },
         data: {
@@ -2579,13 +2689,34 @@ export class ServiceOrdersService {
       // Update technician rating (placeholder - would need aggregation)
       // This would typically update a technician performance record
 
-      // Flag for review if rating < 3
-      if (dto.rating < 3) {
-        // In production, this would create a review task or notification
-      }
-
       return updated;
     });
+
+    // Flag for review if rating < 3
+    if (dto.rating < 3) {
+      const reviewers = await this.resolveBranchRoleUsers(
+        ['HS', 'MO'],
+        serviceOrder.branchId,
+      );
+      await this.dispatchServiceNotification({
+        eventType: 'service.order.status_changed',
+        recipientUserIds: reviewers,
+        title: 'Perlu Review: Rating Pelanggan Rendah',
+        body: `Order servis ${serviceOrder.serviceNumber} mendapat rating ${dto.rating}/5 dari pelanggan dan perlu ditinjau.`,
+        actionUrl: `/service/orders/${serviceOrderId}`,
+        entityType: 'service_order',
+        entityId: serviceOrderId,
+        branchId: serviceOrder.branchId,
+        priority: 'high',
+        metadata: {
+          kind: 'feedback_low_rating',
+          rating: dto.rating,
+          serviceNumber: serviceOrder.serviceNumber,
+        },
+      });
+    }
+
+    return updated;
   }
 }
 
