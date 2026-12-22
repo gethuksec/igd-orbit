@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Wrench } from 'lucide-react';
+import { Eye, Wrench } from 'lucide-react';
 import { serviceOrdersService } from '@/services/service-orders.service';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
-import { BreadcrumbHeader, DataTable, FilterToolbar, StatusDot } from '@/components/shared';
+import { BreadcrumbHeader, DataTable, FilterToolbar, StatusDot, RowsPerPageSelect } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 
@@ -21,13 +21,13 @@ export default function MyServiceOrders() {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [page, setPage] = useState(1);
-  const limit = 20;
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const { branchId, setBranchId } = useBranchFilter();
   const user = getCurrentUser();
   const technicianId = user?.id;
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['my-service-orders', page, searchTerm, selectedStatus, branchId, technicianId],
+    queryKey: ['my-service-orders', page, limit, searchTerm, selectedStatus, branchId, technicianId],
     queryFn: () =>
       serviceOrdersService.getAll({
         page,
@@ -51,6 +51,20 @@ export default function MyServiceOrders() {
   const orders = data?.data || [];
   const pagination = data?.meta || { page: 1, limit: 20, total: orders.length, totalPages: 1 };
 
+  const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+    const result: (number | '...')[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push('...');
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
+
   const getStatusTone = (status: string): 'ok' | 'warn' | 'off' | 'bad' => {
     const s = status?.toUpperCase();
     if (s === 'COMPLETED' || s === 'DONE' || s === 'READY' || s === 'DELIVERED') return 'ok';
@@ -70,6 +84,7 @@ export default function MyServiceOrders() {
   const columns: Column<any>[] = [
     {
       key: 'serviceNumber',
+      stickyLeft: true,
       header: 'Nomor Service',
       cell: (order) => (
         <div>
@@ -160,6 +175,8 @@ export default function MyServiceOrders() {
       />
 
       <DataTable
+        actionsPosition="left"
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={orders}
         keyExtractor={(order: any) => order.id}
@@ -167,23 +184,37 @@ export default function MyServiceOrders() {
         emptyMessage="Belum ada service yang ditugaskan ke kamu"
         emptyIcon={<Wrench className="w-16 h-16" />}
         actions={(order: any) => (
-          <Link to={`/service-orders/${order.id}`}>
-            <Button size="sm" className="inline-flex h-8 items-center justify-center rounded-lg border px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" title="Detail">
-              <Wrench className="w-4 h-4 mr-1" />
-              Detail
-            </Button>
-          </Link>
+          <div className="flex items-center justify-end gap-2">
+            <Link
+              to={`/service-orders/${order.id}`}
+              title="Lihat Detail"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <Eye className="h-4 w-4" />
+            </Link>
+          </div>
         )}
       />
 
       {/* Pagination */}
-      {!isLoading && orders.length > 0 && pagination.totalPages > 1 && (
-        <div className="bg-white dark:bg-gray-900 px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between">
-          <div className="text-sm text-gray-700 dark:text-gray-300">
+      {!isLoading && orders.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
             Menampilkan {orders.length} dari{' '}
-            <span className="font-medium">{pagination.total}</span> service
+            <span className="font-medium tabular-nums">{pagination.total}</span> service
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {pagination.page} dari {pagination.totalPages})
+            </span>
           </div>
-          <div className="flex gap-2">
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
             <Button
               variant="outline"
               size="sm"
@@ -192,6 +223,25 @@ export default function MyServiceOrders() {
             >
               Sebelumnya
             </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === pagination.page ? 'default' : 'outline'}
+                    size="sm"
+                    className={n === pagination.page ? 'bg-primary text-white' : ''}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
             <Button
               variant="outline"
               size="sm"

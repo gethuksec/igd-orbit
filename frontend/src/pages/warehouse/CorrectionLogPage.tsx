@@ -5,7 +5,7 @@ import { ArrowLeft, Check, Download, Loader2, ScrollText, X } from "lucide-react
 import { toast } from "sonner";
 import { warehousesService, type StockCorrection } from "../../services/warehouses.service";
 import { usePermissions } from "../../hooks/usePermissions";
-import { BreadcrumbHeader, DataTable, FilterToolbar, StatusDot } from "@/components/shared";
+import { BreadcrumbHeader, DataTable, FilterToolbar, StatusDot, RowsPerPageSelect } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { formatDateTimeId } from "@/lib/utils";
@@ -50,7 +50,7 @@ export default function CorrectionLogPage() {
   const [warehouseId, setWarehouseId] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const limit = 20;
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
 
   const params: Record<string, string | number | undefined> = {
     page,
@@ -63,7 +63,7 @@ export default function CorrectionLogPage() {
   };
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ["corrections", page, status, kind, warehouseId, from, to],
+    queryKey: ["corrections", page, limit, status, kind, warehouseId, from, to],
     queryFn: () => warehousesService.listCorrections(params),
   });
 
@@ -115,9 +115,24 @@ export default function CorrectionLogPage() {
     setTo("");
   };
 
+  const getPageNumbers = (current: number, totalPages: number): (number | "...")[] => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+    const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+    const result: (number | "...")[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push("...");
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
+
   const columns: Column<StockCorrection>[] = [
     {
       key: "createdAt",
+      stickyLeft: true,
       header: "Tanggal",
       cell: (c) => <div className="text-sm tabular-nums whitespace-nowrap">{formatDateTimeId(c.createdAt)}</div>,
     },
@@ -245,44 +260,80 @@ export default function CorrectionLogPage() {
         emptyMessage={status === "PENDING" ? "Tidak ada koreksi menunggu persetujuan" : "Belum ada koreksi"}
         emptyIcon={<ScrollText className="w-16 h-16" />}
         actionsPosition="left"
+        scrollHeightClass="max-h-[68vh]"
         actions={(c) =>
           canReview && c.status === "PENDING" ? (
-            <div className="flex items-center justify-end gap-1">
+            <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
                 title="Setujui dan terapkan"
+                aria-label="Setujui dan terapkan"
                 disabled={review.isPending}
                 onClick={() => review.mutate({ id: c.id, action: "approve" })}
-                className="p-1.5 rounded-lg text-green-600 hover:bg-green-50 dark:hover:bg-green-950"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-green-600 transition-colors hover:bg-green-50 dark:hover:bg-green-950 disabled:opacity-50"
               >
-                <Check className="w-4 h-4" />
+                <Check className="h-4 w-4" />
               </button>
               <button
                 type="button"
                 title="Tolak"
+                aria-label="Tolak"
                 disabled={review.isPending}
                 onClick={() => {
                   const notes = window.prompt("Alasan penolakan (opsional):") ?? undefined;
                   review.mutate({ id: c.id, action: "reject", notes: notes || undefined });
                 }}
-                className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-red-600 transition-colors hover:bg-red-50 dark:hover:bg-red-950 disabled:opacity-50"
               >
-                <X className="w-4 h-4" />
+                <X className="h-4 w-4" />
               </button>
             </div>
           ) : undefined
         }
       />
 
-      {meta.totalPages > 1 && (
-        <div className="flex items-center justify-between text-sm text-muted-foreground">
-          <span>Halaman {meta.page} dari {meta.totalPages} ({meta.total} data)</span>
-          <div className="flex gap-2">
-            <Button variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+      {!isLoading && rows.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(v) => {
+              setLimit(v as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+            Menampilkan {rows.length} dari{" "}
+            <span className="font-medium tabular-nums">{meta.total}</span> data
+            <span className="ml-2 text-gray-500 dark:text-gray-400">
+              (Halaman {meta.page} dari {meta.totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
               Sebelumnya
             </Button>
-            <Button variant="outline" disabled={page >= meta.totalPages} onClick={() => setPage((p) => p + 1)}>
-              Berikutnya
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(meta.page, meta.totalPages).map((n, i) =>
+                n === "..." ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === meta.page ? "default" : "outline"}
+                    size="sm"
+                    className={n === meta.page ? "bg-primary text-white" : ""}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button variant="outline" size="sm" disabled={page >= meta.totalPages} onClick={() => setPage((p) => p + 1)}>
+              Selanjutnya
             </Button>
           </div>
         </div>

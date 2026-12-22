@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Package, AlertTriangle, Warehouse, Download, X } from 'lucide-react';
 import { api } from '../../services/api';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
-import { BreadcrumbHeader, StatCard, DataTable, FilterToolbar, RowsPerPageSelect } from '@/components/shared';
+import { BreadcrumbHeader, StatCard, DataTable, FilterToolbar, RowsPerPageSelect, StatusDot } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -172,12 +172,7 @@ function StockQtyCell({ stock }: { stock: any }) {
             <span className={`text-base font-bold underline decoration-dotted underline-offset-4 ${isLow ? 'text-red-600 dark:text-red-400' : 'text-foreground'}`}>
               {stock.quantityAvailable || 0}
             </span>
-            {isLow && (
-              <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-red-100 dark:bg-red-950 text-red-800 dark:text-red-200 border border-red-200 dark:border-red-800">
-                <AlertTriangle className="w-3 h-3 mr-1" />
-                Rendah
-              </span>
-            )}
+            {isLow && <StatusDot tone="bad">Rendah</StatusDot>}
           </div>
         </TooltipTrigger>
         <TooltipContent side="right" className="max-w-xs">

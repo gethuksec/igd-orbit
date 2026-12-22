@@ -13,6 +13,7 @@ import {
   StatCard,
   FilterToolbar,
   DataTable,
+  RowsPerPageSelect,
   type Column,
 } from "@/components/shared";
 import { Button } from "@/components/ui/button";
@@ -106,6 +107,8 @@ export default function RakListPage() {
 
   const [warehouseId, setWarehouseId] = useState<string>("");
   const [search, setSearch] = useState<string>("");
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
 
   const warehousesQuery = useQuery({
     queryKey: ["warehouses", "active-central"],
@@ -124,6 +127,23 @@ export default function RakListPage() {
     enabled: !!activeWarehouseId,
   });
   const racks = racksQuery.data || [];
+  const totalPages = Math.max(1, Math.ceil(racks.length / limit));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedRacks = racks.slice((currentPage - 1) * limit, currentPage * limit);
+
+  const getPageNumbers = (current: number, pages: number): (number | "...")[] => {
+    if (pages <= 5) return Array.from({ length: pages }, (_, i) => i + 1);
+    const set = new Set<number>([1, current - 1, current, current + 1, pages]);
+    const sorted = [...set].filter((p) => p >= 1 && p <= pages).sort((a, b) => a - b);
+    const result: (number | "...")[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (p - prev > 1) result.push("...");
+      result.push(p);
+      prev = p;
+    }
+    return result;
+  };
 
   const totalSlots = racks.reduce((n, r) => n + r.slotUsed, 0);
   const totalSlotCap = racks.reduce((n, r) => n + r.slotCapacity, 0);
@@ -226,16 +246,25 @@ export default function RakListPage() {
 
         <FilterToolbar
           searchValue={search}
-          onSearchChange={setSearch}
+          onSearchChange={(v) => {
+            setSearch(v);
+            setPage(1);
+          }}
           searchPlaceholder="Cari kode rak..."
           fields={[]}
           values={{}}
           onFieldChange={() => undefined}
-          onReset={() => setSearch("")}
+          onReset={() => {
+            setSearch("");
+            setPage(1);
+          }}
         >
           <FormSelect
             value={activeWarehouseId}
-            onChange={(e) => setWarehouseId(e.target.value)}
+            onChange={(e) => {
+              setWarehouseId(e.target.value);
+              setPage(1);
+            }}
           >
             {centrals.map((w) => (
               <option key={w.id} value={w.id}>
@@ -249,7 +278,7 @@ export default function RakListPage() {
           actionsPosition="left"
           scrollHeightClass="max-h-[68vh]"
           columns={columns}
-          data={racks}
+          data={paginatedRacks}
           keyExtractor={(r) => r.id}
           isLoading={racksQuery.isLoading || warehousesQuery.isLoading}
           emptyMessage="Tidak ada rak ditemukan"
@@ -260,6 +289,7 @@ export default function RakListPage() {
               <button
                 type="button"
                 title="Lihat avalon"
+                aria-label="Lihat avalon"
                 onClick={(e) => {
                   e.stopPropagation();
                   openAvalons(row);
@@ -273,20 +303,58 @@ export default function RakListPage() {
         />
 
         {!racksQuery.isLoading && racks.length > 0 && (
-          <div className="border bg-muted px-4 py-3 rounded-xl">
-            <div className="flex items-center justify-between">
-              <div className="text-sm text-muted-foreground">
-                Menampilkan <span className="font-medium tabular-nums text-foreground">{racks.length}</span>{" "}
-                dari <span className="font-medium tabular-nums text-foreground">{racks.length}</span> rak
-              </div>
-              <div className="flex gap-2">
-                <Button variant="outline" size="sm" disabled>
-                  Sebelumnya
-                </Button>
-                <Button variant="outline" size="sm" disabled>
-                  Selanjutnya
-                </Button>
-              </div>
+          <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <RowsPerPageSelect
+              value={limit}
+              options={[10, 20, 50, 100]}
+              onChange={(v) => {
+                setLimit(v as 10 | 20 | 50 | 100);
+                setPage(1);
+              }}
+            />
+            <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
+              Menampilkan {paginatedRacks.length} dari{" "}
+              <span className="font-medium tabular-nums">{racks.length}</span> rak
+              <span className="ml-2 text-gray-500 dark:text-gray-400">
+                (Halaman {currentPage} dari {totalPages})
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-1 sm:justify-end">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={currentPage <= 1}
+                onClick={() => setPage(currentPage - 1)}
+              >
+                Sebelumnya
+              </Button>
+              <span className="hidden items-center gap-1 sm:flex">
+                {getPageNumbers(currentPage, totalPages).map((n, i) =>
+                  n === "..." ? (
+                    <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                      …
+                    </span>
+                  ) : (
+                    <Button
+                      key={n}
+                      variant={n === currentPage ? "default" : "outline"}
+                      size="sm"
+                      className={n === currentPage ? "bg-primary text-white" : ""}
+                      onClick={() => setPage(n)}
+                    >
+                      {n}
+                    </Button>
+                  ),
+                )}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage(currentPage + 1)}
+              >
+                Selanjutnya
+              </Button>
             </div>
           </div>
         )}
