@@ -19,6 +19,7 @@ import {
   ServiceDashboard,
 } from './pages/dashboard';
 import { InstallPrompt } from './components/InstallPrompt';
+import { PwaUpdatePrompt } from './components/PwaUpdatePrompt';
 import { useThemeStore } from './stores/themeStore';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { getHostApp } from './utils/hostApp';
@@ -2177,6 +2178,7 @@ function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           <InstallPrompt />
+          <PwaUpdatePrompt />
         </BrowserRouter>
         <Toaster position="top-right" theme={resolvedTheme} />
       </QueryClientProvider>
