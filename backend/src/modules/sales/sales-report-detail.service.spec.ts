@@ -1,0 +1,932 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import {
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { Decimal } from '@prisma/client/runtime/library';
+import { PrismaService } from '../../shared/services/prisma.service';
+import { SalesReportDetailService } from './sales-report-detail.service';
+
+const d = (value: number) => new Decimal(value);
+
+describe('SalesReportDetailService', () => {
+  let service: SalesReportDetailService;
+  let prisma: { [k: string]: any };
+
+  const staffUser = { roles: ['CS'], branchIds: ['branch-1'] };
+  const globalUser = { roles: ['SUPERADMIN'], branchIds: [] };
+
+  const transactionFixture = (overrides: any = {}) => ({
+    id: 'tx-1',
+    transactionNumber: 'INV-001',
+    transactionType: 'pos',
+    branchId: 'branch-1',
+    warehouseId: 'wh-1',
+    status: 'completed',
+    paymentStatus: 'partial',
+    invoiceDate: new Date('2026-01-10T00:00:00.000Z'),
+    dueDate: null,
+    createdAt: new Date('2026-01-09T00:00:00.000Z'),
+    receiptNotes: 'catatan penting',
+    internalNotes: 'internal',
+    subtotal: d(200000),
+    discountAmount: d(10000),
+    taxAmount: d(21000),
+    total: d(211000),
+    salesPersonId: 'sp-1',
+    paymentTermId: 'pt-1',
+    branch: {
+      id: 'branch-1',
+      name: 'Cabang Jember',
+      phone: '0331-123',
+      address: 'Jl. Merdeka',
+    },
+    customer: {
+      id: 'cust-1',
+      name: 'Budi Santoso',
+      phone: '081234',
+      address: 'Jl. Pelanggan',
+    },
+    cashier: { id: 'cashier-1', fullName: 'Rina Kasir' },
+    items: [
+      {
+        id: 'item-1',
+        productId: 'prod-1',
+        productName: 'LCD iPhone',
+        productSku: 'SKU-LCD',
+        quantity: d(2),
+        unitPrice: d(100000),
+        discountAmount: d(5000),
+        subtotal: d(195000),
+        product: {
+          id: 'prod-1',
+          name: 'LCD iPhone',
+          sku: 'SKU-LCD',
+          barcode: '899123',
+          costPrice: d(50000),
+          unit: { name: 'PCS' },
+        },
+      },
+    ],
+    payments: [
+      {
+        id: 'pay-1',
+        paymentMethod: 'cash',
+        amount: d(100000),
+        status: 'completed',
+        paidAt: new Date('2026-01-10T01:00:00.000Z'),
+      },
+      {
+        id: 'pay-pending',
+        paymentMethod: 'credit',
+        amount: d(111000),
+        status: 'pending',
+        paidAt: null,
+      },
+    ],
+    ...overrides,
+  });
+
+  beforeEach(async () => {
+    prisma = {
+      salesTransaction: { findUnique: jest.fn() },
+      aRPayment: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findUnique: jest.fn(),
+      },
+      salesReturn: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findUnique: jest.fn(),
+      },
+      user: { findUnique: jest.fn().mockResolvedValue(null) },
+      paymentTerm: { findUnique: jest.fn().mockResolvedValue(null) },
+      stockMovement: { findMany: jest.fn().mockResolvedValue([]) },
+      journalEntry: {
+        findUnique: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+    };
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        SalesReportDetailService,
+        { provide: PrismaService, useValue: prisma },
+      ],
+    }).compile();
+
+    service = module.get(SalesReportDetailService);
+  });
+
+  afterEach(() => jest.clearAllMocks());
+
+  describe('access guards', () => {
+    it('assertInvoiceAccess throws NotFound when transaction is missing', async () => {
+      prisma.salesTransaction.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.assertInvoiceAccess('missing', staffUser),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('assertInvoiceAccess throws Forbidden for out-of-branch staff', async () => {
+      prisma.salesTransaction.findUnique.mockResolvedValue({
+        id: 'tx-1',
+        branchId: 'branch-2',
+      });
+
+      await expect(
+        service.assertInvoiceAccess('tx-1', staffUser),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('assertInvoiceAccess allows global roles and users without branchIds scope', async () => {
+      prisma.salesTransaction.findUnique.mockResolvedValue({
+        id: 'tx-1',
+        branchId: 'branch-2',
+      });
+
+      await expect(
+        service.assertInvoiceAccess('tx-1', globalUser),
+      ).resolves.toBeUndefined();
+
+      await expect(
+        service.assertInvoiceAccess('tx-1', { roles: ['CS'] }),
+      ).resolves.toBeUndefined();
+    });
+
+    it('assertJournalAccess throws Forbidden when linked invoice branch is outside scope', async () => {
+      prisma.journalEntry.findUnique.mockResolvedValue({
+        id: 'je-1',
+        referenceType: 'sales_transaction',
+        referenceId: 'tx-2',
+        lines: [{ branchId: 'branch-1' }],
+      });
+      prisma.salesTransaction.findUnique.mockResolvedValue({
+        id: 'tx-2',
+        transactionNumber: 'INV-002',
+        total: d(50000),
+        branchId: 'branch-2',
+        branch: { name: 'Cabang B' },
+      });
+
+      await expect(
+        service.assertJournalAccess('je-1', staffUser),
+      ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('getInvoiceDetail', () => {
+    it('returns invoice detail and aggregates completed Payment + ARPayment rows', async () => {
+      prisma.salesTransaction.findUnique.mockResolvedValue(transactionFixture());
+      prisma.user.findUnique.mockResolvedValue({ fullName: 'Andi Sales' });
+      prisma.paymentTerm.findUnique.mockResolvedValue({ name: 'Tempo 30' });
+      prisma.aRPayment.findMany.mockResolvedValue([
+        {
+          id: 'arp-1',
+          invoiceId: 'tx-1',
+          paymentMethod: 'transfer',
+          amount: d(111000),
+          paymentDate: new Date('2026-01-15T00:00:00.000Z'),
+        },
+      ]);
+
+      const result = await service.getInvoiceDetail('tx-1', staffUser);
+
+      expect(result).toMatchObject({
+        id: 'tx-1',
+        invoiceNumber: 'INV-001',
+        date: '2026-01-10T00:00:00.000Z',
+        dueDate: null,
+        status: 'completed',
+        paymentStatus: 'partial',
+        transactionType: 'pos',
+        branch: {
+          id: 'branch-1',
+          name: 'Cabang Jember',
+          phone: '0331-123',
+          address: 'Jl. Merdeka',
+        },
+        warehouseId: 'wh-1',
+        customer: {
+          id: 'cust-1',
+          name: 'Budi Santoso',
+          phone: '081234',
+          address: 'Jl. Pelanggan',
+        },
+        salesPersonName: 'Andi Sales',
+        cashierName: 'Rina Kasir',
+        paymentTermName: 'Tempo 30',
+        notes: 'catatan penting',
+        totalQty: 2,
+        subtotal: 200000,
+        discountAmount: 10000,
+        taxAmount: 21000,
+        totalFaktur: 211000,
+        totalTerbayar: 211000,
+      });
+
+      expect(result.items).toEqual([
+        {
+          id: 'item-1',
+          productId: 'prod-1',
+          barcode: '899123',
+          sku: 'SKU-LCD',
+          productName: 'LCD iPhone',
+          unitName: 'PCS',
+          quantity: 2,
+          unitPrice: 100000,
+          discountAmount: 5000,
+          subtotal: 195000,
+        },
+      ]);
+
+      expect(result.payments).toEqual([
+        {
+          id: 'pay-1',
+          label: 'Bayar Tunai',
+          method: 'cash',
+          amount: 100000,
+          paidAt: '2026-01-10T01:00:00.000Z',
+        },
+        {
+          id: 'arp-1',
+          label: 'Pelunasan Piutang (Transfer)',
+          method: 'transfer',
+          amount: 111000,
+          paidAt: '2026-01-15T00:00:00.000Z',
+        },
+      ]);
+
+      expect(prisma.aRPayment.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { invoiceId: 'tx-1' } }),
+      );
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: 'sp-1' },
+        select: { fullName: true },
+      });
+      expect(prisma.paymentTerm.findUnique).toHaveBeenCalledWith({
+        where: { id: 'pt-1' },
+        select: { name: true },
+      });
+    });
+
+    it('formats Indonesian payment method labels cleanly', async () => {
+      const methods = [
+        'cash',
+        'transfer',
+        'card',
+        'e-wallet',
+        'deposit',
+        'credit',
+      ];
+      prisma.salesTransaction.findUnique.mockResolvedValue(
+        transactionFixture({
+          payments: methods.map((method, index) => ({
+            id: `pay-${index}`,
+            paymentMethod: method,
+            amount: d(1000),
+            status: 'completed',
+            paidAt: new Date('2026-01-10T01:00:00.000Z'),
+          })),
+        }),
+      );
+
+      const result = await service.getInvoiceDetail('tx-1', staffUser);
+
+      expect(result.payments.map((payment: any) => payment.label)).toEqual([
+        'Bayar Tunai',
+        'Transfer',
+        'Kartu',
+        'E-Wallet',
+        'Deposit',
+        'Kredit',
+      ]);
+      expect(result.totalTerbayar).toBe(6000);
+    });
+  });
+
+  describe('exportInvoiceExcel', () => {
+    it('builds an xlsx buffer with nota-penjualan filename and invoice content', async () => {
+      prisma.salesTransaction.findUnique.mockResolvedValue(transactionFixture());
+      prisma.user.findUnique.mockResolvedValue({ fullName: 'Andi Sales' });
+      prisma.paymentTerm.findUnique.mockResolvedValue({ name: 'Tempo 30' });
+      prisma.aRPayment.findMany.mockResolvedValue([
+        {
+          id: 'arp-1',
+          invoiceId: 'tx-1',
+          paymentMethod: 'transfer',
+          amount: d(111000),
+          paymentDate: new Date('2026-01-15T00:00:00.000Z'),
+        },
+      ]);
+
+      const { buffer, filename } = await service.exportInvoiceExcel(
+        'tx-1',
+        staffUser,
+      );
+
+      expect(filename).toBe('nota-penjualan-INV-001.xlsx');
+      expect(Buffer.isBuffer(buffer)).toBe(true);
+      expect(buffer.length).toBeGreaterThan(0);
+      expect(buffer[0]).toBe(0x50);
+      expect(buffer[1]).toBe(0x4b);
+
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const ExcelJS = require('exceljs');
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(buffer);
+      const ws = wb.getWorksheet('Nota Penjualan');
+      expect(ws).toBeDefined();
+
+      const values: any[] = [];
+      ws.eachRow((row: any) => {
+        row.eachCell((cell: any) => values.push(cell.value));
+      });
+      expect(values).toEqual(
+        expect.arrayContaining([
+          'NOTA PENJUALAN',
+          'INV-001',
+          'LCD iPhone',
+          211000,
+          'Bayar Tunai',
+          'Pelunasan Piutang (Transfer)',
+        ]),
+      );
+    });
+  });
+
+  describe('getInvoiceProfit', () => {
+    it('uses weighted FIFO movement cost with costPrice fallback and computes markupPct', async () => {
+      prisma.salesTransaction.findUnique.mockResolvedValue(
+        transactionFixture({
+          subtotal: d(300000),
+          discountAmount: d(5000),
+          total: d(295000),
+          items: [
+            {
+              id: 'item-1',
+              productId: 'prod-1',
+              productName: 'LCD iPhone',
+              productSku: 'SKU-LCD',
+              quantity: d(2),
+              unitPrice: d(100000),
+              discountAmount: d(5000),
+              subtotal: d(195000),
+              product: {
+                id: 'prod-1',
+                name: 'LCD iPhone',
+                sku: 'SKU-LCD',
+                barcode: '899123',
+                costPrice: d(50000),
+                unit: { name: 'PCS' },
+              },
+            },
+            {
+              id: 'item-2',
+              productId: 'prod-2',
+              productName: 'Baterai',
+              productSku: 'SKU-BAT',
+              quantity: d(1),
+              unitPrice: d(100000),
+              discountAmount: d(0),
+              subtotal: d(100000),
+              product: {
+                id: 'prod-2',
+                name: 'Baterai',
+                sku: 'SKU-BAT',
+                barcode: '899456',
+                costPrice: d(40000),
+                unit: { name: 'PCS' },
+              },
+            },
+          ],
+        }),
+      );
+      prisma.user.findUnique.mockResolvedValue({ fullName: 'Andi Sales' });
+      prisma.paymentTerm.findUnique.mockResolvedValue({ name: 'Tempo 30' });
+      prisma.stockMovement.findMany.mockResolvedValue([
+        {
+          productId: 'prod-1',
+          quantityChange: d(-1),
+          unitCost: d(30000),
+        },
+        {
+          productId: 'prod-1',
+          quantityChange: d(-1),
+          unitCost: d(50000),
+        },
+        {
+          productId: 'prod-2',
+          quantityChange: d(-1),
+          unitCost: null,
+        },
+      ]);
+
+      const result = await service.getInvoiceProfit('tx-1', staffUser);
+
+      expect(prisma.stockMovement.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            referenceType: 'SALE',
+            movementType: 'OUT',
+            referenceId: 'tx-1',
+          },
+        }),
+      );
+
+      expect(result.items).toEqual([
+        {
+          id: 'item-1',
+          productId: 'prod-1',
+          barcode: '899123',
+          sku: 'SKU-LCD',
+          productName: 'LCD iPhone',
+          unitName: 'PCS',
+          quantity: 2,
+          unitPrice: 100000,
+          discountAmount: 5000,
+          subtotal: 195000,
+          unitCost: 40000,
+          hpp: 80000,
+          subLaba: 115000,
+          markupPct: 143.75,
+        },
+        {
+          id: 'item-2',
+          productId: 'prod-2',
+          barcode: '899456',
+          sku: 'SKU-BAT',
+          productName: 'Baterai',
+          unitName: 'PCS',
+          quantity: 1,
+          unitPrice: 100000,
+          discountAmount: 0,
+          subtotal: 100000,
+          unitCost: 40000,
+          hpp: 40000,
+          subLaba: 60000,
+          markupPct: 150,
+        },
+      ]);
+
+      expect(result).toMatchObject({
+        id: 'tx-1',
+        invoiceNumber: 'INV-001',
+        date: '2026-01-10T00:00:00.000Z',
+        dueDate: null,
+        branch: {
+          id: 'branch-1',
+          name: 'Cabang Jember',
+          phone: '0331-123',
+          address: 'Jl. Merdeka',
+        },
+        customer: {
+          id: 'cust-1',
+          name: 'Budi Santoso',
+          phone: '081234',
+        },
+        salesPersonName: 'Andi Sales',
+        paymentTermName: 'Tempo 30',
+        subtotal: 300000,
+        discountAmount: 5000,
+        totalFaktur: 295000,
+        totalHpp: 120000,
+        totalLaba: 175000,
+        totalMarkupPct: 145.83,
+      });
+    });
+
+    it('returns null markupPct when HPP is zero', async () => {
+      prisma.salesTransaction.findUnique.mockResolvedValue(
+        transactionFixture({
+          subtotal: d(50000),
+          discountAmount: d(0),
+          total: d(50000),
+          items: [
+            {
+              id: 'item-1',
+              productId: 'prod-1',
+              productName: 'Jasa',
+              productSku: 'SKU-JASA',
+              quantity: d(1),
+              unitPrice: d(50000),
+              discountAmount: d(0),
+              subtotal: d(50000),
+              product: {
+                id: 'prod-1',
+                name: 'Jasa',
+                sku: 'SKU-JASA',
+                barcode: null,
+                costPrice: d(0),
+                unit: { name: 'PCS' },
+              },
+            },
+          ],
+        }),
+      );
+
+      const result = await service.getInvoiceProfit('tx-1', staffUser);
+
+      expect(result.items[0]).toMatchObject({
+        unitCost: 0,
+        hpp: 0,
+        subLaba: 50000,
+        markupPct: null,
+      });
+      expect(result.totalHpp).toBe(0);
+      expect(result.totalLaba).toBe(50000);
+      expect(result.totalMarkupPct).toBeNull();
+    });
+  });
+
+  describe('getInvoiceTransactions', () => {
+    it('flattens linked sale, AR payment, and sales return journals chronologically', async () => {
+      prisma.salesTransaction.findUnique.mockResolvedValue(
+        transactionFixture({
+          total: d(300000),
+          payments: [
+            {
+              id: 'pay-1',
+              paymentMethod: 'cash',
+              amount: d(100000),
+              status: 'completed',
+              createdAt: new Date('2026-01-20T00:00:00.000Z'),
+            },
+            {
+              id: 'pay-2',
+              paymentMethod: 'credit',
+              amount: d(200000),
+              status: 'pending',
+              createdAt: new Date('2026-01-20T00:01:00.000Z'),
+            },
+          ],
+        }),
+      );
+      prisma.aRPayment.findMany.mockResolvedValue([
+        {
+          id: 'arp-1',
+          invoiceId: 'tx-1',
+          paymentMethod: 'transfer',
+          amount: d(120000),
+          paymentDate: new Date('2026-01-22T00:00:00.000Z'),
+        },
+      ]);
+      prisma.salesReturn.findMany.mockResolvedValue([{ id: 'ret-1' }]);
+
+      const saleEntry = {
+        id: 'je-1',
+        entryNumber: 'JE-001',
+        entryDate: new Date('2026-01-20T00:00:00.000Z'),
+        createdAt: new Date('2026-01-20T00:00:00.000Z'),
+        description: 'Sale journal',
+        referenceType: 'sales_transaction',
+        referenceId: 'tx-1',
+        lines: [
+          {
+            id: 'line-2',
+            account: { code: '4100', name: 'Pendapatan Penjualan' },
+            debitAmount: d(0),
+            creditAmount: d(300000),
+            lineDescription: 'Pendapatan penjualan',
+            createdAt: new Date('2026-01-20T00:00:02.000Z'),
+          },
+          {
+            id: 'line-1',
+            account: { code: '1101', name: 'Kas' },
+            debitAmount: d(100000),
+            creditAmount: d(0),
+            lineDescription: null,
+            createdAt: new Date('2026-01-20T00:00:01.000Z'),
+          },
+        ],
+      };
+      const arEntry = {
+        id: 'je-2',
+        entryNumber: 'JE-002',
+        entryDate: new Date('2026-01-22T00:00:00.000Z'),
+        createdAt: new Date('2026-01-22T00:00:00.000Z'),
+        description: 'AR Payment journal',
+        referenceType: 'ar_payment',
+        referenceId: 'arp-1',
+        lines: [
+          {
+            id: 'line-3',
+            account: { code: '1102', name: 'Bank' },
+            debitAmount: d(120000),
+            creditAmount: d(0),
+            lineDescription: 'Pelunasan piutang',
+            createdAt: new Date('2026-01-22T00:00:01.000Z'),
+          },
+        ],
+      };
+      const returnEntry = {
+        id: 'je-3',
+        entryNumber: 'JE-003',
+        entryDate: new Date('2026-01-25T00:00:00.000Z'),
+        createdAt: new Date('2026-01-25T00:00:00.000Z'),
+        description: 'Sales return journal',
+        referenceType: 'sales_return',
+        referenceId: 'ret-1',
+        lines: [
+          {
+            id: 'line-4',
+            account: { code: '4100', name: 'Pendapatan Penjualan' },
+            debitAmount: d(300000),
+            creditAmount: d(0),
+            lineDescription: 'Retur penjualan',
+            createdAt: new Date('2026-01-25T00:00:01.000Z'),
+          },
+        ],
+      };
+      prisma.journalEntry.findMany.mockResolvedValue([
+        returnEntry,
+        saleEntry,
+        arEntry,
+      ]);
+
+      const result = await service.getInvoiceTransactions('tx-1', staffUser);
+
+      expect(result.id).toBe('tx-1');
+      expect(result.invoiceNumber).toBe('INV-001');
+      expect(result.totalFaktur).toBe(300000);
+      expect(result.totalTerbayar).toBe(220000);
+
+      expect(result.rows).toEqual([
+        {
+          no: 1,
+          journalEntryId: 'je-1',
+          voucherNumber: 'JE-001',
+          invoiceId: 'tx-1',
+          invoiceNumber: 'INV-001',
+          date: '2026-01-20T00:00:00.000Z',
+          accountCode: '1101',
+          accountName: 'Kas',
+          description: 'Sale journal',
+          debit: 100000,
+          credit: 0,
+          paymentMethodLabel: 'Bayar Tunai',
+        },
+        {
+          no: 2,
+          journalEntryId: 'je-1',
+          voucherNumber: 'JE-001',
+          invoiceId: 'tx-1',
+          invoiceNumber: 'INV-001',
+          date: '2026-01-20T00:00:00.000Z',
+          accountCode: '4100',
+          accountName: 'Pendapatan Penjualan',
+          description: 'Pendapatan penjualan',
+          debit: 0,
+          credit: 300000,
+          paymentMethodLabel: 'Bayar Tunai',
+        },
+        {
+          no: 3,
+          journalEntryId: 'je-2',
+          voucherNumber: 'JE-002',
+          invoiceId: 'tx-1',
+          invoiceNumber: 'INV-001',
+          date: '2026-01-22T00:00:00.000Z',
+          accountCode: '1102',
+          accountName: 'Bank',
+          description: 'Pelunasan piutang',
+          debit: 120000,
+          credit: 0,
+          paymentMethodLabel: 'Transfer',
+        },
+        {
+          no: 4,
+          journalEntryId: 'je-3',
+          voucherNumber: 'JE-003',
+          invoiceId: 'tx-1',
+          invoiceNumber: 'INV-001',
+          date: '2026-01-25T00:00:00.000Z',
+          accountCode: '4100',
+          accountName: 'Pendapatan Penjualan',
+          description: 'Retur penjualan',
+          debit: 300000,
+          credit: 0,
+          paymentMethodLabel: 'Retur Penjualan',
+        },
+      ]);
+
+      const findManyArg = prisma.journalEntry.findMany.mock.calls[0][0];
+      expect(findManyArg.where.OR).toEqual(
+        expect.arrayContaining([
+          {
+            referenceType: 'sales_transaction',
+            referenceId: 'tx-1',
+          },
+          {
+            referenceType: 'ar_payment',
+            referenceId: { in: ['arp-1'] },
+          },
+          {
+            referenceType: 'sales_return',
+            referenceId: { in: ['ret-1'] },
+          },
+        ]),
+      );
+    });
+  });
+
+  describe('getJournalDetail', () => {
+    const baseEntry = (overrides: any = {}) => ({
+      id: 'je-1',
+      entryNumber: 'JE-001',
+      entryDate: new Date('2026-01-20T00:00:00.000Z'),
+      status: 'posted',
+      description: 'Sale journal',
+      createdBy: 'user-op',
+      postedBy: null,
+      createdAt: new Date('2026-01-20T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-21T00:00:00.000Z'),
+      referenceType: 'sales_transaction',
+      referenceId: 'tx-1',
+      lines: [
+        {
+          id: 'line-1',
+          branchId: 'branch-1',
+          branch: { name: 'Cabang Jember' },
+          account: { code: '1101', name: 'Kas' },
+          debitAmount: d(100000),
+          creditAmount: d(0),
+          lineDescription: 'Kas masuk',
+          createdAt: new Date('2026-01-20T00:00:01.000Z'),
+        },
+        {
+          id: 'line-2',
+          branchId: 'branch-1',
+          branch: { name: 'Cabang Jember' },
+          account: { code: '4100', name: 'Pendapatan Penjualan' },
+          debitAmount: d(0),
+          creditAmount: d(100000),
+          lineDescription: 'Pendapatan',
+          createdAt: new Date('2026-01-20T00:00:02.000Z'),
+        },
+      ],
+      ...overrides,
+    });
+
+    it('resolves linked sales invoice and maps journal lines', async () => {
+      prisma.journalEntry.findUnique.mockResolvedValue(baseEntry());
+      prisma.salesTransaction.findUnique.mockResolvedValue({
+        id: 'tx-1',
+        transactionNumber: 'INV-001',
+        total: d(100000),
+        branchId: 'branch-1',
+        branch: { name: 'Cabang Jember' },
+      });
+      prisma.user.findUnique.mockResolvedValue({ fullName: 'Operator Satu' });
+
+      const result = await service.getJournalDetail('je-1', staffUser);
+
+      expect(result).toEqual({
+        id: 'je-1',
+        entryNumber: 'JE-001',
+        branchName: 'Cabang Jember',
+        entryDate: '2026-01-20T00:00:00.000Z',
+        status: 'posted',
+        operatorName: 'Operator Satu',
+        description: 'Sale journal',
+        createdAt: '2026-01-20T00:00:00.000Z',
+        updatedAt: '2026-01-21T00:00:00.000Z',
+        linkedInvoice: {
+          id: 'tx-1',
+          invoiceNumber: 'INV-001',
+          totalFaktur: 100000,
+        },
+        lines: [
+          {
+            no: 1,
+            accountCode: '1101',
+            accountName: 'Kas',
+            debit: 100000,
+            credit: 0,
+            description: 'Kas masuk',
+          },
+          {
+            no: 2,
+            accountCode: '4100',
+            accountName: 'Pendapatan Penjualan',
+            debit: 0,
+            credit: 100000,
+            description: 'Pendapatan',
+          },
+        ],
+        totalDebit: 100000,
+        totalCredit: 100000,
+      });
+
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: 'user-op' },
+        select: { fullName: true },
+      });
+    });
+
+    it('resolves linked invoice through ARPayment and falls back to postedBy operator', async () => {
+      prisma.journalEntry.findUnique.mockResolvedValue(
+        baseEntry({
+          id: 'je-2',
+          entryNumber: 'JE-002',
+          referenceType: 'ar_payment',
+          referenceId: 'arp-1',
+          createdBy: null,
+          postedBy: 'user-post',
+          lines: [
+            {
+              id: 'line-3',
+              branchId: 'branch-1',
+              account: { code: '1102', name: 'Bank' },
+              debitAmount: d(50000),
+              creditAmount: d(0),
+              lineDescription: 'Pelunasan piutang',
+              createdAt: new Date('2026-01-22T00:00:01.000Z'),
+            },
+          ],
+        }),
+      );
+      prisma.aRPayment.findUnique.mockResolvedValue({ invoiceId: 'tx-2' });
+      prisma.salesTransaction.findUnique.mockResolvedValue({
+        id: 'tx-2',
+        transactionNumber: 'INV-002',
+        total: d(50000),
+        branchId: 'branch-1',
+        branch: { name: 'Cabang AR' },
+      });
+      prisma.user.findUnique.mockResolvedValue({ fullName: 'Poster' });
+
+      const result = await service.getJournalDetail('je-2', staffUser);
+
+      expect(result.linkedInvoice).toEqual({
+        id: 'tx-2',
+        invoiceNumber: 'INV-002',
+        totalFaktur: 50000,
+      });
+      expect(result.operatorName).toBe('Poster');
+      expect(result.branchName).toBe('Cabang AR');
+      expect(prisma.aRPayment.findUnique).toHaveBeenCalledWith({
+        where: { id: 'arp-1' },
+        select: { invoiceId: true },
+      });
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: 'user-post' },
+        select: { fullName: true },
+      });
+    });
+
+    it('resolves linked invoice through SalesReturn', async () => {
+      prisma.journalEntry.findUnique.mockResolvedValue(
+        baseEntry({
+          id: 'je-3',
+          entryNumber: 'JE-003',
+          referenceType: 'sales_return',
+          referenceId: 'ret-1',
+          lines: [
+            {
+              id: 'line-4',
+              branchId: 'branch-9',
+              branch: { name: 'Cabang Sembilan' },
+              account: { code: '4100', name: 'Pendapatan Penjualan' },
+              debitAmount: d(75000),
+              creditAmount: d(0),
+              lineDescription: 'Retur penjualan',
+              createdAt: new Date('2026-01-25T00:00:01.000Z'),
+            },
+          ],
+        }),
+      );
+      prisma.salesReturn.findUnique.mockResolvedValue({
+        transactionId: 'tx-9',
+      });
+      prisma.salesTransaction.findUnique.mockResolvedValue({
+        id: 'tx-9',
+        transactionNumber: 'INV-009',
+        total: d(75000),
+        branchId: 'branch-9',
+        branch: { name: 'Cabang Sembilan' },
+      });
+
+      const result = await service.getJournalDetail('je-3', globalUser);
+
+      expect(result.linkedInvoice).toEqual({
+        id: 'tx-9',
+        invoiceNumber: 'INV-009',
+        totalFaktur: 75000,
+      });
+      expect(result.branchName).toBe('Cabang Sembilan');
+      expect(prisma.salesReturn.findUnique).toHaveBeenCalledWith({
+        where: { id: 'ret-1' },
+        select: { transactionId: true },
+      });
+    });
+
+    it('throws NotFound when journal entry is missing', async () => {
+      prisma.journalEntry.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.getJournalDetail('missing', globalUser),
+      ).rejects.toThrow(NotFoundException);
+    });
+  });
+});
