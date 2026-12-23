@@ -183,6 +183,11 @@ const TRAILS: Record<string, Crumb[]> = {
   '/warehouses/:id/edit': [{ label: 'Gudang' }, { label: 'Manajemen Gudang', href: '/warehouses' }],
   '/racks': [{ label: 'Master Data' }, { label: 'Rak' }],
 
+  // ── Reports ──────────────────────────────────────────────────
+  '/reports/service': [{ label: 'Report' }, { label: 'Service' }],
+  '/reports/service/notes': [{ label: 'Report' }, { label: 'Service', href: '/reports/service' }, { label: 'Pembukuan Nota Service' }],
+  '/reports/service/notes/:id': [{ label: 'Report' }, { label: 'Service', href: '/reports/service' }, { label: 'Pembukuan Nota', href: '/reports/service/notes' }],
+
   // ── Misc ─────────────────────────────────────────────────────
   '/profile': [{ label: 'Profile' }],
   '/settings': [{ label: 'Settings' }],

@@ -160,7 +160,7 @@ export default function DetailNotaReportPage() {
       quantity: number;
       unitCost: number;
     }) =>
-      serviceOrdersService.addParts(id!, {
+      serviceOrdersService.addParts(data?.order?.id || id!, {
         parts: [
           {
             productId: payload.productId,
@@ -182,7 +182,8 @@ export default function DetailNotaReportPage() {
   });
 
   const removePartMutation = useMutation({
-    mutationFn: (partId: string) => serviceOrdersService.removePart(id!, partId),
+    mutationFn: (partId: string) =>
+      serviceOrdersService.removePart(data?.order?.id || id!, partId),
     onSuccess: () => {
       toast.success('Sparepart berhasil dihapus');
       invalidateDetail();
