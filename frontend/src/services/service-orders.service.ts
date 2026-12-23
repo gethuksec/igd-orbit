@@ -141,6 +141,7 @@ export const serviceOrdersService = {
       quantity: number;
       unitCost: number;
       unitPrice: number;
+      purchaseType?: "internal" | "external";
       batchNumber?: string;
       serialNumber?: string;
       notes?: string;
