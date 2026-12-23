@@ -194,11 +194,11 @@ export function NotaPenjualanPage() {
   const signer = data.salesPersonName || data.cashierName || '';
 
   return (
-    <div className="min-h-screen w-full bg-muted/40 px-3 py-4 dark:bg-background sm:px-6 print:bg-white print:p-0">
+    <div className="min-h-screen w-full bg-muted/40 px-3 py-4 dark:bg-background sm:px-6 print:min-h-0 print:bg-white print:p-0">
       <style>{`
         @media print {
           @page { size: A5 landscape; margin: 8mm; }
-          html, body { background: #fff !important; color: #000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          html, body { height: auto !important; min-height: 0 !important; background: #fff !important; color: #000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
           thead { display: table-header-group; }
           tr { break-inside: avoid; page-break-inside: avoid; }
         }
@@ -237,20 +237,20 @@ export function NotaPenjualanPage() {
         </Button>
       </div>
 
-      <div className="mx-auto max-w-4xl rounded-xl border bg-card p-5 text-card-foreground shadow-sm sm:p-8 print:max-w-none print:rounded-none print:border-0 print:bg-white print:p-0 print:text-black print:shadow-none">
+      <div className="mx-auto max-w-4xl rounded-xl border bg-card p-5 text-card-foreground shadow-sm sm:p-8 print:max-w-none print:rounded-none print:border-0 print:bg-white print:p-0 print:text-black print:shadow-none print:leading-tight">
         {/* Header */}
-        <div className="flex flex-col gap-4 border-b border-border pb-5 print:flex-row print:items-start print:justify-between print:gap-2 print:border-black/20 print:pb-2.5 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-col gap-4 border-b border-border pb-5 print:flex-row print:items-start print:justify-between print:gap-2 print:border-black/20 print:pb-2 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-foreground print:text-black">
+            <h2 className="text-lg font-semibold text-foreground print:text-base print:text-black">
               {data.branch.name}
             </h2>
             {data.branch.phone && (
-              <p className="mt-0.5 text-sm text-muted-foreground print:text-black">
+              <p className="mt-0.5 text-sm text-muted-foreground print:text-[10px] print:text-black">
                 {data.branch.phone}
               </p>
             )}
             {data.branch.address && (
-              <p className="mt-0.5 max-w-md text-sm text-muted-foreground print:text-black">
+              <p className="mt-0.5 max-w-md text-sm text-muted-foreground print:text-[10px] print:text-black">
                 {data.branch.address}
               </p>
             )}
@@ -259,14 +259,14 @@ export function NotaPenjualanPage() {
             <p className="text-sm font-semibold uppercase tracking-wide text-foreground print:text-black">
               NOTA PENJUALAN
             </p>
-            <p className="font-mono text-lg font-semibold text-foreground print:text-black">
+            <p className="font-mono text-lg font-semibold text-foreground print:text-base print:text-black">
               {data.invoiceNumber}
             </p>
           </div>
         </div>
 
         {/* Customer + invoice info */}
-        <div className="grid grid-cols-1 gap-5 border-b border-border py-5 text-sm print:grid-cols-2 print:gap-3 print:border-black/20 print:py-2.5 print:text-[11px] sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 border-b border-border py-5 text-sm print:grid-cols-2 print:gap-2 print:border-black/20 print:py-2 print:text-[10px] sm:grid-cols-2">
           <div className="space-y-1.5">
             <p>
               <span className="text-muted-foreground print:text-black">Kepada Yth:</span>{' '}
@@ -298,17 +298,17 @@ export function NotaPenjualanPage() {
         </div>
 
         {/* Items */}
-        <div className="overflow-x-auto py-4 print:overflow-visible print:py-2">
+        <div className="overflow-x-auto py-4 print:overflow-visible print:py-1.5">
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead className="w-12 whitespace-nowrap print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">No</TableHead>
-                <TableHead className="whitespace-nowrap print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">Barcode</TableHead>
-                <TableHead className="whitespace-nowrap print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">Nama Produk</TableHead>
-                <TableHead className="whitespace-nowrap text-right print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">Qty</TableHead>
-                <TableHead className="whitespace-nowrap text-right print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">Harga</TableHead>
-                <TableHead className="whitespace-nowrap text-right print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">Diskon</TableHead>
-                <TableHead className="whitespace-nowrap text-right print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">Sub Total</TableHead>
+                <TableHead className="w-12 whitespace-nowrap print:h-auto print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">No</TableHead>
+                <TableHead className="whitespace-nowrap print:h-auto print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">Barcode</TableHead>
+                <TableHead className="whitespace-nowrap print:h-auto print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">Nama Produk</TableHead>
+                <TableHead className="whitespace-nowrap text-right print:h-auto print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">Qty</TableHead>
+                <TableHead className="whitespace-nowrap text-right print:h-auto print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">Harga</TableHead>
+                <TableHead className="whitespace-nowrap text-right print:h-auto print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">Diskon</TableHead>
+                <TableHead className="whitespace-nowrap text-right print:h-auto print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">Sub Total</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -353,7 +353,7 @@ export function NotaPenjualanPage() {
         </div>
 
         {/* Notes + totals */}
-        <div className="grid grid-cols-1 gap-6 border-t border-border pt-5 print:grid-cols-2 print:gap-4 print:break-inside-avoid print:border-black/20 print:pt-2.5 print:text-[11px] sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 border-t border-border pt-5 print:grid-cols-2 print:gap-3 print:break-inside-avoid print:border-black/20 print:pt-2 print:text-[10px] sm:grid-cols-2">
           <div className="space-y-3">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground print:text-black">
@@ -401,20 +401,20 @@ export function NotaPenjualanPage() {
         </div>
 
         {/* Signatures */}
-        <div className="mt-8 grid grid-cols-3 gap-4 border-t border-border pt-6 text-center text-xs print:mt-4 print:break-inside-avoid print:border-black/20 print:pt-3 print:text-[10px] sm:text-sm">
+        <div className="mt-8 grid grid-cols-3 gap-4 border-t border-border pt-6 text-center text-xs print:mt-2.5 print:break-inside-avoid print:border-black/20 print:pt-2 print:text-[10px] sm:text-sm">
           <div>
             <p className="font-medium text-foreground print:text-black">Pembeli</p>
-            <div className="h-16 print:h-10" />
+            <div className="h-16 print:h-8" />
             <p className="text-foreground print:text-black">( {data.customer.name} )</p>
           </div>
           <div>
             <p className="font-medium text-foreground print:text-black">Penanggung Jawab</p>
-            <div className="h-16 print:h-10" />
+            <div className="h-16 print:h-8" />
             <p className="text-foreground print:text-black">(  )</p>
           </div>
           <div>
             <p className="font-medium text-foreground print:text-black">Penjual</p>
-            <div className="h-16 print:h-10" />
+            <div className="h-16 print:h-8" />
             <p className="text-foreground print:text-black">( {signer} )</p>
           </div>
         </div>
