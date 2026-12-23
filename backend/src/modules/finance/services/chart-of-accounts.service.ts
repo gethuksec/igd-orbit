@@ -2,15 +2,19 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../shared/services/prisma.service';
 import { CreateCoaAccountDto } from '../dto/create-coa-account.dto';
+import { UpdateCoaAccountDto } from '../dto/update-coa-account.dto';
 import {
   COA_CHART,
   LEGACY_COA_CODES,
   DEFAULT_GLOBAL_COA_MAPPINGS,
   DEFAULT_BRANCH_COA_MAPPINGS,
 } from '../constants/coa-chart.constant';
+
+const PERMANENT_COA_CODES = new Set(COA_CHART.map((row) => row.code));
 
 @Injectable()
 export class ChartOfAccountsService {
@@ -165,8 +169,8 @@ export class ChartOfAccountsService {
         accountType: parent.accountType,
         accountSubType: parent.accountSubType,
         parentId: parent.id,
-        isHeader: false,
-        isActive: true,
+        isHeader: dto.is_header ?? false,
+        isActive: dto.is_active ?? true,
         description,
       },
     });
@@ -203,26 +207,103 @@ export class ChartOfAccountsService {
   }
 
   /**
-   * Get all active accounts
+   * Enrich accounts with mutation, mapping, and audit metadata in batches.
    */
-  async findAll() {
-    return this.prisma.chartOfAccount.findMany({
-      where: { isActive: true },
+  private async enrichAccounts<T extends { id: string; code: string; updatedAt?: any }>(
+    accounts: T[],
+  ) {
+    if (!accounts.length) return [];
+    const ids = accounts.map((acc) => acc.id);
+
+    const mutatedSet = new Set<string>();
+    if (typeof (this.prisma as any).journalEntryLine?.groupBy === 'function') {
+      const grouped = await this.prisma.journalEntryLine.groupBy({
+        by: ['accountId'],
+        where: {
+          accountId: { in: ids },
+          journalEntry: { status: { in: ['posted', 'locked'] } },
+        },
+        _count: { _all: true },
+      });
+      for (const row of grouped ?? []) {
+        mutatedSet.add(row.accountId);
+      }
+    }
+
+    const mappedSet = new Set<string>();
+    if (typeof (this.prisma as any).coaMapping?.findMany === 'function') {
+      const mappings = await this.prisma.coaMapping.findMany({
+        where: { coaId: { in: ids } },
+        select: { coaId: true },
+        distinct: ['coaId'],
+      });
+      for (const row of mappings ?? []) {
+        mappedSet.add(row.coaId);
+      }
+    }
+
+    const auditMap = new Map<string, { actorName: string | null; createdAt: Date }>();
+    if (typeof (this.prisma as any).auditLog?.findMany === 'function') {
+      const audits = await this.prisma.auditLog.findMany({
+        where: {
+          module: 'chart-of-accounts',
+          entityId: { in: ids },
+          success: true,
+        },
+        orderBy: { createdAt: 'desc' },
+        distinct: ['entityId'],
+        select: { entityId: true, actorName: true, createdAt: true },
+      });
+      for (const row of audits ?? []) {
+        if (row.entityId) {
+          auditMap.set(row.entityId, {
+            actorName: row.actorName ?? null,
+            createdAt: row.createdAt,
+          });
+        }
+      }
+    }
+
+    return accounts.map((acc) => {
+      const audit = auditMap.get(acc.id);
+      return {
+        ...acc,
+        isPermanent: PERMANENT_COA_CODES.has(acc.code),
+        hasMutation: mutatedSet.has(acc.id),
+        isMapped: mappedSet.has(acc.id),
+        editedByName: audit?.actorName ?? null,
+        editedAt: audit?.createdAt ?? acc.updatedAt,
+      };
+    });
+  }
+
+  /**
+   * Get accounts (active by default; optionally include inactive)
+   */
+  async findAll(includeInactive = false) {
+    const accounts = await this.prisma.chartOfAccount.findMany({
+      where: {
+        ...(includeInactive ? {} : { isActive: true }),
+        code: { notIn: LEGACY_COA_CODES },
+      },
       include: {
         parent: true,
         children: {
-          where: { isActive: true },
+          where: includeInactive
+            ? { code: { notIn: LEGACY_COA_CODES } }
+            : { isActive: true, code: { notIn: LEGACY_COA_CODES } },
         },
       },
       orderBy: { code: 'asc' },
     });
+    return this.enrichAccounts(accounts);
   }
 
   /**
    * Get account by ID
    */
   async findById(id: string) {
-    return this.prisma.chartOfAccount.findUnique({
+    const account = await this.prisma.chartOfAccount.findUnique({
       where: { id },
       include: {
         parent: true,
@@ -231,6 +312,123 @@ export class ChartOfAccountsService {
         },
       },
     });
+    if (!account) return null;
+    const [enriched] = await this.enrichAccounts([account]);
+    return enriched;
+  }
+
+  /**
+   * Update an existing account with structural guards.
+   */
+  async updateAccount(id: string, dto: UpdateCoaAccountDto) {
+    const account = await this.prisma.chartOfAccount.findUnique({
+      where: { id },
+    });
+    if (!account) {
+      throw new NotFoundException('Account not found');
+    }
+
+    const isPermanent = PERMANENT_COA_CODES.has(account.code);
+    const hasMutation =
+      (await this.prisma.journalEntryLine.count({
+        where: {
+          accountId: id,
+          journalEntry: { status: { in: ['posted', 'locked'] } },
+        },
+      })) > 0;
+    const isMapped =
+      (await this.prisma.coaMapping.count({
+        where: { coaId: id },
+      })) > 0;
+    const lockedStructure = isPermanent || hasMutation || account.isHeader;
+
+    const data: Record<string, any> = {};
+
+    if (dto.code !== undefined) {
+      const nextCode = dto.code.trim();
+      if (!nextCode) {
+        throw new BadRequestException('Account code cannot be empty');
+      }
+      if (nextCode !== account.code) {
+        if (lockedStructure) {
+          throw new BadRequestException(
+            'Kode akun tidak dapat diubah untuk akun permanen, header, atau yang sudah mengalami mutasi',
+          );
+        }
+        const existing = await this.prisma.chartOfAccount.findUnique({
+          where: { code: nextCode },
+        });
+        if (existing) {
+          throw new ConflictException(`Account with code ${nextCode} already exists`);
+        }
+        data.code = nextCode;
+      }
+    }
+
+    if (dto.parent_id !== undefined && dto.parent_id !== account.parentId) {
+      if (lockedStructure) {
+        throw new BadRequestException(
+          'Induk/jenis akun tidak dapat diubah untuk akun permanen, header, atau yang sudah mengalami mutasi',
+        );
+      }
+      const parent = await this.prisma.chartOfAccount.findUnique({
+        where: { id: dto.parent_id },
+      });
+      if (!parent) {
+        throw new BadRequestException('Parent account not found');
+      }
+      if (parent.id === account.id) {
+        throw new BadRequestException('Account cannot be its own parent');
+      }
+      if (!parent.isHeader) {
+        throw new BadRequestException('Parent account must be a header account');
+      }
+      if (!parent.isActive) {
+        throw new BadRequestException('Parent account is inactive');
+      }
+      data.parentId = parent.id;
+      data.accountType = parent.accountType;
+      data.accountSubType = parent.accountSubType;
+    }
+
+    if (dto.is_active === false && account.isActive) {
+      if (isMapped) {
+        throw new BadRequestException(
+          'Akun sedang digunakan pada Mapping CoA dan tidak dapat dinonaktifkan',
+        );
+      }
+      if (account.isHeader) {
+        const activeChildren = await this.prisma.chartOfAccount.count({
+          where: { parentId: id, isActive: true },
+        });
+        if (activeChildren > 0) {
+          throw new BadRequestException('Akun header masih memiliki sub-akun aktif');
+        }
+      }
+    }
+
+    if (dto.name !== undefined) {
+      const nextName = dto.name.trim();
+      if (!nextName) {
+        throw new BadRequestException('Account name cannot be empty');
+      }
+      data.name = nextName;
+    }
+
+    if (dto.description !== undefined) {
+      data.description =
+        dto.description === null ? null : dto.description.trim() || null;
+    }
+
+    if (dto.is_active !== undefined) {
+      data.isActive = dto.is_active;
+    }
+
+    await this.prisma.chartOfAccount.update({
+      where: { id },
+      data,
+    });
+    return this.findById(id);
   }
 
   /**

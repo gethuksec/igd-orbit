@@ -182,6 +182,26 @@ describe('ChartOfAccountsService seedChartOfAccounts (COA_IGD_Group)', () => {
     expect(store.get('6100-031').code).toBe('6100-031');
   });
 
+  it('honors is_header and is_active flags on createAccount', async () => {
+    await service.seedChartOfAccounts();
+    const parent = store.get('6100');
+    const created = await service.createAccount({
+      parent_id: parent.id,
+      code: '6100-099',
+      name: 'Akun Nonaktif Header',
+      is_header: true,
+      is_active: false,
+    });
+    expect(created).toMatchObject({
+      code: '6100-099',
+      name: 'Akun Nonaktif Header',
+      isHeader: true,
+      isActive: false,
+    });
+    expect(store.get('6100-099').isHeader).toBe(true);
+    expect(store.get('6100-099').isActive).toBe(false);
+  });
+
   it('rejects createAccount with a duplicate code', async () => {
     await service.seedChartOfAccounts();
     const parent = store.get('6100');
@@ -241,5 +261,516 @@ describe('ChartOfAccountsService seedChartOfAccounts (COA_IGD_Group)', () => {
       parentId: 'header-7000',
     });
     await expect(service.getNextCode('leaf-x')).rejects.toThrow(BadRequestException);
+  });
+});
+
+describe('ChartOfAccountsService listing and guarded update', () => {
+  let accounts: Map<string, any>;
+  let mutatedIds: Set<string>;
+  let mappedIds: Set<string>;
+  let audits: Map<string, any>;
+  let prisma: any;
+  let service: ChartOfAccountsService;
+
+  const updatedAt = new Date('2026-01-01T00:00:00.000Z');
+  const auditDate = new Date('2026-06-01T00:00:00.000Z');
+
+  const addAccount = (overrides: Record<string, any>) => {
+    const row: Record<string, any> = {
+      accountType: 'EXPENSE',
+      accountSubType: 'Beban',
+      parentId: null,
+      isHeader: false,
+      isActive: true,
+      description: null,
+      updatedAt,
+      ...overrides,
+    };
+    accounts.set(row.id, row);
+    return row;
+  };
+
+  beforeEach(() => {
+    accounts = new Map();
+    mutatedIds = new Set();
+    mappedIds = new Set();
+    audits = new Map();
+
+    prisma = {
+      chartOfAccount: {
+        findUnique: jest.fn(async ({ where }: any) => {
+          if (where.id) return accounts.get(where.id) ?? null;
+          return (
+            [...accounts.values()].find((r) => r.code === where.code) ?? null
+          );
+        }),
+        findMany: jest.fn(async ({ where }: any) => {
+          let rows = [...accounts.values()];
+          if (where?.isActive === true) {
+            rows = rows.filter((r) => r.isActive);
+          }
+          const notIn: string[] = where?.code?.notIn ?? [];
+          rows = rows.filter((r) => !notIn.includes(r.code));
+          return rows.sort((a, b) => a.code.localeCompare(b.code));
+        }),
+        update: jest.fn(async ({ where, data }: any) => {
+          const row = { ...accounts.get(where.id), ...data };
+          accounts.set(where.id, row);
+          return row;
+        }),
+        count: jest.fn(async ({ where }: any) =>
+          [...accounts.values()].filter(
+            (r) =>
+              r.parentId === where.parentId &&
+              (where.isActive === undefined || r.isActive === where.isActive),
+          ).length,
+        ),
+      },
+      journalEntryLine: {
+        groupBy: jest.fn(async ({ where }: any) => {
+          const ids: string[] = where.accountId.in;
+          return ids
+            .filter((id) => mutatedIds.has(id))
+            .map((accountId) => ({ accountId, _count: { _all: 1 } }));
+        }),
+        count: jest.fn(async ({ where }: any) =>
+          mutatedIds.has(where.accountId) ? 1 : 0,
+        ),
+      },
+      coaMapping: {
+        findMany: jest.fn(async ({ where }: any) => {
+          const ids: string[] = where.coaId.in;
+          return ids
+            .filter((coaId) => mappedIds.has(coaId))
+            .map((coaId) => ({ coaId }));
+        }),
+        count: jest.fn(async ({ where }: any) =>
+          mappedIds.has(where.coaId) ? 1 : 0,
+        ),
+      },
+      auditLog: {
+        findMany: jest.fn(async ({ where }: any) => {
+          const ids: string[] = where.entityId.in;
+          return ids
+            .filter((id) => audits.has(id))
+            .map((entityId) => ({ entityId, ...audits.get(entityId) }));
+        }),
+      },
+    };
+
+    service = new ChartOfAccountsService(prisma);
+  });
+
+  describe('findAll', () => {
+    beforeEach(() => {
+      addAccount({
+        id: 'acc-perm',
+        code: '1101-001',
+        name: 'Kas Utama',
+        accountType: 'ASSET',
+        accountSubType: 'Kas/Bank',
+      });
+      addAccount({
+        id: 'acc-active',
+        code: 'CUSTOM-001',
+        name: 'Akun Aktif',
+      });
+      addAccount({
+        id: 'acc-inactive',
+        code: 'CUSTOM-002',
+        name: 'Akun Nonaktif',
+        isActive: false,
+      });
+      addAccount({
+        id: 'acc-legacy',
+        code: '10300',
+        name: 'Legacy AR',
+        accountType: 'ASSET',
+      });
+      mutatedIds.add('acc-perm');
+      mappedIds.add('acc-perm');
+      audits.set('acc-perm', { actorName: 'Budi', createdAt: auditDate });
+    });
+
+    it('excludes inactive and legacy accounts by default and enriches metadata', async () => {
+      const result = await service.findAll(false);
+      expect(result.map((r: any) => r.code)).toEqual([
+        '1101-001',
+        'CUSTOM-001',
+      ]);
+
+      const perm = result.find((r: any) => r.code === '1101-001');
+      expect(perm).toMatchObject({
+        id: 'acc-perm',
+        isPermanent: true,
+        hasMutation: true,
+        isMapped: true,
+        editedByName: 'Budi',
+        editedAt: auditDate,
+      });
+
+      const active = result.find((r: any) => r.code === 'CUSTOM-001');
+      expect(active).toMatchObject({
+        id: 'acc-active',
+        isPermanent: false,
+        hasMutation: false,
+        isMapped: false,
+        editedByName: null,
+        editedAt: updatedAt,
+      });
+
+      expect(prisma.chartOfAccount.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            isActive: true,
+            code: { notIn: expect.any(Array) },
+          },
+          include: {
+            parent: true,
+            children: {
+              where: {
+                isActive: true,
+                code: { notIn: expect.any(Array) },
+              },
+            },
+          },
+          orderBy: { code: 'asc' },
+        }),
+      );
+    });
+
+    it('includes inactive accounts when requested but still excludes legacy codes', async () => {
+      const result = await service.findAll(true);
+      expect(result.map((r: any) => r.code)).toEqual([
+        '1101-001',
+        'CUSTOM-001',
+        'CUSTOM-002',
+      ]);
+      expect(prisma.chartOfAccount.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { code: { notIn: expect.any(Array) } },
+          include: {
+            parent: true,
+            children: {
+              where: { code: { notIn: expect.any(Array) } },
+            },
+          },
+        }),
+      );
+    });
+
+    it('returns an empty array when no accounts are returned', async () => {
+      accounts.clear();
+      accounts.set('legacy', {
+        id: 'legacy',
+        code: '10300',
+        isActive: true,
+        updatedAt,
+      });
+      await expect(service.findAll(false)).resolves.toEqual([]);
+    });
+  });
+
+  describe('findById', () => {
+    it('enriches a single account and returns null when absent', async () => {
+      addAccount({ id: 'acc-perm', code: '1101-001', name: 'Kas Utama' });
+      addAccount({ id: 'acc-custom', code: 'CUSTOM-001', name: 'Custom' });
+      mutatedIds.add('acc-custom');
+      audits.set('acc-custom', { actorName: 'Siti', createdAt: auditDate });
+
+      const found = await service.findById('acc-perm');
+      expect(found).toMatchObject({
+        id: 'acc-perm',
+        isPermanent: true,
+        hasMutation: false,
+        isMapped: false,
+        editedByName: null,
+        editedAt: updatedAt,
+      });
+
+      const custom = await service.findById('acc-custom');
+      expect(custom).toMatchObject({
+        id: 'acc-custom',
+        isPermanent: false,
+        hasMutation: true,
+        editedByName: 'Siti',
+        editedAt: auditDate,
+      });
+
+      await expect(service.findById('missing')).resolves.toBeNull();
+    });
+  });
+
+  describe('updateAccount', () => {
+    const updateDto = (dto: any) => dto;
+
+    it('allows name, description, and is_active edits', async () => {
+      addAccount({
+        id: 'acc-custom',
+        code: 'CUSTOM-001',
+        name: 'Old Name',
+        description: 'Old desc',
+      });
+
+      await service.updateAccount(
+        'acc-custom',
+        updateDto({
+          name: ' New Name ',
+          description: ' New desc ',
+          is_active: false,
+        }),
+      );
+      expect(accounts.get('acc-custom')).toMatchObject({
+        name: 'New Name',
+        description: 'New desc',
+        isActive: false,
+      });
+
+      await service.updateAccount(
+        'acc-custom',
+        updateDto({ description: null }),
+      );
+      expect(accounts.get('acc-custom').description).toBeNull();
+
+      await service.updateAccount(
+        'acc-custom',
+        updateDto({ description: '' }),
+      );
+      expect(accounts.get('acc-custom').description).toBeNull();
+    });
+
+    it('blocks code and parent changes for permanent accounts', async () => {
+      addAccount({
+        id: 'acc-perm',
+        code: '1101-001',
+        name: 'Kas Utama',
+        parentId: 'parent-a',
+      });
+      addAccount({
+        id: 'parent-b',
+        code: 'CUSTOM-HDR',
+        name: 'Header B',
+        isHeader: true,
+      });
+
+      await expect(
+        service.updateAccount(
+          'acc-perm',
+          updateDto({ code: '1101-999' }),
+        ),
+      ).rejects.toThrow(
+        'Kode akun tidak dapat diubah untuk akun permanen, header, atau yang sudah mengalami mutasi',
+      );
+      await expect(
+        service.updateAccount(
+          'acc-perm',
+          updateDto({ parent_id: 'parent-b' }),
+        ),
+      ).rejects.toThrow(
+        'Induk/jenis akun tidak dapat diubah untuk akun permanen, header, atau yang sudah mengalami mutasi',
+      );
+    });
+
+    it('blocks code and parent changes for mutated non-permanent accounts', async () => {
+      addAccount({
+        id: 'acc-mutated',
+        code: 'CUSTOM-001',
+        name: 'Mutated',
+        parentId: 'parent-a',
+      });
+      addAccount({
+        id: 'parent-b',
+        code: 'CUSTOM-HDR',
+        name: 'Header B',
+        isHeader: true,
+      });
+      mutatedIds.add('acc-mutated');
+
+      await expect(
+        service.updateAccount(
+          'acc-mutated',
+          updateDto({ code: 'CUSTOM-009' }),
+        ),
+      ).rejects.toThrow(
+        'Kode akun tidak dapat diubah untuk akun permanen, header, atau yang sudah mengalami mutasi',
+      );
+      await expect(
+        service.updateAccount(
+          'acc-mutated',
+          updateDto({ parent_id: 'parent-b' }),
+        ),
+      ).rejects.toThrow(
+        'Induk/jenis akun tidak dapat diubah untuk akun permanen, header, atau yang sudah mengalami mutasi',
+      );
+    });
+
+    it('blocks deactivation when mapped in CoaMapping', async () => {
+      addAccount({ id: 'acc-mapped', code: 'CUSTOM-001', name: 'Mapped' });
+      mappedIds.add('acc-mapped');
+
+      await expect(
+        service.updateAccount(
+          'acc-mapped',
+          updateDto({ is_active: false }),
+        ),
+      ).rejects.toThrow(
+        'Akun sedang digunakan pada Mapping CoA dan tidak dapat dinonaktifkan',
+      );
+      expect(accounts.get('acc-mapped').isActive).toBe(true);
+    });
+
+    it('blocks deactivation of a header with active children', async () => {
+      addAccount({
+        id: 'acc-hdr',
+        code: 'CUSTOM-HDR',
+        name: 'Header',
+        isHeader: true,
+      });
+      addAccount({
+        id: 'acc-child',
+        code: 'CUSTOM-HDR-001',
+        name: 'Child',
+        parentId: 'acc-hdr',
+        isActive: true,
+      });
+
+      await expect(
+        service.updateAccount('acc-hdr', updateDto({ is_active: false })),
+      ).rejects.toThrow('Akun header masih memiliki sub-akun aktif');
+      expect(accounts.get('acc-hdr').isActive).toBe(true);
+    });
+
+    it('allows deactivating a header whose children are all inactive', async () => {
+      addAccount({
+        id: 'acc-hdr',
+        code: 'CUSTOM-HDR',
+        name: 'Header',
+        isHeader: true,
+      });
+      addAccount({
+        id: 'acc-child',
+        code: 'CUSTOM-HDR-001',
+        name: 'Child',
+        parentId: 'acc-hdr',
+        isActive: false,
+      });
+
+      await service.updateAccount('acc-hdr', updateDto({ is_active: false }));
+      expect(accounts.get('acc-hdr').isActive).toBe(false);
+    });
+
+    it('allows full code and parent edits on unmutated non-permanent accounts', async () => {
+      addAccount({
+        id: 'acc-custom',
+        code: 'CUSTOM-001',
+        name: 'Custom',
+        parentId: 'parent-a',
+        accountType: 'EXPENSE',
+        accountSubType: 'Beban',
+      });
+      addAccount({
+        id: 'parent-a',
+        code: 'CUSTOM-A',
+        name: 'Header A',
+        isHeader: true,
+        accountType: 'EXPENSE',
+        accountSubType: 'Beban',
+      });
+      addAccount({
+        id: 'parent-b',
+        code: 'CUSTOM-B',
+        name: 'Header B',
+        isHeader: true,
+        accountType: 'ASSET',
+        accountSubType: 'Kas/Bank',
+      });
+
+      const updated = await service.updateAccount(
+        'acc-custom',
+        updateDto({ code: ' CUSTOM-002 ', parent_id: 'parent-b' }),
+      );
+      expect(accounts.get('acc-custom')).toMatchObject({
+        code: 'CUSTOM-002',
+        parentId: 'parent-b',
+        accountType: 'ASSET',
+        accountSubType: 'Kas/Bank',
+      });
+      expect(updated).toMatchObject({
+        id: 'acc-custom',
+        code: 'CUSTOM-002',
+        accountType: 'ASSET',
+        accountSubType: 'Kas/Bank',
+      });
+    });
+
+    it('rejects duplicate codes, empty code/name, invalid parent, and missing accounts', async () => {
+      addAccount({
+        id: 'acc-custom',
+        code: 'CUSTOM-001',
+        name: 'Custom',
+        parentId: 'parent-a',
+      });
+      addAccount({
+        id: 'acc-existing',
+        code: 'CUSTOM-002',
+        name: 'Existing',
+      });
+      addAccount({
+        id: 'parent-a',
+        code: 'CUSTOM-A',
+        name: 'Header A',
+        isHeader: true,
+      });
+      addAccount({
+        id: 'parent-inactive',
+        code: 'CUSTOM-INA',
+        name: 'Inactive Header',
+        isHeader: true,
+        isActive: false,
+      });
+      addAccount({
+        id: 'leaf-parent',
+        code: 'CUSTOM-LEAF',
+        name: 'Leaf Parent',
+        isHeader: false,
+      });
+
+      await expect(
+        service.updateAccount('missing', updateDto({ name: 'X' })),
+      ).rejects.toThrow('Account not found');
+      await expect(
+        service.updateAccount('acc-custom', updateDto({ code: '   ' })),
+      ).rejects.toThrow('Account code cannot be empty');
+      await expect(
+        service.updateAccount('acc-custom', updateDto({ name: '   ' })),
+      ).rejects.toThrow('Account name cannot be empty');
+      await expect(
+        service.updateAccount('acc-custom', updateDto({ code: 'CUSTOM-002' })),
+      ).rejects.toThrow(ConflictException);
+      await expect(
+        service.updateAccount(
+          'acc-custom',
+          updateDto({ parent_id: 'parent-inactive' }),
+        ),
+      ).rejects.toThrow('Parent account is inactive');
+      await expect(
+        service.updateAccount(
+          'acc-custom',
+          updateDto({ parent_id: 'leaf-parent' }),
+        ),
+      ).rejects.toThrow('Parent account must be a header account');
+      await expect(
+        service.updateAccount(
+          'acc-custom',
+          updateDto({ parent_id: 'acc-custom' }),
+        ),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        service.updateAccount(
+          'acc-custom',
+          updateDto({ parent_id: 'does-not-exist' }),
+        ),
+      ).rejects.toThrow('Parent account not found');
+    });
   });
 });
