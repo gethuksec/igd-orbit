@@ -197,8 +197,14 @@ export function NotaPenjualanPage() {
     <div className="min-h-screen w-full bg-muted/40 px-3 py-4 dark:bg-background sm:px-6 print:min-h-0 print:bg-white print:p-0">
       <style>{`
         @media print {
-          @page { size: A5 landscape; margin: 8mm; }
+          @page { size: A5 landscape; margin: 6mm 8mm; }
           html, body { height: auto !important; min-height: 0 !important; background: #fff !important; color: #000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          .nota-a5-sheet { padding: 0 !important; max-width: none !important; border: 0 !important; box-shadow: none !important; font-size: 10px !important; line-height: 1.25 !important; }
+          .nota-a5-sheet > div { padding-top: 6px !important; padding-bottom: 6px !important; margin-top: 0 !important; gap: 8px !important; }
+          .nota-a5-sheet h2 { font-size: 13px !important; line-height: 1.2 !important; }
+          .nota-a5-sheet p { margin-top: 1px !important; }
+          .nota-a5-sheet table th, .nota-a5-sheet table td { padding: 3px 6px !important; height: auto !important; font-size: 10px !important; line-height: 1.25 !important; }
+          .nota-a5-sheet .nota-sign-gap { height: 28px !important; }
           thead { display: table-header-group; }
           tr { break-inside: avoid; page-break-inside: avoid; }
         }
@@ -237,7 +243,7 @@ export function NotaPenjualanPage() {
         </Button>
       </div>
 
-      <div className="mx-auto max-w-4xl rounded-xl border bg-card p-5 text-card-foreground shadow-sm sm:p-8 print:max-w-none print:rounded-none print:border-0 print:bg-white print:p-0 print:text-black print:shadow-none print:leading-tight">
+      <div className="nota-a5-sheet mx-auto max-w-4xl rounded-xl border bg-card p-5 text-card-foreground shadow-sm sm:p-8 print:max-w-none print:rounded-none print:border-0 print:bg-white print:p-0 print:text-black print:shadow-none print:leading-tight">
         {/* Header */}
         <div className="flex flex-col gap-4 border-b border-border pb-5 print:flex-row print:items-start print:justify-between print:gap-2 print:border-black/20 print:pb-2 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
@@ -404,17 +410,17 @@ export function NotaPenjualanPage() {
         <div className="mt-8 grid grid-cols-3 gap-4 border-t border-border pt-6 text-center text-xs print:mt-2.5 print:break-inside-avoid print:border-black/20 print:pt-2 print:text-[10px] sm:text-sm">
           <div>
             <p className="font-medium text-foreground print:text-black">Pembeli</p>
-            <div className="h-16 print:h-8" />
+            <div className="nota-sign-gap h-16 print:h-8" />
             <p className="text-foreground print:text-black">( {data.customer.name} )</p>
           </div>
           <div>
             <p className="font-medium text-foreground print:text-black">Penanggung Jawab</p>
-            <div className="h-16 print:h-8" />
+            <div className="nota-sign-gap h-16 print:h-8" />
             <p className="text-foreground print:text-black">(  )</p>
           </div>
           <div>
             <p className="font-medium text-foreground print:text-black">Penjual</p>
-            <div className="h-16 print:h-8" />
+            <div className="nota-sign-gap h-16 print:h-8" />
             <p className="text-foreground print:text-black">( {signer} )</p>
           </div>
         </div>
