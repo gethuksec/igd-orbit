@@ -12,6 +12,11 @@ export interface ChartOfAccount {
   children?: ChartOfAccount[];
   isHeader: boolean;
   isActive: boolean;
+  isPermanent?: boolean;
+  hasMutation?: boolean;
+  isMapped?: boolean;
+  editedByName?: string | null;
+  editedAt?: string | null;
   accountSubType?: string | null;
   description?: string | null;
   createdAt: string;
@@ -23,6 +28,46 @@ export interface CreateCoaAccountDto {
   code: string;
   name: string;
   description?: string;
+  is_active?: boolean;
+  is_header?: boolean;
+}
+
+export interface UpdateCoaAccountDto {
+  parent_id?: string;
+  code?: string;
+  name?: string;
+  description?: string | null;
+  is_active?: boolean;
+}
+
+export interface CoaMonthlyBalanceRow {
+  year: number;
+  month: number;
+  monthLabel: string;
+  key: string;
+  openingBalance: number;
+  totalDebit: number;
+  totalCredit: number;
+  netChange: number;
+  closingBalance: number;
+  transactionCount: number;
+}
+
+export interface CoaAccountBalancesResponse {
+  account: {
+    id: string;
+    code: string;
+    name: string;
+    accountType: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'REVENUE' | 'EXPENSE';
+    accountSubType: string | null;
+    isHeader: boolean;
+    isActive: boolean;
+    normalBalance: 'DEBIT' | 'CREDIT';
+  };
+  branchId: string | null;
+  year: number | null;
+  availableYears: number[];
+  rows: CoaMonthlyBalanceRow[];
 }
 
 export interface NextCoaCodeResponse {
@@ -557,9 +602,11 @@ export interface CreateCashTransferDto {
 
 export const financeService = {
   // Chart of Accounts
-  async getChartOfAccounts(): Promise<ChartOfAccount[]> {
+  async getChartOfAccounts(params?: { includeInactive?: boolean }): Promise<ChartOfAccount[]> {
     try {
-      const response = await api.get('/chart-of-accounts');
+      const response = await api.get('/chart-of-accounts', {
+        params: params?.includeInactive ? { includeInactive: 'true' } : undefined,
+      });
       return response.data.data || response.data;
     } catch (error) {
       throw error;
@@ -569,6 +616,18 @@ export const financeService = {
   async getChartOfAccountById(id: string): Promise<ChartOfAccount> {
     try {
       const response = await api.get(`/chart-of-accounts/${id}`);
+      return response.data.data || response.data;
+    } catch (error) {
+      throw error;
+    }
+  },
+
+  async getChartOfAccountBalances(
+    id: string,
+    params?: { branchId?: string; year?: string | number },
+  ): Promise<CoaAccountBalancesResponse> {
+    try {
+      const response = await api.get(`/chart-of-accounts/${id}/balances`, { params });
       return response.data.data || response.data;
     } catch (error) {
       throw error;
@@ -587,6 +646,15 @@ export const financeService = {
   async createChartOfAccount(data: CreateCoaAccountDto): Promise<ChartOfAccount> {
     try {
       const response = await api.post('/chart-of-accounts', data);
+      return response.data.data || response.data;
+    } catch (error) {
+      throw error;
+    }
+  },
+
+  async updateChartOfAccount(id: string, data: UpdateCoaAccountDto): Promise<ChartOfAccount> {
+    try {
+      const response = await api.patch(`/chart-of-accounts/${id}`, data);
       return response.data.data || response.data;
     } catch (error) {
       throw error;
