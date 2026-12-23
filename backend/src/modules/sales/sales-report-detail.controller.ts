@@ -57,6 +57,22 @@ export class SalesReportDetailController {
     res.send(buffer);
   }
 
+  @Get('invoices/:id/pdf')
+  async exportInvoicePdf(
+    @Param('id') id: string,
+    @Request() req: ExpressRequest & { user: any },
+    @Res() res: Response,
+  ): Promise<void> {
+    const { buffer, filename } =
+      await this.salesReportDetailService.exportInvoicePdf(id, req.user);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${filename}"`,
+    );
+    res.send(buffer);
+  }
+
   @Get('invoices/:id/profit')
   async getInvoiceProfit(
     @Param('id') id: string,

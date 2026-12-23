@@ -2,8 +2,10 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { buildInvoiceA5Html } from './invoice-a5-html';
 
 const GLOBAL_ROLES = ['SUPERADMIN', 'OWNER', 'CFO'];
 
@@ -432,6 +434,53 @@ export class SalesReportDetailService {
     return {
       buffer,
       filename: `nota-penjualan-${detail.invoiceNumber}.xlsx`,
+    };
+  }
+
+  async exportInvoicePdf(
+    id: string,
+    user: any,
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const detail = await this.getInvoiceDetail(id, user);
+    const html = buildInvoiceA5Html(detail);
+
+    const gotenberg = process.env.GOTENBERG_URL || 'http://gotenberg:3000';
+    const form = new FormData();
+    form.append('files', new Blob([html], { type: 'text/html' }), 'index.html');
+    form.append('paperWidth', '210mm');
+    form.append('paperHeight', '148mm');
+    form.append('marginTop', '8mm');
+    form.append('marginBottom', '8mm');
+    form.append('marginLeft', '8mm');
+    form.append('marginRight', '8mm');
+    form.append('printBackground', 'true');
+    form.append('preferCssPageSize', 'true');
+
+    let res: Response;
+    try {
+      res = await fetch(`${gotenberg}/forms/chromium/convert/html`, {
+        method: 'POST',
+        body: form,
+      });
+    } catch {
+      throw new ServiceUnavailableException(
+        'Layanan PDF (Gotenberg) tidak tersedia — coba lagi nanti',
+      );
+    }
+    if (!res.ok) {
+      throw new ServiceUnavailableException(
+        `Layanan PDF gagal (${res.status}) — coba lagi nanti`,
+      );
+    }
+
+    const safeNumber =
+      String(detail.invoiceNumber ?? '')
+        .trim()
+        .replace(/[^a-zA-Z0-9._-]+/g, '_')
+        .replace(/^_+|_+$/g, '') || 'faktur';
+    return {
+      buffer: Buffer.from(await res.arrayBuffer()),
+      filename: `nota-penjualan-${safeNumber}.pdf`,
     };
   }
 

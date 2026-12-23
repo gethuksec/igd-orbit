@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import {
   ForbiddenException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { Decimal } from '@prisma/client/runtime/library';
 import { PrismaService } from '../../shared/services/prisma.service';
@@ -352,6 +353,94 @@ describe('SalesReportDetailService', () => {
           'Pelunasan Piutang (Transfer)',
         ]),
       );
+    });
+  });
+
+  describe('exportInvoicePdf', () => {
+    const originalFetch = global.fetch;
+    const originalGotenbergUrl = process.env.GOTENBERG_URL;
+    const pdfBuffer = Buffer.from('%PDF-1.7\nnota penjualan');
+
+    beforeEach(() => {
+      process.env.GOTENBERG_URL = 'http://gotenberg.test:3000';
+      prisma.salesTransaction.findUnique.mockResolvedValue(transactionFixture());
+      prisma.user.findUnique.mockResolvedValue({ fullName: 'Andi Sales' });
+      prisma.paymentTerm.findUnique.mockResolvedValue({ name: 'Tempo 30' });
+      prisma.aRPayment.findMany.mockResolvedValue([]);
+    });
+
+    afterEach(() => {
+      (global as any).fetch = originalFetch;
+      if (originalGotenbergUrl === undefined) {
+        delete process.env.GOTENBERG_URL;
+      } else {
+        process.env.GOTENBERG_URL = originalGotenbergUrl;
+      }
+    });
+
+    it('posts A5 landscape HTML to Gotenberg and returns PDF buffer + filename', async () => {
+      const fetchMock = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => Uint8Array.from(pdfBuffer).buffer,
+      });
+      (global as any).fetch = fetchMock;
+
+      const { buffer, filename } = await service.exportInvoicePdf(
+        'tx-1',
+        staffUser,
+      );
+
+      expect(filename).toBe('nota-penjualan-INV-001.pdf');
+      expect(Buffer.isBuffer(buffer)).toBe(true);
+      expect(buffer.equals(pdfBuffer)).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(
+        'http://gotenberg.test:3000/forms/chromium/convert/html',
+      );
+      expect(init.method).toBe('POST');
+
+      const form = init.body as FormData;
+      expect(form.get('paperWidth')).toBe('210mm');
+      expect(form.get('paperHeight')).toBe('148mm');
+      expect(form.get('marginTop')).toBe('8mm');
+      expect(form.get('marginBottom')).toBe('8mm');
+      expect(form.get('marginLeft')).toBe('8mm');
+      expect(form.get('marginRight')).toBe('8mm');
+      expect(form.get('printBackground')).toBe('true');
+      expect(form.get('preferCssPageSize')).toBe('true');
+
+      const file = form.get('files') as any;
+      expect(file).toBeTruthy();
+      expect(file.name).toBe('index.html');
+      const html = await file.text();
+      expect(html).toContain('@page { size: A5 landscape; margin: 8mm; }');
+      expect(html).toContain('NOTA PENJUALAN');
+      expect(html).toContain('INV-001');
+    });
+
+    it('throws ServiceUnavailableException when Gotenberg request fails', async () => {
+      (global as any).fetch = jest
+        .fn()
+        .mockRejectedValue(new Error('connect ECONNREFUSED'));
+
+      await expect(
+        service.exportInvoicePdf('tx-1', staffUser),
+      ).rejects.toThrow(ServiceUnavailableException);
+    });
+
+    it('throws ServiceUnavailableException when Gotenberg returns non-200', async () => {
+      (global as any).fetch = jest.fn().mockResolvedValue({
+        ok: false,
+        status: 500,
+        arrayBuffer: async () => new ArrayBuffer(0),
+      });
+
+      await expect(
+        service.exportInvoicePdf('tx-1', staffUser),
+      ).rejects.toThrow(ServiceUnavailableException);
     });
   });
 
