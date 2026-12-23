@@ -166,6 +166,10 @@ import GoodsReceiptDetail from './pages/purchasing/GoodsReceiptDetail';
 import GoodsReceiptForm from './pages/purchasing/GoodsReceiptForm';
 import ApprovalSettingsPage from './pages/purchasing/ApprovalSettings';
 import EmployeeLanding from './pages/employees/EmployeeLanding';
+// Report Service
+import MonitoringTeknisiPage from './pages/reports/service/MonitoringTeknisiPage';
+import PembukuanNotaPage from './pages/reports/service/PembukuanNotaPage';
+import DetailNotaReportPage from './pages/reports/service/DetailNotaReportPage';
 // HR
 import AttendanceList from './pages/hr/attendance/AttendanceList';
 import AttendanceDetail from './pages/hr/attendance/AttendanceDetail';
@@ -2050,7 +2054,27 @@ function App() {
               element={
                 <ProtectedRoute>
                   <DashboardLayout>
-                    <PlaceholderPage title="Laporan Service" description="Rekap laporan servis" />
+                    <MonitoringTeknisiPage />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/reports/service/notes"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <PembukuanNotaPage />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/reports/service/notes/:id"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <DetailNotaReportPage />
                   </DashboardLayout>
                 </ProtectedRoute>
               }
