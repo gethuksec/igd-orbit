@@ -119,10 +119,10 @@ export default function ContractList() {
   const columns: Column<Contract>[] = [
     {
       key: "contractNumber",
-      header: "Nomor",
+      header: "NIP",
       cell: (row) => (
         <div>
-          <div className="font-mono text-[15px] font-medium">{row.contractNumber}</div>
+          <div className="font-mono text-[15px] font-medium">{row.employee?.nip ?? "-"}</div>
           {row.changeReason && row.changeReason !== "initial" && (
             <div className="text-xs text-muted-foreground mt-1">{row.changeReason}</div>
           )}
@@ -133,7 +133,7 @@ export default function ContractList() {
       key: "employee",
       header: "Karyawan",
       cell: (row) => (
-        <div className="font-mono text-[15px] font-medium">{row.employee?.nip ?? "-"}</div>
+        <div className="text-[15px] font-medium">{row.employee?.user?.fullName ?? "-"}</div>
       ),
     },
     {

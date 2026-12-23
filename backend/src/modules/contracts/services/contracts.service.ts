@@ -92,7 +92,14 @@ export class ContractsService {
   ) {}
 
   private include = {
-    employee: { select: { id: true, userId: true, nip: true } },
+    employee: {
+      select: {
+        id: true,
+        userId: true,
+        nip: true,
+        user: { select: { fullName: true } },
+      },
+    },
     contractWorkingLocations: {
       include: { workingLocation: { select: { id: true, code: true, name: true } } },
     },

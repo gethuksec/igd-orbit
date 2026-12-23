@@ -20,7 +20,7 @@ export interface Contract {
   status: ContractStatus;
   previousContractId: string | null;
   approvedBy: string | null;
-  employee?: { id: string; userId: string; nip: string } | null;
+  employee?: { id: string; userId: string; nip: string; user?: { fullName: string } | null } | null;
   contractWorkingLocations?: { workingLocation: { id: string; code: string; name: string } }[];
   position?: { id: string; code: string; name: string } | null;
   grade?: { id: string; code: string; name: string } | null;
