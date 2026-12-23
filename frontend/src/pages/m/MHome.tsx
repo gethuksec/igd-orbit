@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { Bell, ClipboardList, Loader2, MapPin, Users, Wallet } from 'lucide-react';
+import { Bell, ClipboardList, ExternalLink, Loader2, MapPin, Users, Wallet, Wrench } from 'lucide-react';
 import { branchesService } from '../../services/branches.service';
 import { hrService } from '../../services/hr.service';
 import { shiftsService } from '../../services/shifts.service';
+import { getHostAppUrl } from '../../utils/hostApp';
 import { isManagerLike, useMe } from './MobileShell';
 import { useUnreadNotificationCount } from '@/hooks/useNotifications';
 
@@ -101,6 +102,53 @@ export default function MHome() {
   const shiftLabel = myShift?.shift
     ? `${myShift.shift.name} · ${String(myShift.shift.clockIn).slice(0, 5)}–${String(myShift.shift.clockOut).slice(0, 5)}`
     : null;
+
+  // Smart Repair shortcut for ESS users with configured SR permissions,
+  // or the Option-1 rollout fallback before smart_repair.* keys are seeded.
+  const storedUser = (() => {
+    try {
+      const raw = localStorage.getItem('user');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  })();
+  const storedRoles: string[] = Array.isArray(storedUser?.roles)
+    ? storedUser.roles
+    : storedUser?.role?.code
+      ? [storedUser.role.code]
+      : [];
+  const roles = Array.from(new Set([...(me?.roles ?? []), ...storedRoles])).map((r) =>
+    String(r).toUpperCase(),
+  );
+  const permissions = [
+    ...(Array.isArray(me?.permissions) ? me.permissions : []),
+    ...(Array.isArray(storedUser?.permissions) ? storedUser.permissions : []),
+  ];
+  const hasConfiguredSr = permissions.some(
+    (p: string) =>
+      typeof p === 'string' && p.startsWith('action.service.smart_repair.'),
+  );
+  const canOpenSmartRepair =
+    roles.includes('SUPERADMIN') ||
+    permissions.some(
+      (p: string) =>
+        p === 'action.service.smart_repair.work' ||
+        p === 'action.service.smart_repair.create',
+    ) ||
+    (!hasConfiguredSr &&
+      roles.some(
+        (r: string) => ['TC', 'CS', 'HS', 'SPV'].includes(r) || r.startsWith('SPV'),
+      ));
+
+  const openSmartRepair = () => {
+    const url = getHostAppUrl('repair', '/services/smart-repair/queue');
+    if (url.startsWith('http')) {
+      window.location.href = url;
+    } else {
+      navigate(url);
+    }
+  };
 
   const dateTitle = new Date().toLocaleDateString('id-ID', {
     weekday: 'long',
@@ -229,6 +277,23 @@ export default function MHome() {
             </span>
           </button>
         </div>
+
+        {canOpenSmartRepair && (
+          <button
+            type="button"
+            onClick={openSmartRepair}
+            className="w-full bg-white rounded-2xl border border-ess-line shadow-sm p-3.5 flex items-center gap-3 text-left active:scale-[0.99] transition"
+          >
+            <span className="w-11 h-11 rounded-2xl bg-red-50 flex items-center justify-center shrink-0">
+              <Wrench className="w-6 h-6 text-ess-primary" />
+            </span>
+            <span className="flex-1 min-w-0">
+              <span className="block font-bold text-ess-ink">Smart Repair</span>
+              <span className="block text-xs text-gray-500">Antrian &amp; pengerjaan servis</span>
+            </span>
+            <ExternalLink className="w-5 h-5 text-gray-400 shrink-0" />
+          </button>
+        )}
       </div>
     </div>
   );

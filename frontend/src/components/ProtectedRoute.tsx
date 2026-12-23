@@ -18,8 +18,15 @@ interface ProtectedRouteProps {
   children: ReactNode;
 }
 
-// Map route paths to module permissions
-const routeToModulePermission: Record<string, string> = {
+// Map route paths to module permissions (string[] = any-of match)
+export const ROUTE_PERMISSIONS: Record<string, string | string[]> = {
+  // Smart Repair (explicit routes before general service routes)
+  '/services/smart-repair/queue': 'action.service.smart_repair.work',
+  '/services/smart-repair/': 'action.service.smart_repair.work',
+  '/services/smart-repair': [
+    'action.service.smart_repair.create',
+    'action.service.smart_repair.work',
+  ],
   '/admin': 'dashboard.*.view',
   '/admin/activity-logs': 'admin.audit_log.view',
   '/customers': 'master_data.*.view',
@@ -78,37 +85,58 @@ const routeToModulePermission: Record<string, string> = {
   '/settings': 'dashboard.*.view', // Settings accessible if user has dashboard access
 };
 
-// Helper function to get module permission from path
-function getModulePermissionFromPath(pathname: string): string | null {
+function toPermissionArray(permission: string | string[]): string[] {
+  return Array.isArray(permission) ? [...permission] : [permission];
+}
+
+// Helper function to get required permissions from path (longest prefix wins)
+export function getRequiredPermissions(pathname: string): string[] {
   // Check exact match first
-  if (routeToModulePermission[pathname]) {
-    return routeToModulePermission[pathname];
+  if (Object.prototype.hasOwnProperty.call(ROUTE_PERMISSIONS, pathname)) {
+    return toPermissionArray(ROUTE_PERMISSIONS[pathname]);
   }
 
-  // All nested /finance/* routes share the finance module permission.
-  if (pathname === '/finance' || pathname.startsWith('/finance/')) {
-    return 'finance.*.view';
-  }
-
-  // Check prefix match (for nested routes)
-  for (const [route, permission] of Object.entries(routeToModulePermission)) {
+  // Longest-prefix match so specific routes beat their general prefix.
+  let bestMatch: string | null = null;
+  for (const route of Object.keys(ROUTE_PERMISSIONS)) {
     if (pathname.startsWith(route)) {
-      return permission;
+      if (!bestMatch || route.length > bestMatch.length) {
+        bestMatch = route;
+      }
     }
   }
 
+  if (bestMatch) {
+    return toPermissionArray(ROUTE_PERMISSIONS[bestMatch]);
+  }
+
   // Default: require dashboard access for unknown routes
-  return 'dashboard.*.view';
+  return ['dashboard.*.view'];
 }
+
+const SMART_REPAIR_OPERATIONAL_ROLES = [
+  'CS',
+  'TC',
+  'HS',
+  'SPV',
+  'OWNER',
+  'SUPERADMIN',
+  'MGR',
+];
+const SMART_REPAIR_FALLBACK_PERMISSIONS = [
+  'service.*.view',
+  'service.order.view',
+  'service.order.my',
+];
 
 export default function ProtectedRoute({ children }: ProtectedRouteProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { hasPermission } = usePermissions();
+  const { hasAnyPermission } = usePermissions();
 
-  // Get required module permission for current route
-  const requiredPermission = useMemo(
-    () => getModulePermissionFromPath(location.pathname),
+  // Get required module permissions for current route (any-of)
+  const requiredPermissions = useMemo(
+    () => getRequiredPermissions(location.pathname),
     [location.pathname],
   );
 
@@ -142,6 +170,64 @@ export default function ProtectedRoute({ children }: ProtectedRouteProps) {
     return 'permissions' in user && Array.isArray(user.permissions);
   }, [user]);
 
+  const userPermissions = useMemo<string[]>(
+    () => (Array.isArray(user?.permissions) ? user.permissions : []),
+    [user],
+  );
+
+  const isSmartRepairRoute =
+    location.pathname === '/services/smart-repair' ||
+    location.pathname.startsWith('/services/smart-repair/');
+
+  const hasConfiguredSrPermissions = useMemo(
+    () =>
+      userPermissions.some(
+        (p) =>
+          typeof p === 'string' &&
+          p.startsWith('action.service.smart_repair.'),
+      ),
+    [userPermissions],
+  );
+
+  const hasSmartRepairOperationalRole = useMemo(
+    () =>
+      userRoles.some((role: string) => {
+        const code = String(role).toUpperCase();
+        return (
+          SMART_REPAIR_OPERATIONAL_ROLES.includes(code) ||
+          code.startsWith('SPV')
+        );
+      }),
+    [userRoles],
+  );
+
+  const hasAccess = useMemo(() => {
+    // Empty/missing permissions = permission system not seeded yet (backward compatible)
+    if (!hasPermissionsInUser || userPermissions.length === 0) {
+      return true;
+    }
+
+    // Option-1 rollout safety: before smart_repair.* keys are configured,
+    // allow service access via legacy service permissions or operational roles.
+    if (isSmartRepairRoute && !hasConfiguredSrPermissions) {
+      return (
+        hasAnyPermission(SMART_REPAIR_FALLBACK_PERMISSIONS) ||
+        hasSmartRepairOperationalRole
+      );
+    }
+
+    // Once configured, enforce required permission(s) strictly (any-of).
+    return hasAnyPermission(requiredPermissions);
+  }, [
+    hasPermissionsInUser,
+    userPermissions,
+    isSmartRepairRoute,
+    hasConfiguredSrPermissions,
+    hasAnyPermission,
+    hasSmartRepairOperationalRole,
+    requiredPermissions,
+  ]);
+
   useEffect(() => {
     const token = localStorage.getItem('access_token');
     if (!token) {
@@ -154,25 +240,22 @@ export default function ProtectedRoute({ children }: ProtectedRouteProps) {
       return; // Allow access, no need to check permissions
     }
 
-    // Only check permission if user has permissions property AND permissions array is not empty
-    // If permissions array is empty, it means permissions not seeded yet - allow access
-    // If no permissions property, allow access (backward compatible)
-    if (requiredPermission && hasPermissionsInUser) {
-      const userPermissions = user?.permissions || [];
-      // Only enforce permission check if permissions array is not empty
-      if (userPermissions.length > 0) {
-        const hasAccess = hasPermission(requiredPermission);
-        
-        if (!hasAccess) {
-          // Redirect to unauthorized page
-          console.warn(`Access denied: No permission for ${requiredPermission} (route: ${location.pathname})`);
-          console.warn('User permissions:', userPermissions);
-          navigate('/unauthorized', { replace: true });
-        }
-      }
-      // If permissions array is empty, allow access (permissions not seeded yet)
+    if (!hasAccess) {
+      // Redirect to unauthorized page
+      console.warn(
+        `Access denied: No permission for ${requiredPermissions.join(' or ')} (route: ${location.pathname})`,
+      );
+      console.warn('User permissions:', userPermissions);
+      navigate('/unauthorized', { replace: true });
     }
-  }, [navigate, location.pathname, requiredPermission, hasPermission, hasPermissionsInUser, isSuperAdmin, user]);
+  }, [
+    navigate,
+    location.pathname,
+    requiredPermissions,
+    hasAccess,
+    isSuperAdmin,
+    userPermissions,
+  ]);
 
   const token = localStorage.getItem('access_token');
   if (!token) {
@@ -184,25 +267,15 @@ export default function ProtectedRoute({ children }: ProtectedRouteProps) {
     return <>{children}</>;
   }
 
-  // Check permission before rendering (only if permissions exist and not empty)
-  if (requiredPermission && hasPermissionsInUser) {
-    const userPermissions = user?.permissions || [];
-    // Only enforce permission check if permissions array is not empty
-    if (userPermissions.length > 0) {
-      const hasAccess = hasPermission(requiredPermission);
-      
-      if (!hasAccess) {
-        // Show loading while redirecting (handled in useEffect)
-        return (
-          <div className="flex items-center justify-center min-h-screen">
-            <div className="text-center">
-              <p className="text-gray-600 dark:text-gray-400">Checking access...</p>
-            </div>
-          </div>
-        );
-      }
-    }
-    // If permissions array is empty, allow access (permissions not seeded yet)
+  if (hasPermissionsInUser && userPermissions.length > 0 && !hasAccess) {
+    // Show loading while redirecting (handled in useEffect)
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="text-center">
+          <p className="text-gray-600 dark:text-gray-400">Checking access...</p>
+        </div>
+      </div>
+    );
   }
 
   return <>{children}</>;

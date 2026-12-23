@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import KecamatanSearch from '@/components/KecamatanSearch';
@@ -71,7 +71,39 @@ function initialForm(outlet = '', warehouseId = '') {
   };
 }
 
+function getStoredUser(): any {
+  try {
+    const raw = localStorage.getItem('user');
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function SmartRepairPage() {
+  const { hasPermission, userRoles } = usePermissions();
+  const user = getStoredUser();
+
+  // Option-1 rollout safety: live DB roles may not yet carry action.service.smart_repair.* keys.
+  const hasConfiguredSr =
+    Array.isArray(user?.permissions) &&
+    user.permissions.some((p: string) => p.startsWith('action.service.smart_repair.'));
+
+  const canCreate =
+    hasPermission('action.service.smart_repair.create') ||
+    (!hasConfiguredSr && userRoles.some((r: string) => ['SUPERADMIN', 'OWNER', 'CS', 'HS', 'SPV', 'MGR'].includes(r)));
+  const canWork =
+    hasPermission('action.service.smart_repair.work') ||
+    (!hasConfiguredSr && userRoles.some((r: string) => ['SUPERADMIN', 'OWNER', 'CS', 'TC', 'HS', 'SPV', 'MGR'].includes(r)));
+
+  if (!canCreate && canWork) {
+    return <Navigate to="/services/smart-repair/queue" replace />;
+  }
+
+  return <SmartRepairIntake />;
+}
+
+function SmartRepairIntake() {
   const navigate = useNavigate();
   // IGDERP-187: price override gated — tier auto-fill is the default
   const { hasPermission } = usePermissions();
@@ -132,7 +164,7 @@ export default function SmartRepairPage() {
         toast.info('Tidak ada antrean offline');
       } else {
         toast.success(`${res.synced} tersinkron` + (res.failed ? `, ${res.failed} butuh review` : ''));
-        if (res.remapped.length) navigate(`/service-orders/${res.remapped[res.remapped.length - 1].orderId}`);
+        if (res.remapped.length) navigate(`/services/smart-repair/${res.remapped[res.remapped.length - 1].orderId}`);
       }
     } catch {
       toast.error('Sync gagal — coba lagi');
@@ -153,7 +185,7 @@ export default function SmartRepairPage() {
         const res = await syncPendingIntakes();
         if (res.synced > 0) {
           toast.success(`${res.synced} intake offline tersinkron`);
-          if (res.remapped.length) navigate(`/service-orders/${res.remapped[res.remapped.length - 1].orderId}`);
+          if (res.remapped.length) navigate(`/services/smart-repair/${res.remapped[res.remapped.length - 1].orderId}`);
         }
         if (res.failed > 0) toast.warning(`${res.failed} intake butuh review`);
         if (res.synced > 0 || res.failed > 0) refreshPending();
@@ -173,7 +205,7 @@ export default function SmartRepairPage() {
       if (res) {
         if (res.synced > 0) {
           toast.success(`${res.synced} intake offline tersinkron`);
-          navigate(`/service-orders/${res.remapped[res.remapped.length - 1].orderId}`);
+          navigate(`/services/smart-repair/${res.remapped[res.remapped.length - 1].orderId}`);
         }
         if (res.failed > 0) toast.warning(`${res.failed} intake butuh review`);
         refreshPending();
@@ -345,7 +377,7 @@ export default function SmartRepairPage() {
       intakeKeyRef.current = crypto.randomUUID();
       serviceDraftStore.clear();
       toast.success('Service order berhasil disimpan');
-      navigate(orderId ? `/service-orders/${orderId}` : '/service-orders');
+      navigate(orderId ? `/services/smart-repair/${orderId}` : '/services/smart-repair/queue');
     },
     onError: (err: any, payload: SmartRepairPayload) => {
       // IGDERP-240: network died mid-request — queue instead of losing the intake

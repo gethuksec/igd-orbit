@@ -22,7 +22,17 @@ import { RolesGuard } from '../../shared/guards/roles.guard';
 import { Roles } from '../../shared/decorators/roles.decorator';
 import { Public } from '../../shared/decorators/public.decorator';
 import { resolveBranchFilter } from '../../common/branch-access.util';
+import * as branchAccessUtil from '../../common/branch-access.util';
+import { hasUserPermission } from '../../shared/utils/permissions.util';
 import { ServiceOrdersService } from './service-orders.service';
+
+// GLOBAL_ROLES is module-local in branch-access.util today; consume it if exported
+// later, otherwise keep the same ['SUPERADMIN', 'OWNER', 'CFO'] catalog locally.
+const GLOBAL_ROLES: string[] = (branchAccessUtil as any).GLOBAL_ROLES ?? [
+  'SUPERADMIN',
+  'OWNER',
+  'CFO',
+];
 import { CreateServiceOrderDto } from './dto/create-service-order.dto';
 import { UpdateStatusDto } from './dto/update-status.dto';
 import { AddServiceTimeDto } from './dto/add-service-time.dto';
@@ -39,6 +49,82 @@ import { VoidPaymentDto } from './dto/void-payment.dto';
 export class ServiceOrdersController {
   constructor(private readonly serviceOrdersService: ServiceOrdersService) {}
 
+  private isGlobalUser(user: any): boolean {
+    const roles: string[] = [
+      ...(Array.isArray(user?.roles) ? user.roles : []),
+      ...(user?.role?.code ? [user.role.code] : []),
+    ];
+    return roles.some((role) => GLOBAL_ROLES.includes(role));
+  }
+
+  private hasConfiguredSmartRepairPermissions(user: any): boolean {
+    return (
+      Array.isArray(user?.permissions) &&
+      user.permissions.some((p: string) => p.startsWith('action.service.smart_repair.'))
+    );
+  }
+
+  private assertSmartRepairPermission(user: any, requiredKey: string): void {
+    if (this.isGlobalUser(user) || hasUserPermission(user, requiredKey)) {
+      return;
+    }
+    if (this.hasConfiguredSmartRepairPermissions(user)) {
+      throw new ForbiddenException('Anda tidak memiliki izin Smart Repair untuk aksi ini');
+    }
+    // Option-1 rollout fallback: role permissions not yet migrated in live DB.
+    // Controller @Roles guard already checked the role.
+  }
+
+  private canAccessAllQueue(user: any): boolean {
+    if (this.isGlobalUser(user)) {
+      return true;
+    }
+    if (
+      hasUserPermission(user, 'action.service.smart_repair.queue_all') ||
+      hasUserPermission(user, 'service.order.view')
+    ) {
+      return true;
+    }
+    if (!this.hasConfiguredSmartRepairPermissions(user)) {
+      const roles: string[] = Array.isArray(user?.roles) ? user.roles : [];
+      return roles.some((role) =>
+        ['CS', 'HS', 'SPV', 'CMO', 'CHR', 'MGR', 'CR'].includes(role),
+      );
+    }
+    return false;
+  }
+
+  private async assertOrderAccess(
+    req: ExpressRequest & { user: any },
+    orderId: string,
+    opts?: { requireSmartRepairPerm?: string; enforceTechOwnership?: boolean },
+  ): Promise<{ id: string; branchId: string | null; technicianId: string | null }> {
+    const scope = await this.serviceOrdersService.getOrderAccessScope(orderId);
+    const user = req.user as any;
+
+    if (!this.isGlobalUser(user)) {
+      if (
+        !scope.branchId ||
+        !Array.isArray(user?.branchIds) ||
+        !user.branchIds.includes(scope.branchId)
+      ) {
+        throw new ForbiddenException('Anda tidak memiliki akses ke cabang order ini');
+      }
+    }
+
+    if (opts?.requireSmartRepairPerm) {
+      this.assertSmartRepairPermission(user, opts.requireSmartRepairPerm);
+    }
+
+    if (opts?.enforceTechOwnership && !this.canAccessAllQueue(user)) {
+      if (scope.technicianId !== user?.id) {
+        throw new ForbiddenException('Order ini tidak ditugaskan kepada Anda');
+      }
+    }
+
+    return scope;
+  }
+
   @Post()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('CS', 'HS', 'SPV', 'SUPERADMIN')
@@ -51,6 +137,9 @@ export class ServiceOrdersController {
     const { branchId } = resolveBranchFilter(req, dto.branchId);
     if (!branchId) {
       throw new ForbiddenException('Branch ID is required');
+    }
+    if (dto.serviceSubType === 'quick' || dto.serviceSubType === 'inap') {
+      this.assertSmartRepairPermission(req.user, 'action.service.smart_repair.create');
     }
     return this.serviceOrdersService.create(dto, req.user.id, branchId);
   }
@@ -75,17 +164,26 @@ export class ServiceOrdersController {
     @Query('receivedTo') receivedTo?: string,
   ) {
     const branchFilter = resolveBranchFilter(req, branchId);
-    return this.serviceOrdersService.findAll(branchFilter, status, technicianId, search, {
-      code,
-      customerId,
-      penerima,
-      createdBy,
-      deviceUnit,
-      partSearch,
-      serial,
-      receivedFrom,
-      receivedTo,
-    });
+    const effectiveTechnicianId = this.canAccessAllQueue(req.user)
+      ? technicianId
+      : req.user.id;
+    return this.serviceOrdersService.findAll(
+      branchFilter,
+      status,
+      effectiveTechnicianId,
+      search,
+      {
+        code,
+        customerId,
+        penerima,
+        createdBy,
+        deviceUnit,
+        partSearch,
+        serial,
+        receivedFrom,
+        receivedTo,
+      },
+    );
   }
 
   @Get('tags/suggest')
@@ -101,30 +199,32 @@ export class ServiceOrdersController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('TC', 'HS', 'SPV')
   async revealLock(@Param('id') id: string, @Request() req: ExpressRequest & { user: any }) {
-    return this.serviceOrdersService.revealLock(id, (req.user as any)?.id);
+    const scope = await this.assertOrderAccess(req, id, {
+      requireSmartRepairPerm: 'action.service.smart_repair.work',
+      enforceTechOwnership: true,
+    });
+    const user = req.user as any;
+    const roles: string[] = Array.isArray(user?.roles) ? user.roles : [];
+    const elevated = roles.some((r) => ['HS', 'SPV', 'SUPERADMIN'].includes(r));
+    if (roles.includes('TC') && !elevated && scope.technicianId !== user?.id) {
+      throw new ForbiddenException('Order ini tidak ditugaskan kepada Anda');
+    }
+    return this.serviceOrdersService.revealLock(id, user?.id);
   }
 
   @Get(':id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('CS', 'TC', 'HS', 'SPV', 'CMO', 'CFO', 'CHR', 'OWNER', 'SUPERADMIN')
   async findById(@Param('id') id: string, @Request() req: ExpressRequest & { user: any }) {
-    // Include password only for assigned technician or HS/SPV
+    const scope = await this.assertOrderAccess(req, id, { enforceTechOwnership: true });
+    const user = req.user as any;
+    const roles: string[] = Array.isArray(user?.roles) ? user.roles : [];
+    // Include password only for HS/SPV/SUPERADMIN or the assigned TC
     const includePassword =
-      ((req.user as any).roles as string[])?.some((r) => ['TC', 'HS', 'SPV'].includes(r)) || false;
+      roles.some((r) => ['HS', 'SPV', 'SUPERADMIN'].includes(r)) ||
+      (roles.includes('TC') && scope.technicianId === user?.id);
 
-    const order = await this.serviceOrdersService.findById(id, includePassword);
-
-    // Enforce branch access for non-global roles
-    const userBranchIds: string[] = (req.user as any)?.branchIds || [];
-    const userRoles: string[] = (req.user as any)?.roles || [];
-    const isGlobalRole =
-      userRoles.includes('OWNER') || userRoles.includes('CFO') || userRoles.includes('SUPERADMIN');
-
-    if (!isGlobalRole && order.branchId && !userBranchIds.includes(order.branchId)) {
-      throw new ForbiddenException('You do not have access to this service order.');
-    }
-
-    return order;
+    return this.serviceOrdersService.findById(id, includePassword);
   }
 
   @Put(':id')
@@ -135,6 +235,7 @@ export class ServiceOrdersController {
     @Body() dto: Partial<CreateServiceOrderDto>,
     @Request() req: any,
   ) {
+    await this.assertOrderAccess(req, id);
     return this.serviceOrdersService.update(id, dto, req.user.id);
   }
 
@@ -146,6 +247,9 @@ export class ServiceOrdersController {
     @Body() dto: AssignTechnicianDto,
     @Request() req: any,
   ) {
+    await this.assertOrderAccess(req, id, {
+      requireSmartRepairPerm: 'action.service.smart_repair.work',
+    });
     return this.serviceOrdersService.assignTechnician(id, dto, req.user.id);
   }
 
@@ -157,6 +261,10 @@ export class ServiceOrdersController {
     @Body() dto: UpdateStatusDto,
     @Request() req: any,
   ) {
+    await this.assertOrderAccess(req, id, {
+      requireSmartRepairPerm: 'action.service.smart_repair.work',
+      enforceTechOwnership: true,
+    });
     return this.serviceOrdersService.updateStatus(id, dto, req.user.id);
   }
 
@@ -169,6 +277,10 @@ export class ServiceOrdersController {
     @Body() dto: AddServiceTimeDto,
     @Request() req: any,
   ) {
+    await this.assertOrderAccess(req, id, {
+      requireSmartRepairPerm: 'action.service.smart_repair.work',
+      enforceTechOwnership: true,
+    });
     return this.serviceOrdersService.addTime(id, dto, req.user.id);
   }
 
@@ -181,6 +293,10 @@ export class ServiceOrdersController {
     @Body() dto: AddLayananDto,
     @Request() req: any,
   ) {
+    await this.assertOrderAccess(req, id, {
+      requireSmartRepairPerm: 'action.service.smart_repair.work',
+      enforceTechOwnership: true,
+    });
     return this.serviceOrdersService.addLayanan(id, dto, req.user.id);
   }
 
@@ -192,6 +308,9 @@ export class ServiceOrdersController {
     @Body() dto: AddPartsDto,
     @Request() req: any,
   ) {
+    await this.assertOrderAccess(req, id, {
+      requireSmartRepairPerm: 'action.service.smart_repair.work',
+    });
     return this.serviceOrdersService.addParts(id, dto, req.user.id);
   }
 
@@ -203,6 +322,9 @@ export class ServiceOrdersController {
     @Param('partId') partId: string,
     @Request() req: any,
   ) {
+    await this.assertOrderAccess(req, id, {
+      requireSmartRepairPerm: 'action.service.smart_repair.work',
+    });
     return this.serviceOrdersService.removePart(id, partId, req.user.id);
   }
 
@@ -214,6 +336,10 @@ export class ServiceOrdersController {
     @Param('rowId') rowId: string,
     @Request() req: any,
   ) {
+    await this.assertOrderAccess(req, id, {
+      requireSmartRepairPerm: 'action.service.smart_repair.work',
+      enforceTechOwnership: true,
+    });
     return this.serviceOrdersService.removeLayanan(id, rowId, req.user.id);
   }
 
@@ -227,6 +353,10 @@ export class ServiceOrdersController {
     @Body() dto: UpdateLayananDto,
     @Request() req: any,
   ) {
+    await this.assertOrderAccess(req, id, {
+      requireSmartRepairPerm: 'action.service.smart_repair.work',
+      enforceTechOwnership: true,
+    });
     return this.serviceOrdersService.updateLayananTags(id, rowId, dto.notes, req.user.id);
   }
 
@@ -238,6 +368,9 @@ export class ServiceOrdersController {
     @Body() dto: UploadPhotosDto,
     @Request() req: any,
   ) {
+    await this.assertOrderAccess(req, id, {
+      requireSmartRepairPerm: 'action.service.smart_repair.work',
+    });
     return this.serviceOrdersService.uploadPhotos(id, dto, req.user.id);
   }
 
@@ -254,6 +387,10 @@ export class ServiceOrdersController {
     @Request() req: any,
   ) {
     if (!files || files.length === 0) throw new BadRequestException('Minimal satu file foto wajib diunggah');
+    await this.assertOrderAccess(req, id, {
+      requireSmartRepairPerm: 'action.service.smart_repair.work',
+      enforceTechOwnership: true,
+    });
     return this.serviceOrdersService.uploadPhotoFiles(id, files, body?.photoType || 'repair', body?.description, req.user.id);
   }
 
@@ -280,6 +417,9 @@ export class ServiceOrdersController {
     @Body() dto: ProcessPaymentDto,
     @Request() req: any,
   ) {
+    await this.assertOrderAccess(req, id, {
+      requireSmartRepairPerm: 'action.service.smart_repair.work',
+    });
     return this.serviceOrdersService.processPayment(id, dto, req.user.id, req.user?.roles ?? []);
   }
 
@@ -293,6 +433,7 @@ export class ServiceOrdersController {
     @Body() dto: VoidPaymentDto,
     @Request() req: any,
   ) {
+    await this.assertOrderAccess(req, id);
     const roles: string[] = (req.user as any)?.roles || [];
     return this.serviceOrdersService.voidPayment(id, dto, (req.user as any)?.id, roles);
   }

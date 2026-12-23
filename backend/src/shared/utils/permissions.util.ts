@@ -161,6 +161,8 @@ export const PERMISSION_CATALOG: string[] = [
   'action.service.delete',
   'action.service.assign',
   'action.service.smart_repair.create',
+  'action.service.smart_repair.work',
+  'action.service.smart_repair.queue_all',
   // Employee App (PWA subdomain, IGDERP-274)
   'action.employee.access',
   // Dashboard
@@ -221,6 +223,7 @@ export const PERMISSION_CATALOG: string[] = [
   'service.checkpoint.delete',
   'service.return.create',
   'service.return.edit',
+  'service.price.edit',
   'service.*.view',
   // Inventory
   'inventory.stock.view',
@@ -298,3 +301,20 @@ export const PERMISSION_CATALOG: string[] = [
 
 /** SUPERADMIN always bypasses permission checks (hardcoded everywhere). */
 export const SUPERADMIN_ROLE = 'SUPERADMIN';
+
+/** True if the user holds SUPERADMIN or any of their permissions matches the required key. */
+export function hasUserPermission(
+  user: { roles?: string[]; role?: { code?: string }; permissions?: string[] } | undefined,
+  requiredPermission: string,
+): boolean {
+  if (
+    user?.roles?.includes(SUPERADMIN_ROLE) ||
+    user?.role?.code === SUPERADMIN_ROLE
+  ) {
+    return true;
+  }
+  return (
+    Array.isArray(user?.permissions) &&
+    user.permissions.some((p) => patternMatchesKey(p, requiredPermission))
+  );
+}

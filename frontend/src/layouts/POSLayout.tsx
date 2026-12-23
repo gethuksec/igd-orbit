@@ -3,9 +3,10 @@ import NotificationBell from '@/components/shared/NotificationBell';
 
 interface POSLayoutProps {
   children: React.ReactNode;
+  headerNav?: React.ReactNode;
 }
 
-export default function POSLayout({ children }: POSLayoutProps) {
+export default function POSLayout({ children, headerNav }: POSLayoutProps) {
   return (
     <div className="h-dvh bg-gray-50 dark:bg-gray-950 w-full overflow-x-hidden flex flex-col">
       {/* Minimal Header — logo left, account right */}
@@ -15,6 +16,7 @@ export default function POSLayout({ children }: POSLayoutProps) {
           <div className="flex items-center gap-3">
             <img src="/logo/igd-group.png" alt="IGD Group Logo" className="h-9 w-auto object-contain flex-shrink-0" />
             <span className="text-sm font-extrabold tracking-wide text-foreground hidden sm:inline">ORBIT</span>
+            {headerNav && <div className="ml-1 flex items-center">{headerNav}</div>}
           </div>
 
           {/* Right: Notifications + Account */}

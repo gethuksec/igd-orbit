@@ -869,6 +869,23 @@ export class ServiceOrdersService {
     }));
   }
 
+  async getOrderAccessScope(
+    id: string,
+  ): Promise<{ id: string; branchId: string | null; technicianId: string | null }> {
+    const order = await this.prisma.serviceOrder.findUnique({
+      where: { id },
+      select: { id: true, branchId: true, assignedTechnicianId: true },
+    });
+    if (!order) {
+      throw new NotFoundException('Service order not found');
+    }
+    return {
+      id: order.id,
+      branchId: order.branchId,
+      technicianId: (order as any).assignedTechnicianId ?? (order as any).technicianId ?? null,
+    };
+  }
+
   async findById(id: string, includePassword = false) {
     const serviceOrder = await this.prisma.serviceOrder.findUnique({
       where: { id },

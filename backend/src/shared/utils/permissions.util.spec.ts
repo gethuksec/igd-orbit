@@ -4,6 +4,7 @@ import {
   computeEffectivePermissions,
   GRANTABLE_PERMISSIONS,
   PERMISSION_CATALOG,
+  hasUserPermission,
 } from './permissions.util';
 
 describe('patternMatchesKey (wildcard-aware matching)', () => {
@@ -172,5 +173,46 @@ describe('PERMISSION_CATALOG vocabulary', () => {
     ]) {
       expect(PERMISSION_CATALOG).toContain(key);
     }
+  });
+});
+
+describe('hasUserPermission', () => {
+  it('bypasses checks for SUPERADMIN via roles or role.code', () => {
+    expect(
+      hasUserPermission({ roles: ['SUPERADMIN'], permissions: [] }, 'finance.coa.create'),
+    ).toBe(true);
+    expect(
+      hasUserPermission({ role: { code: 'SUPERADMIN' }, permissions: [] }, 'finance.coa.create'),
+    ).toBe(true);
+  });
+
+  it('true on exact permission match', () => {
+    expect(
+      hasUserPermission(
+        { permissions: ['action.service.smart_repair.work'] },
+        'action.service.smart_repair.work',
+      ),
+    ).toBe(true);
+    expect(
+      hasUserPermission(
+        { permissions: ['action.service.smart_repair.work'] },
+        'action.service.smart_repair.queue_all',
+      ),
+    ).toBe(false);
+  });
+
+  it('true when a wildcard permission matches', () => {
+    expect(
+      hasUserPermission({ permissions: ['service.*.view'] }, 'service.order.view'),
+    ).toBe(true);
+    expect(
+      hasUserPermission({ permissions: ['service.*.view'] }, 'service.order.edit'),
+    ).toBe(false);
+  });
+
+  it('false for missing user, empty permissions, or missing permissions field', () => {
+    expect(hasUserPermission(undefined, 'service.order.view')).toBe(false);
+    expect(hasUserPermission({ permissions: [] }, 'service.order.view')).toBe(false);
+    expect(hasUserPermission({}, 'service.order.view')).toBe(false);
   });
 });

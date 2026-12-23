@@ -22,7 +22,7 @@ import { InstallPrompt } from './components/InstallPrompt';
 import { PwaUpdatePrompt } from './components/PwaUpdatePrompt';
 import { useThemeStore } from './stores/themeStore';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { getHostApp } from './utils/hostApp';
+import { getHostApp, getSmartRepairLandingPath } from './utils/hostApp';
 import { initAnalytics } from './utils/analytics';
 // Master Data
 import ProductList from './pages/products/ProductList';
@@ -41,7 +41,7 @@ import OfflineReceiptPrint from './pages/pos/OfflineReceiptPrint';
 import ServiceOrderList from './pages/service-orders/ServiceOrderList';
 import ServiceOrderForm from './pages/service-orders/ServiceOrderForm';
 import ServiceOrderPrint from './pages/service-orders/ServiceOrderPrint';
-import MyServiceOrders from './pages/service-orders/MyServiceOrders';
+import ServiceOrderDetailPage from './pages/service-orders/ServiceOrderDetailPage';
 // Service Returns
 import ServiceReturnsList from './pages/service-returns/ServiceReturnsList';
 import ServiceReturnForm from './pages/service-returns/ServiceReturnForm';
@@ -126,7 +126,9 @@ import RakAvalonPage from './pages/warehouse/RakAvalonPage';
 import SalesLanding from './pages/sales/SalesLanding';
 import ServiceLanding from './pages/services/ServiceLanding';
 import SmartRepairPage from './pages/services/SmartRepairPage';
+import SmartRepairQueuePage from './pages/services/SmartRepairQueuePage';
 import SmartRepairDetailPage from './pages/services/SmartRepairDetailPage';
+import SmartRepairTopNav from './components/services/SmartRepairTopNav';
 import ServiceCheckpointList from './pages/service-checkpoints/ServiceCheckpointList';
 import DeviceTypeList from './pages/device-types/DeviceTypeList';
 import FinanceLanding from './pages/finance/FinanceLanding';
@@ -252,8 +254,16 @@ function HostLanding() {
   switch (getHostApp()) {
     case 'pos':
       return <Navigate to="/pos" replace />;
-    case 'repair':
-      return <Navigate to="/services/smart-repair" replace />;
+    case 'repair': {
+      let user: any = null;
+      try {
+        const rawUser = localStorage.getItem('user');
+        if (rawUser) user = JSON.parse(rawUser);
+      } catch {
+        // Ignore parse errors; fall back to default Smart Repair landing.
+      }
+      return <Navigate to={getSmartRepairLandingPath(user)} replace />;
+    }
     case 'employee':
       return <Navigate to="/m" replace />;
     case 'admin':
@@ -817,19 +827,40 @@ function App() {
               path="/services/smart-repair"
               element={
                 <ProtectedRoute>
-                  <POSLayout>
+                  <POSLayout headerNav={<SmartRepairTopNav />}>
                     <SmartRepairPage />
+                  </POSLayout>
+                </ProtectedRoute>
+              }
+            />
+            {/* Smart Repair — Queue */}
+            <Route
+              path="/services/smart-repair/queue"
+              element={
+                <ProtectedRoute>
+                  <POSLayout headerNav={<SmartRepairTopNav />}>
+                    <SmartRepairQueuePage />
                   </POSLayout>
                 </ProtectedRoute>
               }
             />
             {/* Smart Repair — Detail Service Order (IGDERP-133: lifecycle 6 + Cancel) */}
             <Route
+              path="/services/smart-repair/:id"
+              element={
+                <ProtectedRoute>
+                  <POSLayout headerNav={<SmartRepairTopNav />}>
+                    <SmartRepairDetailPage />
+                  </POSLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/service-orders/:id"
               element={
                 <ProtectedRoute>
                   <DashboardLayout>
-                    <SmartRepairDetailPage />
+                    <ServiceOrderDetailPage />
                   </DashboardLayout>
                 </ProtectedRoute>
               }
@@ -869,13 +900,7 @@ function App() {
             />
             <Route
               path="/service-orders/my"
-              element={
-              <ProtectedRoute>
-                <DashboardLayout>
-                  <MyServiceOrders />
-                </DashboardLayout>
-              </ProtectedRoute>
-            }
+              element={<Navigate to="/services/smart-repair/queue" replace />}
             />
             <Route
               path="/service-orders/new"
