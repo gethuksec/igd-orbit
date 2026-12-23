@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Copy, FileDown, Printer, Share2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { salesReportsService } from '@/services/sales-reports.service';
-import { salesService } from '@/services/sales.service';
 import { ExportButton } from '@/components/shared';
 import { saveBlob } from '@/components/shared/file';
 import { Button } from '@/components/ui/button';
@@ -110,7 +109,7 @@ export function NotaPenjualanPage() {
     if (!id || downloading) return;
     setDownloading(true);
     try {
-      const { blob, filename } = await salesService.downloadReceiptPdf(id);
+      const { blob, filename } = await salesReportsService.exportInvoicePdf(id);
       saveBlob(blob, filename);
     } catch {
       toast.error('Gagal mengunduh PDF nota');
@@ -196,6 +195,14 @@ export function NotaPenjualanPage() {
 
   return (
     <div className="min-h-screen w-full bg-muted/40 px-3 py-4 dark:bg-background sm:px-6 print:bg-white print:p-0">
+      <style>{`
+        @media print {
+          @page { size: A5 landscape; margin: 8mm; }
+          html, body { background: #fff !important; color: #000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          thead { display: table-header-group; }
+          tr { break-inside: avoid; page-break-inside: avoid; }
+        }
+      `}</style>
       <div className="sticky top-0 z-20 mx-auto mb-4 flex max-w-4xl flex-wrap items-center gap-2 rounded-lg border border-border bg-card/95 p-2 shadow-sm backdrop-blur print:hidden">
         <Button type="button" size="sm" onClick={handleDuplicateSale}>
           <Copy className="h-4 w-4" />
@@ -232,7 +239,7 @@ export function NotaPenjualanPage() {
 
       <div className="mx-auto max-w-4xl rounded-xl border bg-card p-5 text-card-foreground shadow-sm sm:p-8 print:max-w-none print:rounded-none print:border-0 print:bg-white print:p-0 print:text-black print:shadow-none">
         {/* Header */}
-        <div className="flex flex-col gap-4 border-b border-border pb-5 print:border-black/20 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-col gap-4 border-b border-border pb-5 print:flex-row print:items-start print:justify-between print:gap-2 print:border-black/20 print:pb-2.5 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-foreground print:text-black">
               {data.branch.name}
@@ -259,7 +266,7 @@ export function NotaPenjualanPage() {
         </div>
 
         {/* Customer + invoice info */}
-        <div className="grid grid-cols-1 gap-5 border-b border-border py-5 text-sm print:border-black/20 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 border-b border-border py-5 text-sm print:grid-cols-2 print:gap-3 print:border-black/20 print:py-2.5 print:text-[11px] sm:grid-cols-2">
           <div className="space-y-1.5">
             <p>
               <span className="text-muted-foreground print:text-black">Kepada Yth:</span>{' '}
@@ -291,17 +298,17 @@ export function NotaPenjualanPage() {
         </div>
 
         {/* Items */}
-        <div className="overflow-x-auto py-4">
+        <div className="overflow-x-auto py-4 print:overflow-visible print:py-2">
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead className="w-12 whitespace-nowrap">No</TableHead>
-                <TableHead className="whitespace-nowrap">Barcode</TableHead>
-                <TableHead className="whitespace-nowrap">Nama Produk</TableHead>
-                <TableHead className="whitespace-nowrap text-right">Qty</TableHead>
-                <TableHead className="whitespace-nowrap text-right">Harga</TableHead>
-                <TableHead className="whitespace-nowrap text-right">Diskon</TableHead>
-                <TableHead className="whitespace-nowrap text-right">Sub Total</TableHead>
+                <TableHead className="w-12 whitespace-nowrap print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">No</TableHead>
+                <TableHead className="whitespace-nowrap print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">Barcode</TableHead>
+                <TableHead className="whitespace-nowrap print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">Nama Produk</TableHead>
+                <TableHead className="whitespace-nowrap text-right print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">Qty</TableHead>
+                <TableHead className="whitespace-nowrap text-right print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">Harga</TableHead>
+                <TableHead className="whitespace-nowrap text-right print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">Diskon</TableHead>
+                <TableHead className="whitespace-nowrap text-right print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">Sub Total</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -309,7 +316,7 @@ export function NotaPenjualanPage() {
                 <TableRow className="hover:bg-transparent">
                   <TableCell
                     colSpan={7}
-                    className="p-4 text-center text-sm text-muted-foreground"
+                    className="p-4 text-center text-sm text-muted-foreground print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black"
                   >
                     Tidak ada item
                   </TableCell>
@@ -317,25 +324,25 @@ export function NotaPenjualanPage() {
               ) : (
                 data.items.map((item, index) => (
                   <TableRow key={item.id}>
-                    <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">
+                    <TableCell className="font-mono text-xs tabular-nums text-muted-foreground print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">
                       {index + 1}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+                    <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">
                       {item.barcode || item.sku || '-'}
                     </TableCell>
-                    <TableCell className="font-medium text-foreground">
+                    <TableCell className="font-medium text-foreground print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">
                       {item.productName}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap text-right font-mono tabular-nums text-foreground">
+                    <TableCell className="whitespace-nowrap text-right font-mono tabular-nums text-foreground print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">
                       {formatQty(item.quantity, item.unitName || undefined)}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap text-right font-mono tabular-nums text-foreground">
+                    <TableCell className="whitespace-nowrap text-right font-mono tabular-nums text-foreground print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">
                       {formatRupiah(item.unitPrice)}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap text-right font-mono tabular-nums text-foreground">
+                    <TableCell className="whitespace-nowrap text-right font-mono tabular-nums text-foreground print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">
                       {formatRupiah(item.discountAmount)}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap text-right font-mono font-semibold tabular-nums text-foreground">
+                    <TableCell className="whitespace-nowrap text-right font-mono font-semibold tabular-nums text-foreground print:border-black/20 print:px-2 print:py-1 print:text-[10px] print:text-black">
                       {formatRupiah(item.subtotal)}
                     </TableCell>
                   </TableRow>
@@ -346,13 +353,13 @@ export function NotaPenjualanPage() {
         </div>
 
         {/* Notes + totals */}
-        <div className="grid grid-cols-1 gap-6 border-t border-border pt-5 print:border-black/20 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 border-t border-border pt-5 print:grid-cols-2 print:gap-4 print:break-inside-avoid print:border-black/20 print:pt-2.5 print:text-[11px] sm:grid-cols-2">
           <div className="space-y-3">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground print:text-black">
                 Keterangan
               </p>
-              <p className="mt-1 whitespace-pre-wrap text-sm text-foreground print:text-black">
+              <p className="mt-1 whitespace-pre-wrap text-sm text-foreground print:text-[11px] print:text-black">
                 {data.notes || '-'}
               </p>
             </div>
@@ -361,7 +368,7 @@ export function NotaPenjualanPage() {
             </p>
           </div>
 
-          <div className="space-y-1.5 text-sm sm:ml-auto sm:w-full sm:max-w-xs">
+          <div className="space-y-1.5 text-sm print:text-[11px] sm:ml-auto sm:w-full sm:max-w-xs">
             <SummaryRow label="Total Qty" value={formatQty(data.totalQty)} />
             <SummaryRow label="Sub Total" value={formatRupiah(data.subtotal)} />
             {data.discountAmount > 0 && (
@@ -394,20 +401,20 @@ export function NotaPenjualanPage() {
         </div>
 
         {/* Signatures */}
-        <div className="mt-8 grid grid-cols-3 gap-4 border-t border-border pt-6 text-center text-xs print:border-black/20 sm:text-sm">
+        <div className="mt-8 grid grid-cols-3 gap-4 border-t border-border pt-6 text-center text-xs print:mt-4 print:break-inside-avoid print:border-black/20 print:pt-3 print:text-[10px] sm:text-sm">
           <div>
             <p className="font-medium text-foreground print:text-black">Pembeli</p>
-            <div className="h-16" />
+            <div className="h-16 print:h-10" />
             <p className="text-foreground print:text-black">( {data.customer.name} )</p>
           </div>
           <div>
             <p className="font-medium text-foreground print:text-black">Penanggung Jawab</p>
-            <div className="h-16" />
+            <div className="h-16 print:h-10" />
             <p className="text-foreground print:text-black">(  )</p>
           </div>
           <div>
             <p className="font-medium text-foreground print:text-black">Penjual</p>
-            <div className="h-16" />
+            <div className="h-16 print:h-10" />
             <p className="text-foreground print:text-black">( {signer} )</p>
           </div>
         </div>
