@@ -282,7 +282,9 @@ export function RincianTransaksiPage() {
             )}
           />
 
-          <SummaryTotalsCard data={data} isLoading={isLoading} />
+          <div className="hidden lg:block">
+            <SummaryTotalsCard data={data} isLoading={isLoading} />
+          </div>
         </>
       )}
     </div>

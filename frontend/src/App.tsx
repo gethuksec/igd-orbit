@@ -171,6 +171,13 @@ import EmployeeLanding from './pages/employees/EmployeeLanding';
 import MonitoringTeknisiPage from './pages/reports/service/MonitoringTeknisiPage';
 import PembukuanNotaPage from './pages/reports/service/PembukuanNotaPage';
 import DetailNotaReportPage from './pages/reports/service/DetailNotaReportPage';
+// Report Sales
+import RekapPenjualanPage from './pages/reports/sales/RekapPenjualanPage';
+import StatistikProdukPage from './pages/reports/sales/StatistikProdukPage';
+import NotaPenjualanPage from './pages/reports/sales/NotaPenjualanPage';
+import RincianLabaPage from './pages/reports/sales/RincianLabaPage';
+import RincianTransaksiPage from './pages/reports/sales/RincianTransaksiPage';
+import DataJurnalPage from './pages/reports/sales/DataJurnalPage';
 // HR
 import AttendanceList from './pages/hr/attendance/AttendanceList';
 import AttendanceDetail from './pages/hr/attendance/AttendanceDetail';
@@ -2064,7 +2071,55 @@ function App() {
               element={
                 <ProtectedRoute>
                   <DashboardLayout>
-                    <PlaceholderPage title="Laporan Sales" description="Rekap laporan penjualan" />
+                    <RekapPenjualanPage />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/reports/sales/product-stats"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <StatistikProdukPage />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/reports/sales/invoices/:id"
+              element={
+                <ProtectedRoute>
+                  <NotaPenjualanPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/reports/sales/invoices/:id/profit"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <RincianLabaPage />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/reports/sales/invoices/:id/transactions"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <RincianTransaksiPage />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/reports/sales/journals/:id"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <DataJurnalPage />
                   </DashboardLayout>
                 </ProtectedRoute>
               }
