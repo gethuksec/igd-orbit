@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ChartOfAccountsService } from './services/chart-of-accounts.service';
+import { CoaBalancesService } from './services/coa-balances.service';
 import { CoaMappingsService } from './services/coa-mappings.service';
 import { CoaResolverService } from './services/coa-resolver.service';
 import { JournalEntriesService } from './services/journal-entries.service';
@@ -9,6 +10,7 @@ import { AccountsReceivableService } from './services/accounts-receivable.servic
 import { FinancialReportsService } from './services/financial-reports.service';
 import { CashTransfersService } from './services/cash-transfers.service';
 import { ChartOfAccountsController } from './chart-of-accounts.controller';
+import { CoaBalancesController } from './coa-balances.controller';
 import { CoaMappingsController } from './coa-mappings.controller';
 import { JournalEntriesController } from './journal-entries.controller';
 import { ExpensesController } from './expenses.controller';
@@ -23,6 +25,7 @@ import { PermissionsGuard } from '../../shared/guards/permissions.guard';
 @Module({
   providers: [
     ChartOfAccountsService,
+    CoaBalancesService,
     CoaMappingsService,
     CoaResolverService,
     JournalEntriesService,
@@ -37,6 +40,7 @@ import { PermissionsGuard } from '../../shared/guards/permissions.guard';
   ],
   controllers: [
     ChartOfAccountsController,
+    CoaBalancesController,
     CoaMappingsController,
     JournalEntriesController,
     ExpensesController,
@@ -47,6 +51,7 @@ import { PermissionsGuard } from '../../shared/guards/permissions.guard';
   ],
   exports: [
     ChartOfAccountsService,
+    CoaBalancesService,
     CoaMappingsService,
     CoaResolverService,
     JournalEntriesService,

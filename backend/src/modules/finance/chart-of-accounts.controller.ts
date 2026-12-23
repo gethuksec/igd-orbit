@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Param, Query, Body, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Param, Query, Body, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
 import { RolesGuard } from '../../shared/guards/roles.guard';
 import { PermissionsGuard } from '../../shared/guards/permissions.guard';
@@ -6,6 +6,7 @@ import { Roles } from '../../shared/decorators/roles.decorator';
 import { Permissions } from '../../shared/decorators/permissions.decorator';
 import { ChartOfAccountsService } from './services/chart-of-accounts.service';
 import { CreateCoaAccountDto } from './dto/create-coa-account.dto';
+import { UpdateCoaAccountDto } from './dto/update-coa-account.dto';
 
 @Controller('chart-of-accounts')
 export class ChartOfAccountsController {
@@ -20,8 +21,8 @@ export class ChartOfAccountsController {
    */
   @Get()
   @UseGuards(JwtAuthGuard)
-  async findAll() {
-    return this.chartOfAccountsService.findAll();
+  async findAll(@Query('includeInactive') includeInactive?: string) {
+    return this.chartOfAccountsService.findAll(includeInactive === 'true');
   }
 
   /**
@@ -66,6 +67,20 @@ export class ChartOfAccountsController {
   @Permissions('finance.coa.create', 'finance.expense.create')
   async createAccount(@Body() dto: CreateCoaAccountDto) {
     return this.chartOfAccountsService.createAccount(dto);
+  }
+
+  /**
+   * Update an existing COA account
+   * PATCH /api/v1/chart-of-accounts/:id
+   */
+  @Patch(':id')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions('finance.coa.edit')
+  async updateAccount(
+    @Param('id') id: string,
+    @Body() dto: UpdateCoaAccountDto,
+  ) {
+    return this.chartOfAccountsService.updateAccount(id, dto);
   }
 
   /**

@@ -57,6 +57,8 @@ export const ROUTE_PERMISSIONS: Record<string, string | string[]> = {
   '/inventory/alerts': 'inventory.*.view',
   '/finance': 'finance.*.view',
   '/finance/coa': 'finance.*.view',
+  '/finance/coa/new': 'finance.coa.create',
+  '/finance/coa/:id/edit': 'finance.coa.edit',
   '/finance/journal': 'finance.*.view',
   '/finance/cash-transfer': 'finance.*.view',
   '/finance/expenses': 'finance.*.view',
@@ -89,11 +91,29 @@ function toPermissionArray(permission: string | string[]): string[] {
   return Array.isArray(permission) ? [...permission] : [permission];
 }
 
+// Helper function to match a route pattern with ':param' segments.
+function matchesRoutePattern(pattern: string, pathname: string): boolean {
+  if (!pattern.includes(':')) return false;
+  const patternSegments = pattern.split('/').filter(Boolean);
+  const pathSegments = pathname.split('/').filter(Boolean);
+  if (patternSegments.length !== pathSegments.length) return false;
+  return patternSegments.every(
+    (segment, index) => segment.startsWith(':') || segment === pathSegments[index],
+  );
+}
+
 // Helper function to get required permissions from path (longest prefix wins)
 export function getRequiredPermissions(pathname: string): string[] {
   // Check exact match first
   if (Object.prototype.hasOwnProperty.call(ROUTE_PERMISSIONS, pathname)) {
     return toPermissionArray(ROUTE_PERMISSIONS[pathname]);
+  }
+
+  // Match explicit ':param' route patterns before falling back to prefixes.
+  for (const route of Object.keys(ROUTE_PERMISSIONS)) {
+    if (matchesRoutePattern(route, pathname)) {
+      return toPermissionArray(ROUTE_PERMISSIONS[route]);
+    }
   }
 
   // Longest-prefix match so specific routes beat their general prefix.
