@@ -134,6 +134,7 @@ import DeviceTypeList from './pages/device-types/DeviceTypeList';
 import FinanceLanding from './pages/finance/FinanceLanding';
 import COAList from './pages/finance/coa/COAList';
 import COADetail from './pages/finance/coa/COADetail';
+import COAForm from './pages/finance/coa/COAForm';
 import CoaMappingsPanel from './pages/finance/coa/CoaMappingsPanel';
 import JournalEntriesList from './pages/finance/journal/JournalEntriesList';
 import JournalEntryDetail from './pages/finance/journal/JournalEntryDetail';
@@ -1225,6 +1226,26 @@ function App() {
                 <ProtectedRoute>
                   <DashboardLayout>
                     <CoaMappingsPanel />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/finance/coa/new"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <COAForm />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/finance/coa/:id/edit"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <COAForm />
                   </DashboardLayout>
                 </ProtectedRoute>
               }
