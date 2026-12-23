@@ -61,7 +61,7 @@ export function ExecutiveDashboard() {
   useEffect(() => {
     if (user && !hasExecutiveAccess) {
       // Tier 4 users should be redirected to their default route
-      const defaultRoute = userRoles.includes('TC') ? '/service-orders/my' :
+      const defaultRoute = userRoles.includes('TC') ? '/services/smart-repair/queue' :
                           (userRoles.includes('HS') || userRoles.includes('SPV')) ? '/service-orders' :
                           '/service-orders';
       window.location.href = defaultRoute;

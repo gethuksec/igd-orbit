@@ -12,6 +12,7 @@ export interface MeUser {
   fullName?: string;
   mustChangePassword?: boolean;
   roles?: string[];
+  permissions?: string[];
   employee?: {
     id?: string;
     fullName?: string;

@@ -140,20 +140,16 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
       {
         label: 'Smart Repair',
         children: [
-          { label: 'Buat Smart Repair', key: 'action.service.smart_repair.create' },
-          { label: 'Ubah Harga Service', key: 'service.price.edit' }, // IGDERP-187: price override (tier auto-fill is default)
+          { label: 'Buat Smart Repair (Intake)', key: 'action.service.smart_repair.create' },
+          { label: 'Antrian & Aksi Smart Repair', key: 'action.service.smart_repair.work' },
+          { label: 'Lihat Semua Antrian Outlet', key: 'action.service.smart_repair.queue_all' },
+          { label: 'Ubah Harga Service', key: 'service.price.edit' },
         ],
       },
       {
         label: 'Semua Service Order',
         children: [
           { label: 'Lihat Semua', key: 'service.order.view' },
-        ],
-      },
-      {
-        label: 'Service Saya',
-        children: [
-          { label: 'Lihat Tugas Saya', key: 'service.order.my' },
         ],
       },
       {

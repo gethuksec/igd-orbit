@@ -3,16 +3,34 @@ import type { FormEvent } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { LogIn, Mail, Lock, AlertCircle, Crown, ArrowLeft, KeyRound } from 'lucide-react';
 import { api } from '../../services/api';
+import { getHostApp, getSmartRepairLandingPath } from '../../utils/hostApp';
 
 const getDefaultRouteForUser = (user: any): string => {
-  const roles: string[] =
-    user?.roles || (user?.role?.code ? [user.role.code] : []);
-
-  if (roles.includes('TC')) {
-    return '/service-orders/my';
+  const hostApp = getHostApp();
+  if (hostApp === 'repair') {
+    return getSmartRepairLandingPath(user);
+  }
+  if (hostApp === 'pos') {
+    return '/pos';
+  }
+  if (hostApp === 'employee') {
+    return '/m';
   }
 
-  if (roles.includes('HS') || roles.some((r) => r.startsWith('SPV'))) {
+  const roles: string[] =
+    user?.roles || (user?.role?.code ? [user.role.code] : []);
+  const hasSpvRole = roles.some((r) => String(r).startsWith('SPV'));
+  const hasNonTcElevatedRole = roles.some(
+    (r) =>
+      ['HS', 'SPV', 'CS', 'OWNER', 'SUPERADMIN'].includes(r) ||
+      String(r).startsWith('SPV'),
+  );
+
+  if (roles.includes('TC') && !hasNonTcElevatedRole) {
+    return '/services/smart-repair/queue';
+  }
+
+  if (roles.includes('HS') || hasSpvRole) {
     return '/service-orders';
   }
 

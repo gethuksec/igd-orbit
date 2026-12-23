@@ -46,7 +46,6 @@ import {
   Target,
   RotateCcw,
   ScanBarcode,
-  Zap,
   ScrollText,
   Gavel,
   Briefcase,
@@ -342,7 +341,6 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       permission: 'sales.*.view',
       roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CS', 'CR', 'HS', 'SPV'],
       children: [
-        { icon: ShoppingCart, label: 'POS', path: '/pos', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CS', 'CR', 'HS', 'SPV'] },
         { icon: Receipt, label: 'Riwayat Penjualan', path: '/sales/history', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CS', 'CR', 'HS', 'SPV'] },
         { icon: ArrowRightLeft, label: 'Retur Penjualan', path: '/sales/returns', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'HS', 'SPV'] },
       ],
@@ -353,9 +351,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       permission: 'service.*.view',
       roles: ['SUPERADMIN', 'OWNER', 'MGR', 'CS', 'TC', 'HS', 'SPV'],
       children: [
-        { icon: Zap, label: 'Smart Repair', path: '/services/smart-repair', roles: ['SUPERADMIN', 'OWNER', 'MGR', 'CS'] },
         { icon: Wrench, label: 'Semua Service Order', path: '/service-orders', roles: ['SUPERADMIN', 'OWNER', 'MGR', 'CS', 'HS', 'SPV'] },
-        { icon: UserCog, label: 'Service Saya', path: '/service-orders/my', roles: ['SUPERADMIN', 'TC', 'HS', 'SPV'] },
         { icon: RotateCcw, label: 'Retur & Komplain', path: '/service-returns', roles: ['SUPERADMIN', 'OWNER', 'MGR', 'CS', 'CR', 'HS', 'SPV', 'CMO', 'CSO'] },
       ],
     },

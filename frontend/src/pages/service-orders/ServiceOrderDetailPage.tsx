@@ -1,0 +1,119 @@
+import { useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { RotateCcw } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { serviceOrdersService } from '@/services/service-orders.service';
+import ServiceOrderReadOnlyView from '@/components/services/ServiceOrderReadOnlyView';
+
+export default function ServiceOrderDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const [openVoid, setOpenVoid] = useState(false);
+  const [voidReason, setVoidReason] = useState('');
+
+  const { data: order, isLoading } = useQuery({
+    queryKey: ['service-order', id],
+    queryFn: () => serviceOrdersService.getById(id!),
+    enabled: !!id,
+  });
+
+  const { data: posFaktur = null } = useQuery({
+    queryKey: ['sr-pos-faktur', id],
+    queryFn: async () => {
+      const token = localStorage.getItem('access_token');
+      const res = await fetch(`/api/v1/sales/transactions?serviceOrderId=${id}`, {
+        headers: token ? { Authorization: 'Bearer ' + token } : {},
+      });
+      if (!res.ok) return null;
+      const json = await res.json();
+      const list = Array.isArray(json) ? json : json.data || [];
+      return (list as any[])[0] || null;
+    },
+    enabled: !!id && !!order,
+  });
+
+  const voidMutation = useMutation({
+    mutationFn: (reason: string) => serviceOrdersService.voidPayment(id!, { reason }),
+    onSuccess: () => {
+      toast.success('Pembayaran di-void — order kembali ke Ready');
+      setOpenVoid(false);
+      setVoidReason('');
+      queryClient.invalidateQueries({ queryKey: ['service-order', id] });
+      queryClient.invalidateQueries({ queryKey: ['sr-pos-faktur', id] });
+    },
+    onError: (err: any) => toast.error(err.response?.data?.message || 'Gagal void pembayaran'),
+  });
+
+  if (isLoading) return <div className="p-10 text-center text-gray-500 dark:text-gray-400">Memuat…</div>;
+  if (!order) return <div className="p-10 text-center text-gray-500 dark:text-gray-400">Service order tidak ditemukan</div>;
+
+  const status = String(order.status || 'pending').toLowerCase();
+  const isCancelled = status === 'cancelled';
+  const totalFee = Number(order.finalPrice ?? order.estimatedCost ?? 0) || 0;
+  const paidSoFar = Number(order.downPayment || 0);
+  const sisaBayar = Math.max(0, totalFee - paidSoFar);
+  const isPaid = String(order.paymentStatus || '').toLowerCase() === 'paid' || (totalFee > 0 && sisaBayar <= 0);
+  const canVoidFromHeader = status === 'done' && isPaid && !isCancelled;
+
+  return (
+    <>
+      <ServiceOrderReadOnlyView
+        order={order}
+        posFaktur={posFaktur}
+        onBack={() => navigate('/service-orders')}
+        subtitle="Detail Service Order"
+        headerActions={
+          canVoidFromHeader ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="border-red-200 dark:border-red-800 text-red-600 dark:text-red-400"
+              onClick={() => {
+                setVoidReason('');
+                setOpenVoid(true);
+              }}
+            >
+              <RotateCcw className="w-4 h-4 mr-1" /> Void Pembayaran
+            </Button>
+          ) : undefined
+        }
+      />
+
+      {/* IGDERP-171: void confirm — reason mandatory, approver asserted server-side */}
+      <Dialog open={openVoid} onOpenChange={setOpenVoid}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader><DialogTitle>Void Pembayaran</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              Order kembali ke Ready dan pembayaran dibuka ulang untuk koreksi. Butuh peran approver.
+            </p>
+            <div><Label>Alasan void <span className="text-red-500 dark:text-red-400">*</span></Label><Input value={voidReason} onChange={(e) => setVoidReason(e.target.value)} placeholder="Mis. salah input metode…" className="mt-1" /></div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpenVoid(false)}>Batal</Button>
+            <Button
+              variant="destructive"
+              disabled={!voidReason.trim() || voidMutation.isPending}
+              onClick={() => voidMutation.mutate(voidReason.trim())}
+            >
+              Void
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

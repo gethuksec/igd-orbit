@@ -27,7 +27,10 @@ export const PERMISSION_LABELS: Record<string, string> = {
   'action.service.edit': 'Edit Servis',
   'action.service.delete': 'Hapus Servis',
   'action.service.assign': 'Assign Servis ke Teknisi',
-  'action.service.smart_repair.create': 'Buat Smart Repair',
+  'action.service.smart_repair.create': 'Buat Smart Repair (Intake)',
+  'action.service.smart_repair.work': 'Antrian & Aksi Smart Repair',
+  'action.service.smart_repair.queue_all': 'Lihat Semua Antrian Outlet',
+  'service.price.edit': 'Ubah Harga Service',
 
   // Employee App (PWA subdomain)
   'action.employee.access': 'Akses Employee App',
