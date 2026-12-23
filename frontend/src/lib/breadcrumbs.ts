@@ -186,6 +186,11 @@ const TRAILS: Record<string, Crumb[]> = {
   '/racks': [{ label: 'Master Data' }, { label: 'Rak' }],
 
   // ── Reports ──────────────────────────────────────────────────
+  '/reports/sales': [{ label: 'Report' }, { label: 'Sales' }],
+  '/reports/sales/product-stats': [{ label: 'Report' }, { label: 'Sales', href: '/reports/sales' }, { label: 'Statistik Produk' }],
+  '/reports/sales/invoices/:id/profit': [{ label: 'Report' }, { label: 'Sales', href: '/reports/sales' }, { label: 'Rincian Laba Penjualan' }],
+  '/reports/sales/invoices/:id/transactions': [{ label: 'Report' }, { label: 'Sales', href: '/reports/sales' }, { label: 'Rincian Transaksi' }],
+  '/reports/sales/journals/:id': [{ label: 'Report' }, { label: 'Sales', href: '/reports/sales' }, { label: 'Data Jurnal' }],
   '/reports/service': [{ label: 'Report' }, { label: 'Service' }],
   '/reports/service/notes': [{ label: 'Report' }, { label: 'Service', href: '/reports/service' }, { label: 'Pembukuan Nota Service' }],
   '/reports/service/notes/:id': [{ label: 'Report' }, { label: 'Service', href: '/reports/service' }, { label: 'Pembukuan Nota', href: '/reports/service/notes' }],

@@ -1,0 +1,419 @@
+import { useState } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowLeft, Copy, FileDown, Printer, Share2, X } from 'lucide-react';
+import { toast } from 'sonner';
+import { salesReportsService } from '@/services/sales-reports.service';
+import { salesService } from '@/services/sales.service';
+import { ExportButton } from '@/components/shared';
+import { saveBlob } from '@/components/shared/file';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { formatDateId, formatQty, formatRupiah } from './sales-report-utils';
+
+function SummaryRow({
+  label,
+  value,
+  bold = false,
+}: {
+  label: string;
+  value: string;
+  bold?: boolean;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <span className={bold ? 'font-semibold text-foreground' : 'text-muted-foreground'}>
+        {label}
+      </span>
+      <span
+        className={
+          bold
+            ? 'font-mono font-semibold tabular-nums text-foreground'
+            : 'font-mono tabular-nums text-foreground'
+        }
+      >
+        {value}
+      </span>
+    </div>
+  );
+}
+
+export function NotaPenjualanPage() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [downloading, setDownloading] = useState(false);
+
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['sales-invoice-nota', id],
+    queryFn: () => salesReportsService.getInvoice(id!),
+    enabled: !!id,
+  });
+
+  const backToReport = () => navigate(`/reports/sales${location.search}`);
+
+  const handleDuplicateSale = () => {
+    if (!data) return;
+    navigate('/pos', {
+      state: {
+        duplicateSale: {
+          branchId: data.branch.id,
+          warehouseId: data.warehouseId,
+          customerId: data.customer.id,
+          customerName: data.customer.name,
+          items: data.items.map((i) => ({
+            productId: i.productId,
+            productName: i.productName,
+            sku: i.sku,
+            barcode: i.barcode,
+            quantity: i.quantity,
+            unitPrice: i.unitPrice,
+            discountAmount: i.discountAmount,
+          })),
+        },
+      },
+    });
+  };
+
+  const handlePrint = () => window.print();
+
+  const handleShare = async () => {
+    const url = window.location.href;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `Nota Penjualan ${data?.invoiceNumber || ''}`.trim(),
+          url,
+        });
+      } catch {
+        // share dismissed — ignore
+      }
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success('Tautan nota disalin');
+    } catch {
+      toast.error('Gagal menyalin tautan');
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!id || downloading) return;
+    setDownloading(true);
+    try {
+      const { blob, filename } = await salesService.downloadReceiptPdf(id);
+      saveBlob(blob, filename);
+    } catch {
+      toast.error('Gagal mengunduh PDF nota');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen w-full bg-muted/40 px-3 py-4 dark:bg-background sm:px-6 print:bg-white print:p-0">
+        <div className="mx-auto max-w-4xl space-y-4">
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-2 shadow-sm print:hidden">
+            <Skeleton className="h-8 w-44" />
+            <Skeleton className="h-8 w-20" />
+            <Skeleton className="h-8 w-20" />
+            <Skeleton className="h-8 w-28" />
+            <Skeleton className="h-8 w-20" />
+            <Skeleton className="ml-auto h-8 w-20" />
+          </div>
+          <div className="mx-auto max-w-4xl rounded-xl border bg-card p-5 shadow-sm sm:p-8">
+            <div className="flex items-start justify-between gap-4 border-b border-border pb-5">
+              <div className="space-y-2">
+                <Skeleton className="h-6 w-48" />
+                <Skeleton className="h-4 w-32" />
+                <Skeleton className="h-4 w-64" />
+              </div>
+              <div className="space-y-2">
+                <Skeleton className="ml-auto h-4 w-32" />
+                <Skeleton className="ml-auto h-6 w-40" />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-5 border-b border-border py-5 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Skeleton className="h-4 w-56" />
+                <Skeleton className="h-4 w-40" />
+              </div>
+              <div className="space-y-2 sm:ml-auto sm:w-56">
+                <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-4 w-full" />
+              </div>
+            </div>
+            <div className="space-y-2 py-4">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <Skeleton key={i} className="h-9 w-full" />
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (isError || !data) {
+    return (
+      <div className="min-h-screen w-full bg-muted/40 px-3 py-4 dark:bg-background sm:px-6 print:bg-white print:p-0">
+        <div className="mx-auto max-w-4xl">
+          <div className="rounded-xl border bg-card p-8 text-center text-card-foreground shadow-sm">
+            <p className="text-base font-semibold text-foreground">
+              Nota penjualan tidak ditemukan
+            </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Data faktur tidak tersedia atau gagal dimuat.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-4"
+              onClick={backToReport}
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Kembali ke Laporan Penjualan
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const signer = data.salesPersonName || data.cashierName || '';
+
+  return (
+    <div className="min-h-screen w-full bg-muted/40 px-3 py-4 dark:bg-background sm:px-6 print:bg-white print:p-0">
+      <div className="sticky top-0 z-20 mx-auto mb-4 flex max-w-4xl flex-wrap items-center gap-2 rounded-lg border border-border bg-card/95 p-2 shadow-sm backdrop-blur print:hidden">
+        <Button type="button" size="sm" onClick={handleDuplicateSale}>
+          <Copy className="h-4 w-4" />
+          Duplikasi Penjualan
+        </Button>
+        <ExportButton
+          label="Excel"
+          filename={() => `nota-penjualan-${data?.invoiceNumber || 'faktur'}.xlsx`}
+          onExport={() => salesReportsService.exportInvoice(id!)}
+        />
+        <Button type="button" variant="outline" size="sm" onClick={handlePrint}>
+          <Printer className="h-4 w-4" />
+          Print
+        </Button>
+        <Button type="button" variant="outline" size="sm" onClick={handleShare}>
+          <Share2 className="h-4 w-4" />
+          Share Nota
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={handleDownloadPdf}
+          disabled={downloading}
+        >
+          <FileDown className="h-4 w-4" />
+          PDF
+        </Button>
+        <Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={backToReport}>
+          <X className="h-4 w-4" />
+          Tutup
+        </Button>
+      </div>
+
+      <div className="mx-auto max-w-4xl rounded-xl border bg-card p-5 text-card-foreground shadow-sm sm:p-8 print:max-w-none print:rounded-none print:border-0 print:bg-white print:p-0 print:text-black print:shadow-none">
+        {/* Header */}
+        <div className="flex flex-col gap-4 border-b border-border pb-5 print:border-black/20 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold text-foreground print:text-black">
+              {data.branch.name}
+            </h2>
+            {data.branch.phone && (
+              <p className="mt-0.5 text-sm text-muted-foreground print:text-black">
+                {data.branch.phone}
+              </p>
+            )}
+            {data.branch.address && (
+              <p className="mt-0.5 max-w-md text-sm text-muted-foreground print:text-black">
+                {data.branch.address}
+              </p>
+            )}
+          </div>
+          <div className="shrink-0 sm:text-right">
+            <p className="text-sm font-semibold uppercase tracking-wide text-foreground print:text-black">
+              NOTA PENJUALAN
+            </p>
+            <p className="font-mono text-lg font-semibold text-foreground print:text-black">
+              {data.invoiceNumber}
+            </p>
+          </div>
+        </div>
+
+        {/* Customer + invoice info */}
+        <div className="grid grid-cols-1 gap-5 border-b border-border py-5 text-sm print:border-black/20 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <p>
+              <span className="text-muted-foreground print:text-black">Kepada Yth:</span>{' '}
+              <span className="font-medium text-foreground print:text-black">
+                {data.customer.name}
+              </span>
+            </p>
+            <p className="text-muted-foreground print:text-black">
+              Telp.: {data.customer.phone || '-'}
+            </p>
+            {data.customer.address && (
+              <p className="text-muted-foreground print:text-black">{data.customer.address}</p>
+            )}
+          </div>
+          <div className="grid grid-cols-[100px_1fr] gap-x-3 gap-y-1.5 sm:ml-auto">
+            <span className="text-muted-foreground print:text-black">Tanggal</span>
+            <span className="text-foreground print:text-black">{formatDateId(data.date)}</span>
+            <span className="text-muted-foreground print:text-black">Sales</span>
+            <span className="text-foreground print:text-black">
+              {data.salesPersonName || data.cashierName || '-'}
+            </span>
+            <span className="text-muted-foreground print:text-black">Termin</span>
+            <span className="text-foreground print:text-black">
+              {data.paymentTermName || '-'}
+            </span>
+            <span className="text-muted-foreground print:text-black">Jatuh Tempo</span>
+            <span className="text-foreground print:text-black">{formatDateId(data.dueDate)}</span>
+          </div>
+        </div>
+
+        {/* Items */}
+        <div className="overflow-x-auto py-4">
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="w-12 whitespace-nowrap">No</TableHead>
+                <TableHead className="whitespace-nowrap">Barcode</TableHead>
+                <TableHead className="whitespace-nowrap">Nama Produk</TableHead>
+                <TableHead className="whitespace-nowrap text-right">Qty</TableHead>
+                <TableHead className="whitespace-nowrap text-right">Harga</TableHead>
+                <TableHead className="whitespace-nowrap text-right">Diskon</TableHead>
+                <TableHead className="whitespace-nowrap text-right">Sub Total</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.items.length === 0 ? (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell
+                    colSpan={7}
+                    className="p-4 text-center text-sm text-muted-foreground"
+                  >
+                    Tidak ada item
+                  </TableCell>
+                </TableRow>
+              ) : (
+                data.items.map((item, index) => (
+                  <TableRow key={item.id}>
+                    <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">
+                      {index + 1}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+                      {item.barcode || item.sku || '-'}
+                    </TableCell>
+                    <TableCell className="font-medium text-foreground">
+                      {item.productName}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right font-mono tabular-nums text-foreground">
+                      {formatQty(item.quantity, item.unitName || undefined)}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right font-mono tabular-nums text-foreground">
+                      {formatRupiah(item.unitPrice)}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right font-mono tabular-nums text-foreground">
+                      {formatRupiah(item.discountAmount)}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right font-mono font-semibold tabular-nums text-foreground">
+                      {formatRupiah(item.subtotal)}
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </div>
+
+        {/* Notes + totals */}
+        <div className="grid grid-cols-1 gap-6 border-t border-border pt-5 print:border-black/20 sm:grid-cols-2">
+          <div className="space-y-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground print:text-black">
+                Keterangan
+              </p>
+              <p className="mt-1 whitespace-pre-wrap text-sm text-foreground print:text-black">
+                {data.notes || '-'}
+              </p>
+            </div>
+            <p className="text-xs text-muted-foreground print:text-black">
+              *Kritik dan saran : 0857 0482 5992
+            </p>
+          </div>
+
+          <div className="space-y-1.5 text-sm sm:ml-auto sm:w-full sm:max-w-xs">
+            <SummaryRow label="Total Qty" value={formatQty(data.totalQty)} />
+            <SummaryRow label="Sub Total" value={formatRupiah(data.subtotal)} />
+            {data.discountAmount > 0 && (
+              <SummaryRow label="Diskon Faktur" value={formatRupiah(data.discountAmount)} />
+            )}
+            {data.taxAmount > 0 && (
+              <SummaryRow label="Pajak" value={formatRupiah(data.taxAmount)} />
+            )}
+            <SummaryRow label="Total Faktur" value={formatRupiah(data.totalFaktur)} bold />
+            <div className="border-t border-border pt-1.5 print:border-black/20">
+              <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground print:text-black">
+                Rincian Pembayaran
+              </p>
+              {data.payments.length === 0 ? (
+                <SummaryRow label="Pembayaran" value="-" />
+              ) : (
+                data.payments.map((payment) => (
+                  <SummaryRow
+                    key={payment.id}
+                    label={payment.label}
+                    value={formatRupiah(payment.amount)}
+                  />
+                ))
+              )}
+            </div>
+            <div className="border-t border-border pt-1.5 print:border-black/20">
+              <SummaryRow label="Total Terbayar" value={formatRupiah(data.totalTerbayar)} bold />
+            </div>
+          </div>
+        </div>
+
+        {/* Signatures */}
+        <div className="mt-8 grid grid-cols-3 gap-4 border-t border-border pt-6 text-center text-xs print:border-black/20 sm:text-sm">
+          <div>
+            <p className="font-medium text-foreground print:text-black">Pembeli</p>
+            <div className="h-16" />
+            <p className="text-foreground print:text-black">( {data.customer.name} )</p>
+          </div>
+          <div>
+            <p className="font-medium text-foreground print:text-black">Penanggung Jawab</p>
+            <div className="h-16" />
+            <p className="text-foreground print:text-black">(  )</p>
+          </div>
+          <div>
+            <p className="font-medium text-foreground print:text-black">Penjual</p>
+            <div className="h-16" />
+            <p className="text-foreground print:text-black">( {signer} )</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default NotaPenjualanPage;

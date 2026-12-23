@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -125,6 +126,8 @@ function tierPillClass(tier?: string | null): string {
 
 export default function POSTransaksi() {
   const { hasPermission } = usePermissions();
+  const location = useLocation();
+  const navigate = useNavigate();
   const today = new Date().toISOString().slice(0, 10);
 
   // IGDERP-334: capability set for the cashier's role (one call).
@@ -409,6 +412,7 @@ export default function POSTransaksi() {
   // Idempotency key for the in-progress sale — stable across retries, rotated after save/queue
   const saleKeyRef = useRef(crypto.randomUUID());
   const draftLoadedRef = useRef(false);
+  const duplicateSaleAppliedRef = useRef(false);
   // IGDERP-350: single-flight guard — one POST per click, button disabled
   // while pending. Growing 4x→5x→6x duplicate POSTs came from re-clicks
   // during the pending request (no guard, key never rotated on 400).
@@ -519,6 +523,83 @@ export default function POSTransaksi() {
       // quota — draft is best-effort
     }
   }, [form, rows]);
+
+  // Duplicate sale prefill from Nota Penjualan print page (runs once per navigation state)
+  useEffect(() => {
+    if (duplicateSaleAppliedRef.current) return;
+    const duplicateSale = (location.state as {
+      duplicateSale?: {
+        branchId?: string | null;
+        warehouseId?: string | null;
+        customerId?: string | null;
+        customerName?: string | null;
+        items?: Array<{
+          productId: string;
+          productName?: string | null;
+          sku?: string | null;
+          barcode?: string | null;
+          quantity?: number;
+          unitPrice?: number;
+          discountAmount?: number;
+        }>;
+      };
+    } | null)?.duplicateSale;
+    if (!duplicateSale) return;
+    duplicateSaleAppliedRef.current = true;
+
+    const matchedCustomer =
+      (customerResults as any[]).find((c: any) => c.id === duplicateSale.customerId) ??
+      catalogRef.current?.customers?.find((c: any) => c.id === duplicateSale.customerId);
+
+    setForm((prev) => ({
+      ...prev,
+      ...(duplicateSale.branchId ? { outletPenjual: duplicateSale.branchId } : {}),
+      ...(duplicateSale.warehouseId ? { gudang: duplicateSale.warehouseId } : {}),
+      ...(duplicateSale.customerId
+        ? {
+            pelangganId: duplicateSale.customerId,
+            pelanggan: matchedCustomer?.name || duplicateSale.customerName || prev.pelanggan,
+            ...(matchedCustomer
+              ? {
+                  pelangganTierId: matchedCustomer.tierId || matchedCustomer.tier?.id || '',
+                  pelangganTierName: customerTierName(matchedCustomer) || '',
+                }
+              : {}),
+          }
+        : {}),
+    }));
+    if (duplicateSale.customerId) {
+      setCustomerSearch(matchedCustomer?.name || duplicateSale.customerName || '');
+    }
+
+    const items = (duplicateSale.items ?? []).filter((i) => i.productId);
+    if (items.length > 0) {
+      const duplicatedRows: ItemRow[] = items.map((item) => {
+        const quantity = Number(item.quantity) || 0;
+        const price = Number(item.unitPrice) || 0;
+        const discount = Number(item.discountAmount) || 0;
+        return {
+          ...createEmptyRow(),
+          productId: item.productId,
+          productSearch: item.productName || '',
+          productName: item.productName || '',
+          barcode: item.barcode || '',
+          refCode: item.sku || '',
+          quantity,
+          price,
+          discount,
+          total: Math.max(0, quantity * price - discount),
+        };
+      });
+      setRows((prev) => [
+        ...prev.filter((r) => r.productId || r.productName || r.barcode),
+        ...duplicatedRows,
+      ]);
+    }
+
+    toast.info('Item dari nota disalin ke keranjang PoS');
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location, navigate, customerResults]);
 
   // ── Build transaction payload ──
   // IGDERP-349: robust term resolution. The master list has no guaranteed
