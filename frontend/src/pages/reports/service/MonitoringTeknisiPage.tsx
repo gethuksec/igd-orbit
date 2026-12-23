@@ -102,8 +102,8 @@ export function MonitoringTeknisiPage() {
       header: 'No',
       stickyLeft: true,
       frozenWidth: 56,
-      headerClassName: 'w-14 min-w-[56px]',
-      className: 'w-14 min-w-[56px]',
+      headerClassName: 'w-14 min-w-[56px] text-center',
+      className: 'w-14 min-w-[56px] text-center',
       cell: (row) => (
         <span className="font-mono text-sm tabular-nums text-muted-foreground">
           {row.rowNumber}
@@ -130,8 +130,8 @@ export function MonitoringTeknisiPage() {
     {
       key: 'omset',
       header: 'Omset',
-      headerClassName: 'text-right',
-      className: 'text-right',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => (
         <span className="whitespace-nowrap font-mono text-sm tabular-nums text-foreground">
           {formatNumber(row.omset)}
@@ -141,8 +141,8 @@ export function MonitoringTeknisiPage() {
     {
       key: 'spp',
       header: 'SPP',
-      headerClassName: 'text-right',
-      className: 'text-right',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => (
         <span className="whitespace-nowrap font-mono text-sm tabular-nums text-muted-foreground">
           {formatNumber(row.spp)}
@@ -152,8 +152,8 @@ export function MonitoringTeknisiPage() {
     {
       key: 'laba',
       header: 'Laba',
-      headerClassName: 'text-right',
-      className: 'text-right',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => (
         <span className="whitespace-nowrap font-mono text-sm font-medium tabular-nums text-green-600 dark:text-green-500">
           {formatNumber(row.laba)}

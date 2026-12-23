@@ -88,12 +88,15 @@ export function RincianTransaksiPage() {
     {
       key: 'no',
       header: 'No',
-      className: 'font-mono',
+      headerClassName: 'text-center',
+      className: 'font-mono text-center',
       cell: (row) => row.no,
     },
     {
       key: 'voucherNumber',
       header: 'No Voucher',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => (
         <Link
           to={`/reports/sales/journals/${row.journalEntryId}${location.search}`}
@@ -106,6 +109,8 @@ export function RincianTransaksiPage() {
     {
       key: 'invoiceNumber',
       header: 'Nota',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => (
         <Link
           to={`/reports/sales/invoices/${row.invoiceId}${location.search}`}
@@ -118,13 +123,15 @@ export function RincianTransaksiPage() {
     {
       key: 'date',
       header: 'Tanggal',
-      className: 'whitespace-nowrap font-mono',
+      headerClassName: 'text-center',
+      className: 'whitespace-nowrap font-mono text-center',
       cell: (row) => formatDateId(row.date),
     },
     {
       key: 'time',
       header: 'Waktu',
-      className: 'whitespace-nowrap font-mono',
+      headerClassName: 'text-center',
+      className: 'whitespace-nowrap font-mono text-center',
       cell: (row) => formatTimeId(row.date),
     },
     {
@@ -140,20 +147,22 @@ export function RincianTransaksiPage() {
     {
       key: 'debit',
       header: 'Debit',
-      headerClassName: 'text-right',
-      className: 'whitespace-nowrap text-right font-mono tabular-nums',
+      headerClassName: 'text-center',
+      className: 'whitespace-nowrap text-center font-mono tabular-nums',
       cell: (row) => (row.debit > 0 ? formatRupiahDec(row.debit) : '-'),
     },
     {
       key: 'credit',
       header: 'Kredit',
-      headerClassName: 'text-right',
-      className: 'whitespace-nowrap text-right font-mono tabular-nums',
+      headerClassName: 'text-center',
+      className: 'whitespace-nowrap text-center font-mono tabular-nums',
       cell: (row) => (row.credit > 0 ? formatRupiahDec(row.credit) : '-'),
     },
     {
       key: 'paymentMethod',
       header: 'Jenis Pembayaran',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => row.paymentMethodLabel || '-',
     },
   ];

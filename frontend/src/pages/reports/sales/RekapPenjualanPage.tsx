@@ -44,7 +44,21 @@ import {
 } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 
-const PAGE_LIMIT_OPTIONS = [20, 50, 100];
+const PAGE_LIMIT_OPTIONS = [10, 20, 50, 100];
+
+function getPageNumbers(current: number, totalPages: number): (number | '...')[] {
+  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+  const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+  const result: (number | '...')[] = [];
+  let prev = 0;
+  for (const p of sorted) {
+    if (p - prev > 1) result.push('...');
+    result.push(p);
+    prev = p;
+  }
+  return result;
+}
 
 type RecapRow = SalesRecapRow & { rowNo: number };
 
@@ -188,7 +202,7 @@ export function RekapPenjualanPage() {
   );
 
   const renderLaba = (row: SalesRecapRow) => (
-    <div className="flex flex-col items-end leading-tight">
+    <div className="flex flex-col items-center leading-tight">
       <Link
         to={profitHref(row)}
         className={cn(
@@ -210,6 +224,8 @@ export function RekapPenjualanPage() {
     {
       key: 'no',
       header: 'No',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => (
         <span className="font-mono text-sm tabular-nums text-muted-foreground">
           {row.rowNo}
@@ -228,11 +244,15 @@ export function RekapPenjualanPage() {
     {
       key: 'invoiceNumber',
       header: 'No Faktur',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => renderInvoiceLink(row),
     },
     {
       key: 'date',
       header: 'Tanggal',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => (
         <span className="whitespace-nowrap font-mono text-sm tabular-nums text-muted-foreground">
           {formatDateId(row.date)}
@@ -242,6 +262,8 @@ export function RekapPenjualanPage() {
     {
       key: 'paymentTermName',
       header: 'Termin',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => (
         <span className="whitespace-nowrap text-sm text-foreground">
           {row.paymentTermName || '-'}
@@ -260,15 +282,15 @@ export function RekapPenjualanPage() {
     {
       key: 'totalFaktur',
       header: 'Total Faktur',
-      headerClassName: 'text-right',
-      className: 'text-right',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => renderTotalFakturLink(row),
     },
     {
       key: 'laba',
       header: 'Laba',
-      headerClassName: 'text-right',
-      className: 'text-right',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => renderLaba(row),
     },
   ];
@@ -340,12 +362,13 @@ export function RekapPenjualanPage() {
       {!showDetail ? (
         <div className="hidden lg:block">
           <DataTable
+            actionsPosition="left"
             columns={columns}
             data={rows}
             keyExtractor={(row) => row.id}
             isLoading={isLoading}
             emptyMessage="Tidak ada data rekap penjualan ditemukan"
-            emptyIcon={<Receipt className="h-12 w-12 text-muted-foreground" />}
+            emptyIcon={<Receipt className="h-16 w-16 text-muted-foreground" />}
             scrollHeightClass="max-h-[68vh]"
           />
         </div>
@@ -355,14 +378,14 @@ export function RekapPenjualanPage() {
             <Table wrapperClassName="max-h-[68vh]">
               <TableHeader>
                 <TableRow>
-                  <TableHead>No</TableHead>
+                  <TableHead className="text-center">No</TableHead>
                   <TableHead>Outlet</TableHead>
-                  <TableHead>No Faktur</TableHead>
-                  <TableHead>Tanggal</TableHead>
-                  <TableHead>Termin</TableHead>
+                  <TableHead className="text-center">No Faktur</TableHead>
+                  <TableHead className="text-center">Tanggal</TableHead>
+                  <TableHead className="text-center">Termin</TableHead>
                   <TableHead>Pelanggan</TableHead>
-                  <TableHead className="text-right">Total Faktur</TableHead>
-                  <TableHead className="text-right">Laba</TableHead>
+                  <TableHead className="text-center">Total Faktur</TableHead>
+                  <TableHead className="text-center">Laba</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -389,7 +412,7 @@ export function RekapPenjualanPage() {
                   rows.map((row) => (
                     <Fragment key={row.id}>
                       <TableRow>
-                        <TableCell>
+                        <TableCell className="text-center">
                           <span className="font-mono text-sm tabular-nums text-muted-foreground">
                             {row.rowNo}
                           </span>
@@ -399,13 +422,13 @@ export function RekapPenjualanPage() {
                             {row.outletName || '-'}
                           </span>
                         </TableCell>
-                        <TableCell>{renderInvoiceLink(row)}</TableCell>
-                        <TableCell>
+                        <TableCell className="text-center">{renderInvoiceLink(row)}</TableCell>
+                        <TableCell className="text-center">
                           <span className="whitespace-nowrap font-mono text-sm tabular-nums text-muted-foreground">
                             {formatDateId(row.date)}
                           </span>
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="text-center">
                           <span className="whitespace-nowrap text-sm text-foreground">
                             {row.paymentTermName || '-'}
                           </span>
@@ -415,10 +438,10 @@ export function RekapPenjualanPage() {
                             {row.customerName || 'Umum'}
                           </span>
                         </TableCell>
-                        <TableCell className="text-right">
+                        <TableCell className="text-center">
                           {renderTotalFakturLink(row)}
                         </TableCell>
-                        <TableCell className="text-right">{renderLaba(row)}</TableCell>
+                        <TableCell className="text-center">{renderLaba(row)}</TableCell>
                       </TableRow>
                       <TableRow className="bg-muted/20 hover:bg-muted/20">
                         <TableCell colSpan={8} className="px-4 py-3">
@@ -428,13 +451,13 @@ export function RekapPenjualanPage() {
                                 <table className="w-full text-xs">
                                   <thead>
                                     <tr className="border-b border-border text-left text-muted-foreground">
-                                      <th className="py-1 pr-3 font-medium">Barcode / SKU</th>
+                                      <th className="py-1 pr-3 text-center font-medium">Barcode / SKU</th>
                                       <th className="py-1 pr-3 font-medium">Nama Produk</th>
-                                      <th className="py-1 pr-3 text-right font-medium">Qty</th>
-                                      <th className="py-1 pr-3 text-right font-medium">Harga</th>
-                                      <th className="py-1 pr-3 text-right font-medium">Diskon</th>
-                                      <th className="py-1 pr-3 text-right font-medium">Sub Total</th>
-                                      <th className="py-1 text-right font-medium">Laba</th>
+                                      <th className="py-1 pr-3 text-center font-medium">Qty</th>
+                                      <th className="py-1 pr-3 text-center font-medium">Harga</th>
+                                      <th className="py-1 pr-3 text-center font-medium">Diskon</th>
+                                      <th className="py-1 pr-3 text-center font-medium">Sub Total</th>
+                                      <th className="py-1 text-center font-medium">Laba</th>
                                     </tr>
                                   </thead>
                                   <tbody>
@@ -443,27 +466,27 @@ export function RekapPenjualanPage() {
                                         key={item.id}
                                         className="border-b border-border/50 last:border-0"
                                       >
-                                        <td className="whitespace-nowrap py-1 pr-3 font-mono text-muted-foreground">
+                                        <td className="whitespace-nowrap py-1 pr-3 text-center font-mono text-muted-foreground">
                                           {itemBarcodeSku(item)}
                                         </td>
                                         <td className="py-1 pr-3 text-foreground">
                                           {item.productName}
                                         </td>
-                                        <td className="whitespace-nowrap py-1 pr-3 text-right font-mono tabular-nums text-foreground">
+                                        <td className="whitespace-nowrap py-1 pr-3 text-center font-mono tabular-nums text-foreground">
                                           {formatQty(item.quantity, item.unitName ?? undefined)}
                                         </td>
-                                        <td className="whitespace-nowrap py-1 pr-3 text-right font-mono tabular-nums text-foreground">
+                                        <td className="whitespace-nowrap py-1 pr-3 text-center font-mono tabular-nums text-foreground">
                                           {formatRupiahDec(item.unitPrice)}
                                         </td>
-                                        <td className="whitespace-nowrap py-1 pr-3 text-right font-mono tabular-nums text-muted-foreground">
+                                        <td className="whitespace-nowrap py-1 pr-3 text-center font-mono tabular-nums text-muted-foreground">
                                           {formatRupiahDec(item.discountAmount ?? 0)}
                                         </td>
-                                        <td className="whitespace-nowrap py-1 pr-3 text-right font-mono tabular-nums text-foreground">
+                                        <td className="whitespace-nowrap py-1 pr-3 text-center font-mono tabular-nums text-foreground">
                                           {formatRupiahDec(item.subtotal)}
                                         </td>
                                         <td
                                           className={cn(
-                                            'whitespace-nowrap py-1 text-right font-mono tabular-nums',
+                                            'whitespace-nowrap py-1 text-center font-mono tabular-nums',
                                             (item.laba ?? 0) >= 0
                                               ? 'text-emerald-600 dark:text-emerald-400'
                                               : 'text-destructive',
@@ -589,40 +612,61 @@ export function RekapPenjualanPage() {
         )}
       />
 
-      <Card className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-        <RowsPerPageSelect
-          value={limit}
-          options={PAGE_LIMIT_OPTIONS}
-          onChange={handleLimitChange}
-        />
-        <p className="text-center text-sm tabular-nums text-muted-foreground sm:text-left">
-          Menampilkan {rows.length} dari {meta.total} faktur (Halaman {page} dari{' '}
-          {totalPages})
-        </p>
-        <div className="flex items-center justify-center gap-2 sm:justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => goToPage(page - 1)}
-            disabled={page <= 1 || isLoading}
-          >
-            Sebelumnya
-          </Button>
-          <span className="min-w-14 text-center text-xs tabular-nums text-muted-foreground">
-            Hal {page} / {totalPages}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => goToPage(page + 1)}
-            disabled={page >= totalPages || isLoading}
-          >
-            Selanjutnya
-          </Button>
+      {!isLoading && rows.length > 0 && (
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <RowsPerPageSelect
+            value={limit}
+            options={PAGE_LIMIT_OPTIONS}
+            onChange={handleLimitChange}
+          />
+          <div className="text-center text-sm text-muted-foreground sm:text-left">
+            Menampilkan {rows.length} dari{' '}
+            <span className="font-medium tabular-nums text-foreground">{meta.total}</span> faktur
+            <span className="ml-2">
+              (Halaman {page} dari {totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => goToPage(page - 1)}
+              disabled={page <= 1 || isLoading}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(page, totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`ellipsis-${i}`} className="px-1 text-muted-foreground">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    type="button"
+                    variant={n === page ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => goToPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => goToPage(page + 1)}
+              disabled={page >= totalPages || isLoading}
+            >
+              Selanjutnya
+            </Button>
+          </div>
         </div>
-      </Card>
+      )}
     </div>
   );
 }

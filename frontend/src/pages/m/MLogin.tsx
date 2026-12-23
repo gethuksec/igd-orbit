@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Loader2, ArrowLeft, KeyRound } from 'lucide-react';
 import { api } from '../../services/api';
 
-/** IGDERP-276d: mockup-faithful login — centered IG mark, IGD Employee,
+/** IGDERP-276d: mockup-faithful login — centered IGD Group logo, IGD Employee,
  *  EMAIL/PASSWORD labels, full-width Masuk, "Lupa password? Hubungi HRD".
  *  Email-first: step 1 checks first-login status, step 2a sets the
  *  employee's own password (auto-login), 2b is the normal password step. */
@@ -101,9 +101,11 @@ export default function MLogin() {
 
   return (
     <div className="min-h-dvh bg-[#FAFAFA] flex flex-col items-center px-9 pt-14 pb-8">
-      <div className="w-[90px] h-[90px] rounded-[22px] bg-ess-primary flex items-center justify-center shadow-[0_0_36px_rgba(164,5,9,0.45)]">
-        <span className="text-white font-bold text-4xl tracking-tight">IG</span>
-      </div>
+      <img
+        src="/logo/igd-group.png"
+        alt="IGD Group Logo"
+        className="h-24 w-auto object-contain"
+      />
       <h1 className="mt-5 font-ess-display text-[27px] font-bold text-ess-ink">IGD Employee</h1>
       <p className="mt-1 text-sm text-gray-500">Masuk dengan akun IGD-ERP kamu</p>
 

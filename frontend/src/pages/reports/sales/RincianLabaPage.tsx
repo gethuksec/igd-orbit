@@ -200,7 +200,8 @@ export function RincianLabaPage() {
     {
       key: 'no',
       header: 'No',
-      className: 'w-12',
+      headerClassName: 'text-center',
+      className: 'w-12 text-center',
       cell: (item) => (
         <span className="font-mono text-xs tabular-nums text-muted-foreground">
           {item.rowNo}
@@ -210,6 +211,8 @@ export function RincianLabaPage() {
     {
       key: 'barcode',
       header: 'Barcode',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (item) => (
         <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">
           {item.barcode || item.sku || '-'}
@@ -224,8 +227,8 @@ export function RincianLabaPage() {
     {
       key: 'qty',
       header: 'Qty',
-      headerClassName: 'text-right',
-      className: 'text-right',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (item) => (
         <span className="whitespace-nowrap font-mono tabular-nums text-foreground">
           {formatQty(item.quantity, item.unitName || undefined)}
@@ -235,8 +238,8 @@ export function RincianLabaPage() {
     {
       key: 'unitPrice',
       header: 'Harga',
-      headerClassName: 'text-right',
-      className: 'text-right',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (item) => (
         <span className="whitespace-nowrap font-mono tabular-nums text-foreground">
           {formatRupiah(item.unitPrice)}
@@ -246,8 +249,8 @@ export function RincianLabaPage() {
     {
       key: 'discountAmount',
       header: 'Diskon',
-      headerClassName: 'text-right',
-      className: 'text-right',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (item) => (
         <span className="whitespace-nowrap font-mono tabular-nums text-foreground">
           {formatRupiah(item.discountAmount)}
@@ -257,8 +260,8 @@ export function RincianLabaPage() {
     {
       key: 'subtotal',
       header: 'Sub Total',
-      headerClassName: 'text-right',
-      className: 'text-right',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (item) => (
         <span className="whitespace-nowrap font-mono tabular-nums text-foreground">
           {formatRupiah(item.subtotal)}
@@ -268,10 +271,10 @@ export function RincianLabaPage() {
     {
       key: 'subLaba',
       header: 'Sub Total Laba',
-      headerClassName: 'text-right',
-      className: 'text-right',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (item) => (
-        <div className="flex flex-col items-end gap-0.5">
+        <div className="flex flex-col items-center gap-0.5">
           <span
             className={cn(
               'whitespace-nowrap font-mono font-medium tabular-nums',

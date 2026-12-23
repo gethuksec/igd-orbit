@@ -623,11 +623,11 @@ export default function DetailNotaReportPage() {
               <Table>
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead className="w-14 whitespace-nowrap">No</TableHead>
-                    <TableHead className="whitespace-nowrap">Jenis Pembelian</TableHead>
+                    <TableHead className="w-14 whitespace-nowrap text-center">No</TableHead>
+                    <TableHead className="whitespace-nowrap text-center">Jenis Pembelian</TableHead>
                     <TableHead className="whitespace-nowrap">Item</TableHead>
                     <TableHead className="whitespace-nowrap text-center">Qty</TableHead>
-                    <TableHead className="whitespace-nowrap text-right">Harga</TableHead>
+                    <TableHead className="whitespace-nowrap text-center">Harga</TableHead>
                     <TableHead className="w-20 whitespace-nowrap text-center">Aksi</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -644,10 +644,10 @@ export default function DetailNotaReportPage() {
                   ) : (
                     parts.map((part, index) => (
                       <TableRow key={part.id}>
-                        <TableCell className="font-mono tabular-nums text-muted-foreground">
+                        <TableCell className="text-center font-mono tabular-nums text-muted-foreground">
                           {index + 1}
                         </TableCell>
-                        <TableCell className="text-foreground/80">
+                        <TableCell className="text-center text-foreground/80">
                           {part.purchaseType === 'internal' ? 'Internal' : 'Eksternal'}
                         </TableCell>
                         <TableCell className="font-medium text-foreground">
@@ -656,7 +656,7 @@ export default function DetailNotaReportPage() {
                         <TableCell className="text-center font-mono tabular-nums text-foreground">
                           {part.quantity}
                         </TableCell>
-                        <TableCell className="text-right font-mono tabular-nums text-foreground">
+                        <TableCell className="text-center font-mono tabular-nums text-foreground">
                           {formatRupiah(part.totalCost)}
                         </TableCell>
                         <TableCell className="text-center">
@@ -818,13 +818,13 @@ export default function DetailNotaReportPage() {
               <Table>
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead className="w-14 whitespace-nowrap">No</TableHead>
-                    <TableHead className="whitespace-nowrap">Status</TableHead>
-                    <TableHead className="whitespace-nowrap">Media</TableHead>
+                    <TableHead className="w-14 whitespace-nowrap text-center">No</TableHead>
+                    <TableHead className="whitespace-nowrap text-center">Status</TableHead>
+                    <TableHead className="whitespace-nowrap text-center">Media</TableHead>
                     <TableHead className="whitespace-nowrap">
                       Isi Pesan / Respon Pelanggan
                     </TableHead>
-                    <TableHead className="whitespace-nowrap">Waktu Konfirmasi</TableHead>
+                    <TableHead className="whitespace-nowrap text-center">Waktu Konfirmasi</TableHead>
                     <TableHead className="whitespace-nowrap">Nama CS</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -841,19 +841,19 @@ export default function DetailNotaReportPage() {
                   ) : (
                     confirmations.map((confirmation, index) => (
                       <TableRow key={confirmation.id}>
-                        <TableCell className="font-mono tabular-nums text-muted-foreground">
+                        <TableCell className="text-center font-mono tabular-nums text-muted-foreground">
                           {index + 1}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="text-center">
                           <StatusBadge value={confirmation.status} />
                         </TableCell>
-                        <TableCell className="text-foreground/80">
+                        <TableCell className="text-center text-foreground/80">
                           {confirmation.media || '—'}
                         </TableCell>
                         <TableCell className="whitespace-pre-wrap text-foreground">
                           {confirmation.message || '—'}
                         </TableCell>
-                        <TableCell className="whitespace-nowrap font-mono tabular-nums text-foreground/80">
+                        <TableCell className="whitespace-nowrap text-center font-mono tabular-nums text-foreground/80">
                           {formatWibDateTime(confirmation.timestamp) || '—'}
                         </TableCell>
                         <TableCell className="text-foreground/80">

@@ -8,6 +8,7 @@ import {
   type ServiceReportStatusBucket,
 } from '@/services/service-report-notes.service';
 import { branchesService } from '@/services/branches.service';
+import { RowsPerPageSelect } from '@/components/shared';
 import { DataTable, type Column } from '@/components/shared/DataTable';
 import { StatusDot, type StatusTone } from '@/components/shared/StatusDot';
 import {
@@ -47,17 +48,21 @@ const STATUS_TONE: Record<ServiceReportStatusBucket, StatusTone> = {
   'KOMPLAIN DIAMBIL': 'off',
 };
 
-const STATUS_BADGE_CLASS: Record<ServiceReportStatusBucket, string> = {
-  'ON PROSES': 'border-amber-500/50 text-amber-700 dark:text-amber-400',
-  READY: 'border-blue-500/50 text-blue-700 dark:text-blue-400',
-  'SELESAI DIAMBIL': 'border-green-600/50 text-green-700 dark:text-green-400',
-  KOMPLAIN: 'border-red-600/50 text-red-700 dark:text-red-400',
-  CANCEL: 'border-red-600/50 text-red-700 dark:text-red-400',
-  'CANCEL DIAMBIL': 'border-red-600/50 text-red-700 dark:text-red-400',
-  'KOMPLAIN DIAMBIL': 'border-slate-400/50 text-slate-600 dark:text-slate-300',
-};
+const PAGE_LIMIT_OPTIONS = [10, 20, 50, 100];
 
-const PAGE_LIMIT_OPTIONS = [10, 20, 50];
+function getPageNumbers(current: number, totalPages: number): (number | '...')[] {
+  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+  const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+  const result: (number | '...')[] = [];
+  let prev = 0;
+  for (const p of sorted) {
+    if (p - prev > 1) result.push('...');
+    result.push(p);
+    prev = p;
+  }
+  return result;
+}
 
 type NoteRow = ServiceReportNoteRow & { rowNo: number };
 
@@ -248,6 +253,8 @@ export default function PembukuanNotaPage() {
       header: 'No',
       stickyLeft: true,
       frozenWidth: 56,
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => (
         <span className="font-mono text-sm tabular-nums text-muted-foreground">
           {row.rowNo}
@@ -259,6 +266,8 @@ export default function PembukuanNotaPage() {
       header: 'Nomor Nota',
       stickyLeft: true,
       frozenWidth: 165,
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => (
         <Link
           to={detailHref(row.id)}
@@ -271,6 +280,8 @@ export default function PembukuanNotaPage() {
     {
       key: 'status',
       header: 'Status Nota',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => {
         const bucket = getStatusBucket(row);
         return (
@@ -292,6 +303,8 @@ export default function PembukuanNotaPage() {
     {
       key: 'receivedDate',
       header: 'Tanggal In',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => (
         <span className="whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground">
           {formatWibDateTime(row.receivedDate)}
@@ -301,6 +314,8 @@ export default function PembukuanNotaPage() {
     {
       key: 'outDate',
       header: 'Tanggal Out',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => (
         <span className="whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground">
           {row.outDate ? formatWibDateTime(row.outDate) : '—'}
@@ -326,6 +341,8 @@ export default function PembukuanNotaPage() {
     {
       key: 'deviceUnit',
       header: 'Merk Type HP',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => (
         <span className="whitespace-nowrap text-sm text-foreground">{row.deviceUnit}</span>
       ),
@@ -333,6 +350,8 @@ export default function PembukuanNotaPage() {
     {
       key: 'imeiSerial',
       header: 'IMEI SN',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => (
         <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">
           {row.imeiSerial}
@@ -342,6 +361,8 @@ export default function PembukuanNotaPage() {
     {
       key: 'customerPhone',
       header: 'No HP Customer',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => (
         <span className="whitespace-nowrap font-mono text-sm tabular-nums text-foreground">
           {row.customerPhone}
@@ -518,56 +539,16 @@ export default function PembukuanNotaPage() {
       {/* Desktop DataTable */}
       <div className="hidden md:block">
         <DataTable
+          actionsPosition="left"
           columns={columns}
           data={rows}
           keyExtractor={(row) => row.id}
           isLoading={isLoading}
           emptyMessage="Tidak ada nota service ditemukan"
-          emptyIcon={<FileText className="h-12 w-12 text-muted-foreground" />}
-          scrollHeightClass="max-h-[65vh]"
+          emptyIcon={<FileText className="h-16 w-16 text-muted-foreground" />}
+          scrollHeightClass="max-h-[68vh]"
         />
       </div>
-
-      {/* Desktop pagination bar */}
-      <Card className="hidden flex-row items-center justify-between gap-3 px-6 py-4 md:flex">
-        <p className="text-sm tabular-nums text-muted-foreground">
-          Menampilkan {rows.length} dari {meta.total} nota
-        </p>
-        <div className="flex items-center gap-3">
-          <span className="text-xs text-muted-foreground">Per Hal</span>
-          <FormSelect
-            selectSize="sm"
-            wrapperClassName="w-20"
-            value={String(limit)}
-            onChange={(e) => updateParams({ limit: Number(e.target.value) })}
-            aria-label="Jumlah per halaman"
-          >
-            {PAGE_LIMIT_OPTIONS.map((opt) => (
-              <option key={opt} value={String(opt)}>
-                {opt}
-              </option>
-            ))}
-          </FormSelect>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => updateParams({ page: page - 1 })}
-            disabled={page <= 1 || isLoading}
-          >
-            Sebelumnya
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => updateParams({ page: page + 1 })}
-            disabled={page >= totalPages || isLoading}
-          >
-            Selanjutnya
-          </Button>
-        </div>
-      </Card>
 
       {/* Mobile cards */}
       <section className="flex flex-col gap-3 md:hidden">
@@ -599,10 +580,8 @@ export default function PembukuanNotaPage() {
                   >
                     {row.serviceNumber}
                   </Link>
-                  <span
-                    className={`shrink-0 rounded-full border bg-background px-2 py-0.5 text-xs font-medium ${STATUS_BADGE_CLASS[bucket]}`}
-                  >
-                    {row.status || row.statusBucket}
+                  <span className="shrink-0">
+                    <StatusDot tone={STATUS_TONE[bucket]}>{row.status || row.statusBucket}</StatusDot>
                   </span>
                 </div>
                 <div className="min-w-0">
@@ -623,9 +602,23 @@ export default function PembukuanNotaPage() {
             );
           })
         )}
+      </section>
 
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between gap-2">
+      {!isLoading && rows.length > 0 && (
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <RowsPerPageSelect
+            value={limit}
+            options={PAGE_LIMIT_OPTIONS}
+            onChange={(value) => updateParams({ limit: value })}
+          />
+          <div className="text-center text-sm text-muted-foreground sm:text-left">
+            Menampilkan {rows.length} dari{' '}
+            <span className="font-medium tabular-nums text-foreground">{meta.total}</span> nota
+            <span className="ml-2">
+              (Halaman {page} dari {totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
             <Button
               type="button"
               variant="outline"
@@ -635,8 +628,24 @@ export default function PembukuanNotaPage() {
             >
               Sebelumnya
             </Button>
-            <span className="text-xs tabular-nums text-muted-foreground">
-              Hal {page} / {totalPages}
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(page, totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`ellipsis-${i}`} className="px-1 text-muted-foreground">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    type="button"
+                    variant={n === page ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => updateParams({ page: n })}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
             </span>
             <Button
               type="button"
@@ -648,8 +657,8 @@ export default function PembukuanNotaPage() {
               Selanjutnya
             </Button>
           </div>
-        )}
-      </section>
+        </div>
+      )}
     </div>
   );
 }

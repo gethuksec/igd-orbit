@@ -57,6 +57,8 @@ const JOURNAL_LINE_COLUMNS: Column<SalesJournalLine>[] = [
   {
     key: 'no',
     header: 'No',
+    className: 'text-center',
+    headerClassName: 'text-center',
     cell: (line) => (
       <span className="font-mono text-sm tabular-nums text-muted-foreground">{line.no}</span>
     ),
@@ -69,8 +71,8 @@ const JOURNAL_LINE_COLUMNS: Column<SalesJournalLine>[] = [
   {
     key: 'debit',
     header: 'Debit',
-    className: 'text-right',
-    headerClassName: 'text-right',
+    className: 'text-center',
+    headerClassName: 'text-center',
     cell: (line) => (
       <span className="whitespace-nowrap font-mono text-sm tabular-nums text-foreground">
         {line.debit > 0 ? formatRupiahDec(line.debit) : '-'}
@@ -80,8 +82,8 @@ const JOURNAL_LINE_COLUMNS: Column<SalesJournalLine>[] = [
   {
     key: 'credit',
     header: 'Kredit',
-    className: 'text-right',
-    headerClassName: 'text-right',
+    className: 'text-center',
+    headerClassName: 'text-center',
     cell: (line) => (
       <span className="whitespace-nowrap font-mono text-sm tabular-nums text-foreground">
         {line.credit > 0 ? formatRupiahDec(line.credit) : '-'}

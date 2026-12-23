@@ -13,7 +13,6 @@ import {
   type Column,
 } from '@/components/shared';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { branchesService } from '@/services/branches.service';
 import {
   salesReportsService,
@@ -32,6 +31,20 @@ import {
 const PAGE_LIMIT_OPTIONS = [10, 20, 50, 100];
 
 type ProductStatRow = SalesProductStatRow & { rowNo: number };
+
+function getPageNumbers(current: number, totalPages: number): (number | '...')[] {
+  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+  const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+  const result: (number | '...')[] = [];
+  let prev = 0;
+  for (const p of sorted) {
+    if (p - prev > 1) result.push('...');
+    result.push(p);
+    prev = p;
+  }
+  return result;
+}
 
 export function StatistikProdukPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -98,8 +111,8 @@ export function StatistikProdukPage() {
     {
       key: 'no',
       header: 'No',
-      headerClassName: 'w-14 min-w-[56px]',
-      className: 'w-14 min-w-[56px]',
+      headerClassName: 'w-14 min-w-[56px] text-center',
+      className: 'w-14 min-w-[56px] text-center',
       cell: (row) => (
         <span className="font-mono text-sm tabular-nums text-muted-foreground">
           {row.rowNo}
@@ -109,6 +122,8 @@ export function StatistikProdukPage() {
     {
       key: 'barcode',
       header: 'Barcode',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => (
         <span className="whitespace-nowrap font-mono text-sm text-foreground">
           {row.barcode || row.sku}
@@ -125,8 +140,8 @@ export function StatistikProdukPage() {
     {
       key: 'totalQuantity',
       header: 'Total Produk',
-      headerClassName: 'text-right',
-      className: 'text-right',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => (
         <span className="whitespace-nowrap font-mono text-sm tabular-nums text-foreground">
           {formatQty(row.totalQuantity, row.unitName || undefined)}
@@ -136,8 +151,8 @@ export function StatistikProdukPage() {
     {
       key: 'totalPenjualan',
       header: 'Total Penjualan',
-      headerClassName: 'text-right',
-      className: 'text-right',
+      headerClassName: 'text-center',
+      className: 'text-center',
       cell: (row) => (
         <span className="whitespace-nowrap font-mono text-sm font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
           {formatRupiahDec(row.totalPenjualan)}
@@ -191,13 +206,14 @@ export function StatistikProdukPage() {
 
       <div className="hidden lg:block">
         <DataTable
+          actionsPosition="left"
           columns={columns}
           data={rows}
           keyExtractor={(row) => row.productId}
           isLoading={isLoading}
           emptyMessage="Tidak ada data statistik produk ditemukan"
-          emptyIcon={<Package className="h-12 w-12 text-muted-foreground" />}
-          scrollHeightClass="max-h-[65vh]"
+          emptyIcon={<Package className="h-16 w-16 text-muted-foreground" />}
+          scrollHeightClass="max-h-[68vh]"
         />
       </div>
 
@@ -235,41 +251,61 @@ export function StatistikProdukPage() {
         />
       </div>
 
-      <Card className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-3">
+      {!isLoading && rows.length > 0 && (
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <RowsPerPageSelect
             value={limit}
             onChange={(value) => updateFilters({ limit: value })}
             options={PAGE_LIMIT_OPTIONS}
           />
-          <p className="text-sm tabular-nums text-muted-foreground">
-            Menampilkan {rows.length} dari {meta.total} produk (Halaman {page} dari {totalPages})
-          </p>
+          <div className="text-center text-sm text-muted-foreground sm:text-left">
+            Menampilkan {rows.length} dari{' '}
+            <span className="font-medium tabular-nums text-foreground">{meta.total}</span> produk
+            <span className="ml-2">
+              (Halaman {page} dari {totalPages})
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => updateFilters({ page: page - 1 })}
+              disabled={page <= 1 || isLoading}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(page, totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`ellipsis-${i}`} className="px-1 text-muted-foreground">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    type="button"
+                    variant={n === page ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => updateFilters({ page: n })}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => updateFilters({ page: page + 1 })}
+              disabled={page >= totalPages || isLoading}
+            >
+              Selanjutnya
+            </Button>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => updateFilters({ page: page - 1 })}
-            disabled={page <= 1 || isLoading}
-          >
-            Sebelumnya
-          </Button>
-          <span className="text-xs tabular-nums text-muted-foreground">
-            Hal {page} / {totalPages}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => updateFilters({ page: page + 1 })}
-            disabled={page >= totalPages || isLoading}
-          >
-            Selanjutnya
-          </Button>
-        </div>
-      </Card>
+      )}
     </div>
   );
 }

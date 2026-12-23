@@ -173,7 +173,7 @@ export default function SmartRepairQueuePage() {
   const openOrder = (order: any) => navigate(`/services/smart-repair/${order.id}`);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-gray-50 dark:bg-gray-950">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-gray-50 dark:bg-gray-950">
       <div className="sticky top-0 z-30 shrink-0 border-b bg-gray-50/95 px-4 py-3 backdrop-blur dark:bg-gray-950/95">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
@@ -499,7 +499,7 @@ export default function SmartRepairQueuePage() {
         )}
       </div>
 
-      <div className="shrink-0 bg-primary px-4 py-2 text-xs text-primary-foreground">
+      <div className="sticky bottom-0 z-20 shrink-0 bg-primary px-4 py-2 text-xs text-primary-foreground">
         <div className="flex items-center gap-6">
           <div className="ml-auto opacity-80">ORBIT - Smart Repair</div>
         </div>

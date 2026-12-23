@@ -239,6 +239,11 @@ export function DataTable<T>({
             {leftActions && renderActionsHead()}
             {columns.map((col) => {
               const f = frozenCellClass(col, true);
+              const headerJustify = col.headerClassName?.includes('text-center')
+                ? 'justify-center'
+                : col.headerClassName?.includes('text-right')
+                  ? 'justify-end'
+                  : undefined;
               return (
                 <TableHead
                   key={col.key}
@@ -249,7 +254,7 @@ export function DataTable<T>({
                   style={f.style}
                   onClick={() => col.sortable && onSort?.(col.key)}
                 >
-                  <span className="flex items-center gap-1">
+                  <span className={cn('flex items-center gap-1', headerJustify)}>
                     {col.header}
                     {col.sortable && sortColumn === col.key && (
                       <span className="text-xs">{sortDirection === 'asc' ? '▲' : '▼'}</span>

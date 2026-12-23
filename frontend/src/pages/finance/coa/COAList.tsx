@@ -2,8 +2,6 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
-  ChevronsLeft,
-  ChevronsRight,
   Eye,
   FileText,
   Plus,
@@ -15,11 +13,13 @@ import {
   DataTable,
   FilterToolbar,
   RowsPerPageSelect,
+  StatusDot,
   type Column,
 } from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { usePermissions } from '@/hooks/usePermissions';
+import { formatDateTimeId } from '@/lib/utils';
 import { financeService, type ChartOfAccount } from '../../../services/finance.service';
 
 type CoaRow = ChartOfAccount & {
@@ -32,28 +32,23 @@ type CoaRow = ChartOfAccount & {
   editedAt: string;
 };
 
-function formatDateTime(value?: string | null): string {
-  if (!value) return '-';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '-';
-  const pad = (part: number) => String(part).padStart(2, '0');
-  return `${pad(date.getDate())}-${pad(date.getMonth() + 1)}-${date.getFullYear()} ${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}`;
+function getPageNumbers(current: number, totalPages: number): (number | '...')[] {
+  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
+  const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+  const result: (number | '...')[] = [];
+  let prev = 0;
+  for (const p of sorted) {
+    if (p - prev > 1) result.push('...');
+    result.push(p);
+    prev = p;
+  }
+  return result;
 }
 
 function AccountStatusBadge({ status }: { status: CoaRow['statusAktif'] }) {
   return (
-    <Badge
-      variant="outline"
-      className={
-        status === 'Aktif'
-          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-          : 'border-border bg-muted text-muted-foreground'
-      }
-    >
-      {status}
-    </Badge>
+    <StatusDot tone={status === 'Aktif' ? 'ok' : 'off'}>{status}</StatusDot>
   );
 }
 
@@ -244,7 +239,7 @@ export default function COAList() {
         <div className="flex flex-col whitespace-nowrap">
           <span className="text-xs text-foreground">{account.editedBy}</span>
           <span className="font-mono text-xs tabular-nums text-muted-foreground">
-            {formatDateTime(account.editedAt)}
+            {formatDateTimeId(account.editedAt)}
           </span>
         </div>
       ),
@@ -254,7 +249,7 @@ export default function COAList() {
       header: 'Dibuat',
       cell: (account) => (
         <span className="whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground">
-          {formatDateTime(account.createdAt)}
+          {formatDateTimeId(account.createdAt)}
         </span>
       ),
     },
@@ -287,16 +282,11 @@ export default function COAList() {
     accounts.length === 0
       ? 'Chart of Accounts belum memiliki data.'
       : 'Tidak ada akun ditemukan';
-  const showFooter = !isLoading && !error && filteredAccounts.length > 0;
 
   return (
     <div className="w-full space-y-3">
-      <BreadcrumbHeader
-        title="Chart of Account"
-        subtitle="Daftar akun akuntansi"
-        className="[&>div:last-child]:flex-col [&>div:last-child]:items-stretch [&>div:last-child>div:last-child]:w-full md:[&>div:last-child]:flex-row md:[&>div:last-child]:items-center md:[&>div:last-child>div:last-child]:w-auto"
-      >
-        <Button variant="outline" size="sm" asChild className="w-full md:w-auto">
+      <BreadcrumbHeader title="Chart of Account" subtitle="Daftar akun akuntansi">
+        <Button variant="outline" asChild className="gap-2">
           <Link to="/finance/coa/mappings">
             <SlidersHorizontal className="h-4 w-4" />
             <span>Mapping CoA</span>
@@ -305,9 +295,8 @@ export default function COAList() {
         {canCreate && (
           <Button
             variant="outline"
-            size="sm"
             asChild
-            className="w-full border-primary/40 text-primary hover:bg-primary/10 md:w-auto"
+            className="gap-2 border-primary/30 text-primary hover:bg-primary/10"
           >
             <Link to="/finance/coa/new">
               <Plus className="h-4 w-4" />
@@ -316,6 +305,12 @@ export default function COAList() {
           </Button>
         )}
       </BreadcrumbHeader>
+
+      {error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-200">
+          {(error as Error).message || 'Gagal memuat daftar akun'}
+        </div>
+      )}
 
       <FilterToolbar
         searchValue={searchTerm}
@@ -381,21 +376,12 @@ export default function COAList() {
         }}
       />
 
-      {error ? (
-        <div className="rounded-md border border-border bg-card px-4 py-16 text-center">
-          <div className="flex flex-col items-center gap-4">
-            <FileText className="h-16 w-16 text-muted-foreground" />
-            <p className="text-lg font-medium text-muted-foreground">
-              {(error as Error).message || 'Terjadi kesalahan'}
-            </p>
-          </div>
-        </div>
-      ) : (
+      {!error && (
         <>
           <div className="hidden md:block">
             <DataTable<CoaRow>
               actionsPosition="left"
-              actionsWidth={92}
+              actionsWidth={canEdit ? 96 : 64}
               scrollHeightClass="max-h-[68vh]"
               columns={columns}
               data={paginatedAccounts}
@@ -477,7 +463,7 @@ export default function COAList() {
                         )}
                       </span>
                       <span className="whitespace-nowrap font-mono tabular-nums">
-                        {formatDateTime(account.editedAt)}
+                        {formatDateTimeId(account.editedAt)}
                       </span>
                     </div>
                   </article>
@@ -488,91 +474,66 @@ export default function COAList() {
         </>
       )}
 
-      {showFooter && (
-        <>
-          <div className="hidden items-center justify-between gap-3 px-1 sm:flex">
-            <div className="flex flex-wrap items-center gap-3">
-              <RowsPerPageSelect
-                value={limit}
-                options={[10, 20, 50, 100]}
-                onChange={(value) => {
-                  setLimit(value as 10 | 20 | 50 | 100);
-                  setPage(1);
-                }}
-              />
-              <p className="text-xs text-muted-foreground">
-                Menampilkan{' '}
-                <span className="font-mono tabular-nums text-foreground">
-                  {paginatedAccounts.length}
-                </span>{' '}
-                dari{' '}
-                <span className="font-mono tabular-nums text-foreground">
-                  {filteredAccounts.length}
-                </span>{' '}
-                data akun
-              </p>
-            </div>
-            <div className="inline-flex items-center gap-1.5">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => goToPage(currentPage - 1)}
-                disabled={currentPage <= 1}
-                className="h-8 gap-1 px-3"
-              >
-                <ChevronsLeft className="h-3.5 w-3.5" />
-                <span>Sebelumnya</span>
-              </Button>
-              <span className="inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 font-mono text-xs font-medium tabular-nums text-primary-foreground">
-                Halaman {currentPage} dari {totalPages}
-              </span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => goToPage(currentPage + 1)}
-                disabled={currentPage >= totalPages}
-                className="h-8 gap-1 px-3"
-              >
-                <span>Berikutnya</span>
-                <ChevronsRight className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-2 px-1 sm:hidden">
-            <span className="text-xs text-muted-foreground">
-              Hal.{' '}
-              <span className="font-mono tabular-nums text-foreground">
-                {currentPage}/{totalPages}
-              </span>{' '}
-              ({filteredAccounts.length} akun)
+      {!isLoading && !error && filteredAccounts.length > 0 && (
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <RowsPerPageSelect
+            value={limit}
+            options={[10, 20, 50, 100]}
+            onChange={(value) => {
+              setLimit(value as 10 | 20 | 50 | 100);
+              setPage(1);
+            }}
+          />
+          <div className="text-center text-sm text-muted-foreground sm:text-left">
+            Menampilkan {paginatedAccounts.length} dari{' '}
+            <span className="font-medium tabular-nums text-foreground">
+              {filteredAccounts.length}
+            </span>{' '}
+            akun
+            <span className="ml-2">
+              (Halaman {currentPage} dari {totalPages})
             </span>
-            <div className="inline-flex items-center gap-1.5">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => goToPage(currentPage - 1)}
-                disabled={currentPage <= 1}
-                className="h-8 px-2.5 text-xs"
-              >
-                Prev
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => goToPage(currentPage + 1)}
-                disabled={currentPage >= totalPages}
-                className="h-8 px-2.5 text-xs"
-              >
-                Next
-              </Button>
-            </div>
           </div>
-        </>
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => goToPage(currentPage - 1)}
+              disabled={currentPage <= 1}
+            >
+              Sebelumnya
+            </Button>
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(currentPage, totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`ellipsis-${i}`} className="px-1 text-muted-foreground">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    type="button"
+                    variant={n === currentPage ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => goToPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => goToPage(currentPage + 1)}
+              disabled={currentPage >= totalPages}
+            >
+              Selanjutnya
+            </Button>
+          </div>
+        </div>
       )}
     </div>
   );

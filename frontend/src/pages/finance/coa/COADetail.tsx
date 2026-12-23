@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, FileText, Info, Loader2, SquarePen } from 'lucide-react';
-import { BreadcrumbHeader } from '@/components/shared';
+import { BreadcrumbHeader, DataTable, type Column } from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -14,14 +14,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { FormSelect } from '@/components/ui/form-select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { usePermissions } from '@/hooks/usePermissions';
 import { branchesService } from '@/services/branches.service';
 import {
@@ -163,6 +155,61 @@ export default function COADetail() {
 
   const ledgerEntries = ledgerData?.entries ?? [];
 
+  const columns: Column<CoaMonthlyBalanceRow>[] = [
+    {
+      key: 'period',
+      header: 'Periode',
+      stickyLeft: true,
+      frozenWidth: 200,
+      cell: (row) => (
+        <div>
+          <div className="whitespace-nowrap text-sm font-medium text-foreground">
+            {row.monthLabel}
+          </div>
+          <div className="font-mono text-xs tabular-nums text-muted-foreground">
+            {row.year}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'no',
+      header: 'No',
+      headerClassName: 'w-16',
+      className: 'w-16',
+      cell: (row) => (
+        <span className="font-mono text-xs tabular-nums text-muted-foreground">
+          {rows.indexOf(row) + 1}
+        </span>
+      ),
+    },
+    {
+      key: 'accountName',
+      header: 'Nama Perkiraan',
+      cell: () => <span className="font-medium text-foreground">{account.name}</span>,
+    },
+    {
+      key: 'closingBalance',
+      header: 'Saldo',
+      headerClassName: 'text-right',
+      className: 'text-right',
+      cell: (row) => {
+        const hasActivity = row.closingBalance !== 0 || row.transactionCount > 0;
+        return (
+          <span
+            className={`whitespace-nowrap font-mono text-sm tabular-nums ${
+              hasActivity
+                ? 'font-medium text-primary'
+                : 'text-muted-foreground'
+            }`}
+          >
+            {formatRupiah(row.closingBalance)}
+          </span>
+        );
+      },
+    },
+  ];
+
   return (
     <div className="w-full space-y-3">
       <BreadcrumbHeader
@@ -250,75 +297,34 @@ export default function COADetail() {
       </Card>
 
       <div className="hidden md:block">
-        <div className="overflow-hidden rounded-md border border-border bg-card">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-16">No</TableHead>
-                <TableHead>Nama Perkiraan</TableHead>
-                <TableHead>Tahun</TableHead>
-                <TableHead>Bulan</TableHead>
-                <TableHead className="text-right">Saldo</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
-                    Belum ada data saldo untuk filter yang dipilih.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                rows.map((row, idx) => {
-                  const hasActivity = row.closingBalance !== 0 || row.transactionCount > 0;
-                  return (
-                    <TableRow
-                      key={row.key || `${row.year}-${row.month}`}
-                      className="cursor-pointer"
-                      onClick={() => setSelectedRow(row)}
-                    >
-                      <TableCell className="font-mono text-xs text-muted-foreground">
-                        {idx + 1}
-                      </TableCell>
-                      <TableCell className="font-medium text-foreground">
-                        {account.name}
-                      </TableCell>
-                      <TableCell className="font-mono text-sm tabular-nums text-muted-foreground">
-                        {row.year}
-                      </TableCell>
-                      <TableCell className="text-foreground">{row.monthLabel}</TableCell>
-                      <TableCell
-                        className={`text-right font-mono text-sm tabular-nums ${
-                          hasActivity
-                            ? 'font-medium text-primary hover:underline'
-                            : 'text-muted-foreground'
-                        }`}
-                      >
-                        {formatRupiah(row.closingBalance)}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
-        </div>
+        <DataTable<CoaMonthlyBalanceRow>
+          scrollHeightClass="max-h-[68vh]"
+          columns={columns}
+          data={rows}
+          keyExtractor={(row) => row.key || `${row.year}-${row.month}`}
+          emptyMessage="Belum ada data saldo untuk filter yang dipilih."
+          emptyIcon={<FileText className="h-16 w-16 text-muted-foreground" />}
+          onRowClick={(row) => setSelectedRow(row)}
+        />
       </div>
 
       <div className="md:hidden">
-        <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-          {rows.length === 0 ? (
-            <div className="p-8 text-center text-sm text-muted-foreground">
+        {rows.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-card px-4 py-10 text-center">
+            <FileText className="h-10 w-10 text-muted-foreground" />
+            <p className="text-sm font-medium text-muted-foreground">
               Belum ada data saldo untuk filter yang dipilih.
-            </div>
-          ) : (
-            rows.map((row, idx) => {
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {rows.map((row, idx) => {
               const hasActivity = row.closingBalance !== 0 || row.transactionCount > 0;
               return (
                 <button
                   key={row.key || `${row.year}-${row.month}`}
                   type="button"
-                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/50"
+                  className="flex w-full min-w-0 items-center justify-between gap-3 rounded-xl border border-border bg-card p-4 text-left shadow-sm transition-colors hover:bg-muted/50"
                   onClick={() => setSelectedRow(row)}
                 >
                   <div className="min-w-0">
@@ -335,7 +341,7 @@ export default function COADetail() {
                     </div>
                   </div>
                   <span
-                    className={`shrink-0 font-mono text-sm tabular-nums ${
+                    className={`shrink-0 whitespace-nowrap text-right font-mono text-sm tabular-nums ${
                       hasActivity
                         ? 'font-medium text-primary'
                         : 'text-muted-foreground'
@@ -345,9 +351,9 @@ export default function COADetail() {
                   </span>
                 </button>
               );
-            })
-          )}
-        </div>
+            })}
+          </div>
+        )}
       </div>
 
       <Dialog
