@@ -301,6 +301,15 @@ export const salesReportsService = {
     return response.data;
   },
 
+  async exportInvoicePdf(id: string): Promise<{ blob: Blob; filename: string }> {
+    const response = await api.get<Blob>(`/sales-reports/invoices/${id}/pdf`, {
+      responseType: 'blob',
+    });
+    const disposition: string = response.headers?.['content-disposition'] || '';
+    const match = disposition.match(/filename="?([^";]+)"?/);
+    return { blob: response.data, filename: match?.[1] || `nota-penjualan-${id}.pdf` };
+  },
+
   async getInvoiceProfit(id: string): Promise<SalesInvoiceProfit> {
     const response = await api.get<SalesInvoiceProfit>(`/sales-reports/invoices/${id}/profit`);
     return response.data;
