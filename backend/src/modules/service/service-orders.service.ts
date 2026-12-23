@@ -1670,24 +1670,33 @@ export class ServiceOrdersService {
       );
     }
 
-    const warehouse = serviceOrder.warehouseId
-      ? await this.prisma.warehouse.findUnique({ where: { id: serviceOrder.warehouseId } })
-      : await this.prisma.warehouse.findFirst({
-          where: {
-            outletId: serviceOrder.branchId,
-            type: 'GOOD',
-            scope: 'OUTLET',
-            isActive: true,
-          },
-          orderBy: { createdAt: 'asc' },
-        });
+    // Only internal parts require an active GOOD warehouse + stock.
+    // External parts are bought outside so they must not fail when the
+    // branch has no warehouse configured.
+    const needsInternalWarehouse = dto.parts.some(
+      (part) => (part as any).purchaseType !== 'external',
+    );
+    const warehouse = needsInternalWarehouse
+      ? serviceOrder.warehouseId
+        ? await this.prisma.warehouse.findUnique({ where: { id: serviceOrder.warehouseId } })
+        : await this.prisma.warehouse.findFirst({
+            where: {
+              outletId: serviceOrder.branchId,
+              type: 'GOOD',
+              scope: 'OUTLET',
+              isActive: true,
+            },
+            orderBy: { createdAt: 'asc' },
+          })
+      : null;
 
     if (
-      !warehouse ||
-      !warehouse.isActive ||
-      warehouse.type !== 'GOOD' ||
-      warehouse.scope !== 'OUTLET' ||
-      warehouse.outletId !== serviceOrder.branchId
+      needsInternalWarehouse &&
+      (!warehouse ||
+        !warehouse.isActive ||
+        warehouse.type !== 'GOOD' ||
+        warehouse.scope !== 'OUTLET' ||
+        warehouse.outletId !== serviceOrder.branchId)
     ) {
       throw new BadRequestException('An active GOOD warehouse is required for this service order branch');
     }
@@ -1698,7 +1707,7 @@ export class ServiceOrdersService {
 
       // Process each part
       for (const part of dto.parts) {
-        // Validate product exists and has stock
+        // Validate product exists
         const product = await tx.product.findUnique({
           where: { id: part.productId },
         });
@@ -1707,29 +1716,56 @@ export class ServiceOrdersService {
           throw new NotFoundException(`Product ${part.productId} not found`);
         }
 
-        // IGDERP-136 round 2: part source gudang (default = order warehouse)
-        const partWarehouseId = await this.resolvePartWarehouse(tx, (part as any).warehouseId, warehouse.id, serviceOrder.branchId);
+        const purchaseType: 'internal' | 'external' =
+          (part as any).purchaseType === 'external' ? 'external' : 'internal';
 
-        // Check stock availability
-        const stock = await tx.productStock.findUnique({
-          where: {
-            productId_warehouseId: {
-              productId: part.productId,
-              warehouseId: partWarehouseId,
-            },
-          },
-        });
+        let partWarehouseId: string | null = null;
+        let stock: any = null;
+        let available = 0;
 
-        if (!stock) {
-          throw new BadRequestException(
-            `Product ${product.name} has no stock at branch`,
+        if (purchaseType === 'internal') {
+          if (!warehouse) {
+            throw new BadRequestException('An active GOOD warehouse is required for this service order branch');
+          }
+
+          // IGDERP-136 round 2: part source gudang (default = order warehouse)
+          partWarehouseId = await this.resolvePartWarehouse(
+            tx,
+            (part as any).warehouseId,
+            warehouse.id,
+            serviceOrder.branchId,
           );
-        }
 
-        const available = Number(stock.quantityAvailable);
-        if (available < part.quantity) {
-          throw new BadRequestException(
-            `Insufficient stock for ${product.name}. Available: ${available}, Required: ${part.quantity}`,
+          // Check stock availability
+          stock = await tx.productStock.findUnique({
+            where: {
+              productId_warehouseId: {
+                productId: part.productId,
+                warehouseId: partWarehouseId,
+              },
+            },
+          });
+
+          if (!stock) {
+            throw new BadRequestException(
+              `Product ${product.name} has no stock at branch`,
+            );
+          }
+
+          available = Number(stock.quantityAvailable);
+          if (available < part.quantity) {
+            throw new BadRequestException(
+              `Insufficient stock for ${product.name}. Available: ${available}, Required: ${part.quantity}`,
+            );
+          }
+        } else if ((part as any).warehouseId) {
+          // External parts may optionally record a source warehouse, but
+          // never require the branch's default warehouse to exist.
+          partWarehouseId = await this.resolvePartWarehouse(
+            tx,
+            (part as any).warehouseId,
+            warehouse?.id ?? '',
+            serviceOrder.branchId,
           );
         }
 
@@ -1738,10 +1774,6 @@ export class ServiceOrdersService {
         const unitPrice = new Decimal(part.unitPrice);
         const totalCost = quantity.mul(unitCost);
         const totalPrice = quantity.mul(unitPrice);
-
-        // Determine purchase type: internal if stock available, external if not
-        // For now, default to internal if stock exists, but can be overridden by DTO
-        const purchaseType = part.purchaseType || (available >= part.quantity ? 'internal' : 'external');
 
         // Create service parts used record
         await tx.servicePartsUsed.create({
@@ -1764,8 +1796,9 @@ export class ServiceOrdersService {
 
         // Deduct from inventory ONLY if purchase type is 'internal'
         if (purchaseType === 'internal') {
+          const internalWarehouseId = partWarehouseId as string;
           // IGDERP-233 (OP1): strict FREEZE — internal parts deduct stock
-          await assertNoFreezeOpname(tx, partWarehouseId, 'use service parts');
+          await assertNoFreezeOpname(tx, internalWarehouseId, 'use service parts');
           const quantityBefore = Number(stock.quantityAvailable);
           const quantityAfter = quantityBefore - part.quantity;
 
@@ -1773,7 +1806,7 @@ export class ServiceOrdersService {
             where: {
               productId_warehouseId: {
                 productId: part.productId,
-                warehouseId: partWarehouseId,
+                warehouseId: internalWarehouseId,
               },
             },
             data: {
@@ -1785,7 +1818,7 @@ export class ServiceOrdersService {
           await tx.stockMovement.create({
             data: {
               productId: part.productId,
-              warehouseId: partWarehouseId,
+              warehouseId: internalWarehouseId,
               movementType: 'OUT',
               referenceType: 'SERVICE',
               referenceId: null, // Foreign key constraint only for SalesTransaction, so set null for SERVICE
@@ -1802,7 +1835,7 @@ export class ServiceOrdersService {
           // IGDERP-235 (OP3): capture for OPEN opname sessions on this outlet
           await recordOpenOpnameMovements(tx, [
             {
-              warehouseId: partWarehouseId,
+              warehouseId: internalWarehouseId,
               productId: part.productId,
               quantityChange: -part.quantity,
               movementType: 'ADJUSTMENT',
@@ -1870,93 +1903,105 @@ export class ServiceOrdersService {
       throw new BadRequestException('Part does not belong to this service order');
     }
 
-    const warehouse = serviceOrder.warehouseId
-      ? await this.prisma.warehouse.findUnique({ where: { id: serviceOrder.warehouseId } })
-      : await this.prisma.warehouse.findFirst({
-          where: {
-            outletId: serviceOrder.branchId,
-            type: 'GOOD',
-            scope: 'OUTLET',
-            isActive: true,
-          },
-          orderBy: { createdAt: 'asc' },
-        });
+    const isExternalPart = part.purchaseType === 'external';
+
+    const warehouse = !isExternalPart
+      ? serviceOrder.warehouseId
+        ? await this.prisma.warehouse.findUnique({ where: { id: serviceOrder.warehouseId } })
+        : await this.prisma.warehouse.findFirst({
+            where: {
+              outletId: serviceOrder.branchId,
+              type: 'GOOD',
+              scope: 'OUTLET',
+              isActive: true,
+            },
+            orderBy: { createdAt: 'asc' },
+          })
+      : null;
 
     if (
-      !warehouse ||
-      !warehouse.isActive ||
-      warehouse.type !== 'GOOD' ||
-      warehouse.scope !== 'OUTLET' ||
-      warehouse.outletId !== serviceOrder.branchId
+      !isExternalPart &&
+      (!warehouse ||
+        !warehouse.isActive ||
+        warehouse.type !== 'GOOD' ||
+        warehouse.scope !== 'OUTLET' ||
+        warehouse.outletId !== serviceOrder.branchId)
     ) {
       throw new BadRequestException('An active GOOD warehouse is required for this service order branch');
     }
 
     return await this.prisma.$transaction(async (tx) => {
-      // IGDERP-136 round 2: restore to the part's source gudang (fallback = order warehouse)
-      const restoreWarehouseId = (part as any).warehouseId || warehouse.id;
-      // IGDERP-259: freeze — active SO warehouse cannot transact (incl part removal restore)
-      await assertNoFreezeOpname(tx, restoreWarehouseId, 'restore service parts');
-      // Get current stock
-      const stock = await tx.productStock.findUnique({
-        where: {
-          productId_warehouseId: {
-            productId: part.productId,
-            warehouseId: restoreWarehouseId,
-          },
-        },
-      });
+      let restoreWarehouseId: string | null = null;
+      let quantityBefore = 0;
+      let quantityAfter = 0;
 
-      if (!stock) {
-        throw new BadRequestException('Product stock not found');
+      if (!isExternalPart) {
+        // IGDERP-136 round 2: restore to the part's source gudang (fallback = order warehouse)
+        const restoreId: string = (part as any).warehouseId || (warehouse as any).id;
+        restoreWarehouseId = restoreId;
+        // IGDERP-259: freeze — active SO warehouse cannot transact (incl part removal restore)
+        await assertNoFreezeOpname(tx, restoreId, 'restore service parts');
+        // Get current stock
+        const stock = await tx.productStock.findUnique({
+          where: {
+            productId_warehouseId: {
+              productId: part.productId,
+              warehouseId: restoreId,
+            },
+          },
+        });
+
+        if (!stock) {
+          throw new BadRequestException('Product stock not found');
+        }
+
+        // Restore stock
+        quantityBefore = Number(stock.quantityAvailable);
+        quantityAfter = quantityBefore + Number(part.quantity);
+
+        await tx.productStock.update({
+          where: {
+            productId_warehouseId: {
+              productId: part.productId,
+              warehouseId: restoreId,
+            },
+          },
+          data: {
+            quantityAvailable: new Decimal(quantityAfter),
+          },
+        });
+
+        // Create stock movement for return
+        await tx.stockMovement.create({
+          data: {
+            productId: part.productId,
+            warehouseId: restoreId,
+            movementType: 'IN',
+            referenceType: 'SERVICE',
+            referenceId: null,
+            quantityChange: new Decimal(Number(part.quantity)),
+            quantityBefore: new Decimal(quantityBefore),
+            quantityAfter: new Decimal(quantityAfter),
+            batchNumber: part.batchNumber,
+            serialNumber: part.serialNumber,
+            notes: `Part removed from service ${serviceOrder.serviceNumber} (ID: ${serviceOrderId})`,
+            createdBy: userId,
+          },
+        });
+
+        // IGDERP-235 (OP3): capture for OPEN opname sessions on this outlet
+        await recordOpenOpnameMovements(tx, [
+          {
+            warehouseId: restoreId,
+            productId: part.productId,
+            quantityChange: Number(part.quantity),
+            movementType: 'ADJUSTMENT',
+            referenceType: 'SERVICE',
+            referenceId: serviceOrderId,
+            createdBy: userId,
+          },
+        ]);
       }
-
-      // Restore stock
-      const quantityBefore = Number(stock.quantityAvailable);
-      const quantityAfter = quantityBefore + Number(part.quantity);
-
-      await tx.productStock.update({
-        where: {
-          productId_warehouseId: {
-            productId: part.productId,
-            warehouseId: restoreWarehouseId,
-          },
-        },
-        data: {
-          quantityAvailable: new Decimal(quantityAfter),
-        },
-      });
-
-      // Create stock movement for return
-      await tx.stockMovement.create({
-        data: {
-          productId: part.productId,
-          warehouseId: restoreWarehouseId,
-          movementType: 'IN',
-          referenceType: 'SERVICE',
-          referenceId: null,
-          quantityChange: new Decimal(Number(part.quantity)),
-          quantityBefore: new Decimal(quantityBefore),
-          quantityAfter: new Decimal(quantityAfter),
-          batchNumber: part.batchNumber,
-          serialNumber: part.serialNumber,
-          notes: `Part removed from service ${serviceOrder.serviceNumber} (ID: ${serviceOrderId})`,
-          createdBy: userId,
-        },
-      });
-
-      // IGDERP-235 (OP3): capture for OPEN opname sessions on this outlet
-      await recordOpenOpnameMovements(tx, [
-        {
-          warehouseId: restoreWarehouseId,
-          productId: part.productId,
-          quantityChange: Number(part.quantity),
-          movementType: 'ADJUSTMENT',
-          referenceType: 'SERVICE',
-          referenceId: serviceOrderId,
-          createdBy: userId,
-        },
-      ]);
 
       // Delete service part
       await tx.servicePartsUsed.delete({
@@ -1969,7 +2014,9 @@ export class ServiceOrdersService {
           serviceOrderId,
           status: serviceOrder.status,
           previousStatus: serviceOrder.status,
-          notes: `Hapus Barang: ${part.product?.name || part.productId} ×${Number(part.quantity)} · stok ${restoreWarehouseId === warehouse.id ? warehouse.name : restoreWarehouseId} ${quantityBefore}→${quantityAfter}`,
+          notes: isExternalPart
+            ? `Hapus Barang: ${part.product?.name || part.productId} ×${Number(part.quantity)} · external (tanpa perubahan stok)`
+            : `Hapus Barang: ${part.product?.name || part.productId} ×${Number(part.quantity)} · stok ${restoreWarehouseId === (warehouse as any).id ? (warehouse as any).name : restoreWarehouseId} ${quantityBefore}→${quantityAfter}`,
           changedBy: userId,
         },
       });
@@ -1979,9 +2026,12 @@ export class ServiceOrdersService {
         where: { serviceOrderId },
       });
 
-      const newPartsCost = remainingParts.reduce(
-        (sum, p) => sum + Number(p.totalPrice),
+      const newPartsCost = Math.max(
         0,
+        remainingParts.reduce(
+          (sum, p) => sum + Number(p.totalPrice),
+          0,
+        ),
       );
 
       // Update service order
