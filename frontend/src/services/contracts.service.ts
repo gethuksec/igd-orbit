@@ -217,6 +217,8 @@ export interface ContractImportCommit extends ContractImportDryRun {
     /** Absent for NIP-less rows — identity was the email. */
     nip?: string;
     isNew?: boolean;
+    /** True when an existing draft was refreshed instead of creating a new contract. */
+    updated?: boolean;
     note?: string;
   }[];
   skipped: { rowNumber: number; nip?: string; errors: string[] }[];

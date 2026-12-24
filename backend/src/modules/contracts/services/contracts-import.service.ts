@@ -20,12 +20,21 @@ import { ContractsService } from './contracts.service';
  * with nip = NIP, first contract as draft). New accounts set their own
  * password on first login (email-first flow) — no temp password is issued.
  *
+ * Invariant: one employee may hold at most one draft and at most one active
+ * contract. Import rows for existing employees with an active contract are
+ * rejected (no silent replace — the Doyo case). Existing employees without an
+ * active contract upsert their single draft: if a draft exists it is refreshed
+ * in place from the row's import-owned values, otherwise a caps-deferred draft
+ * is created. A file may contain at most one row per employee — multi-row
+ * groups are rejected at dry-run.
+ *
  * Stateless two-step mirroring customers import — dry-run validates and
- * reports per row (zero writes), commit re-parses and creates rows for the
- * valid ones (caps deferred to activation). Identity is NIP with email
+ * reports per row (zero writes), commit re-parses and creates/updates rows for
+ * the valid ones (caps deferred to activation). Identity is NIP with email
  * fallback: NIP-less hires already in the system match by email, so a later
- * sheet never provisions them twice. IGDERP-299 (D1): any row touching an employee with an
- * active contract is rejected (no silent replace — the Doyo case).
+ * sheet never provisions them twice. IGDERP-299 (D1): any row touching an
+ * employee with an active contract is rejected (no silent replace — the Doyo
+ * case).
  */
 export interface ContractImportRowReport {
   rowNumber: number;
@@ -72,6 +81,9 @@ export interface ContractImportCommitResult extends ContractImportDryRunResult {
     nip?: string;
     /** True when the row provisioned a new user + employee. */
     isNew?: boolean;
+    /** True when the row refreshed the employee's existing draft in place;
+     * absent/false for newly created drafts and new-employee intake rows. */
+    updated?: boolean;
     /** First-login flow: the new account has no usable password yet — the
      * employee sets it on first login. Nothing is returned to HR. */
     note?: string;
@@ -637,6 +649,29 @@ export class ContractsImportService {
       if (r.status === 'ok' && r.nip) byNip.set(r.nip, (byNip.get(r.nip) ?? 0) + 1);
     }
     const multiRowEmployees = [...byNip.entries()].filter(([, n]) => n > 1).map(([nip]) => nip);
+    // One employee may have only one draft: group resolved rows by employee
+    // identity (existing id, or new NIP / email fallback) and reject every row
+    // in a multi-row group.
+    const employeeRows = new Map<string, number[]>();
+    rows.forEach((r, i) => {
+      if (r.status !== 'ok') return;
+      const key = r.preview.isNew
+        ? r.nip?.trim()
+          ? `nip:${r.nip.trim().toUpperCase()}`
+          : `email:${(r.preview.email ?? '').trim().toLowerCase()}`
+        : `employeeId:${r.preview.employeeId}`;
+      employeeRows.set(key, [...(employeeRows.get(key) ?? []), i]);
+    });
+    for (const idxs of employeeRows.values()) {
+      if (idxs.length > 1) {
+        for (const i of idxs) {
+          rows[i].status = 'error';
+          rows[i].errors.push(
+            '1 karyawan hanya boleh 1 draft — pisahkan baris atau aktifkan draft sebelumnya',
+          );
+        }
+      }
+    }
     return {
       total: rows.length,
       valid: rows.filter((r) => r.status === 'ok').length,
@@ -654,7 +689,7 @@ export class ContractsImportService {
     // with the batch's rowNumbers so long payroll files get a real progress
     // bar instead of one hanging request. No filter = whole file (legacy).
     const only = rowNumbers && rowNumbers.length > 0 ? new Set(rowNumbers) : null;
-    // Oldest-first per employee so the chain reads chronologically.
+    // Oldest-first ordering keeps batch processing deterministic.
     const valid = report.rows
       .filter((r) => r.status === 'ok')
       .filter((r) => !only || only.has(r.rowNumber))
@@ -707,27 +742,54 @@ export class ContractsImportService {
             provisioned.get(rowKey) ??
             row.preview.employeeId ??
             (await this.employeeIdFor(row.nip!));
-          const made = await this.contracts.create(
-            {
-              employeeId,
+          // Upsert the single draft: refresh an existing draft in place,
+          // otherwise create a caps-deferred draft.
+          const existingDraft = await this.prisma.contract.findFirst({
+            where: { employeeId, status: 'draft' },
+            orderBy: { createdAt: 'desc' },
+          });
+          let contractNumber: string;
+          let updated = false;
+          if (existingDraft) {
+            const refreshed = await this.contracts.refreshDraftFromImport(existingDraft.id, {
               type: row.preview.type!,
               startDate: row.preview.startDate!,
-              endDate: row.preview.endDate ?? undefined,
-              ...(row.preview.basicSalary !== undefined && row.preview.basicSalary !== null
-                ? { basicSalary: row.preview.basicSalary }
-                : {}),
-              status: 'draft',
-              changeReason: 'initial',
-              ...(await this.refIdsFor(row.preview)),
-            } as any,
-            { deferCaps: true },
-          );
-          // Persist the snapshots on the existing employee as well —
-          // otherwise re-imports of current staff silently drop the columns.
-          // The detail pages read employee.basicSalary (and education), not
-          // the draft's, so imported GAJI POKOK + PENDIDIKAN must land on
-          // both rows. Assignment refs (position/division/branch) stay on
-          // the contract only — never rewritten from bulk import.
+              endDate: row.preview.endDate ?? null,
+              basicSalary: row.preview.basicSalary ?? null,
+              positionId: refs.positionId ?? null,
+              gradeId: refs.gradeId ?? null,
+              divisionId: refs.divisionId ?? null,
+              departmentId: refs.departmentId ?? null,
+              branchIds: refs.branchIds ?? [],
+              primaryBranchId: refs.primaryBranchId ?? null,
+            });
+            contractNumber = refreshed.contractNumber;
+            updated = true;
+          } else {
+            const made = await this.contracts.create(
+              {
+                employeeId,
+                type: row.preview.type!,
+                startDate: row.preview.startDate!,
+                endDate: row.preview.endDate ?? undefined,
+                ...(row.preview.basicSalary !== undefined && row.preview.basicSalary !== null
+                  ? { basicSalary: row.preview.basicSalary }
+                  : {}),
+                status: 'draft',
+                changeReason: 'initial',
+                ...refs,
+              } as any,
+              { deferCaps: true },
+            );
+            contractNumber = made.contractNumber;
+          }
+          // Persist the snapshots on the existing employee as well — on both
+          // create and update paths — otherwise re-imports of current staff
+          // silently drop the columns. The detail pages read
+          // employee.basicSalary (and education), not the draft's, so imported
+          // GAJI POKOK + PENDIDIKAN must land on both rows. Assignment refs
+          // (position/division/branch) stay on the contract only — never
+          // rewritten from bulk import.
           const employeeSnapshot: any = {};
           if (row.preview.familyStatus) employeeSnapshot.familyStatus = row.preview.familyStatus;
           if (row.preview.basicSalary !== undefined && row.preview.basicSalary !== null) {
@@ -744,7 +806,12 @@ export class ContractsImportService {
           // `nip` (or matched by email only) get it backfilled once, so every
           // NIP surface renders. Never overwrites an existing NIP.
           if (row.nip?.trim()) await this.ensureNip(employeeId, row.nip.trim());
-          created.push({ rowNumber: row.rowNumber, contractNumber: made.contractNumber, nip: row.nip });
+          created.push({
+            rowNumber: row.rowNumber,
+            contractNumber,
+            nip: row.nip,
+            ...(updated ? { updated: true } : {}),
+          });
         }
       } catch (e: any) {
         skipped.push({ rowNumber: row.rowNumber, nip: row.nip, errors: [e?.message ?? 'Gagal membuat kontrak'] });

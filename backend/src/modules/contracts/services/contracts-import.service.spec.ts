@@ -3,7 +3,9 @@
  * New 13-column shape: NIP = nip, JABATAN + GRADE split,
  * TGL MULAI/SELESAI, EMAIL/NO HP (new NIP), GAJI + PENDIDIKAN required.
  * Unknown NIP runs the intake transaction; active-contract rows are
- * rejected (D1); valid rows commit as caps-deferred drafts.
+ * rejected (D1); existing employees upsert their single draft (refresh in
+ * place when a draft exists, otherwise create caps-deferred draft). Multi-row
+ * same-employee groups are rejected at dry-run.
  */
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException } from '@nestjs/common';
@@ -355,10 +357,15 @@ describe('ContractsImportService dryRun (IGDERP-298)', () => {
   it('resolves hyphenated heads without grade (SPV-SC, AS-SRV — not legacy splits)', async () => {
     const { imports, prisma }: any = await boot();
     stubMasters(prisma);
+    prisma.employee.findMany.mockResolvedValue([
+      { id: 'emp-1', nip: 'IGD.23-0008' },
+      { id: 'emp-2', nip: 'IGD.23-0009' },
+    ]);
     const spv = [...CLEAN_ROW];
     spv[4] = 'SPV-SC';
     spv[5] = '';
     const as = [...CLEAN_ROW];
+    as[1] = 'IGD.23-0009';
     as[4] = 'AS-SRV';
     as[5] = '';
     const res = await imports.dryRun(await payrollBuffer([spv, as]));
@@ -391,11 +398,18 @@ describe('ContractsImportService dryRun (IGDERP-298)', () => {
   it('validates STATUS KELUARGA strictly when present, nulls empty', async () => {
     const { imports, prisma }: any = await boot();
     stubMasters(prisma);
+    prisma.employee.findMany.mockResolvedValue([
+      { id: 'emp-1', nip: 'IGD.23-0008' },
+      { id: 'emp-2', nip: 'IGD.23-0009' },
+      { id: 'emp-3', nip: 'IGD.23-0010' },
+    ]);
     const bad = [...CLEAN_ROW];
     bad[13] = 'K-5';
     const empty = [...CLEAN_ROW];
+    empty[1] = 'IGD.23-0009';
     empty[13] = '';
     const lower = [...CLEAN_ROW];
+    lower[1] = 'IGD.23-0010';
     lower[13] = 'k2';
     const res = await imports.dryRun(await payrollBuffer([bad, empty, lower]));
     expect(res.rows[0].status).toBe('error');
@@ -450,6 +464,35 @@ describe('ContractsImportService dryRun (IGDERP-298)', () => {
     expect(res.rows[0].preview.positionCode).toBe('CS');
     expect(res.rows[0].incomplete).toContain('grade');
   });
+
+  it('rejects multiple rows for the same existing employee', async () => {
+    const { imports, prisma }: any = await boot();
+    stubMasters(prisma);
+    const res = await imports.dryRun(await payrollBuffer([CLEAN_ROW, CLEAN_ROW]));
+    expect(res.valid).toBe(0);
+    expect(res.invalid).toBe(2);
+    expect(res.rows.every((r: any) => r.status === 'error')).toBe(true);
+    expect(res.rows[0].errors.join(' ')).toContain('1 karyawan hanya boleh 1 draft');
+    expect(res.rows[1].errors.join(' ')).toContain('1 karyawan hanya boleh 1 draft');
+    expect(res.multiRowEmployees).toEqual(['IGD.23-0008']);
+  });
+
+  it('rejects multiple rows for the same new NIP', async () => {
+    const { imports, prisma }: any = await boot();
+    stubMasters(prisma);
+    const res = await imports.dryRun(
+      await payrollBuffer([
+        ['AYU LESTARI', 'IGD.26-0001', 'ayu@igd.local', '0811', 'TEKNISI', 1, '', 'TRIAL', 45200, 45290, 'BR-001', 1200000, 'S1'],
+        ['AYU LESTARI', 'IGD.26-0001', 'ayu2@igd.local', '0812', 'TEKNISI', 1, '', 'TRIAL', 45200, 45290, 'BR-001', 1200000, 'S1'],
+      ]),
+    );
+    expect(res.valid).toBe(0);
+    expect(res.rows[0].status).toBe('error');
+    expect(res.rows[0].errors.join(' ')).toContain('1 karyawan hanya boleh 1 draft');
+    expect(res.rows[1].status).toBe('error');
+    expect(res.rows[1].errors.join(' ')).toContain('1 karyawan hanya boleh 1 draft');
+    expect(res.multiRowEmployees).toEqual(['IGD.26-0001']);
+  });
 });
 
 describe('ContractsImportService commit (IGDERP-298)', () => {
@@ -480,6 +523,7 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
     expect(res.created).toHaveLength(1);
     expect(res.created[0]).toMatchObject({ rowNumber: 2, nip: 'IGD.23-0008' });
     expect(res.created[0].isNew).toBeFalsy();
+    expect(res.created[0].updated).toBeFalsy();
     expect(res.created[0].tempPassword).toBeUndefined();
     expect(res.skipped).toHaveLength(0);
     const data = prisma.contract.create.mock.calls[0][0].data;
@@ -500,6 +544,138 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
     });
     // Caps deferred: a 40-month PKWT draft commits without complaint.
     expect(prisma.contract.count).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the existing draft in place for an existing employee', async () => {
+    const { imports, contracts, prisma }: any = await boot();
+    stubMasters(prisma);
+    prisma.contract.findFirst.mockImplementation(async (a: any) =>
+      a.where?.employeeId === 'emp-1' && a.where?.status === 'draft'
+        ? { id: 'c-draft-1', contractNumber: 'CTR-DRAFT-1', status: 'draft' }
+        : null,
+    );
+    const refresh = jest.fn(async (id: any, dto: any) => ({
+      id,
+      contractNumber: 'CTR-DRAFT-1',
+      ...dto,
+    }));
+    contracts.refreshDraftFromImport = refresh;
+    const createSpy = jest.spyOn(contracts, 'create');
+    const res = await imports.commit(await payrollBuffer([CLEAN_ROW]));
+    expect(prisma.contract.findFirst).toHaveBeenCalledWith({
+      where: { employeeId: 'emp-1', status: 'draft' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledWith('c-draft-1', {
+      type: 'pkwt',
+      startDate: '2023-10-01',
+      endDate: '2027-02-28',
+      basicSalary: 1400000,
+      positionId: 'pos-tc',
+      gradeId: 'g-2',
+      divisionId: 'div-srv',
+      departmentId: 'dept-ops',
+      branchIds: ['b-1'],
+      primaryBranchId: 'b-1',
+    });
+    expect(createSpy).not.toHaveBeenCalled();
+    expect(prisma.contract.create).not.toHaveBeenCalled();
+    expect(res.created).toHaveLength(1);
+    expect(res.created[0]).toMatchObject({
+      rowNumber: 2,
+      nip: 'IGD.23-0008',
+      contractNumber: 'CTR-DRAFT-1',
+      updated: true,
+    });
+    expect(prisma.employee.update).toHaveBeenCalledWith({
+      where: { id: 'emp-1' },
+      data: { familyStatus: 'K-0', basicSalary: 1400000, education: 'SMA' },
+    });
+    expect(prisma.employee.updateMany).toHaveBeenCalledWith({
+      where: { id: 'emp-1', nip: null },
+      data: { nip: 'IGD.23-0008' },
+    });
+  });
+
+  it('passes corrected import-owned values through when refreshing a draft', async () => {
+    const { imports, contracts, prisma }: any = await boot();
+    stubMasters(prisma);
+    prisma.contract.findFirst.mockImplementation(async (a: any) =>
+      a.where?.status === 'draft'
+        ? { id: 'c-draft-1', contractNumber: 'CTR-DRAFT-1', status: 'draft' }
+        : null,
+    );
+    const refresh = jest.fn(async (id: any, dto: any) => ({
+      id,
+      contractNumber: 'CTR-DRAFT-1',
+      ...dto,
+    }));
+    contracts.refreshDraftFromImport = refresh;
+    const corrected = [...CLEAN_ROW];
+    corrected[5] = 1; // grade G1
+    corrected[7] = 'PKWTT';
+    corrected[9] = ''; // permanent — no end date
+    corrected[11] = 1750000;
+    corrected[13] = 'K-2';
+    const res = await imports.commit(await payrollBuffer([corrected]));
+    expect(res.created).toHaveLength(1);
+    expect(res.created[0].updated).toBe(true);
+    expect(refresh).toHaveBeenCalledWith('c-draft-1', {
+      type: 'pkwtt',
+      startDate: '2023-10-01',
+      endDate: null,
+      basicSalary: 1750000,
+      positionId: 'pos-tc',
+      gradeId: 'g-1',
+      divisionId: 'div-srv',
+      departmentId: 'dept-ops',
+      branchIds: ['b-1'],
+      primaryBranchId: 'b-1',
+    });
+    expect(prisma.employee.update).toHaveBeenCalledWith({
+      where: { id: 'emp-1' },
+      data: { familyStatus: 'K-2', basicSalary: 1750000, education: 'SMA' },
+    });
+  });
+
+  it('creates a draft when an existing employee has no draft', async () => {
+    const { imports, contracts, prisma }: any = await boot();
+    stubMasters(prisma);
+    prisma.contract.findFirst.mockResolvedValue(null);
+    prisma.contract.findUnique.mockResolvedValue(null);
+    prisma.contract.create.mockImplementation(async ({ data }: any) => ({
+      id: 'c-new',
+      contractNumber: 'CTR-202611-ABCDEF',
+      ...data,
+    }));
+    const refresh = jest.fn();
+    contracts.refreshDraftFromImport = refresh;
+    const res = await imports.commit(await payrollBuffer([CLEAN_ROW]));
+    expect(prisma.contract.findFirst).toHaveBeenCalledWith({
+      where: { employeeId: 'emp-1', status: 'draft' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(refresh).not.toHaveBeenCalled();
+    expect(prisma.contract.create).toHaveBeenCalledTimes(1);
+    expect(res.created).toHaveLength(1);
+    expect(res.created[0].updated).toBeFalsy();
+  });
+
+  it('skips multi-row same-employee groups at commit', async () => {
+    const { imports, contracts, prisma }: any = await boot();
+    stubMasters(prisma);
+    const refresh = jest.fn();
+    contracts.refreshDraftFromImport = refresh;
+    const res = await imports.commit(await payrollBuffer([CLEAN_ROW, CLEAN_ROW]));
+    expect(res.valid).toBe(0);
+    expect(res.created).toHaveLength(0);
+    expect(res.skipped).toHaveLength(2);
+    expect(res.skipped.every((s: any) => s.errors.join(' ').includes('1 karyawan hanya boleh 1 draft'))).toBe(
+      true,
+    );
+    expect(refresh).not.toHaveBeenCalled();
+    expect(prisma.contract.create).not.toHaveBeenCalled();
   });
 
   it('persists GAJI POKOK on the existing employee when family status is empty', async () => {
@@ -550,6 +726,7 @@ describe('ContractsImportService commit (IGDERP-298)', () => {
     );
     expect(res.created).toHaveLength(1);
     expect(res.created[0].isNew).toBe(true);
+    expect(res.created[0].updated).toBeFalsy();
     // First-login flow: no temp password is issued — the key must be absent.
     expect('tempPassword' in res.created[0]).toBe(false);
     const userData = tx.user.create.mock.calls[0][0].data;
@@ -658,7 +835,9 @@ describe('ContractsService create (IGDERP-299 D1)', () => {
   it('rejects fresh rows for employees holding an active contract', async () => {
     const { contracts, prisma }: any = await boot();
     stubMasters(prisma);
-    prisma.contract.findFirst.mockResolvedValue({ id: 'c-active', status: 'active' });
+    prisma.contract.findFirst.mockImplementation(async (a: any) =>
+      a.where?.status === 'draft' ? null : { id: 'c-active', status: 'active' },
+    );
     await expect(
       contracts.create({ employeeId: 'emp-1', type: 'pkwt', startDate: '2026-01-01', endDate: '2026-12-31' } as any),
     ).rejects.toThrow(/aktif/);
@@ -672,7 +851,9 @@ describe('ContractsService create (IGDERP-299 D1)', () => {
       if (a.where?.contractNumber) return null;
       return { id: 'emp-1' };
     });
-    prisma.contract.findFirst.mockResolvedValue({ id: 'c-active', status: 'active' });
+    prisma.contract.findFirst.mockImplementation(async (a: any) =>
+      a.where?.status === 'draft' ? null : { id: 'c-active', status: 'active' },
+    );
     prisma.contract.create.mockImplementation(async ({ data }: any) => ({ id: 'c-new', ...data }));
     const made = await contracts.create(
       { employeeId: 'emp-1', type: 'pkwt', startDate: '2026-01-01', endDate: '2026-06-30', previousContractId: 'c-prev' } as any,

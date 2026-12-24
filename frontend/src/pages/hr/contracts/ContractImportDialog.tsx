@@ -20,8 +20,8 @@ import {
 /**
  * HR contract bulk import (IGDERP-271): payroll sheet in, drafts out.
  * Flow: file → dry-run (server validates, zero writes) → confirm →
- * commit (valid rows become drafts). Caps are NOT enforced at import —
- * HR completes + activates each draft in the app.
+ * commit (valid rows become drafts, or refresh an existing draft). Caps are
+ * NOT enforced at import — HR completes + activates each draft in the app.
  */
 export default function ContractImportDialog({
   open,
@@ -123,6 +123,8 @@ export default function ContractImportDialog({
   const validRows = (dryRun?.rows || []).filter((r) => r.status === "ok");
   const created = result?.created || [];
   const skipped = result?.skipped || [];
+  const createdCount = created.filter((c) => !c.updated).length;
+  const updatedCount = created.filter((c) => c.updated).length;
 
   return (
     <ImportDialog
@@ -193,9 +195,11 @@ export default function ContractImportDialog({
             </Button>
           </div>
           <ImportNotice>
-            Hasil import selalu <strong>draft</strong> — caps diberlakukan saat aktivasi. NIP baru
-            membuat akun + karyawan sekaligus (karyawan membuat password sendiri saat login
-            pertama). Baris menyentuh karyawan berkontrak aktif ditolak.
+            Hasil import selalu <strong>draft</strong> — caps diberlakukan saat aktivasi. 1 karyawan
+            hanya boleh 1 draft + 1 kontrak aktif. Re-import memperbarui draft yang sudah ada, dan
+            baris multi-baris untuk karyawan yang sama ditolak. NIP baru membuat akun + karyawan
+            sekaligus (karyawan membuat password sendiri saat login pertama). Baris menyentuh
+            karyawan berkontrak aktif ditolak.
           </ImportNotice>
         </>
       )}
@@ -213,7 +217,7 @@ export default function ContractImportDialog({
             )}
             {dryRun.multiRowEmployees.length > 0 && (
               <span className="text-xs font-medium text-muted-foreground">
-                {dryRun.multiRowEmployees.length} NIP multi-baris — aktifkan dari yang tertua
+                {dryRun.multiRowEmployees.length} NIP multi-baris — 1 karyawan hanya boleh 1 draft; perbaiki file
               </span>
             )}
           </div>
@@ -297,9 +301,10 @@ export default function ContractImportDialog({
                 Import {validRows.length} baris sebagai draft?
               </p>
               <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
-                Nomor kontrak dibuat otomatis (CTR-YYYYMM-XXXXXX). Baris error dilewati. Caps + kelengkapan
-                diperiksa saat aktivasi per kontrak. NIP baru ikut membuat akun login (karyawan membuat
-                password sendiri saat login pertama).
+                Nomor kontrak dibuat otomatis (CTR-YYYYMM-XXXXXX). Baris error dilewati. Karyawan
+                yang sudah punya draft akan diperbarui draft-nya. Caps + kelengkapan diperiksa saat
+                aktivasi per kontrak. NIP baru ikut membuat akun login (karyawan membuat password
+                sendiri saat login pertama).
               </p>
               <p className="text-xs text-amber-700 dark:text-amber-300 mt-2 font-medium">
                 Import berjalan di background dan tidak dapat dibatalkan — menutup dialog tidak menghentikannya.
@@ -332,7 +337,7 @@ export default function ContractImportDialog({
           <div className="rounded-lg border border-green-300 dark:border-green-700 bg-green-50 dark:bg-green-950 p-4 text-sm">
             <p className="font-medium text-green-900 dark:text-green-100 flex items-center gap-2">
               <CheckCircle2 className="w-5 h-5" />
-              Import selesai — {created.length} draft dibuat
+              Import selesai — {createdCount} draft dibuat{updatedCount ? `, ${updatedCount} diperbarui` : ''}
             </p>
             <p className="text-xs text-green-800 dark:text-green-200 mt-1">
               Lengkapi working location, posisi, gaji, dan penempatan lalu aktifkan per kontrak.
@@ -358,7 +363,14 @@ export default function ContractImportDialog({
                   {created.map((c, i) => (
                     <tr key={i}>
                       <td className="px-3 py-2 text-gray-500 dark:text-gray-400">{c.rowNumber}</td>
-                      <td className="px-3 py-2 font-mono text-xs font-medium">{c.contractNumber}</td>
+                      <td className="px-3 py-2 font-mono text-xs font-medium">
+                        {c.contractNumber}
+                        {c.updated && (
+                          <span className="ml-1 font-sans rounded bg-amber-100 dark:bg-amber-900 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+                            diperbarui
+                          </span>
+                        )}
+                      </td>
                       <td className="px-3 py-2 font-mono text-xs">
                         {c.nip}
                         {c.isNew && (
@@ -371,7 +383,7 @@ export default function ContractImportDialog({
                         )}
                       </td>
                       <td className="px-3 py-2 text-xs text-gray-500 dark:text-gray-400">
-                        {c.isNew ? 'buat password saat login pertama' : '—'}
+                        {c.updated ? 'draft diperbarui' : c.isNew ? 'buat password saat login pertama' : '—'}
                       </td>
                     </tr>
                   ))}

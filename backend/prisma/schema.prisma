@@ -3029,6 +3029,10 @@ model WorkingLocation {
   @@map("working_locations")
 }
 
+// Invariant: max 1 draft + 1 active contract per employee. Enforced by partial
+// unique indexes on contracts(employee_id) WHERE status = 'draft'/'active'
+// (migration 20261224120000_contract_single_draft_active); Prisma schema cannot
+// express partial indexes, so they are not declared here.
 model Contract {
   id                 String    @id @default(uuid())
   contractNumber     String    @unique @map("contract_number") // CTR-YYYYMM-XXXXXX

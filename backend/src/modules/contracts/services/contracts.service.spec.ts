@@ -624,7 +624,7 @@ describe('ContractsService draft auto-activation', () => {
     };
   }
 
-  function stubActivation(prisma: any, existing: any, prev: any = null) {
+  function stubActivation(prisma: any, existing: any, prev: any = null, otherActive: any = null) {
     prisma.contract.findUnique.mockResolvedValue(existing);
     prisma.contract.count.mockResolvedValue(0);
     prisma.positionGrade.findFirst.mockResolvedValue({ positionId: 'pos-wh', gradeId: 'g3' });
@@ -633,7 +633,12 @@ describe('ContractsService draft auto-activation', () => {
       contractBranch: mockDelegate(),
       contract: {
         ...mockDelegate(),
-        findFirst: jest.fn(async () => prev),
+        findFirst: jest.fn(async (args: any) => {
+          if (args?.where?.status === 'active') {
+            return otherActive ?? (prev?.status === 'active' ? prev : null);
+          }
+          return prev;
+        }),
         update: jest.fn(async (a: any) => ({ id: a.where.id, ...a.data })),
       },
     };
@@ -769,6 +774,46 @@ describe('ContractsService draft auto-activation', () => {
     });
   });
 
+  it('flips the previous active contract before setting this row active', async () => {
+    const { service, prisma }: any = await boot();
+    const existing = completeDraft({
+      startDate: new Date('2020-01-01'),
+      endDate: new Date('2020-12-01'),
+    });
+    const tx = stubActivation(prisma, existing, { id: 'c-prev', status: 'active' });
+
+    const res: any = await service.update('c-draft', { status: 'active' } as any);
+
+    expect(res.status).toBe('active');
+    const calls = tx.contract.update.mock.calls;
+    const prevIdx = calls.findIndex((call: any) => call[0].where.id === 'c-prev');
+    const rowIdx = calls.findIndex((call: any) => call[0].where.id === 'c-draft');
+    expect(prevIdx).toBeGreaterThanOrEqual(0);
+    expect(rowIdx).toBeGreaterThan(prevIdx);
+    expect(tx.contract.update.mock.invocationCallOrder[prevIdx]).toBeLessThan(
+      tx.contract.update.mock.invocationCallOrder[rowIdx],
+    );
+  });
+
+  it('rejects activation when another unrelated active contract exists', async () => {
+    const { service, prisma }: any = await boot();
+    const existing = completeDraft({
+      startDate: new Date('2020-01-01'),
+      endDate: new Date('2020-12-01'),
+    });
+    const tx = stubActivation(
+      prisma,
+      existing,
+      { id: 'c-prev', status: 'expired' },
+      { id: 'c-other-active', status: 'active' },
+    );
+
+    await expect(service.update('c-draft', { status: 'active' } as any)).rejects.toThrow(
+      'Karyawan sudah memiliki kontrak aktif lain',
+    );
+    expect(tx.contract.update).not.toHaveBeenCalled();
+  });
+
   it('activateDueDrafts ignores future drafts, skips incomplete ones and activates due complete drafts', async () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     try {
@@ -833,5 +878,252 @@ describe('ContractsService draft auto-activation', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+describe('ContractsService single draft/active invariant', () => {
+  function firstByStatus(rows: Record<string, any>) {
+    return jest.fn(async (args: any) => rows[args?.where?.status] ?? null);
+  }
+
+  it('rejects creating a second draft when the employee already has a draft', async () => {
+    const { service, prisma }: any = await boot();
+    prisma.employee.findUnique.mockResolvedValue({ id: EMP });
+    prisma.contract.findFirst.mockImplementation(
+      firstByStatus({ draft: { id: 'c-draft', status: 'draft' } }),
+    );
+
+    await expect(
+      service.create({
+        employeeId: EMP,
+        type: 'trial',
+        startDate: '2026-01-05',
+        endDate: '2026-02-04',
+      } as any),
+    ).rejects.toThrow(
+      'Karyawan sudah memiliki draft kontrak — edit atau aktifkan draft tersebut terlebih dahulu',
+    );
+    expect(prisma.contract.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects creating a contract when the employee has any active contract', async () => {
+    const { service, prisma }: any = await boot();
+    prisma.employee.findUnique.mockResolvedValue({ id: EMP });
+    prisma.contract.findFirst.mockImplementation(
+      firstByStatus({ active: { id: 'c-active', status: 'active' } }),
+    );
+
+    await expect(
+      service.create({
+        employeeId: EMP,
+        type: 'pkwt',
+        startDate: '2026-01-01',
+        endDate: '2026-12-31',
+      } as any),
+    ).rejects.toThrow('Karyawan sudah memiliki kontrak aktif');
+    expect(prisma.contract.create).not.toHaveBeenCalled();
+  });
+
+  it('renews the previous active contract before creating a new active row', async () => {
+    const tx: any = {
+      contract: {
+        update: jest.fn(async () => ({ id: 'c-prev', status: 'renewed' })),
+        create: jest.fn(async ({ data }: any) => ({ id: 'c-new', ...data })),
+      },
+    };
+    const { service, prisma }: any = await boot({
+      $transaction: jest.fn(async (cb: any) => cb(tx)),
+    });
+    prisma.employee.findUnique.mockResolvedValue({ id: EMP });
+    prisma.contract.findUnique.mockImplementation(async (args: any) => {
+      if (args.where?.id === 'c-prev') return { id: 'c-prev', employeeId: EMP, status: 'active' };
+      if (args.where?.contractNumber) return null;
+      return null;
+    });
+    prisma.contract.findFirst.mockImplementation(
+      firstByStatus({ active: { id: 'c-prev', status: 'active' } }),
+    );
+    prisma.contract.count.mockResolvedValue(0);
+
+    const res: any = await service.create({
+      employeeId: EMP,
+      type: 'pkwt',
+      startDate: '2026-06-01',
+      endDate: '2027-05-31',
+      previousContractId: 'c-prev',
+      status: 'active',
+    } as any);
+
+    expect(res.id).toBe('c-new');
+    expect(tx.contract.update).toHaveBeenCalledWith({
+      where: { id: 'c-prev' },
+      data: { status: 'renewed' },
+    });
+    expect(tx.contract.update.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.contract.create.mock.invocationCallOrder[0],
+    );
+    expect(prisma.contract.create).not.toHaveBeenCalled();
+  });
+
+  describe('refreshDraftFromImport', () => {
+    function draftRow(over: any = {}) {
+      return {
+        id: 'c-draft',
+        status: 'draft',
+        employeeId: EMP,
+        type: 'pkwt',
+        startDate: new Date('2020-01-01'),
+        endDate: new Date('2020-12-01'),
+        basicSalary: 1000000,
+        positionId: 'pos-old',
+        gradeId: 'g-old',
+        divisionId: 'div-old',
+        departmentId: 'dept-old',
+        contractNumber: 'CTR-EXIST',
+        ...over,
+      };
+    }
+
+    function refreshTx(existing: any) {
+      return {
+        contractBranch: {
+          deleteMany: jest.fn(async () => ({ count: 1 })),
+          createMany: jest.fn(async () => ({ count: 2 })),
+        },
+        contract: {
+          update: jest.fn(async ({ data }: any) => ({ ...existing, ...data })),
+        },
+      };
+    }
+
+    it('updates fields/branches, keeps draft, skips caps and never auto-activates', async () => {
+      const existing = draftRow();
+      const tx = refreshTx(existing);
+      const { service, prisma }: any = await boot({
+        $transaction: jest.fn(async (cb: any) => cb(tx)),
+      });
+      prisma.contract.findUnique.mockResolvedValue(existing);
+      prisma.employee.findUnique.mockResolvedValue({ id: EMP });
+      prisma.position.findUnique.mockResolvedValue({ id: 'pos-new' });
+      prisma.grade.findUnique.mockResolvedValue({ id: 'g-new' });
+      prisma.division.findUnique.mockResolvedValue({ id: 'div-new' });
+      prisma.department.findUnique.mockResolvedValue({ id: 'dept-new' });
+      prisma.branch.findMany.mockResolvedValue([
+        { id: 'b-1', isActive: true },
+        { id: 'b-2', isActive: true },
+      ]);
+      prisma.positionGrade.findFirst.mockResolvedValue({ positionId: 'pos-new', gradeId: 'g-new' });
+
+      const res: any = await service.refreshDraftFromImport('c-draft', {
+        type: 'pkwt',
+        startDate: '2020-01-01',
+        endDate: '2027-12-31', // >12mo would fail caps if checked
+        basicSalary: 5000000,
+        positionId: 'pos-new',
+        gradeId: 'g-new',
+        divisionId: 'div-new',
+        departmentId: 'dept-new',
+        branchIds: ['b-1', 'b-2'],
+        primaryBranchId: 'b-2',
+      } as any);
+
+      expect(res.status).toBe('draft');
+      expect(res.contractNumber).toBe('CTR-EXIST');
+      expect(res.type).toBe('pkwt');
+      expect(res.startDate).toEqual(new Date('2020-01-01'));
+      expect(res.endDate).toEqual(new Date('2027-12-31'));
+      expect(res.basicSalary.toString()).toBe('5000000');
+      expect(res.positionId).toBe('pos-new');
+      expect(res.gradeId).toBe('g-new');
+      expect(res.divisionId).toBe('div-new');
+      expect(res.departmentId).toBe('dept-new');
+      expect(res.changeReason).toBe('initial');
+      expect(prisma.contract.count).not.toHaveBeenCalled();
+      expect(prisma.contract.update).not.toHaveBeenCalled();
+
+      const updateArgs = tx.contract.update.mock.calls[0][0];
+      expect(updateArgs.where).toEqual({ id: 'c-draft' });
+      expect(updateArgs.data).toMatchObject({
+        type: 'pkwt',
+        startDate: new Date('2020-01-01'),
+        endDate: new Date('2027-12-31'),
+        positionId: 'pos-new',
+        gradeId: 'g-new',
+        divisionId: 'div-new',
+        departmentId: 'dept-new',
+        changeReason: 'initial',
+      });
+      expect(updateArgs.data).not.toHaveProperty('status');
+      expect(updateArgs.data).not.toHaveProperty('contractNumber');
+      expect(updateArgs.data).not.toHaveProperty('contractWorkingLocations');
+
+      expect(tx.contractBranch.deleteMany).toHaveBeenCalledWith({
+        where: { contractId: 'c-draft' },
+      });
+      expect(tx.contractBranch.createMany).toHaveBeenCalledWith({
+        data: [
+          { contractId: 'c-draft', branchId: 'b-1', isPrimary: false },
+          { contractId: 'c-draft', branchId: 'b-2', isPrimary: true },
+        ],
+      });
+    });
+
+    it('rejects refreshing a non-draft contract', async () => {
+      const { service, prisma }: any = await boot();
+      prisma.contract.findUnique.mockResolvedValue(
+        draftRow({ id: 'c-active', status: 'active' }),
+      );
+
+      await expect(
+        service.refreshDraftFromImport('c-active', {
+          type: 'pkwt',
+          startDate: '2026-01-01',
+          endDate: '2026-12-31',
+        } as any),
+      ).rejects.toThrow('Only draft contracts can be refreshed from import');
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('validates references via assertRefs', async () => {
+      const { service, prisma }: any = await boot();
+      prisma.contract.findUnique.mockResolvedValue(draftRow());
+      prisma.employee.findUnique.mockResolvedValue({ id: EMP });
+      prisma.position.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.refreshDraftFromImport('c-draft', {
+          type: 'pkwt',
+          startDate: '2026-01-01',
+          endDate: '2026-12-31',
+          positionId: 'pos-missing',
+        } as any),
+      ).rejects.toThrow('positionId not found');
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('validates grade against merged position/grade values', async () => {
+      const { service, prisma }: any = await boot();
+      prisma.contract.findUnique.mockResolvedValue(draftRow());
+      prisma.employee.findUnique.mockResolvedValue({ id: EMP });
+      prisma.position.findUnique.mockResolvedValue({ id: 'pos-old' });
+      prisma.grade.findUnique.mockResolvedValue({ id: 'g-old' });
+      prisma.division.findUnique.mockResolvedValue({ id: 'div-old' });
+      prisma.department.findUnique.mockResolvedValue({ id: 'dept-old' });
+      prisma.positionGrade.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.refreshDraftFromImport('c-draft', {
+          type: 'pkwt',
+          startDate: '2026-01-01',
+          endDate: '2026-12-31',
+        } as any),
+      ).rejects.toThrow('Grade tidak tersedia untuk jabatan ini (rung nonaktif)');
+      expect(prisma.positionGrade.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ positionId: 'pos-old', gradeId: 'g-old' }),
+        }),
+      );
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
   });
 });

@@ -380,12 +380,32 @@ export class ContractsService {
     if (dto.positionId && dto.gradeId) {
       await this.assertGradeAllowed(dto.positionId, dto.gradeId);
     }
+    // Contract invariant: at most one draft per employee (import refreshes the
+    // existing draft instead of creating a second one).
+    const existingDraft = await this.prisma.contract.findFirst({
+      where: { employeeId: dto.employeeId, status: 'draft' },
+    });
+    if (existingDraft) {
+      throw new BadRequestException(
+        'Karyawan sudah memiliki draft kontrak — edit atau aktifkan draft tersebut terlebih dahulu',
+      );
+    }
     // IGDERP-299 (D1 anti-replace): a fresh row must not shadow an active
     // contract — renewals/promotions/adjustments link via previousContractId.
-    if (!dto.previousContractId && (await hasActiveContract(this.prisma as any, dto.employeeId))) {
-      throw new BadRequestException(
-        'Karyawan sudah memiliki kontrak aktif — gunakan perpanjangan/penyesuaian (previous contract), bukan kontrak baru',
-      );
+    // This guard checks status='active' regardless of dates (one active per
+    // employee); hasActiveContract() keeps its date-aware login/badge query.
+    const activeContract = await this.prisma.contract.findFirst({
+      where: { employeeId: dto.employeeId, status: 'active' },
+    });
+    if (activeContract) {
+      if (!dto.previousContractId) {
+        throw new BadRequestException(
+          'Karyawan sudah memiliki kontrak aktif — gunakan perpanjangan/penyesuaian (previous contract), bukan kontrak baru',
+        );
+      }
+      if (dto.status === 'active' && activeContract.id !== dto.previousContractId) {
+        throw new BadRequestException('Karyawan sudah memiliki kontrak aktif lain');
+      }
     }
     // Import lands drafts with caps deferred — enforced at activation instead.
     if (!opts?.deferCaps) {
@@ -399,44 +419,60 @@ export class ContractsService {
     const contractNumber = manualNumber ?? (await this.generateContractNumber(new Date()));
     // IGDERP-265: shift snapshot at signing — employee live override wins, else title default.
     const shiftSnapshot = await this.resolveShiftSnapshot(dto.employeeId, dto.positionId ?? null);
+    const createData: any = {
+      contractNumber,
+      employeeId: dto.employeeId,
+      type: dto.type,
+      startDate,
+      endDate,
+      probationEndDate: dto.probationEndDate ? new Date(dto.probationEndDate) : null,
+      basicSalary: dto.basicSalary !== undefined ? new Decimal(dto.basicSalary) : null,
+      positionId: dto.positionId ?? null,
+      gradeId: dto.gradeId ?? null,
+      divisionId: dto.divisionId ?? null,
+      departmentId: dto.departmentId ?? null,
+      ...shiftSnapshot,
+      changeReason: dto.changeReason ?? (dto.previousContractId ? 'renewal' : 'initial'),
+      status: dto.status ?? 'draft',
+      previousContractId: dto.previousContractId ?? null,
+      approvedBy: dto.approvedBy ?? null,
+      ...(dto.workingLocationIds && dto.workingLocationIds.length > 0
+        ? {
+            contractWorkingLocations: {
+              create: dto.workingLocationIds.map((workingLocationId) => ({
+                workingLocationId,
+              })),
+            },
+          }
+        : {}),
+      ...(dto.branchIds && dto.branchIds.length > 0
+        ? {
+            contractBranches: {
+              create: dto.branchIds.map((branchId) => ({
+                branchId,
+                isPrimary: dto.primaryBranchId ? branchId === dto.primaryBranchId : false,
+              })),
+            },
+          }
+        : {}),
+    };
+    // Activating a renewal must retire the previous active row first so the
+    // partial unique index (employee_id WHERE status='active') stays valid.
+    const renewBeforeCreate =
+      dto.status === 'active' &&
+      !!dto.previousContractId &&
+      activeContract?.id === dto.previousContractId;
+    if (renewBeforeCreate) {
+      return this.prisma.$transaction(async (tx: any) => {
+        await tx.contract.update({
+          where: { id: dto.previousContractId },
+          data: { status: 'renewed' },
+        });
+        return tx.contract.create({ data: createData, include: this.include });
+      });
+    }
     const created = await this.prisma.contract.create({
-      data: {
-        contractNumber,
-        employeeId: dto.employeeId,
-        type: dto.type,
-        startDate,
-        endDate,
-        probationEndDate: dto.probationEndDate ? new Date(dto.probationEndDate) : null,
-        basicSalary: dto.basicSalary !== undefined ? new Decimal(dto.basicSalary) : null,
-        positionId: dto.positionId ?? null,
-        gradeId: dto.gradeId ?? null,
-        divisionId: dto.divisionId ?? null,
-        departmentId: dto.departmentId ?? null,
-        ...shiftSnapshot,
-        changeReason: dto.changeReason ?? (dto.previousContractId ? 'renewal' : 'initial'),
-        status: dto.status ?? 'draft',
-        previousContractId: dto.previousContractId ?? null,
-        approvedBy: dto.approvedBy ?? null,
-        ...(dto.workingLocationIds && dto.workingLocationIds.length > 0
-          ? {
-              contractWorkingLocations: {
-                create: dto.workingLocationIds.map((workingLocationId) => ({
-                  workingLocationId,
-                })),
-              },
-            }
-          : {}),
-        ...(dto.branchIds && dto.branchIds.length > 0
-          ? {
-              contractBranches: {
-                create: dto.branchIds.map((branchId) => ({
-                  branchId,
-                  isPrimary: dto.primaryBranchId ? branchId === dto.primaryBranchId : false,
-                })),
-              },
-            }
-          : {}),
-      },
+      data: createData,
       include: this.include,
     });
     if (dto.previousContractId) {
@@ -591,6 +627,25 @@ export class ContractsService {
       // Chain-link at activation: previous = latest non-draft row at/before
       // this start; flip it to renewed only when it is still active.
       return this.prisma.$transaction(async (tx: any) => {
+        const prev = await tx.contract.findFirst({
+          where: {
+            employeeId: existing.employeeId,
+            id: { not: id },
+            status: { not: 'draft' },
+            startDate: { lte: effectiveStartDate },
+          },
+          orderBy: { startDate: 'desc' },
+        });
+        const otherActive = await tx.contract.findFirst({
+          where: {
+            employeeId: existing.employeeId,
+            id: { not: id },
+            status: 'active',
+          },
+        });
+        if (otherActive && otherActive.id !== prev?.id) {
+          throw new BadRequestException('Karyawan sudah memiliki kontrak aktif lain');
+        }
         if (dto.workingLocationIds !== undefined) {
           await tx.contractWorkingLocation.deleteMany({ where: { contractId: id } });
           if (dto.workingLocationIds.length > 0) {
@@ -614,15 +669,11 @@ export class ContractsService {
             });
           }
         }
-        const prev = await tx.contract.findFirst({
-          where: {
-            employeeId: existing.employeeId,
-            id: { not: id },
-            status: { not: 'draft' },
-            startDate: { lte: effectiveStartDate },
-          },
-          orderBy: { startDate: 'desc' },
-        });
+        // Retire the previous active row BEFORE making this row active so the
+        // partial unique index (employee_id WHERE status='active') holds.
+        if (prev && prev.status === 'active') {
+          await tx.contract.update({ where: { id: prev.id }, data: { status: 'renewed' } });
+        }
         const updated = await tx.contract.update({
           where: { id },
           data: {
@@ -647,9 +698,6 @@ export class ContractsService {
           },
           include: this.include,
         });
-        if (prev && prev.status === 'active') {
-          await tx.contract.update({ where: { id: prev.id }, data: { status: 'renewed' } });
-        }
         return updated;
       });
     }
@@ -703,6 +751,99 @@ export class ContractsService {
         ...(dto.departmentId !== undefined ? { departmentId: dto.departmentId } : {}),
       },
       include: this.include,
+    });
+  }
+
+  /**
+   * Import refresh: re-importing an employee's payroll row updates the single
+   * existing draft in place instead of minting duplicates. Caps stay deferred
+   * to activation and the row is never auto-activated here.
+   */
+  async refreshDraftFromImport(
+    id: string,
+    dto: {
+      type: string;
+      startDate: string;
+      endDate?: string | null;
+      basicSalary?: number | null;
+      positionId?: string | null;
+      gradeId?: string | null;
+      divisionId?: string | null;
+      departmentId?: string | null;
+      branchIds?: string[];
+      primaryBranchId?: string | null;
+    },
+  ): Promise<any> {
+    const existing = await this.prisma.contract.findUnique({
+      where: { id },
+      include: this.include,
+    });
+    if (!existing) throw new NotFoundException('Contract not found');
+    if (existing.status !== 'draft') {
+      throw new BadRequestException('Only draft contracts can be refreshed from import');
+    }
+    const startDate = new Date(dto.startDate);
+    const endDate = dto.endDate ? new Date(dto.endDate) : null;
+    if (!CONTRACT_CAPS[dto.type]) {
+      throw new BadRequestException(`Unknown contract type '${dto.type}'`);
+    }
+    if (dto.type === 'pkwtt' && endDate !== null) {
+      throw new BadRequestException('PKWTT is permanent — end date must be empty');
+    }
+    if (dto.type !== 'pkwtt' && endDate && endDate <= startDate) {
+      throw new BadRequestException('End date must be after start date');
+    }
+    const positionId =
+      dto.positionId !== undefined ? dto.positionId : ((existing as any).positionId ?? null);
+    const gradeId =
+      dto.gradeId !== undefined ? dto.gradeId : ((existing as any).gradeId ?? null);
+    const divisionId =
+      dto.divisionId !== undefined ? dto.divisionId : ((existing as any).divisionId ?? null);
+    const departmentId =
+      dto.departmentId !== undefined ? dto.departmentId : ((existing as any).departmentId ?? null);
+    await this.assertRefs({
+      employeeId: (existing as any).employeeId,
+      positionId,
+      gradeId,
+      divisionId,
+      departmentId,
+      branchIds: dto.branchIds,
+      primaryBranchId: dto.primaryBranchId ?? null,
+    });
+    if (positionId && gradeId) {
+      await this.assertGradeAllowed(positionId, gradeId);
+    }
+    const branchIds = dto.branchIds ?? [];
+    const primaryBranchId = dto.primaryBranchId ?? null;
+    return this.prisma.$transaction(async (tx: any) => {
+      await tx.contractBranch.deleteMany({ where: { contractId: id } });
+      if (branchIds.length > 0) {
+        await tx.contractBranch.createMany({
+          data: branchIds.map((branchId) => ({
+            contractId: id,
+            branchId,
+            isPrimary: primaryBranchId ? branchId === primaryBranchId : false,
+          })),
+        });
+      }
+      return tx.contract.update({
+        where: { id },
+        data: {
+          type: dto.type,
+          startDate,
+          endDate,
+          basicSalary:
+            dto.basicSalary !== undefined && dto.basicSalary !== null
+              ? new Decimal(dto.basicSalary)
+              : null,
+          positionId,
+          gradeId,
+          divisionId,
+          departmentId,
+          changeReason: 'initial',
+        },
+        include: this.include,
+      });
     });
   }
 
