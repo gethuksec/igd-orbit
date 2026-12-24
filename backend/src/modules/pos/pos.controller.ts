@@ -8,11 +8,13 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
+  ForbiddenException,
 } from '@nestjs/common';
 import { Request as ExpressRequest } from 'express';
 import { PosService } from './pos.service';
 import { JwtAuthGuard } from '../../shared/guards';
 import { CreatePosTransactionDto } from './dto/create-pos-transaction.dto';
+import { hasUserPermission } from '../../shared/utils/permissions.util';
 
 @Controller('pos')
 @UseGuards(JwtAuthGuard)
@@ -29,6 +31,11 @@ export class PosController {
   ) {
     // T21: cashierId comes from the JWT user, not from the payload
     // IGDERP-334: role codes drive the capability gate
+    if (!hasUserPermission(req.user, 'action.pos.create')) {
+      throw new ForbiddenException(
+        'Anda tidak memiliki izin untuk membuat transaksi PoS',
+      );
+    }
     return this.posService.createTransaction(dto, req.user.id, req.user.roles ?? []);
   }
 
