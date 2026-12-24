@@ -34,6 +34,7 @@ const toDateInput = (v: string | null | undefined) => (v ? v.slice(0, 10) : "");
  */
 export default function ContractEditDialog({ contract, open, onClose, onSuccess }: Props) {
   const [form, setForm] = useState({
+    startDate: "",
     endDate: "",
     probationEndDate: "",
     basicSalary: "",
@@ -91,6 +92,7 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
         const full: any = await contractsService.getById(contract.id);
         if (cancelled) return;
         setForm({
+          startDate: toDateInput(full.startDate),
           endDate: toDateInput(full.endDate),
           probationEndDate: toDateInput(full.probationEndDate),
           basicSalary: full.basicSalary === null || full.basicSalary === undefined ? "" : String(full.basicSalary),
@@ -186,9 +188,21 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
       toast.error("Hanya kontrak draft yang dapat diubah");
       return;
     }
+    const missing: string[] = [];
+    if (form.workingLocationIds.length < 1) missing.push("Working location");
+    if (!form.positionId) missing.push("Posisi");
+    if (!form.gradeId) missing.push("Grade");
+    if (form.basicSalary === "") missing.push("Gaji pokok");
+    if (form.branchIds.length < 1) missing.push("Branch penempatan");
+    if (!form.startDate) missing.push("Tanggal mulai");
+    if (missing.length > 0) {
+      toast.error(`Lengkapi: ${missing.join(", ")}`);
+      return;
+    }
     setSaving(true);
     try {
       await contractsService.update(contract.id, {
+        startDate: form.startDate,
         endDate: form.endDate === "" ? null : form.endDate,
         probationEndDate: form.probationEndDate === "" ? null : form.probationEndDate,
         basicSalary: form.basicSalary === "" ? null : Number(form.basicSalary),
@@ -236,6 +250,16 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
               options={gradeOptions}
               disabled={!isDraft || gradeDisabled}
               emptyText={!selectedTitle ? "Pilih posisi dulu" : "Jabatan ini tanpa grade"}
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Tanggal mulai</label>
+            <input
+              type="date"
+              value={form.startDate}
+              onChange={(e) => set("startDate", e.target.value)}
+              disabled={!isDraft}
+              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm disabled:opacity-60"
             />
           </div>
           <div>

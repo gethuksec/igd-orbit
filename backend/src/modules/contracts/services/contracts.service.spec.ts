@@ -5,8 +5,9 @@ import {
   ContractsService,
   resolveTenureAnchor,
   hasActiveContract,
+  isStartDateDue,
 } from './contracts.service';
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Logger, NotFoundException } from '@nestjs/common';
 
 function mockDelegate(extra: any = {}) {
   return {
@@ -36,6 +37,7 @@ async function boot(overrides: any = {}) {
     user: mockDelegate(),
     userBranch: mockDelegate(),
     role: mockDelegate(),
+    $transaction: jest.fn(),
     ...overrides,
   };
   const passwordService = {
@@ -592,5 +594,244 @@ describe('ContractsService intakeFromImport NIP identity (IGDERP-298)', () => {
     );
 
     await expect(service.intakeFromImport(dto)).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+describe('isStartDateDue (draft auto-activation)', () => {
+  it('compares YYYY-MM-DD date keys in Asia/Jakarta', () => {
+    // 17:00 UTC = 00:00 next day in Jakarta.
+    expect(isStartDateDue('2026-12-24', new Date('2026-12-23T17:00:00Z'))).toBe(true);
+    expect(isStartDateDue('2026-12-24', new Date('2026-12-23T16:59:59Z'))).toBe(false);
+    expect(isStartDateDue('2026-12-20', new Date('2026-12-23T17:00:00Z'))).toBe(true);
+  });
+});
+
+describe('ContractsService draft auto-activation', () => {
+  function completeDraft(over: any = {}) {
+    return {
+      id: 'c-draft',
+      status: 'draft',
+      employeeId: EMP,
+      type: 'pkwt',
+      startDate: new Date('2099-01-01'),
+      endDate: new Date('2099-12-01'),
+      positionId: 'pos-wh',
+      gradeId: 'g3',
+      basicSalary: 3000000,
+      contractWorkingLocations: [{ workingLocationId: 'wl-1' }],
+      contractBranches: [{ branchId: 'b-1' }],
+      ...over,
+    };
+  }
+
+  function stubActivation(prisma: any, existing: any, prev: any = null) {
+    prisma.contract.findUnique.mockResolvedValue(existing);
+    prisma.contract.count.mockResolvedValue(0);
+    prisma.positionGrade.findFirst.mockResolvedValue({ positionId: 'pos-wh', gradeId: 'g3' });
+    const tx: any = {
+      contractWorkingLocation: mockDelegate(),
+      contractBranch: mockDelegate(),
+      contract: {
+        ...mockDelegate(),
+        findFirst: jest.fn(async () => prev),
+        update: jest.fn(async (a: any) => ({ id: a.where.id, ...a.data })),
+      },
+    };
+    prisma.$transaction.mockImplementation(async (cb: any) => cb(tx));
+    return tx;
+  }
+
+  it('keeps a future draft as draft when startDate is edited', async () => {
+    const { service, prisma }: any = await boot();
+    const existing = completeDraft({ endDate: new Date('2099-12-01') });
+    prisma.contract.findUnique.mockResolvedValue(existing);
+    prisma.contract.count.mockResolvedValue(0);
+    prisma.contract.update.mockImplementation(async (a: any) => ({ ...existing, ...a.data }));
+
+    const res: any = await service.update('c-draft', { startDate: '2099-02-01' } as any);
+
+    expect(res.status).toBe('draft');
+    expect(prisma.contract.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'c-draft' },
+        data: expect.objectContaining({ startDate: new Date('2099-02-01') }),
+      }),
+    );
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('auto-activates a draft when the edited start date is in the past', async () => {
+    const { service, prisma }: any = await boot();
+    const existing = completeDraft({ endDate: new Date('2020-12-01') });
+    const tx = stubActivation(prisma, existing);
+
+    const res: any = await service.update('c-draft', { startDate: '2020-01-01' } as any);
+
+    expect(res.status).toBe('active');
+    expect(tx.contract.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ startDate: { lte: new Date('2020-01-01') } }),
+      }),
+    );
+    expect(tx.contract.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'c-draft' },
+        data: expect.objectContaining({
+          startDate: new Date('2020-01-01'),
+          status: 'active',
+          changeReason: 'initial',
+        }),
+      }),
+    );
+  });
+
+  it('auto-activates a draft when the effective start date is today in Asia/Jakarta', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-23T18:00:00Z')); // 2026-12-24 01:00 WIB
+    try {
+      const { service, prisma }: any = await boot();
+      const existing = completeDraft({ endDate: new Date('2027-06-30') });
+      stubActivation(prisma, existing);
+
+      const res: any = await service.update('c-draft', { startDate: '2026-12-24' } as any);
+
+      expect(res.status).toBe('active');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('rejects activation when a required field is missing and writes nothing', async () => {
+    const { service, prisma }: any = await boot();
+    const existing = completeDraft({ startDate: new Date('2020-01-01'), endDate: new Date('2020-12-01'), basicSalary: null });
+    prisma.contract.findUnique.mockResolvedValue(existing);
+
+    await expect(service.update('c-draft', { status: 'active' } as any)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(prisma.contract.update).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects startDate edits on non-draft contracts', async () => {
+    const { service, prisma }: any = await boot();
+    prisma.contract.findUnique.mockResolvedValue(
+      completeDraft({ status: 'active', startDate: new Date('2026-01-01'), endDate: new Date('2026-12-01') }),
+    );
+
+    await expect(
+      service.update('c-draft', { startDate: '2026-02-01' } as any),
+    ).rejects.toThrow(/Only drafts can edit start date/);
+    expect(prisma.contract.update).not.toHaveBeenCalled();
+  });
+
+  it('revalidates caps against a new effective startDate', async () => {
+    const { service, prisma }: any = await boot();
+    const existing = completeDraft({
+      startDate: new Date('2026-01-01'),
+      endDate: new Date('2026-12-01'),
+    });
+    prisma.contract.findUnique.mockResolvedValue(existing);
+    prisma.contract.count.mockResolvedValue(0);
+
+    await expect(
+      service.update('c-draft', { startDate: '2025-01-01' } as any),
+    ).rejects.toThrow(/exceeds the 12-month cap/);
+    expect(prisma.contract.update).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('chain-links and renews the previous active contract on auto-activation', async () => {
+    const { service, prisma }: any = await boot();
+    const existing = completeDraft({
+      startDate: new Date('2020-01-01'),
+      endDate: new Date('2020-12-01'),
+    });
+    const tx = stubActivation(prisma, existing, { id: 'c-prev', status: 'active' });
+
+    const res: any = await service.update('c-draft', {} as any);
+
+    expect(res.status).toBe('active');
+    expect(res.previousContractId).toBe('c-prev');
+    expect(res.changeReason).toBe('renewal');
+    expect(tx.contract.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          employeeId: EMP,
+          id: { not: 'c-draft' },
+          status: { not: 'draft' },
+          startDate: { lte: new Date('2020-01-01') },
+        }),
+      }),
+    );
+    expect(tx.contract.update).toHaveBeenCalledWith({
+      where: { id: 'c-prev' },
+      data: { status: 'renewed' },
+    });
+  });
+
+  it('activateDueDrafts ignores future drafts, skips incomplete ones and activates due complete drafts', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      const { service, prisma }: any = await boot();
+      const future = completeDraft({
+        id: 'c-future',
+        startDate: new Date('2099-01-01'),
+        endDate: new Date('2099-12-01'),
+      });
+      const incomplete = completeDraft({
+        id: 'c-incomplete',
+        startDate: new Date('2020-01-01'),
+        endDate: new Date('2020-12-01'),
+        positionId: null,
+      });
+      const complete = completeDraft({
+        id: 'c-complete',
+        startDate: new Date('2020-02-01'),
+        endDate: new Date('2020-12-01'),
+      });
+      prisma.contract.findMany.mockResolvedValue([
+        { id: future.id, startDate: future.startDate },
+        { id: incomplete.id, startDate: incomplete.startDate },
+        { id: complete.id, startDate: complete.startDate },
+      ]);
+      prisma.contract.findUnique.mockImplementation(async (a: any) => {
+        if (a.where.id === future.id) return future;
+        if (a.where.id === incomplete.id) return incomplete;
+        if (a.where.id === complete.id) return complete;
+        return null;
+      });
+      prisma.contract.count.mockResolvedValue(0);
+      prisma.positionGrade.findFirst.mockResolvedValue({ positionId: 'pos-wh', gradeId: 'g3' });
+      const tx: any = {
+        contractWorkingLocation: mockDelegate(),
+        contractBranch: mockDelegate(),
+        contract: {
+          ...mockDelegate(),
+          findFirst: jest.fn(async () => null),
+          update: jest.fn(async (a: any) => ({ id: a.where.id, ...a.data })),
+        },
+      };
+      prisma.$transaction.mockImplementation(async (cb: any) => cb(tx));
+
+      const res = await service.activateDueDrafts(new Date('2026-12-23T12:00:00Z'));
+
+      expect(res).toEqual({ checked: 2, activated: 1, skipped: 1 });
+      expect(prisma.contract.findMany).toHaveBeenCalledWith({
+        where: { status: 'draft' },
+        select: { id: true, startDate: true },
+      });
+      expect(prisma.contract.findUnique).not.toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'c-future' } }),
+      );
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('c-incomplete'));
+      expect(tx.contract.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'c-complete' },
+          data: expect.objectContaining({ status: 'active' }),
+        }),
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

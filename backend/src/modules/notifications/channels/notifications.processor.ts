@@ -1,6 +1,6 @@
-import { Logger, OnModuleInit, Optional } from '@nestjs/common';
-import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
-import type { Job, Queue } from 'bullmq';
+import { Logger } from '@nestjs/common';
+import { Processor, WorkerHost } from '@nestjs/bullmq';
+import type { Job } from 'bullmq';
 import { PrismaService } from '../../../shared/services/prisma.service';
 import { NotificationsService } from '../notifications.service';
 import { RecipientResolverService } from '../recipient-resolver.service';
@@ -19,7 +19,7 @@ const INVENTORY_ALERT_ROLES = [
 ];
 
 @Processor('notifications')
-export class NotificationsProcessor extends WorkerHost implements OnModuleInit {
+export class NotificationsProcessor extends WorkerHost {
   private readonly logger = new Logger(NotificationsProcessor.name);
 
   constructor(
@@ -28,43 +28,8 @@ export class NotificationsProcessor extends WorkerHost implements OnModuleInit {
     private readonly emailChannel: EmailChannel,
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolverService,
-    @Optional()
-    @InjectQueue('notifications')
-    private readonly notificationsQueue?: Queue,
   ) {
     super();
-  }
-
-  async onModuleInit(): Promise<void> {
-    if (!this.notificationsQueue) return;
-
-    const repeatables: Array<{ name: string; options: any }> = [
-      {
-        name: 'sweep-service-sla',
-        options: { repeat: { every: 15 * 60 * 1000 } },
-      },
-      {
-        name: 'sweep-low-stock',
-        options: { repeat: { pattern: '0 8 * * *', tz: 'Asia/Jakarta' } },
-      },
-      {
-        name: 'cleanup-old-notifications',
-        options: { repeat: { pattern: '0 2 * * *', tz: 'Asia/Jakarta' } },
-      },
-    ];
-
-    for (const repeatable of repeatables) {
-      try {
-        await this.notificationsQueue.add(repeatable.name, {}, repeatable.options);
-      } catch (error: any) {
-        // Redis may be unavailable in tests/bootstrapping; never crash boot.
-        this.logger.warn(
-          `Failed to register repeatable job ${repeatable.name}: ${
-            error?.message ?? error
-          }`,
-        );
-      }
-    }
   }
 
   async process(job: Job): Promise<any> {
@@ -85,12 +50,6 @@ export class NotificationsProcessor extends WorkerHost implements OnModuleInit {
         }
         return;
       }
-      case 'sweep-service-sla':
-        return this.sweepServiceSla();
-      case 'sweep-low-stock':
-        return this.sweepLowStock();
-      case 'cleanup-old-notifications':
-        return this.cleanupOldNotifications();
       default:
         this.logger.warn(`Unknown notification job: ${job.name}`);
         return;

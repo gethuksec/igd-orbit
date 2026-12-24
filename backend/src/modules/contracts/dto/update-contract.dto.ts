@@ -4,6 +4,10 @@ import { CONTRACT_STATUSES } from './create-contract.dto';
 export class UpdateContractDto {
   @IsDateString()
   @IsOptional()
+  startDate?: string;
+
+  @IsDateString()
+  @IsOptional()
   endDate?: string | null;
 
   @IsDateString()

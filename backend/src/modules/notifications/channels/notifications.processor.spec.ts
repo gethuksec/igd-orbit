@@ -81,6 +81,16 @@ describe('NotificationsProcessor', () => {
       expect(emailChannel.send).toHaveBeenCalledWith(payload);
       expect(webPushChannel.send).not.toHaveBeenCalled();
     });
+
+    it('warns and ignores jobs without a matching handler', async () => {
+      await processor.process({ name: 'unknown-job', data: {} } as any);
+
+      expect(Logger.prototype.warn).toHaveBeenCalledWith(
+        'Unknown notification job: unknown-job',
+      );
+      expect(webPushChannel.send).not.toHaveBeenCalled();
+      expect(emailChannel.send).not.toHaveBeenCalled();
+    });
   });
 
   describe('cleanup-old-notifications', () => {
@@ -90,10 +100,7 @@ describe('NotificationsProcessor', () => {
       jest.setSystemTime(now);
       prisma.notification.deleteMany.mockResolvedValue({ count: 4 });
 
-      const result = await processor.process({
-        name: 'cleanup-old-notifications',
-        data: {},
-      } as any);
+      const result = await processor.cleanupOldNotifications();
 
       const cutoff = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
       expect(prisma.notification.deleteMany).toHaveBeenCalledWith({
@@ -132,10 +139,7 @@ describe('NotificationsProcessor', () => {
         },
       ]);
 
-      const result = await processor.process({
-        name: 'sweep-service-sla',
-        data: {},
-      } as any);
+      const result = await processor.sweepServiceSla();
 
       expect(prisma.serviceOrder.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -211,10 +215,7 @@ describe('NotificationsProcessor', () => {
       ]);
       recipientResolver.resolveUsersByRoles.mockResolvedValue(['tech-3', 'hs-3']);
 
-      const result = await processor.process({
-        name: 'sweep-service-sla',
-        data: {},
-      } as any);
+      const result = await processor.sweepServiceSla();
 
       expect(recipientResolver.resolveUsersByRoles).toHaveBeenCalledWith(
         ['HS'],
@@ -279,10 +280,7 @@ describe('NotificationsProcessor', () => {
         },
       );
 
-      const result = await processor.process({
-        name: 'sweep-low-stock',
-        data: {},
-      } as any);
+      const result = await processor.sweepLowStock();
 
       expect(prisma.productStock.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { minStock: { gt: 0 } } }),
