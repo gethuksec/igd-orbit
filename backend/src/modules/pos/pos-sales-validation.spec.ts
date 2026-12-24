@@ -27,6 +27,8 @@ describe('PosService.createTransaction staff/warehouse guards (IGDERP-393)', () 
     ...over,
   });
 
+  const expeditionId = UUID('44444444-4444-4444-8444-444444444444');
+
   const warehouse = {
     id: UUID('22222222-2222-4222-8222-222222222222'),
     isActive: true,
@@ -63,6 +65,7 @@ describe('PosService.createTransaction staff/warehouse guards (IGDERP-393)', () 
       warehouse: { findUnique: jest.fn(), findFirst: jest.fn() },
       product: { findMany: jest.fn() },
       stockOpname: { findFirst: jest.fn().mockResolvedValue(null) },
+      expedition: { findMany: jest.fn(), findFirst: jest.fn() },
       paymentMethod: {
         findFirst: jest
           .fn()
@@ -165,6 +168,101 @@ describe('PosService.createTransaction staff/warehouse guards (IGDERP-393)', () 
     expect(tx.salesTransaction.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ salesPersonId: 'user-cs' }),
+      }),
+    );
+  });
+
+  it('listExpeditions returns active non-deleted expeditions', async () => {
+    const rows = [{ id: expeditionId, code: 'JNE', name: 'JNE' }];
+    prisma.expedition.findMany.mockResolvedValue(rows);
+
+    const out = await service.listExpeditions();
+
+    expect(out).toEqual(rows);
+    expect(prisma.expedition.findMany).toHaveBeenCalledWith({
+      where: { isActive: true, deletedAt: null },
+      select: { id: true, code: true, name: true },
+      orderBy: { name: 'asc' },
+    });
+  });
+
+  const shippingFieldCases: Array<[string, Record<string, any>]> = [
+    ['expeditionId', { expeditionId }],
+    ['shippingCost', { shippingCost: 10000 }],
+    ['trackingNumber', { trackingNumber: 'RESI-1' }],
+    ['shippingAddress', { shippingAddress: 'Jl. Contoh' }],
+  ];
+  it.each(shippingFieldCases)(
+    'rejects %s when isShipped is false',
+    async (_field, over) => {
+      readyTx();
+
+      await expect(
+        service.createTransaction(dto(over), 'user-1'),
+      ).rejects.toThrow('Aktifkan Barang Dikirim untuk mengisi data pengiriman');
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it('requires expeditionId when isShipped is true', async () => {
+    readyTx();
+
+    await expect(
+      service.createTransaction(dto({ isShipped: true }), 'user-1'),
+    ).rejects.toThrow('Ekspedisi wajib dipilih jika barang dikirim');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects a missing or inactive expedition when isShipped is true', async () => {
+    readyTx();
+    prisma.expedition.findFirst.mockResolvedValue(null);
+
+    await expect(
+      service.createTransaction(
+        dto({ isShipped: true, expeditionId }),
+        'user-1',
+      ),
+    ).rejects.toThrow('Ekspedisi tidak ditemukan atau tidak aktif');
+    expect(prisma.expedition.findFirst).toHaveBeenCalledWith({
+      where: { id: expeditionId, isActive: true, deletedAt: null },
+      select: { id: true },
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('accepts an active expedition and adds non-taxable ongkir to total', async () => {
+    readyTx();
+    prisma.expedition.findFirst.mockResolvedValue({ id: expeditionId });
+
+    const out = await service.createTransaction(
+      dto({
+        isShipped: true,
+        expeditionId,
+        shippingCost: 12000,
+        trackingNumber: '  RESI-123  ',
+        shippingAddress: '  Jl. Contoh 1  ',
+        taxPercentage: 11,
+      }),
+      'user-1',
+    );
+
+    expect(out).toEqual({ id: 'tx-new', transactionNumber: 'TRX-X' });
+    expect(prisma.expedition.findFirst).toHaveBeenCalledWith({
+      where: { id: expeditionId, isActive: true, deletedAt: null },
+      select: { id: true },
+    });
+    expect(tx.salesTransaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          isShipped: true,
+          expeditionId,
+          shippingCost: 12000,
+          trackingNumber: 'RESI-123',
+          shippingAddress: 'Jl. Contoh 1',
+          subtotal: 100000,
+          taxAmount: 11000,
+          total: 123000,
+        }),
       }),
     );
   });

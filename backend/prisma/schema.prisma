@@ -698,6 +698,8 @@ model Expedition {
   deletedAt DateTime? @map("deleted_at")
 
   // Relations
+  salesTransactions SalesTransaction[]
+
   @@index([code])
   @@index([isActive])
   @@map("expeditions")
@@ -1273,11 +1275,17 @@ model SalesTransaction {
   // IGDERP-334: capability-enforced dates (previously form-only, never persisted)
   invoiceDate        DateTime? @map("invoice_date") @db.Date
   dueDate            DateTime? @map("due_date") @db.Date
+  isShipped          Boolean   @default(false) @map("is_shipped")
+  expeditionId       String?   @map("expedition_id")
+  shippingCost       Decimal   @default(0) @map("shipping_cost") @db.Decimal(15, 2)
+  trackingNumber     String?   @map("tracking_number")
+  shippingAddress    String?   @map("shipping_address")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
   // Relations
   branch         Branch?                @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  expedition     Expedition?            @relation(fields: [expeditionId], references: [id])
   warehouse      Warehouse?             @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
   serviceOrder   ServiceOrder?          @relation("SalesTransactionServiceOrder", fields: [serviceOrderId], references: [id], onDelete: SetNull)
   customer       Customer?              @relation(fields: [customerId], references: [id], onDelete: SetNull)
@@ -1296,6 +1304,7 @@ model SalesTransaction {
   @@index([status])
   @@index([transactionType])
   @@index([serviceOrderId])
+  @@index([expeditionId])
   @@index([createdAt])
   @@map("sales_transactions")
 }

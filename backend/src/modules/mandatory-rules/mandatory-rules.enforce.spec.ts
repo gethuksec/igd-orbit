@@ -113,4 +113,38 @@ describe('MandatoryRules enforcement (IGDERP-334)', () => {
     };
     expect(() => service.assertPosCapabilities(dto, {}, { completed: false })).not.toThrow();
   });
+
+  it('OFF pengiriman rejects shipping fields', () => {
+    const caps = {};
+    const shippedPayloads: Array<Record<string, unknown>> = [
+      { isShipped: true },
+      { expeditionId: 'exp-1' },
+      { shippingCost: 15000 },
+      { trackingNumber: 'JNE-123' },
+      { shippingAddress: 'Jl. Contoh 1' },
+    ];
+    for (const patch of shippedPayloads) {
+      expect(() =>
+        service.assertPosCapabilities({ ...fullPayload(), ...patch } as any, caps),
+      ).toThrow(/Pengiriman tidak diizinkan/);
+    }
+  });
+
+  it('ON pengiriman allows shipped and non-shipped payloads', () => {
+    const caps = { pengiriman: true };
+    expect(() =>
+      service.assertPosCapabilities(
+        {
+          ...fullPayload(),
+          isShipped: true,
+          expeditionId: 'exp-1',
+          shippingCost: 15000,
+          trackingNumber: 'JNE-123',
+          shippingAddress: 'Jl. Contoh 1',
+        } as any,
+        caps,
+      ),
+    ).not.toThrow();
+    expect(() => service.assertPosCapabilities(fullPayload() as any, caps)).not.toThrow();
+  });
 });

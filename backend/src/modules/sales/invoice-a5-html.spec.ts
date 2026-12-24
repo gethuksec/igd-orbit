@@ -224,6 +224,40 @@ describe('invoice-a5-html', () => {
     expect(html).toContain('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;');
   });
 
+  it('renders shipping info and Ongkir row when shipped, with HTML escaping', () => {
+    const html = buildInvoiceA5Html(
+      baseDetail({
+        isShipped: true,
+        expeditionId: 'exp-1',
+        expeditionCode: 'JNE',
+        expeditionName: 'JNE <Express>',
+        shippingCost: 15000,
+        trackingNumber: 'RESI-"123"',
+        shippingAddress: 'Jl. <A&B> No "1"',
+        totalFaktur: 226000,
+      }),
+    );
+
+    expect(html).toContain('Ekspedisi');
+    expect(html).toContain('JNE &lt;Express&gt;');
+    expect(html).toContain('No. Resi');
+    expect(html).toContain('RESI-&quot;123&quot;');
+    expect(html).toContain('Alamat Kirim');
+    expect(html).toContain('Jl. &lt;A&amp;B&gt; No &quot;1&quot;');
+    expect(html).toContain('Ongkir');
+    expect(html).toContain('Rp 15.000');
+    expect(html).not.toContain('<Express>');
+    expect(html).not.toContain('<A&B>');
+  });
+
+  it('non-shipped invoice omits shipping info and Ongkir row', () => {
+    const html = buildInvoiceA5Html(baseDetail());
+    expect(html).not.toContain('Ekspedisi');
+    expect(html).not.toContain('No. Resi');
+    expect(html).not.toContain('Alamat Kirim');
+    expect(html).not.toContain('Ongkir');
+  });
+
   it('handles empty items/payments and optional nullable fields', () => {
     const html = buildInvoiceA5Html(
       baseDetail({

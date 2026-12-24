@@ -96,6 +96,25 @@ export class SalesReportDetailService {
       .join(' ');
   }
 
+  private async lookupExpedition(expeditionId: string): Promise<any> {
+    const delegate = (this.prisma as any).expedition;
+    if (!delegate) return null;
+    if (typeof delegate.findUnique === 'function') {
+      const found = await delegate.findUnique({
+        where: { id: expeditionId },
+        select: { id: true, code: true, name: true },
+      });
+      if (found) return found;
+    }
+    if (typeof delegate.findFirst === 'function') {
+      return await delegate.findFirst({
+        where: { id: expeditionId },
+        select: { id: true, code: true, name: true },
+      });
+    }
+    return null;
+  }
+
   async assertInvoiceAccess(id: string, user: any): Promise<void> {
     const transaction = await this.prisma.salesTransaction.findUnique({
       where: { id },
@@ -220,11 +239,19 @@ export class SalesReportDetailService {
           where: { status: 'completed' },
           orderBy: [{ paidAt: 'asc' }, { createdAt: 'asc' }],
         },
+        expedition: {
+          select: { id: true, code: true, name: true },
+        },
       },
-    });
+    } as any);
     if (!transaction) {
       throw new NotFoundException('Transaction not found');
     }
+
+    const expeditionId = transaction.expeditionId ?? transaction.expedition?.id ?? null;
+    const expedition =
+      transaction.expedition ??
+      (expeditionId ? await this.lookupExpedition(expeditionId) : null);
 
     const [salesPerson, paymentTerm, arPayments] = await Promise.all([
       transaction.salesPersonId
@@ -316,6 +343,13 @@ export class SalesReportDetailService {
       salesPersonName: salesPerson?.fullName ?? null,
       cashierName: transaction.cashier?.fullName ?? null,
       paymentTermName: paymentTerm?.name ?? null,
+      isShipped: transaction.isShipped === true,
+      expeditionId,
+      expeditionCode: expedition?.code ?? null,
+      expeditionName: expedition?.name ?? null,
+      shippingCost: this.num(transaction.shippingCost),
+      trackingNumber: transaction.trackingNumber ?? null,
+      shippingAddress: transaction.shippingAddress ?? null,
       notes: transaction.receiptNotes ?? transaction.internalNotes ?? null,
       items,
       totalQty,
@@ -361,6 +395,11 @@ export class SalesReportDetailService {
     ws.addRow(['Sales', detail.salesPersonName ?? '']);
     ws.addRow(['Kasir', detail.cashierName ?? '']);
     ws.addRow(['Termin', detail.paymentTermName ?? '']);
+    if (detail.isShipped) {
+      ws.addRow(['Ekspedisi', detail.expeditionName ?? '']);
+      ws.addRow(['No. Resi', detail.trackingNumber ?? '']);
+      ws.addRow(['Alamat Kirim', detail.shippingAddress ?? '']);
+    }
     ws.addRow([]);
 
     const itemHeader = ws.addRow([
@@ -395,6 +434,10 @@ export class SalesReportDetailService {
     ws.addRow(['Subtotal', '', '', '', '', '', '', '', detail.subtotal]);
     ws.addRow(['Diskon', '', '', '', '', '', '', '', detail.discountAmount]);
     ws.addRow(['Pajak', '', '', '', '', '', '', '', detail.taxAmount]);
+    const shippingCost = Number(detail.shippingCost ?? 0) || 0;
+    if (shippingCost > 0) {
+      ws.addRow(['Ongkir', '', '', '', '', '', '', '', shippingCost]);
+    }
     const totalRow = ws.addRow([
       'Total Faktur',
       '',

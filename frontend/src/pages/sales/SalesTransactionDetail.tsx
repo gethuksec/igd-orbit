@@ -128,6 +128,9 @@ export default function SalesTransactionDetail() {
   const discountAmount = Number(tx.discountAmount || 0);
   const taxAmount = Number(tx.taxAmount || 0);
   const total = Number(tx.total || 0);
+  const shippingCost = Number(tx.shippingCost ?? 0);
+  const expeditionName = tx.expeditionName || tx.expedition?.name;
+  const hasShippingInfo = !!(tx.isShipped || tx.expeditionName || tx.expedition?.name || shippingCost > 0);
 
   return (
     <div className="w-full space-y-4">
@@ -270,6 +273,35 @@ export default function SalesTransactionDetail() {
                   </p>
                 </div>
               </div>
+              {hasShippingInfo && (
+                <div className="mt-4 space-y-3">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Pengiriman</p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
+                      <p className="text-xs text-muted-foreground mb-1">Ekspedisi</p>
+                      <p className="text-sm font-semibold text-foreground">{expeditionName || '-'}</p>
+                    </div>
+                    {tx.trackingNumber && (
+                      <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
+                        <p className="text-xs text-muted-foreground mb-1">No. Resi</p>
+                        <p className="text-sm font-semibold text-foreground font-mono">{tx.trackingNumber}</p>
+                      </div>
+                    )}
+                    {tx.shippingAddress && (
+                      <div className="md:col-span-2 p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
+                        <p className="text-xs text-muted-foreground mb-1">Alamat Kirim</p>
+                        <p className="text-sm text-foreground whitespace-pre-line">{tx.shippingAddress}</p>
+                      </div>
+                    )}
+                    {shippingCost > 0 && (
+                      <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
+                        <p className="text-xs text-muted-foreground mb-1">Ongkir</p>
+                        <p className="text-sm font-semibold text-foreground">{formatCurrency(shippingCost)}</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
               {tx.receiptNotes && (
                 <div className="mt-4 p-3 bg-blue-50 dark:bg-blue-950 rounded-lg border border-blue-200 dark:border-blue-800">
                   <p className="text-xs text-muted-foreground mb-1">Catatan Nota</p>
@@ -369,6 +401,12 @@ export default function SalesTransactionDetail() {
                   <span className="text-sm text-muted-foreground">Pajak ({Number(tx.taxPercentage || 11)}%)</span>
                   <span className="text-sm font-semibold text-foreground">{formatCurrency(taxAmount)}</span>
                 </div>
+                {shippingCost > 0 && (
+                  <div className="flex justify-between items-center py-2 border-b border-border">
+                    <span className="text-sm text-muted-foreground">Ongkir</span>
+                    <span className="text-sm font-semibold text-foreground">{formatCurrency(shippingCost)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between items-center py-3 bg-primary-50 dark:bg-primary-950 rounded-lg px-4 mt-4">
                   <span className="text-base font-bold text-foreground">Total</span>
                   <span className="text-lg font-bold text-primary-600 dark:text-primary-400">{formatCurrency(total)}</span>

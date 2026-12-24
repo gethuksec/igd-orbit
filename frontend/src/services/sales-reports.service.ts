@@ -126,6 +126,13 @@ export interface SalesInvoiceDetail {
   cashierName: string | null;
   paymentTermName: string | null;
   notes: string | null;
+  isShipped?: boolean;
+  expeditionId?: string | null;
+  expeditionCode?: string | null;
+  expeditionName?: string | null;
+  shippingCost?: number;
+  trackingNumber?: string | null;
+  shippingAddress?: string | null;
   items: Array<{
     id: string;
     productId: string;

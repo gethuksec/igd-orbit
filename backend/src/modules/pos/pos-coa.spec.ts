@@ -10,6 +10,7 @@ describe('PosService.createTransaction atomic CoA posting', () => {
   const warehouseId = UUID('22222222-2222-4222-8222-222222222222');
   const productId = UUID('33333333-3333-4333-8333-333333333333');
   const transactionDate = new Date('2026-12-20T10:00:00.000Z');
+  const expeditionId = UUID('44444444-4444-4444-8444-444444444444');
 
   const accounts = new Map<string, any>([
     ['coa-ar', { id: 'coa-ar', code: '1103-001', isActive: true, isHeader: false }],
@@ -21,6 +22,7 @@ describe('PosService.createTransaction atomic CoA posting', () => {
     ['coa-ppn', { id: 'coa-ppn', code: '2100-004', isActive: true, isHeader: false }],
     ['coa-cogs', { id: 'coa-cogs', code: '5100-001', isActive: true, isHeader: false }],
     ['coa-inventory', { id: 'coa-inventory', code: '1104-001', isActive: true, isHeader: false }],
+    ['coa-shipping', { id: 'coa-shipping', code: '8100-002', isActive: true, isHeader: false }],
   ]);
 
   const mappings = new Map<string, string>([
@@ -33,6 +35,7 @@ describe('PosService.createTransaction atomic CoA posting', () => {
     ['PPN_OUT', 'coa-ppn'],
     ['COGS', 'coa-cogs'],
     ['INVENTORY', 'coa-inventory'],
+    ['SALES_SHIPPING', 'coa-shipping'],
   ]);
 
   let service: PosService;
@@ -147,6 +150,7 @@ describe('PosService.createTransaction atomic CoA posting', () => {
       warehouse: { findUnique: jest.fn(), findFirst: jest.fn() },
       product: { findMany: jest.fn(async () => [product]) },
       stockOpname: { findFirst: jest.fn().mockResolvedValue(null) },
+      expedition: { findFirst: jest.fn().mockResolvedValue({ id: expeditionId }) },
       paymentMethod: {
         findFirst: jest.fn(async ({ where }: any) => ({
           code: where.code,
@@ -208,6 +212,36 @@ describe('PosService.createTransaction atomic CoA posting', () => {
     expect(amountOf(lineFor(data, 'coa-cash-spp').debitAmount)).toBe(100000);
     expect(amountOf(lineFor(data, 'coa-revenue').creditAmount)).toBe(100000);
     expect(data.lines.create).toHaveLength(2);
+  });
+
+  it('credits SALES_SHIPPING and includes ongkir in settlement debit', async () => {
+    await service.createTransaction(
+      dto({
+        isShipped: true,
+        expeditionId,
+        shippingCost: 12000,
+        payment: { method: 'cash', amount: 112000 },
+      }),
+      'user-1',
+      ['SUPERADMIN'],
+    );
+
+    const data = journalData();
+    expectBalanced(data);
+    expect(amountOf(lineFor(data, 'coa-cash-spp').debitAmount)).toBe(112000);
+    expect(amountOf(lineFor(data, 'coa-revenue').creditAmount)).toBe(100000);
+    expect(amountOf(lineFor(data, 'coa-shipping').creditAmount)).toBe(12000);
+    expect(data.lines.create).toHaveLength(3);
+  });
+
+  it('does not credit SALES_SHIPPING when shippingCost is 0', async () => {
+    await service.createTransaction(dto(), 'user-1', ['SUPERADMIN']);
+
+    const data = journalData();
+    expectBalanced(data);
+    expect(lineFor(data, 'coa-shipping')).toBeUndefined();
+    expect(data.lines.create).toHaveLength(2);
+    expect(prisma.expedition.findFirst).not.toHaveBeenCalled();
   });
 
   it('routes transfer/e-wallet/card to BANK_SPP', async () => {

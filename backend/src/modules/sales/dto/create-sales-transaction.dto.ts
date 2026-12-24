@@ -8,6 +8,8 @@ import {
   Min,
   Max,
   IsString,
+  IsBoolean,
+  MaxLength,
   IsDateString,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -79,6 +81,29 @@ export class CreateSalesTransactionDto {
   @IsString({ message: "Internal notes must be a string" })
   @IsOptional()
   internalNotes?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  isShipped?: boolean;
+
+  @IsUUID('4', { message: 'Expedition ID must be a valid UUID' })
+  @IsOptional()
+  expeditionId?: string;
+
+  @IsNumber({}, { message: 'Shipping cost must be a number' })
+  @Min(0, { message: 'Shipping cost must be greater than or equal to 0' })
+  @IsOptional()
+  shippingCost?: number;
+
+  @IsString({ message: "Tracking number must be a string" })
+  @MaxLength(100, { message: 'Tracking number must be at most 100 characters' })
+  @IsOptional()
+  trackingNumber?: string;
+
+  @IsString({ message: "Shipping address must be a string" })
+  @MaxLength(500, { message: 'Shipping address must be at most 500 characters' })
+  @IsOptional()
+  shippingAddress?: string;
 
   // IGDERP-334: capability-enforced dates
   @IsDateString({}, { message: "Invoice date must be a valid date" })

@@ -102,6 +102,10 @@ describe('SalesReportDetailService', () => {
       user: { findUnique: jest.fn().mockResolvedValue(null) },
       paymentTerm: { findUnique: jest.fn().mockResolvedValue(null) },
       stockMovement: { findMany: jest.fn().mockResolvedValue([]) },
+      expedition: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
       journalEntry: {
         findUnique: jest.fn(),
         findMany: jest.fn().mockResolvedValue([]),
@@ -304,6 +308,39 @@ describe('SalesReportDetailService', () => {
       ]);
       expect(result.totalTerbayar).toBe(6000);
     });
+
+    it('resolves and returns shipping fields when transaction is shipped', async () => {
+      prisma.salesTransaction.findUnique.mockResolvedValue(
+        transactionFixture({
+          isShipped: true,
+          expeditionId: 'exp-1',
+          shippingCost: d(15000),
+          trackingNumber: 'RESI-123',
+          shippingAddress: 'Jl. Kirim No. 1',
+        }),
+      );
+      prisma.expedition.findUnique.mockResolvedValue({
+        id: 'exp-1',
+        code: 'JNE',
+        name: 'JNE Express',
+      });
+
+      const result = await service.getInvoiceDetail('tx-1', staffUser);
+
+      expect(result).toMatchObject({
+        isShipped: true,
+        expeditionId: 'exp-1',
+        expeditionCode: 'JNE',
+        expeditionName: 'JNE Express',
+        shippingCost: 15000,
+        trackingNumber: 'RESI-123',
+        shippingAddress: 'Jl. Kirim No. 1',
+      });
+      expect(prisma.expedition.findUnique).toHaveBeenCalledWith({
+        where: { id: 'exp-1' },
+        select: { id: true, code: true, name: true },
+      });
+    });
   });
 
   describe('exportInvoiceExcel', () => {
@@ -351,6 +388,49 @@ describe('SalesReportDetailService', () => {
           211000,
           'Bayar Tunai',
           'Pelunasan Piutang (Transfer)',
+        ]),
+      );
+    });
+
+    it('adds shipping metadata rows and Ongkir total row when shipped', async () => {
+      prisma.salesTransaction.findUnique.mockResolvedValue(
+        transactionFixture({
+          isShipped: true,
+          expeditionId: 'exp-1',
+          shippingCost: d(15000),
+          trackingNumber: 'RESI-123',
+          shippingAddress: 'Jl. Kirim No. 1',
+          total: d(226000),
+        }),
+      );
+      prisma.user.findUnique.mockResolvedValue({ fullName: 'Andi Sales' });
+      prisma.expedition.findUnique.mockResolvedValue({
+        id: 'exp-1',
+        code: 'JNE',
+        name: 'JNE Express',
+      });
+
+      const { buffer } = await service.exportInvoiceExcel('tx-1', staffUser);
+
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const ExcelJS = require('exceljs');
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(buffer);
+      const ws = wb.getWorksheet('Nota Penjualan');
+      const values: any[] = [];
+      ws.eachRow((row: any) => {
+        row.eachCell((cell: any) => values.push(cell.value));
+      });
+      expect(values).toEqual(
+        expect.arrayContaining([
+          'Ekspedisi',
+          'JNE Express',
+          'No. Resi',
+          'RESI-123',
+          'Alamat Kirim',
+          'Jl. Kirim No. 1',
+          'Ongkir',
+          15000,
         ]),
       );
     });

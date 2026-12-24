@@ -173,7 +173,7 @@ describe('CoaMappingsService', () => {
 
   it('reset restores default coaIds and fields', async () => {
     await service.resetMappings('seed-user');
-    expect(mappings.size).toBe(37);
+    expect(mappings.size).toBe(38);
     expect(mappings.get(mappingKey('GLOBAL', 'COGS')).coaId).toBe('coa-5100-001');
     expect(mappings.get(mappingKey('GLOBAL', 'SALARY_PAYABLE')).coaId).toBe('coa-2100-005');
     expect(mappings.get(mappingKey('br-2', 'CASH_SPP')).coaId).toBe('coa-1101-001');

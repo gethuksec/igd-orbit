@@ -12,6 +12,14 @@ export interface SalesTransaction {
   paymentStatus?: string;
   receiptNotes?: string;
   internalNotes?: string;
+  isShipped?: boolean;
+  expeditionId?: string | null;
+  expeditionCode?: string | null;
+  expeditionName?: string | null;
+  expedition?: { id: string; code: string; name: string } | null;
+  shippingCost?: number;
+  trackingNumber?: string | null;
+  shippingAddress?: string | null;
   itemCount?: number;
   items?: Array<{
     id: string;
@@ -23,6 +31,14 @@ export interface SalesTransaction {
     unitPrice: number;
   }>;
   createdAt: string;
+}
+
+export interface CreateSalesTransactionDto {
+  isShipped?: boolean;
+  expeditionId?: string;
+  shippingCost?: number;
+  trackingNumber?: string;
+  shippingAddress?: string;
 }
 
 export interface SalesTransactionListResponse {

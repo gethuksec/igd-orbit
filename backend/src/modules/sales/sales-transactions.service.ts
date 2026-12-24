@@ -258,6 +258,36 @@ export class SalesTransactionsService {
       }
     }
 
+    // Shipping (Ekspedisi) validation — data only allowed when marked shipped.
+    const isShipped = createDto.isShipped === true;
+    const shippingCost = Number(createDto.shippingCost ?? 0) || 0;
+    const hasShippingDetails =
+      !!createDto.expeditionId ||
+      !!String(createDto.trackingNumber ?? '').trim() ||
+      !!String(createDto.shippingAddress ?? '').trim() ||
+      shippingCost > 0;
+    if (!isShipped && hasShippingDetails) {
+      throw new BadRequestException('Aktifkan Barang Dikirim untuk mengisi data pengiriman');
+    }
+    if (isShipped) {
+      if (!createDto.expeditionId) {
+        throw new BadRequestException('Ekspedisi wajib dipilih jika barang dikirim');
+      }
+      const expedition = await (this.prisma as any).expedition?.findFirst({
+        where: {
+          id: createDto.expeditionId,
+          isActive: true,
+          deletedAt: null,
+        },
+      });
+      if (!expedition) {
+        throw new BadRequestException('Ekspedisi tidak ditemukan atau tidak aktif');
+      }
+    }
+    const trimmedTracking = createDto.trackingNumber?.trim() || null;
+    const trimmedAddress = createDto.shippingAddress?.trim() || null;
+    const normalizedShippingCost = isShipped ? shippingCost : 0;
+
     // IGDERP-387: term gate — same rule as the PoS sale path.
     const term = this.mandatoryRules
       ? await this.mandatoryRules.assertTermChoice(createDto.paymentTermId, roleCodes)
@@ -370,19 +400,20 @@ export class SalesTransactionsService {
       }
     }
 
-    // Calculate transaction totals
+    // Calculate transaction totals (shipping is non-taxable and added to total)
     const calculation = this.calculateTransaction(
       createDto.items,
       createDto.discountPercentage,
       createDto.discountAmount,
       createDto.taxPercentage,
     );
+    const grandTotal = calculation.total + normalizedShippingCost;
 
     // Check credit limit if credit payment
     if (createDto.payment.method === 'credit' && createDto.customerId) {
       const canPurchase = await this.customersService.checkCreditLimit(
         createDto.customerId,
-        calculation.total,
+        grandTotal,
       );
       if (!canPurchase) {
         throw new BadRequestException('Insufficient credit limit');
@@ -408,7 +439,7 @@ export class SalesTransactionsService {
           );
         }
       }
-      if (depositAmount > calculation.total) {
+      if (depositAmount > grandTotal) {
         throw new BadRequestException('Deposit amount cannot exceed the total');
       }
     }
@@ -452,7 +483,12 @@ export class SalesTransactionsService {
           discountPercentage: createDto.discountPercentage || null,
           taxAmount: calculation.tax,
           taxPercentage: createDto.taxPercentage || 11,
-          total: calculation.total,
+          total: grandTotal,
+          isShipped,
+          expeditionId: isShipped ? createDto.expeditionId || null : null,
+          shippingCost: normalizedShippingCost,
+          trackingNumber: isShipped ? trimmedTracking : null,
+          shippingAddress: isShipped ? trimmedAddress : null,
           paymentStatus:
             (term && !term.isSystem) || createDto.payment.method === 'credit'
               ? 'pending'
@@ -595,7 +631,7 @@ export class SalesTransactionsService {
         data: {
           transactionId: transaction.id,
           paymentMethod: createDto.payment.method,
-          amount: calculation.total,
+          amount: grandTotal,
           paymentDetails: createDto.payment.details ? (createDto.payment.details as any) : undefined,
           status: createDto.payment.method === 'credit' ? 'pending' : 'completed',
           paidAt: createDto.payment.method === 'credit' ? null : new Date(),
@@ -647,7 +683,7 @@ export class SalesTransactionsService {
       if (createDto.customerId) {
         if (createDto.payment.method === 'credit') {
           // Update credit used
-          await this.customersService.updateCreditUsed(createDto.customerId, calculation.total);
+          await this.customersService.updateCreditUsed(createDto.customerId, grandTotal);
         }
         // TODO: Update customer statistics (total_purchases, last_purchase)
         // This will be implemented when we have transaction aggregation
@@ -694,7 +730,7 @@ export class SalesTransactionsService {
         const grossRevenue = num(calculation.subtotal);
         const discount = num(calculation.discount);
         const tax = num(calculation.tax);
-        const total = num(calculation.total);
+        const total = num(grandTotal);
         const trxLabel = transaction.transactionNumber || transaction.id;
 
         const lines: Array<{
@@ -799,6 +835,22 @@ export class SalesTransactionsService {
             debitAmount: 0,
             creditAmount: grossRevenue,
             lineDescription: `Pendapatan penjualan ${trxLabel}`,
+            branchId,
+          });
+        }
+
+        // CR shipping revenue (non-taxable, if any)
+        if (normalizedShippingCost > 0) {
+          const shippingAccount = await this.coaResolver.resolve(
+            tx as any,
+            'SALES_SHIPPING',
+            { branchId },
+          );
+          lines.push({
+            accountId: shippingAccount.id,
+            debitAmount: 0,
+            creditAmount: normalizedShippingCost,
+            lineDescription: `Pendapatan pengiriman ${trxLabel}`,
             branchId,
           });
         }
@@ -1053,6 +1105,11 @@ export class SalesTransactionsService {
       changeAmount: paid > 0 ? paid - total : 0,
       isPaid: (tx as any).paymentStatus === 'paid' || (tx as any).status === 'completed',
       receiptNotes: (tx as any).receiptNotes,
+      isShipped: (tx as any).isShipped,
+      expeditionName: (tx as any).expeditionName ?? null,
+      trackingNumber: (tx as any).trackingNumber ?? null,
+      shippingCost: Number((tx as any).shippingCost ?? 0),
+      shippingAddress: (tx as any).shippingAddress ?? null,
     });
 
     const gotenberg = process.env.GOTENBERG_URL || 'http://gotenberg:3000';
@@ -1503,13 +1560,32 @@ export class SalesTransactionsService {
     }));
   }
 
+  private async lookupExpedition(expeditionId: string): Promise<any> {
+    const delegate = (this.prisma as any).expedition;
+    if (!delegate) return null;
+    if (typeof delegate.findUnique === 'function') {
+      const found = await delegate.findUnique({
+        where: { id: expeditionId },
+        select: { id: true, code: true, name: true },
+      });
+      if (found) return found;
+    }
+    if (typeof delegate.findFirst === 'function') {
+      return await delegate.findFirst({
+        where: { id: expeditionId },
+        select: { id: true, code: true, name: true },
+      });
+    }
+    return null;
+  }
+
   /**
    * Find transaction by ID
    * @param id - Transaction ID
    * @returns Transaction detail
    */
   async findById(id: string) {
-    const transaction = await this.prisma.salesTransaction.findUnique({
+    const transaction: any = await this.prisma.salesTransaction.findUnique({
       where: { id },
       include: {
         branch: {
@@ -1545,12 +1621,24 @@ export class SalesTransactionsService {
           },
         },
         payments: true,
+        expedition: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+          },
+        },
       },
-    });
+    } as any);
 
     if (!transaction) {
       throw new NotFoundException('Transaction not found');
     }
+
+    const expeditionId = transaction.expeditionId ?? transaction.expedition?.id ?? null;
+    const expedition =
+      transaction.expedition ??
+      (expeditionId ? await this.lookupExpedition(expeditionId) : null);
 
     return {
       id: transaction.id,
@@ -1575,6 +1663,16 @@ export class SalesTransactionsService {
       // Bare FK ids (no Prisma relations) — resolved to names in generateReceiptPdf.
       salesPersonId: (transaction as any).salesPersonId ?? null,
       paymentTermId: (transaction as any).paymentTermId ?? null,
+      isShipped: transaction.isShipped ?? false,
+      expeditionId,
+      expeditionCode: expedition?.code ?? null,
+      expeditionName: expedition?.name ?? null,
+      expedition: expedition
+        ? { id: expedition.id, code: expedition.code, name: expedition.name }
+        : null,
+      shippingCost: Number(transaction.shippingCost ?? 0),
+      trackingNumber: transaction.trackingNumber ?? null,
+      shippingAddress: transaction.shippingAddress ?? null,
       status: transaction.status,
       subtotal: transaction.subtotal.toNumber(),
       discountAmount: transaction.discountAmount.toNumber(),
@@ -1583,7 +1681,7 @@ export class SalesTransactionsService {
       taxPercentage: transaction.taxPercentage.toNumber(),
       total: transaction.total.toNumber(),
       paymentStatus: transaction.paymentStatus,
-      items: transaction.items.map((item) => ({
+      items: transaction.items.map((item: any) => ({
         id: item.id,
         product: item.product,
         productName: item.productName,
@@ -1597,7 +1695,7 @@ export class SalesTransactionsService {
         serialNumber: item.serialNumber,
         notes: item.notes,
       })),
-      payments: transaction.payments.map((payment) => ({
+      payments: transaction.payments.map((payment: any) => ({
         id: payment.id,
         paymentMethod: payment.paymentMethod,
         amount: payment.amount.toNumber(),

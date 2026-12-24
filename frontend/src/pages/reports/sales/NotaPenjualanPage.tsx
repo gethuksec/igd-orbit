@@ -74,6 +74,11 @@ export function NotaPenjualanPage() {
           warehouseId: data.warehouseId,
           customerId: data.customer.id,
           customerName: data.customer.name,
+          isShipped: data.isShipped,
+          expeditionId: data.expeditionId,
+          shippingCost: data.shippingCost,
+          trackingNumber: data.trackingNumber,
+          shippingAddress: data.shippingAddress,
           items: data.items.map((i) => ({
             productId: i.productId,
             productName: i.productName,
@@ -198,6 +203,8 @@ export function NotaPenjualanPage() {
   }
 
   const signer = data.salesPersonName || data.cashierName || '';
+  const shippingCost = Number(data.shippingCost ?? 0);
+  const showShipping = data.isShipped || data.expeditionName || shippingCost > 0;
 
   return (
     <div className="min-h-screen w-full bg-muted/40 px-3 py-4 dark:bg-background sm:px-6 print:min-h-0 print:bg-white print:p-0">
@@ -308,6 +315,30 @@ export function NotaPenjualanPage() {
             </span>
             <span className="text-muted-foreground print:text-black">Jatuh Tempo</span>
             <span className="text-foreground print:text-black">{formatDateId(data.dueDate)}</span>
+            {showShipping && (
+              <>
+                <span className="text-muted-foreground print:text-black">Ekspedisi</span>
+                <span className="text-foreground print:text-black">
+                  {data.expeditionName || data.expeditionCode || '-'}
+                </span>
+                {data.trackingNumber && (
+                  <>
+                    <span className="text-muted-foreground print:text-black">No. Resi</span>
+                    <span className="font-mono text-foreground print:text-black">
+                      {data.trackingNumber}
+                    </span>
+                  </>
+                )}
+                {data.shippingAddress && (
+                  <>
+                    <span className="text-muted-foreground print:text-black">Alamat Kirim</span>
+                    <span className="whitespace-pre-wrap text-foreground print:text-black">
+                      {data.shippingAddress}
+                    </span>
+                  </>
+                )}
+              </>
+            )}
           </div>
         </div>
 
@@ -390,6 +421,9 @@ export function NotaPenjualanPage() {
             )}
             {data.taxAmount > 0 && (
               <SummaryRow label="Pajak" value={formatRupiah(data.taxAmount)} />
+            )}
+            {shippingCost > 0 && (
+              <SummaryRow label="Ongkir" value={formatRupiah(shippingCost)} />
             )}
             <SummaryRow label="Total Faktur" value={formatRupiah(data.totalFaktur)} bold />
             <div className="border-t border-border pt-1.5 print:border-black/20">

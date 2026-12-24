@@ -30,6 +30,11 @@ export interface PendingSaleSnapshot {
   total: number;
   paidAmount: number;
   createdAt: number;
+  isShipped?: boolean;
+  expeditionName?: string;
+  trackingNumber?: string;
+  shippingCost?: number;
+  shippingAddress?: string;
 }
 
 export interface CatalogCache {

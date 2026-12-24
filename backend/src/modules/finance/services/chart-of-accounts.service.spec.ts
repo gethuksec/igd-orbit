@@ -74,10 +74,10 @@ describe('ChartOfAccountsService seedChartOfAccounts (COA_IGD_Group)', () => {
     service = new ChartOfAccountsService(prisma);
   });
 
-  it('seeds 95 accounts with unique codes and valid types', async () => {
+  it('seeds 96 accounts with unique codes and valid types', async () => {
     const results = await service.seedChartOfAccounts();
-    expect(store.size).toBe(95);
-    expect(results.filter((r: any) => r.action === 'created')).toHaveLength(95);
+    expect(store.size).toBe(96);
+    expect(results.filter((r: any) => r.action === 'created')).toHaveLength(96);
     for (const row of store.values()) {
       expect(['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE']).toContain(row.accountType);
       expect(row.isActive).toBe(true);
@@ -137,9 +137,9 @@ describe('ChartOfAccountsService seedChartOfAccounts (COA_IGD_Group)', () => {
     expect(store.get('9100-001').accountSubType).toBe('Beban Lain-lain');
   });
 
-  it('seeds 22 global + 15 branch mappings with branch defaults', async () => {
+  it('seeds 23 global + 15 branch mappings with branch defaults', async () => {
     await service.seedChartOfAccounts();
-    expect(mappings.size).toBe(37);
+    expect(mappings.size).toBe(38);
     expect(mappings.get('COGS:GLOBAL').coaId).toBe(store.get('5100-001').id);
     expect(mappings.get('CASH_SPP:br-1').coaId).toBe(store.get('1101-002').id);
     expect(mappings.get('BANK_SRV:br-2').coaId).toBe(store.get('1102-004').id);
@@ -157,8 +157,8 @@ describe('ChartOfAccountsService seedChartOfAccounts (COA_IGD_Group)', () => {
     store.get('6100-001').name = 'Tampered';
     const second = await service.seedChartOfAccounts();
     expect(store.get('6100-001').name).toBe('Gaji Pegawai');
-    expect(second.filter((r: any) => r.action === 'updated')).toHaveLength(95);
-    expect(store.size).toBe(96); // 95 new + 1 retired legacy
+    expect(second.filter((r: any) => r.action === 'updated')).toHaveLength(96);
+    expect(store.size).toBe(97); // 96 new + 1 retired legacy
   });
 
   it('creates a leaf account under a header parent', async () => {
