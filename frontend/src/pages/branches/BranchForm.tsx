@@ -1,16 +1,14 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Save, Loader2, ArrowLeft, Store, MapPin, Phone, Clock, UserCog } from 'lucide-react';
+import { Save, Loader2, ArrowLeft, Store, MapPin, ChevronRight } from 'lucide-react';
 import { branchesService, type BranchType } from '../../services/branches.service';
 import { api } from '../../services/api';
 import { toast } from 'sonner';
-import { BreadcrumbHeader } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import WilayahCascade from '@/components/WilayahCascade';
+import LocationMapPicker, { formatCoordPair, parseCoordInput } from '@/components/branch/LocationMapPicker';
 import { FormSelect } from '@/components/ui/form-select';
 
 const parseOptionalNumber = (value: string): number | null => {
@@ -20,6 +18,15 @@ const parseOptionalNumber = (value: string): number | null => {
   return Number.isFinite(parsed) ? parsed : null;
 };
 
+const parseOptionalInt = (value: string): number | null => {
+  const trimmed = value.trim();
+  if (trimmed === '') return null;
+  const parsed = Number.parseInt(trimmed, 10);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+const labelCls = 'mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300';
+
 export default function BranchForm() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -27,6 +34,7 @@ export default function BranchForm() {
   const isEdit = !!id;
 
   const [formData, setFormData] = useState({
+    code: '',
     name: '',
     type: 'SALES' as BranchType,
     latitude: '',
@@ -46,6 +54,7 @@ export default function BranchForm() {
     isActive: true,
     operatingHours: {} as Record<string, any>,
   });
+  const [coordInput, setCoordInput] = useState('');
 
   const { data: branch, isLoading: loadingBranch } = useQuery({
     queryKey: ['branch', id],
@@ -63,11 +72,14 @@ export default function BranchForm() {
 
   useEffect(() => {
     if (branch) {
+      const latitude = branch.latitude != null ? String(branch.latitude) : '';
+      const longitude = branch.longitude != null ? String(branch.longitude) : '';
       setFormData({
+        code: branch.code || '',
         name: branch.name || '',
         type: branch.type || 'SALES',
-        latitude: branch.latitude != null ? String(branch.latitude) : '',
-        longitude: branch.longitude != null ? String(branch.longitude) : '',
+        latitude,
+        longitude,
         attendanceRadiusM: branch.attendanceRadiusM != null ? String(branch.attendanceRadiusM) : '',
         group: branch.group || '',
         phone: branch.phone || '',
@@ -83,6 +95,7 @@ export default function BranchForm() {
         isActive: branch.isActive !== false,
         operatingHours: branch.operatingHours || {},
       });
+      setCoordInput(formatCoordPair(latitude, longitude));
     }
   }, [branch]);
 
@@ -105,12 +118,43 @@ export default function BranchForm() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    mutation.mutate({
-      ...formData,
+    const { code, ...rest } = formData;
+    const payload: any = {
+      ...rest,
       latitude: parseOptionalNumber(formData.latitude),
       longitude: parseOptionalNumber(formData.longitude),
-      attendanceRadiusM: parseOptionalNumber(formData.attendanceRadiusM),
-    });
+      attendanceRadiusM: parseOptionalInt(formData.attendanceRadiusM),
+      headOfServiceId: formData.headOfServiceId || null,
+    };
+    if (!isEdit && code.trim()) {
+      payload.code = code.trim();
+    }
+    mutation.mutate(payload);
+  };
+
+  const handleCoordInputChange = (value: string) => {
+    setCoordInput(value);
+    if (value.trim() === '') {
+      setFormData((prev) => ({ ...prev, latitude: '', longitude: '' }));
+      return;
+    }
+    const parsed = parseCoordInput(value);
+    if (parsed) {
+      setFormData((prev) => ({
+        ...prev,
+        latitude: parsed.lat.toFixed(6),
+        longitude: parsed.lng.toFixed(6),
+      }));
+    }
+  };
+
+  const handleMapChange = (next: { latitude: string; longitude: string }) => {
+    setFormData((prev) => ({
+      ...prev,
+      latitude: next.latitude,
+      longitude: next.longitude,
+    }));
+    setCoordInput(formatCoordPair(next.latitude, next.longitude));
   };
 
   if (loadingBranch) {
@@ -122,182 +166,127 @@ export default function BranchForm() {
   }
 
   return (
-    <div className="w-full space-y-3">
-      <BreadcrumbHeader
-        title={isEdit ? 'Edit Cabang' : 'Tambah Cabang Baru'}
-        subtitle={isEdit ? 'Ubah informasi cabang' : 'Tambahkan cabang baru ke sistem'}
-      >
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => navigate('/branches')}
-
-        >
-          <ArrowLeft className="w-4 h-4 mr-1" />
-          Kembali
-        </Button>
-      </BreadcrumbHeader>
-
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {/* Informasi Dasar */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Store className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-              Informasi Dasar
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Nama Cabang <span className="text-red-500 dark:text-red-400">*</span>
-                </label>
-                <Input
-                  type="text"
-                  required
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="Contoh: Cabang Jakarta Pusat"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Tipe Cabang
-                </label>
-                <FormSelect
-                  value={formData.type}
-                  onChange={(e) =>
-                    setFormData({ ...formData, type: e.target.value as BranchType })
-                  }
-                >
-                  <option value="SALES">Sales / Outlet</option>
-                  <option value="NON_SALES">Non-Sales (Kantor / Operasional)</option>
-                </FormSelect>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Grup
-                </label>
-                <Input
-                  type="text"
-                  value={formData.group}
-                  onChange={(e) => setFormData({ ...formData, group: e.target.value })}
-                  placeholder="Contoh: Pusat, Cabang"
-                />
-              </div>
+    <div className="w-full max-w-5xl space-y-3">
+      {/* Header */}
+      <div className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+        <div className="flex items-center gap-3">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => navigate('/branches')}
+            className="h-9 w-9 shrink-0"
+            aria-label="Kembali ke daftar cabang"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Button>
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-emerald-600 dark:border-gray-700 dark:bg-gray-950 dark:text-emerald-400">
+            <Store className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1 text-xs text-muted-foreground">
+              <Link to="/admin" className="hover:text-foreground">Beranda</Link>
+              <ChevronRight className="h-3 w-3" />
+              <Link to="/branches" className="hover:text-foreground">Cabang</Link>
+              <ChevronRight className="h-3 w-3" />
+              <span className="font-medium text-foreground">
+                {isEdit ? 'Edit Cabang' : 'Tambah Cabang'}
+              </span>
             </div>
+            <h1 className="mt-0.5 truncate text-xl font-semibold tracking-tight text-foreground">
+              {isEdit ? 'Edit Cabang' : 'Tambah Cabang Baru'}
+            </h1>
+          </div>
+        </div>
+      </div>
 
-            {isEdit && branch?.code && (
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Kode Cabang</label>
-                <Input
-                  type="text"
-                  value={branch.code}
-                  disabled
-                  className="bg-gray-50 dark:bg-gray-950 font-mono"
-                />
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Kode cabang tidak dapat diubah</p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+      <form onSubmit={handleSubmit} className="space-y-3">
+        {/* Informasi Cabang */}
+        <div className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+          <div className="mb-3 flex items-center gap-2 border-b border-gray-100 pb-3 dark:border-gray-800">
+            <Store className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            <h2 className="text-sm font-semibold text-foreground">Informasi Cabang</h2>
+          </div>
 
-        {/* Alamat & Lokasi */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <MapPin className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-              Alamat & Lokasi
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Alamat Lengkap</label>
-              <textarea
-                value={formData.address}
-                onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                rows={3}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
-                placeholder="Jl. Contoh No. 123"
+              <label className={labelCls}>Kode Cabang</label>
+              <Input
+                type="text"
+                value={formData.code}
+                onChange={(e) => setFormData({ ...formData, code: e.target.value })}
+                placeholder={isEdit ? '-' : 'Auto (BR-xxxx)'}
+                disabled={isEdit}
+                readOnly={isEdit}
+                className={`font-mono ${isEdit ? 'bg-gray-50 dark:bg-gray-950' : ''}`}
               />
             </div>
-            <WilayahCascade
-              value={{
-                province: formData.province,
-                city: formData.city,
-                subdistrict: formData.subdistrict,
-              }}
-              onChange={(next) => setFormData({ ...formData, ...next })}
-              required
-            />
-            <div className="border-t pt-4 space-y-3">
-              <Label className="text-sm font-medium">GPS / Lokasi Absensi</Label>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                    Latitude
-                  </label>
-                  <Input
-                    type="number"
-                    step="any"
-                    value={formData.latitude}
-                    onChange={(e) => setFormData({ ...formData, latitude: e.target.value })}
-                    placeholder="-6.200000"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                    Longitude
-                  </label>
-                  <Input
-                    type="number"
-                    step="any"
-                    value={formData.longitude}
-                    onChange={(e) => setFormData({ ...formData, longitude: e.target.value })}
-                    placeholder="106.816666"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                    Radius Absensi (meter)
-                  </label>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={formData.attendanceRadiusM}
-                    onChange={(e) =>
-                      setFormData({ ...formData, attendanceRadiusM: e.target.value })
-                    }
-                    placeholder="100"
-                  />
-                </div>
+            <div>
+              <label className={labelCls}>
+                Nama Cabang <span className="text-red-500 dark:text-red-400">*</span>
+              </label>
+              <Input
+                type="text"
+                required
+                value={formData.name}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                placeholder="Contoh: Cabang Jakarta Pusat"
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Tipe Cabang</label>
+              <FormSelect
+                value={formData.type}
+                onChange={(e) =>
+                  setFormData({ ...formData, type: e.target.value as BranchType })
+                }
+              >
+                <option value="SALES">Sales / Outlet</option>
+                <option value="NON_SALES">Non-Sales (Kantor / Operasional)</option>
+              </FormSelect>
+            </div>
+            <div>
+              <label className={labelCls}>Status</label>
+              <div className="flex h-10 items-center gap-2">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={formData.isActive}
+                  aria-label="Status cabang"
+                  onClick={() => setFormData((prev) => ({ ...prev, isActive: !prev.isActive }))}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${formData.isActive ? 'bg-emerald-500' : 'bg-gray-300 dark:bg-gray-600'}`}
+                >
+                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${formData.isActive ? 'translate-x-6' : 'translate-x-1'}`} />
+                </button>
+                <span className="text-sm text-gray-600 dark:text-gray-400">
+                  {formData.isActive ? 'Aktif' : 'Tidak Aktif'}
+                </span>
               </div>
             </div>
-          </CardContent>
-        </Card>
+          </div>
 
-        {/* Head of Service */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <UserCog className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-              Head of Service (HS)
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Head of Service{' '}
+              <label className={labelCls}>Grup</label>
+              <Input
+                type="text"
+                value={formData.group}
+                onChange={(e) => setFormData({ ...formData, group: e.target.value })}
+                placeholder="Contoh: Pusat, Cabang"
+              />
+            </div>
+            <div>
+              <label className={labelCls}>
+                Head of Service (HS){' '}
                 {formData.type === 'SALES' ? (
                   <span className="text-red-500 dark:text-red-400">*</span>
                 ) : (
-                  <span className="text-gray-400 dark:text-gray-500">(Opsional)</span>
+                  <span className="font-normal text-muted-foreground">(Opsional)</span>
                 )}
               </label>
               {loadingHSUsers ? (
-                <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                <div className="flex h-10 items-center gap-2 text-sm text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" />
                   Memuat data HS...
                 </div>
               ) : (
@@ -314,25 +303,71 @@ export default function BranchForm() {
                   ))}
                 </FormSelect>
               )}
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                Pilih user dengan role HS (Head of Store) yang bertanggung jawab untuk cabang ini
-              </p>
             </div>
-          </CardContent>
-        </Card>
+            <div>
+              <label className={labelCls}>Direktur</label>
+              <Input
+                type="text"
+                value={formData.director}
+                onChange={(e) => setFormData({ ...formData, director: e.target.value })}
+                placeholder="Nama direktur"
+              />
+            </div>
+          </div>
 
-        {/* Kontak */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Phone className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-              Kontak
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className={labelCls}>Contact Person</label>
+              <Input
+                type="text"
+                value={formData.contactPerson}
+                onChange={(e) => setFormData({ ...formData, contactPerson: e.target.value })}
+                placeholder="Nama contact person"
+              />
+            </div>
+            <div>
+              <label className={labelCls}>No. HP / WhatsApp</label>
+              <Input
+                type="tel"
+                value={formData.mobilePhone}
+                onChange={(e) => setFormData({ ...formData, mobilePhone: e.target.value })}
+                placeholder="081234567890"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Alamat & Kontak */}
+        <div className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+          <div className="mb-3 flex items-center gap-2 border-b border-gray-100 pb-3 dark:border-gray-800">
+            <MapPin className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            <h2 className="text-sm font-semibold text-foreground">Alamat & Kontak</h2>
+          </div>
+
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Alamat Lengkap</label>
+              <Input
+                type="text"
+                value={formData.address}
+                onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                placeholder="Jl. Contoh No. 123"
+              />
+            </div>
+
+            <WilayahCascade
+              value={{
+                province: formData.province,
+                city: formData.city,
+                subdistrict: formData.subdistrict,
+              }}
+              onChange={(next) => setFormData({ ...formData, ...next })}
+              required
+            />
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Telepon</label>
+                <label className={labelCls}>Telepon</label>
                 <Input
                   type="tel"
                   value={formData.phone}
@@ -341,7 +376,7 @@ export default function BranchForm() {
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Email</label>
+                <label className={labelCls}>Email</label>
                 <Input
                   type="email"
                   value={formData.email}
@@ -349,87 +384,64 @@ export default function BranchForm() {
                   placeholder="cabang@example.com"
                 />
               </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Direktur</label>
-                <Input
-                  type="text"
-                  value={formData.director}
-                  onChange={(e) => setFormData({ ...formData, director: e.target.value })}
-                  placeholder="Nama direktur"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Contact Person</label>
-                <Input
-                  type="text"
-                  value={formData.contactPerson}
-                  onChange={(e) => setFormData({ ...formData, contactPerson: e.target.value })}
-                  placeholder="Nama contact person"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">No. HP Contact Person</label>
-                <Input
-                  type="tel"
-                  value={formData.mobilePhone}
-                  onChange={(e) => setFormData({ ...formData, mobilePhone: e.target.value })}
-                  placeholder="081234567890"
-                />
-              </div>
             </div>
-          </CardContent>
-        </Card>
 
-        {/* Pengaturan */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Clock className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-              Pengaturan
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Status</label>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setFormData(prev => ({ ...prev, isActive: !prev.isActive }))}
-                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${formData.isActive ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'}`}
-                >
-                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${formData.isActive ? 'translate-x-6' : 'translate-x-1'}`} />
-                </button>
-                <span className="text-sm text-gray-600 dark:text-gray-400">{formData.isActive ? 'Aktif' : 'Tidak Aktif'}</span>
+            <LocationMapPicker
+              latitude={formData.latitude}
+              longitude={formData.longitude}
+              radiusM={formData.attendanceRadiusM}
+              label={formData.name || 'Lokasi Cabang'}
+              onChange={handleMapChange}
+              heightClass="h-56"
+            />
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className={labelCls}>Titik Lokasi</label>
+                <Input
+                  type="text"
+                  value={coordInput}
+                  onChange={(e) => handleCoordInputChange(e.target.value)}
+                  placeholder="-6.200000, 106.816666"
+                  className="font-mono"
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Radius Absensi (meter)</label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={formData.attendanceRadiusM}
+                  onChange={(e) =>
+                    setFormData({ ...formData, attendanceRadiusM: e.target.value })
+                  }
+                  placeholder="100"
+                />
               </div>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
 
         {/* Actions */}
-        <div className="flex gap-3 pt-2">
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button
             type="button"
             variant="outline"
             onClick={() => navigate('/branches')}
-            className="flex-1"
             disabled={mutation.isPending}
           >
             Batal
           </Button>
-          <Button
-            type="submit"
-            disabled={mutation.isPending}
-            className="flex-1"
-          >
+          <Button type="submit" disabled={mutation.isPending}>
             {mutation.isPending ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin mr-1" />
+                <Loader2 className="mr-1 h-4 w-4 animate-spin" />
                 Menyimpan...
               </>
             ) : (
               <>
-                <Save className="w-4 h-4 mr-1" />
-                Simpan
+                <Save className="mr-1 h-4 w-4" />
+                {isEdit ? 'Simpan Perubahan' : 'Simpan Cabang'}
               </>
             )}
           </Button>

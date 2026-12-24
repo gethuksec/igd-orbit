@@ -1,35 +1,55 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Edit,
-  ArrowLeft,
-  Store,
-  MapPin,
-  Phone,
-  Users,
-  Package,
-  Wrench,
-  Calendar,
-  ShoppingCart,
-  ArrowRightLeft,
-  Eye,
-  Loader2,
-  Link2,
-  Copy,
-  RefreshCw,
   AlertTriangle,
+  ArrowLeft,
+  Box,
+  Copy,
+  Edit,
+  Link2,
+  Loader2,
+  MapPin,
+  Package,
+  RefreshCw,
+  Save,
+  ShoppingCart,
+  Store,
+  Users,
+  Warehouse as WarehouseIcon,
+  Wrench,
 } from 'lucide-react';
-import { branchesService } from '../../services/branches.service';
+import { branchesService, type BranchType, type UpdateBranchDto } from '../../services/branches.service';
 import { financeService, type BranchCoaMappingGroup } from '../../services/finance.service';
 import { stockRequestsService } from '../../services/stock-requests.service';
-import { toast } from 'sonner';
 import { warehousesService } from '../../services/warehouses.service';
-import { Warehouse as WarehouseIcon } from 'lucide-react';
-import { BreadcrumbHeader } from '@/components/shared';
+import { api } from '../../services/api';
+import { toast } from 'sonner';
+import WilayahCascade from '@/components/WilayahCascade';
+import LocationMapPicker, {
+  formatCoordPair,
+  parseCoordInput,
+} from '@/components/branch/LocationMapPicker';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { FormSelect } from '@/components/ui/form-select';
 import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
 
 type BranchCoaKey = 'BANK_SPP' | 'PETTY_CASH';
 
@@ -71,68 +91,167 @@ function readBranchCoaValue(row: BranchCoaMappingGroup, key: BranchCoaKey): stri
   return '';
 }
 
-function IntakeLinkCard({ branchId, intakePath }: { branchId: string; intakePath: string | null }) {
-  const queryClient = useQueryClient();
-  const url = intakePath ? `${window.location.origin}${intakePath}` : '';
+interface BranchFormState {
+  name: string;
+  type: BranchType;
+  latitude: string;
+  longitude: string;
+  attendanceRadiusM: string;
+  group: string;
+  phone: string;
+  email: string;
+  address: string;
+  subdistrict: string;
+  city: string;
+  province: string;
+  director: string;
+  contactPerson: string;
+  mobilePhone: string;
+  headOfServiceId: string;
+  isActive: boolean;
+}
 
-  const rotate = useMutation({
-    mutationFn: () => stockRequestsService.rotateIntakeToken(branchId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['branch', branchId] });
-      queryClient.invalidateQueries({ queryKey: ['stock-request-intake-links'] });
-      toast.success('Token diputar — slug link tetap sama.');
-    },
-    onError: (e: any) => {
-      toast.error(e?.response?.data?.message || 'Gagal memutar token.');
-    },
-  });
+const emptyBranchForm: BranchFormState = {
+  name: '',
+  type: 'SALES',
+  latitude: '',
+  longitude: '',
+  attendanceRadiusM: '',
+  group: '',
+  phone: '',
+  email: '',
+  address: '',
+  subdistrict: '',
+  city: '',
+  province: '',
+  director: '',
+  contactPerson: '',
+  mobilePhone: '',
+  headOfServiceId: '',
+  isActive: true,
+};
 
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success('Link request disalin.');
-    } catch {
-      toast.error('Gagal menyalin otomatis — salin manual dari kolom.');
-    }
+interface HsUser {
+  id: string;
+  name?: string;
+  fullName?: string;
+  email?: string;
+  phone?: string;
+}
+
+interface BranchStats {
+  stock?: {
+    totalQuantity?: number;
+    totalAvailable?: number;
+    totalReserved?: number;
+    totalDamaged?: number;
+    productStockRecords?: number;
   };
+  sales?: {
+    totalTransactions?: number;
+    completedRevenue?: number;
+    totalRevenue?: number;
+  };
+  service?: {
+    totalOrders?: number;
+    completedRevenue?: number;
+    totalRevenue?: number;
+  };
+  inventory?: {
+    stockMovements?: number;
+    stockTransfersFrom?: number;
+    stockTransfersTo?: number;
+    stockOpnames?: number;
+  };
+  users?: {
+    userBranches?: number;
+    userRoles?: number;
+    employees?: number;
+  };
+}
 
+const parseOptionalNumber = (value: string): number | null => {
+  const trimmed = value.trim();
+  if (trimmed === '') return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+const parseOptionalInt = (value: string): number | null => {
+  const parsed = parseOptionalNumber(value);
+  return parsed === null ? null : Math.round(parsed);
+};
+
+const formatNumber = (value: number | null | undefined) =>
+  Number(value ?? 0).toLocaleString('id-ID');
+
+const labelCls = 'block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5';
+
+type SummaryTone = 'emerald' | 'sky' | 'amber' | 'primary';
+
+const SUMMARY_TONES: Record<SummaryTone, string> = {
+  emerald: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400',
+  sky: 'bg-sky-50 text-sky-600 dark:bg-sky-950/50 dark:text-sky-400',
+  amber: 'bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-400',
+  primary: 'bg-primary/10 text-primary',
+};
+
+function SummaryCard({
+  title,
+  value,
+  subtitle,
+  icon,
+  tone,
+}: {
+  title: string;
+  value: ReactNode;
+  subtitle: ReactNode;
+  icon: ReactNode;
+  tone: SummaryTone;
+}) {
   return (
-    <Card className="border-red-100">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Link2 className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-          Link Request Stok
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-2.5">
-        <p className="text-xs text-gray-500 dark:text-gray-400">
-          Dibuat otomatis saat outlet dibuat — bagikan ke ASA/CS, form terbuka tanpa login.
-        </p>
-        {url ? (
-          <>
-            <Input readOnly value={url} className="font-mono text-xs" onFocus={(e) => e.target.select()} />
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={copy}>
-                <Copy className="w-3.5 h-3.5 mr-1" />
-                Salin link
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => rotate.mutate()} disabled={rotate.isPending}>
-                <RefreshCw className={`w-3.5 h-3.5 mr-1 ${rotate.isPending ? 'animate-spin' : ''}`} />
-                {rotate.isPending ? 'Memutar…' : 'Putar token'}
-              </Button>
-            </div>
-          </>
-        ) : (
-          <p className="text-xs text-amber-700 dark:text-amber-300">Belum ada link — hubungi admin.</p>
-        )}
-      </CardContent>
-    </Card>
+    <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5">
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{title}</p>
+        <span
+          className={cn(
+            'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+            SUMMARY_TONES[tone],
+          )}
+        >
+          {icon}
+        </span>
+      </div>
+      <p className="mt-3 text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100 tabular-nums">
+        {value}
+      </p>
+      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{subtitle}</p>
+    </div>
+  );
+}
+
+function StatTile({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 px-3 py-2.5">
+      <p className="text-[11px] font-medium text-gray-500 dark:text-gray-400">{label}</p>
+      <p className="mt-1 font-mono text-sm font-semibold text-gray-900 dark:text-gray-100 tabular-nums">
+        {value}
+      </p>
+    </div>
   );
 }
 
 export default function BranchDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const initializedBranchIdRef = useRef<string | null>(null);
+
+  const [formData, setFormData] = useState<BranchFormState>(emptyBranchForm);
+  const [coordInput, setCoordInput] = useState('');
+  const [coordFocused, setCoordFocused] = useState(false);
+  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [stockModalOpen, setStockModalOpen] = useState(false);
 
   const { data: branch, isLoading, error } = useQuery({
     queryKey: ['branch', id],
@@ -153,10 +272,18 @@ export default function BranchDetail() {
     enabled: !!id && !isNonSales,
   });
 
-  const { data: detailedStats, isLoading: loadingStats } = useQuery({
+  const { data: detailedStats, isLoading: loadingStats } = useQuery<BranchStats>({
     queryKey: ['branch-stats', id],
-    queryFn: () => branchesService.getDetailedStats(id!),
+    queryFn: async () => (await branchesService.getDetailedStats(id!)) as BranchStats,
     enabled: !!id,
+  });
+
+  const { data: hsUsers = [], isLoading: loadingHSUsers } = useQuery<HsUser[]>({
+    queryKey: ['hs-users'],
+    queryFn: async () => {
+      const response = await api.get('/branches/hs-users/list');
+      return Array.isArray(response.data) ? response.data : response.data?.data || [];
+    },
   });
 
   const { data: missingCoaMappings } = useQuery({
@@ -178,13 +305,67 @@ export default function BranchDetail() {
     retry: false,
   });
 
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('id-ID', {
-      style: 'currency',
-      currency: 'IDR',
-      minimumFractionDigits: 0,
-    }).format(amount);
-  };
+  const updateMutation = useMutation({
+    mutationFn: (payload: UpdateBranchDto) => branchesService.update(id!, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['branch', id] });
+      queryClient.invalidateQueries({ queryKey: ['branches'] });
+      toast.success('Cabang berhasil diperbarui.');
+    },
+    onError: (e: any) => {
+      toast.error(e?.response?.data?.message || 'Gagal menyimpan perubahan cabang.');
+    },
+  });
+
+  const rotateMutation = useMutation({
+    mutationFn: () => {
+      if (!branch?.id) throw new Error('Cabang tidak ditemukan.');
+      return stockRequestsService.rotateIntakeToken(branch.id);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['branch', id] });
+      queryClient.invalidateQueries({ queryKey: ['stock-request-intake-links'] });
+      toast.success('Token diputar — slug link tetap sama.');
+    },
+    onError: (e: any) => {
+      toast.error(e?.response?.data?.message || 'Gagal memutar token.');
+    },
+  });
+
+  // Populate the inline form once per branch id so refetches (e.g. token rotate)
+  // never discard unsaved inline edits.
+  useEffect(() => {
+    if (!branch) return;
+    if (initializedBranchIdRef.current === branch.id) return;
+    initializedBranchIdRef.current = branch.id;
+    setFormData({
+      name: branch.name || '',
+      type: branch.type || 'SALES',
+      latitude: branch.latitude != null ? String(branch.latitude) : '',
+      longitude: branch.longitude != null ? String(branch.longitude) : '',
+      attendanceRadiusM: branch.attendanceRadiusM != null ? String(branch.attendanceRadiusM) : '',
+      group: branch.group || '',
+      phone: branch.phone || '',
+      email: branch.email || '',
+      address: branch.address || '',
+      subdistrict: branch.subdistrict || '',
+      city: branch.city || '',
+      province: branch.province || '',
+      director: branch.director || '',
+      contactPerson: branch.contactPerson || '',
+      mobilePhone: branch.mobilePhone || '',
+      headOfServiceId: branch.headOfServiceId || branch.headOfService?.id || '',
+      isActive: branch.isActive !== false,
+    });
+    setCoordFocused(false);
+  }, [branch]);
+
+  // Keep the Titik Lokasi text field synced with map/coordinate updates.
+  useEffect(() => {
+    if (!coordFocused) {
+      setCoordInput(formatCoordPair(formData.latitude, formData.longitude));
+    }
+  }, [formData.latitude, formData.longitude, coordFocused]);
 
   if (isLoading) {
     return (
@@ -213,30 +394,199 @@ export default function BranchDetail() {
     );
   }
 
+  const formatCurrency = (amount: number) =>
+    new Intl.NumberFormat('id-ID', {
+      style: 'currency',
+      currency: 'IDR',
+      minimumFractionDigits: 0,
+    }).format(amount);
+
+  const storeList = warehouses || [];
+  const activeWarehousesCount = storeList.filter((warehouse) => warehouse.isActive).length;
+  const userCount =
+    detailedStats?.users?.userBranches ??
+    detailedStats?.users?.userRoles ??
+    branch.userCount ??
+    0;
+
+  const intakeUrl = branch.intakePath ? `${window.location.origin}${branch.intakePath}` : '';
+
+  const handleFocusName = () => {
+    const el = document.getElementById('branch-name-input') as HTMLInputElement | null;
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.focus({ preventScroll: true });
+  };
+
+  const commitCoordInput = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setFormData((prev) => ({ ...prev, latitude: '', longitude: '' }));
+      setCoordInput('');
+      return;
+    }
+    const parsed = parseCoordInput(trimmed);
+    if (!parsed) {
+      toast.error('Format koordinat tidak valid. Gunakan "lat, lng" atau link Google Maps.');
+      setCoordInput(formatCoordPair(formData.latitude, formData.longitude));
+      return;
+    }
+    const latitude = String(parsed.lat);
+    const longitude = String(parsed.lng);
+    setFormData((prev) => ({ ...prev, latitude, longitude }));
+    setCoordInput(formatCoordPair(latitude, longitude));
+  };
+
+  const handleCoordPaste = (e: ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData.getData('text');
+    const parsed = parseCoordInput(pasted);
+    if (!parsed) return;
+    e.preventDefault();
+    const latitude = String(parsed.lat);
+    const longitude = String(parsed.lng);
+    setFormData((prev) => ({ ...prev, latitude, longitude }));
+    setCoordInput(formatCoordPair(latitude, longitude));
+  };
+
+  const handleSave = (e: FormEvent) => {
+    e.preventDefault();
+    if (!id) return;
+    updateMutation.mutate({
+      name: formData.name,
+      type: formData.type,
+      group: formData.group,
+      phone: formData.phone,
+      email: formData.email,
+      address: formData.address,
+      subdistrict: formData.subdistrict,
+      city: formData.city,
+      province: formData.province,
+      director: formData.director,
+      contactPerson: formData.contactPerson,
+      mobilePhone: formData.mobilePhone,
+      headOfServiceId: formData.headOfServiceId || null,
+      isActive: formData.isActive,
+      latitude: parseOptionalNumber(formData.latitude),
+      longitude: parseOptionalNumber(formData.longitude),
+      attendanceRadiusM: parseOptionalInt(formData.attendanceRadiusM),
+    });
+  };
+
+  const handleCopyIntakeLink = async () => {
+    try {
+      await navigator.clipboard.writeText(intakeUrl);
+      toast.success('Link request disalin.');
+    } catch {
+      toast.error('Gagal menyalin otomatis — salin manual dari kolom.');
+    }
+  };
+
+  const handleRotateIntakeToken = () => {
+    if (!window.confirm('Putar token link request? Token lama tidak akan berlaku lagi.')) return;
+    rotateMutation.mutate();
+  };
+
+  const statsSpinner = <Loader2 className="h-4 w-4 animate-spin text-gray-400" />;
+
+  const stockTiles = [
+    { label: 'Tersedia', value: formatNumber(detailedStats?.stock?.totalAvailable) },
+    { label: 'Reserved', value: formatNumber(detailedStats?.stock?.totalReserved) },
+    { label: 'Rusak', value: formatNumber(detailedStats?.stock?.totalDamaged) },
+    { label: 'Stock Movements', value: formatNumber(detailedStats?.inventory?.stockMovements) },
+    {
+      label: 'Transfer Keluar / Masuk',
+      value: `${formatNumber(detailedStats?.inventory?.stockTransfersFrom)} / ${formatNumber(
+        detailedStats?.inventory?.stockTransfersTo,
+      )}`,
+    },
+    { label: 'Stock Opname', value: formatNumber(detailedStats?.inventory?.stockOpnames) },
+  ];
+
   return (
     <div className="w-full space-y-4">
-      <BreadcrumbHeader
-        title={branch.name}
-        subtitle="Detail Cabang"
-      >
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => navigate('/branches')}
+      {/* Contextual Branch Header Card */}
+      <section className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-5 py-4">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 items-start gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-9 w-9 shrink-0"
+              onClick={() => navigate('/branches')}
+              aria-label="Kembali ke daftar cabang"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </Button>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-white">
+              <Store className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <nav
+                aria-label="Breadcrumb"
+                className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400"
+              >
+                <Link to="/admin" className="hover:text-gray-700 dark:hover:text-gray-200">
+                  Beranda
+                </Link>
+                <span>&gt;</span>
+                <Link to="/branches" className="hover:text-gray-700 dark:hover:text-gray-200">
+                  Cabang
+                </Link>
+                <span>&gt;</span>
+                <span className="truncate text-gray-700 dark:text-gray-300">{branch.name}</span>
+              </nav>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <h1 className="truncate text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">
+                  {branch.name}
+                </h1>
+                <span className="font-mono text-xs text-gray-500 dark:text-gray-400">
+                  {branch.code}
+                </span>
+                <Badge
+                  variant={isNonSales ? 'secondary' : 'outline'}
+                  className="h-5 px-2 py-0 text-[10px]"
+                >
+                  {isNonSales ? 'Non-Sales' : 'Sales'}
+                </Badge>
+              </div>
+            </div>
+          </div>
 
-        >
-          <ArrowLeft className="w-4 h-4 mr-1" />
-          Kembali
-        </Button>
-        <Link
-          to={`/branches/${id}/edit`}
-          className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-all"
-        >
-          <Edit className="w-4 h-4" />
-          <span>Edit</span>
-        </Link>
-      </BreadcrumbHeader>
+          <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
+            {!isNonSales && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-9"
+                  onClick={() => setLinkModalOpen(true)}
+                >
+                  <Link2 className="h-4 w-4" />
+                  Link Request
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-9"
+                  onClick={() => setStockModalOpen(true)}
+                >
+                  <Package className="h-4 w-4" />
+                  Cek Stok
+                </Button>
+              </>
+            )}
+            <Button type="button" size="sm" className="h-9" onClick={handleFocusName}>
+              <Edit className="h-4 w-4" />
+              Edit Cabang
+            </Button>
+          </div>
+        </div>
+      </section>
 
+      {/* Non-blocking COA Mapping Alert */}
       {missingCoaMappings && missingCoaMappings.length > 0 && (
         <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
           <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
@@ -250,481 +600,574 @@ export default function BranchDetail() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Left Column - Informasi Cabang */}
-        <div className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Store className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-                Informasi Cabang
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Nama Cabang</p>
-                <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{branch.name}</p>
-              </div>
-              {branch.code && (
-                <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Kode Cabang</p>
-                  <p className="text-sm font-semibold text-gray-900 dark:text-gray-100 font-mono">{branch.code}</p>
-                </div>
-              )}
-              <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Tipe Cabang</p>
-                <Badge variant={branch.type === 'NON_SALES' ? 'secondary' : 'outline'}>
-                  {branch.type === 'NON_SALES' ? 'Non-Sales' : 'Sales'}
-                </Badge>
-              </div>
-              {branch.group && (
-                <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Grup</p>
-                  <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{branch.group}</p>
-                </div>
-              )}
-              <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Status</p>
-                <span
-                  className={`inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold border ${
-                    branch.isActive
-                      ? 'bg-green-100 dark:bg-green-950 text-green-800 dark:text-green-200 border-green-200 dark:border-green-800'
-                      : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 border-gray-200 dark:border-gray-700'
-                  }`}
+      {/* Branch Summary Cards */}
+      {!isNonSales ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <SummaryCard
+            title="Total Stok"
+            tone="emerald"
+            icon={<Box className="h-4 w-4" />}
+            value={loadingStats ? statsSpinner : formatNumber(detailedStats?.stock?.totalQuantity)}
+            subtitle={
+              loadingStats
+                ? 'Memuat…'
+                : `${formatNumber(detailedStats?.stock?.productStockRecords)} produk`
+            }
+          />
+          <SummaryCard
+            title="Revenue Penjualan"
+            tone="sky"
+            icon={<ShoppingCart className="h-4 w-4" />}
+            value={
+              loadingStats
+                ? statsSpinner
+                : formatCurrency(
+                    detailedStats?.sales?.completedRevenue ??
+                      detailedStats?.sales?.totalRevenue ??
+                      0,
+                  )
+            }
+            subtitle={
+              loadingStats
+                ? 'Memuat…'
+                : `${formatNumber(detailedStats?.sales?.totalTransactions)} transaksi`
+            }
+          />
+          <SummaryCard
+            title="Service Order"
+            tone="amber"
+            icon={<Wrench className="h-4 w-4" />}
+            value={
+              loadingStats
+                ? statsSpinner
+                : `${formatNumber(detailedStats?.service?.totalOrders)} order`
+            }
+            subtitle={
+              loadingStats
+                ? 'Memuat…'
+                : formatCurrency(
+                    detailedStats?.service?.completedRevenue ??
+                      detailedStats?.service?.totalRevenue ??
+                      0,
+                  )
+            }
+          />
+          <SummaryCard
+            title="Karyawan & Gudang"
+            tone="primary"
+            icon={<Users className="h-4 w-4" />}
+            value={loadingStats ? statsSpinner : formatNumber(userCount)}
+            subtitle={`${activeWarehousesCount} gudang aktif`}
+          />
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <SummaryCard
+            title="Karyawan"
+            tone="primary"
+            icon={<Users className="h-4 w-4" />}
+            value={loadingStats ? statsSpinner : formatNumber(userCount)}
+            subtitle={`${formatNumber(
+              detailedStats?.users?.employees ?? branch.employeeCount,
+            )} karyawan`}
+          />
+          <SummaryCard
+            title="Lokasi & Radius Absensi"
+            tone="emerald"
+            icon={<MapPin className="h-4 w-4" />}
+            value={
+              formData.attendanceRadiusM.trim() ? `${formData.attendanceRadiusM} m` : '—'
+            }
+            subtitle={
+              formatCoordPair(formData.latitude, formData.longitude) ||
+              'Belum diatur'
+            }
+          />
+        </div>
+      )}
+
+      {/* Main Branch Profile & Settings Card (Inline Editable — No Tabs) */}
+      <form
+        onSubmit={handleSave}
+        className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5 flex flex-col gap-5"
+      >
+        {/* Group 1: Informasi Cabang */}
+        <section className="flex flex-col gap-4">
+          <header className="border-b border-gray-200 dark:border-gray-700 pb-2">
+            <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
+              Informasi Cabang
+            </h2>
+          </header>
+
+          <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-start lg:flex-nowrap">
+            <div className="w-full shrink-0 sm:w-36">
+              <label htmlFor="branch-code" className={labelCls}>
+                Kode Cabang
+              </label>
+              <Input
+                id="branch-code"
+                type="text"
+                readOnly
+                value={branch.code}
+                className="bg-gray-50 dark:bg-gray-950 font-mono text-xs text-gray-500 dark:text-gray-400"
+              />
+            </div>
+            <div className="w-full min-w-0 sm:flex-1 sm:min-w-[200px]">
+              <label htmlFor="branch-name-input" className={labelCls}>
+                Nama Cabang
+              </label>
+              <Input
+                id="branch-name-input"
+                type="text"
+                required
+                value={formData.name}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                placeholder="Nama cabang"
+              />
+            </div>
+            <div className="w-full shrink-0 sm:w-48">
+              <label htmlFor="branch-type-select" className={labelCls}>
+                Tipe Cabang
+              </label>
+              <FormSelect
+                id="branch-type-select"
+                value={formData.type}
+                onChange={(e) =>
+                  setFormData({ ...formData, type: e.target.value as BranchType })
+                }
+              >
+                <option value="SALES">Sales / Outlet</option>
+                <option value="NON_SALES">Non-Sales (Kantor / Operasional)</option>
+              </FormSelect>
+            </div>
+            <div className="w-full shrink-0 sm:w-auto">
+              <span className={labelCls}>Status</span>
+              <div className="flex h-10 items-center gap-2">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={formData.isActive}
+                  aria-label="Status Cabang Aktif"
+                  onClick={() =>
+                    setFormData((prev) => ({ ...prev, isActive: !prev.isActive }))
+                  }
+                  className={cn(
+                    'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+                    formData.isActive
+                      ? 'bg-emerald-500'
+                      : 'bg-gray-300 dark:bg-gray-600',
+                  )}
                 >
-                  {branch.isActive ? 'Aktif' : 'Tidak Aktif'}
+                  <span
+                    className={cn(
+                      'inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform',
+                      formData.isActive ? 'translate-x-6' : 'translate-x-1',
+                    )}
+                  />
+                </button>
+                <span
+                  className={cn(
+                    'text-xs font-medium',
+                    formData.isActive
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-gray-500 dark:text-gray-400',
+                  )}
+                >
+                  {formData.isActive ? 'Aktif' : 'Tidak Aktif'}
                 </span>
               </div>
-              {branch.director && (
-                <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Direktur</p>
-                  <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{branch.director}</p>
-                </div>
-              )}
-              {branch.contactPerson && (
-                <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Contact Person</p>
-                  <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{branch.contactPerson}</p>
-                  {branch.mobilePhone && (
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{branch.mobilePhone}</p>
-                  )}
-                </div>
-              )}
-              {branch.headOfService && (
-                <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Head of Service (HS)</p>
-                  <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{branch.headOfService.name}</p>
-                  {branch.headOfService.email && (
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{branch.headOfService.email}</p>
-                  )}
-                  {branch.headOfService.phone && (
-                    <p className="text-xs text-gray-500 dark:text-gray-400">{branch.headOfService.phone}</p>
-                  )}
-                </div>
-              )}
-            </CardContent>
-          </Card>
+            </div>
+          </div>
 
-          {!isNonSales && (
-            <IntakeLinkCard branchId={branch.id} intakePath={(branch as any).intakePath ?? null} />
-          )}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div>
+              <label htmlFor="branch-group" className={labelCls}>
+                Grup
+              </label>
+              <Input
+                id="branch-group"
+                type="text"
+                value={formData.group}
+                onChange={(e) => setFormData({ ...formData, group: e.target.value })}
+                placeholder="Pusat, Cabang"
+              />
+            </div>
+            <div>
+              <label htmlFor="branch-head-of-service" className={labelCls}>
+                Head of Service (HS)
+                {formData.type === 'SALES' ? (
+                  <span className="text-red-500 dark:text-red-400"> *</span>
+                ) : (
+                  <span className="text-gray-400 dark:text-gray-500"> (Opsional)</span>
+                )}
+              </label>
+              <FormSelect
+                id="branch-head-of-service"
+                required={formData.type === 'SALES'}
+                disabled={loadingHSUsers}
+                value={formData.headOfServiceId}
+                onChange={(e) =>
+                  setFormData({ ...formData, headOfServiceId: e.target.value })
+                }
+                placeholder={
+                  loadingHSUsers ? 'Memuat data HS...' : 'Pilih Head of Service'
+                }
+              >
+                {hsUsers.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.name || user.fullName || user.email || user.id}
+                    {user.phone ? ` (${user.phone})` : ''}
+                  </option>
+                ))}
+              </FormSelect>
+            </div>
+            <div>
+              <label htmlFor="branch-director" className={labelCls}>
+                Direktur
+              </label>
+              <Input
+                id="branch-director"
+                type="text"
+                value={formData.director}
+                onChange={(e) => setFormData({ ...formData, director: e.target.value })}
+                placeholder="Nama direktur"
+              />
+            </div>
+          </div>
 
-          {/* Alamat & Lokasi */}
-          {(branch.address ||
-            branch.city ||
-            branch.province ||
-            (branch as any).subdistrict ||
-            branch.latitude != null ||
-            branch.longitude != null ||
-            branch.attendanceRadiusM != null) && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <MapPin className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-                  Alamat & Lokasi
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {branch.address && (
-                  <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Alamat Lengkap</p>
-                    <p className="text-sm text-gray-700 dark:text-gray-300">{branch.address}</p>
-                  </div>
-                )}
-                <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Kecamatan, Kota & Provinsi</p>
-                  <p className="text-sm text-gray-700 dark:text-gray-300">
-                    {[(branch as any).subdistrict, branch.city, branch.province]
-                      .filter(Boolean)
-                      .join(', ') || '-'}
-                  </p>
-                </div>
-                {(branch.latitude != null ||
-                  branch.longitude != null ||
-                  branch.attendanceRadiusM != null) && (
-                  <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">
-                      GPS / Lokasi Absensi
-                    </p>
-                    <p className="text-sm text-gray-700 dark:text-gray-300">
-                      {branch.latitude != null && branch.longitude != null
-                        ? `${branch.latitude}, ${branch.longitude}`
-                        : branch.latitude != null
-                          ? `Lat: ${branch.latitude}`
-                          : branch.longitude != null
-                            ? `Lng: ${branch.longitude}`
-                            : '-'}
-                      {branch.attendanceRadiusM != null
-                        ? ` · Radius ${branch.attendanceRadiusM} m`
-                        : ''}
-                    </p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="branch-contact-person" className={labelCls}>
+                Contact Person
+              </label>
+              <Input
+                id="branch-contact-person"
+                type="text"
+                value={formData.contactPerson}
+                onChange={(e) =>
+                  setFormData({ ...formData, contactPerson: e.target.value })
+                }
+                placeholder="Nama contact person"
+              />
+            </div>
+            <div>
+              <label htmlFor="branch-mobile-phone" className={labelCls}>
+                No. HP / WhatsApp
+              </label>
+              <Input
+                id="branch-mobile-phone"
+                type="tel"
+                value={formData.mobilePhone}
+                onChange={(e) => setFormData({ ...formData, mobilePhone: e.target.value })}
+                placeholder="081234567890"
+              />
+            </div>
+          </div>
+        </section>
 
-          {/* Kontak */}
-          {(branch.phone || branch.email) && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Phone className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-                  Kontak
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {branch.phone && (
-                  <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Telepon</p>
-                    <p className="text-sm text-gray-700 dark:text-gray-300">{branch.phone}</p>
-                  </div>
-                )}
-                {branch.email && (
-                  <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Email</p>
-                    <p className="text-sm text-gray-700 dark:text-gray-300">{branch.email}</p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
-        </div>
+        {/* Group 2: Alamat & Kontak */}
+        <section className="flex flex-col gap-4">
+          <header className="border-b border-gray-200 dark:border-gray-700 pb-2">
+            <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
+              Alamat & Kontak
+            </h2>
+          </header>
 
-        {/* Right Column - Statistik & Informasi Tambahan */}
-        <div className="space-y-4">
+          <div>
+            <label htmlFor="branch-address" className={labelCls}>
+              Alamat Lengkap
+            </label>
+            <Input
+              id="branch-address"
+              type="text"
+              value={formData.address}
+              onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+              placeholder="Jl. Contoh No. 123"
+            />
+          </div>
+
+          <WilayahCascade
+            value={{
+              province: formData.province,
+              city: formData.city,
+              subdistrict: formData.subdistrict,
+            }}
+            onChange={(next) => setFormData((prev) => ({ ...prev, ...next }))}
+          />
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="branch-phone" className={labelCls}>
+                Telepon
+              </label>
+              <Input
+                id="branch-phone"
+                type="tel"
+                value={formData.phone}
+                onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                placeholder="081234567890"
+              />
+            </div>
+            <div>
+              <label htmlFor="branch-email" className={labelCls}>
+                Email
+              </label>
+              <Input
+                id="branch-email"
+                type="email"
+                value={formData.email}
+                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                placeholder="cabang@example.com"
+              />
+            </div>
+          </div>
+
+          <LocationMapPicker
+            latitude={formData.latitude}
+            longitude={formData.longitude}
+            radiusM={formData.attendanceRadiusM}
+            label={formData.name || branch.name}
+            onChange={({ latitude, longitude }) =>
+              setFormData((prev) => ({ ...prev, latitude, longitude }))
+            }
+            heightClass="h-56"
+          />
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="branch-coordinates" className={labelCls}>
+                Titik Lokasi
+              </label>
+              <Input
+                id="branch-coordinates"
+                type="text"
+                value={coordInput}
+                onChange={(e) => setCoordInput(e.target.value)}
+                onFocus={() => setCoordFocused(true)}
+                onBlur={() => {
+                  commitCoordInput(coordInput);
+                  setCoordFocused(false);
+                }}
+                onPaste={handleCoordPaste}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.currentTarget.blur();
+                  }
+                }}
+                placeholder="-8.172400, 113.700700"
+                spellCheck={false}
+                className="font-mono text-xs"
+              />
+            </div>
+            <div>
+              <label htmlFor="branch-radius" className={labelCls}>
+                Radius Absensi (meter)
+              </label>
+              <Input
+                id="branch-radius"
+                type="number"
+                min={10}
+                max={50000}
+                step={1}
+                value={formData.attendanceRadiusM}
+                onChange={(e) =>
+                  setFormData({ ...formData, attendanceRadiusM: e.target.value })
+                }
+                placeholder="100"
+                className="font-mono"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Save Footer */}
+        <footer className="pt-3 border-t border-gray-200 dark:border-gray-700 flex items-center justify-end gap-3">
+          <Button type="submit" className="h-10" disabled={updateMutation.isPending}>
+            {updateMutation.isPending ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Save className="h-4 w-4" />
+            )}
+            {updateMutation.isPending ? 'Menyimpan...' : 'Simpan Perubahan'}
+          </Button>
+        </footer>
+      </form>
+
+      {/* Inventory & Gudang Modal */}
+      <Dialog open={stockModalOpen} onOpenChange={setStockModalOpen}>
+        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Package className="h-5 w-5 text-primary" />
+              Inventory &amp; Gudang
+            </DialogTitle>
+            <DialogDescription>
+              Ringkasan stok dan gudang outlet {branch.name}.
+            </DialogDescription>
+          </DialogHeader>
+
           {loadingStats ? (
-            <Card>
-              <CardContent className="flex items-center justify-center py-8">
-                <Loader2 className="w-6 h-6 text-primary-600 dark:text-primary-400 animate-spin" />
-              </CardContent>
-            </Card>
-          ) : detailedStats ? (
-            <div className="space-y-4">
-              {!isNonSales && (
-                <>
-              {/* Stok Produk */}
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="flex items-center gap-2">
-                      <Package className="w-5 h-5 text-green-600 dark:text-green-400" />
-                      Stok Produk
-                    </CardTitle>
-                    <Link
-                      to={`/inventory/stock?branchId=${id}`}
-                      className="text-xs text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 flex items-center gap-1"
-                    >
-                      <Eye className="w-3 h-3" />
-                      Lihat Detail
-                    </Link>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="p-3 bg-green-50 dark:bg-green-950 rounded-lg border border-green-200 dark:border-green-800">
-                      <p className="text-xs text-green-600 dark:text-green-400 font-medium mb-1">Total Stok</p>
-                      <p className="text-xl font-bold text-green-600 dark:text-green-400">
-                        {detailedStats.stock.totalQuantity.toLocaleString('id-ID')}
-                      </p>
-                      <p className="text-xs text-green-500 dark:text-green-400 mt-1">
-                        {detailedStats.stock.productStockRecords} produk
-                      </p>
-                    </div>
-                    <div className="p-3 bg-blue-50 dark:bg-blue-950 rounded-lg border border-blue-200 dark:border-blue-800">
-                      <p className="text-xs text-blue-600 dark:text-blue-400 font-medium mb-1">Tersedia</p>
-                      <p className="text-xl font-bold text-blue-600 dark:text-blue-400">
-                        {detailedStats.stock.totalAvailable.toLocaleString('id-ID')}
-                      </p>
-                    </div>
-                    <div className="p-3 bg-yellow-50 dark:bg-yellow-950 rounded-lg border border-yellow-200 dark:border-yellow-800">
-                      <p className="text-xs text-yellow-600 dark:text-yellow-400 font-medium mb-1">Reserved</p>
-                      <p className="text-xl font-bold text-yellow-600 dark:text-yellow-400">
-                        {detailedStats.stock.totalReserved.toLocaleString('id-ID')}
-                      </p>
-                    </div>
-                    <div className="p-3 bg-red-50 dark:bg-red-950 rounded-lg border border-red-200 dark:border-red-800">
-                      <p className="text-xs text-red-600 dark:text-red-400 font-medium mb-1">Rusak</p>
-                      <p className="text-xl font-bold text-red-600 dark:text-red-400">
-                        {detailedStats.stock.totalDamaged.toLocaleString('id-ID')}
-                      </p>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Penjualan */}
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="flex items-center gap-2">
-                      <ShoppingCart className="w-5 h-5 text-purple-600 dark:text-purple-400" />
-                      Penjualan
-                    </CardTitle>
-                    <Link
-                      to={`/sales/history?branchId=${id}`}
-                      className="text-xs text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 flex items-center gap-1"
-                    >
-                      <Eye className="w-3 h-3" />
-                      Lihat Detail
-                    </Link>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="p-3 bg-purple-50 dark:bg-purple-950 rounded-lg border border-purple-200 dark:border-purple-800">
-                    <div className="flex items-center justify-between mb-1">
-                      <p className="text-xs text-purple-600 dark:text-purple-400 font-medium">Total Transaksi</p>
-                      <p className="text-sm font-semibold text-purple-600 dark:text-purple-400">
-                        {detailedStats.sales.totalTransactions} transaksi
-                      </p>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs text-purple-500 dark:text-purple-400">Selesai</p>
-                      <p className="text-xs text-purple-500 dark:text-purple-400">
-                        {detailedStats.sales.completedTransactions} transaksi
-                      </p>
-                    </div>
-                  </div>
-                  <div className="p-3 bg-gradient-to-r from-purple-50 dark:from-purple-950 to-purple-100 dark:to-purple-950 rounded-lg border border-purple-200 dark:border-purple-800">
-                    <p className="text-xs text-purple-600 dark:text-purple-400 font-medium mb-1">Total Revenue</p>
-                    <p className="text-xl font-bold text-purple-600 dark:text-purple-400">
-                      {formatCurrency(detailedStats.sales.completedRevenue)}
-                    </p>
-                    <div className="text-xs text-purple-500 dark:text-purple-400 mt-2 space-y-0.5">
-                      <p>Subtotal: {formatCurrency(detailedStats.sales.totalSubtotal)}</p>
-                      <p>Diskon: {formatCurrency(detailedStats.sales.totalDiscount)}</p>
-                      <p>Pajak: {formatCurrency(detailedStats.sales.totalTax)}</p>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Service Order */}
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="flex items-center gap-2">
-                      <Wrench className="w-5 h-5 text-orange-600 dark:text-orange-400" />
-                      Service Order
-                    </CardTitle>
-                    <Link
-                      to={`/service-orders?branchId=${id}`}
-                      className="text-xs text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 flex items-center gap-1"
-                    >
-                      <Eye className="w-3 h-3" />
-                      Lihat Detail
-                    </Link>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="p-3 bg-orange-50 dark:bg-orange-950 rounded-lg border border-orange-200 dark:border-orange-800">
-                    <div className="flex items-center justify-between mb-1">
-                      <p className="text-xs text-orange-600 dark:text-orange-400 font-medium">Total Order</p>
-                      <p className="text-sm font-semibold text-orange-600 dark:text-orange-400">
-                        {detailedStats.service.totalOrders} order
-                      </p>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs text-orange-500 dark:text-orange-400">Selesai</p>
-                      <p className="text-xs text-orange-500 dark:text-orange-400">
-                        {detailedStats.service.completedOrders} order
-                      </p>
-                    </div>
-                  </div>
-                  <div className="p-3 bg-gradient-to-r from-orange-50 dark:from-orange-950 to-orange-100 dark:to-orange-950 rounded-lg border border-orange-200 dark:border-orange-800">
-                    <p className="text-xs text-orange-600 dark:text-orange-400 font-medium mb-1">Total Revenue</p>
-                    <p className="text-xl font-bold text-orange-600 dark:text-orange-400">
-                      {formatCurrency(detailedStats.service.completedRevenue)}
-                    </p>
-                    <div className="text-xs text-orange-500 dark:text-orange-400 mt-2 space-y-0.5">
-                      <p>Jasa: {formatCurrency(detailedStats.service.totalLaborCost)}</p>
-                      <p>Sparepart: {formatCurrency(detailedStats.service.totalPartsCost)}</p>
-                      <p>Diskon: {formatCurrency(detailedStats.service.totalDiscount)}</p>
-                      <p>Pajak: {formatCurrency(detailedStats.service.totalTax)}</p>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-                </>
-              )}
-
-              {/* Inventory & Users */}
-              <div className={isNonSales ? 'grid grid-cols-1 gap-4' : 'grid grid-cols-2 gap-4'}>
-                {!isNonSales && (
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                      <ArrowRightLeft className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                      Inventory
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs text-gray-600 dark:text-gray-400">Stock Movements</p>
-                      <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                        {detailedStats.inventory.stockMovements}
-                      </p>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs text-gray-600 dark:text-gray-400">Transfer Keluar</p>
-                      <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                        {detailedStats.inventory.stockTransfersFrom}
-                      </p>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs text-gray-600 dark:text-gray-400">Transfer Masuk</p>
-                      <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                        {detailedStats.inventory.stockTransfersTo}
-                      </p>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs text-gray-600 dark:text-gray-400">Stock Opname</p>
-                      <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                        {detailedStats.inventory.stockOpnames}
-                      </p>
-                    </div>
-                  </CardContent>
-                </Card>
-                )}
-
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                      <Users className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-                      Users
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs text-gray-600 dark:text-gray-400">User Roles</p>
-                      <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                        {detailedStats.users.userRoles}
-                      </p>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs text-gray-600 dark:text-gray-400">Karyawan</p>
-                      <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                        {detailedStats.users.employees}
-                      </p>
-                    </div>
-                  </CardContent>
-                </Card>
-              </div>
+            <div className="flex items-center justify-center py-6">
+              <Loader2 className="h-5 w-5 text-primary-600 dark:text-primary-400 animate-spin" />
             </div>
           ) : (
-            <Card>
-              <CardContent className="py-8">
-                <p className="text-sm text-gray-500 dark:text-gray-400 text-center">Statistik tidak tersedia</p>
-              </CardContent>
-            </Card>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {stockTiles.map((tile) => (
+                <StatTile key={tile.label} label={tile.label} value={tile.value} />
+              ))}
+            </div>
           )}
 
-          {/* Informasi Tambahan */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Calendar className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-                Informasi Tambahan
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Dibuat</p>
-                <p className="text-sm text-gray-700 dark:text-gray-300">
-                  {new Date(branch.createdAt).toLocaleString('id-ID', {
-                    dateStyle: 'long',
-                    timeStyle: 'short',
-                  })}
-                </p>
+          <section className="flex flex-col gap-3">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-gray-100">
+              <WarehouseIcon className="h-4 w-4 text-primary" />
+              Gudang Outlet Ini ({storeList.length})
+            </h3>
+            {whLoading ? (
+              <div className="flex items-center justify-center py-6">
+                <Loader2 className="h-5 w-5 text-primary-600 dark:text-primary-400 animate-spin" />
               </div>
-              <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Diupdate</p>
-                <p className="text-sm text-gray-700 dark:text-gray-300">
-                  {new Date(branch.updatedAt).toLocaleString('id-ID', {
-                    dateStyle: 'long',
-                    timeStyle: 'short',
-                  })}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Gudang Outlet Ini (D3) */}
-          {!isNonSales && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <WarehouseIcon className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-                Gudang Outlet Ini
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {whLoading ? (
-                <div className="flex items-center justify-center py-6">
-                  <Loader2 className="w-5 h-5 text-primary-600 dark:text-primary-400 animate-spin" />
-                </div>
-              ) : (warehouses || []).length === 0 ? (
-                <p className="text-sm text-gray-500 dark:text-gray-400 py-3">
-                  Belum ada gudang untuk outlet ini.
-                </p>
-              ) : (
-                (warehouses || []).map((wh: any) => (
+            ) : storeList.length === 0 ? (
+              <p className="py-3 text-sm text-gray-500 dark:text-gray-400">
+                Belum ada gudang untuk outlet ini.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {storeList.map((wh) => (
                   <Link
                     key={wh.id}
                     to={`/warehouses/${wh.id}`}
-                    className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-primary-300 dark:hover:border-primary-700 hover:bg-primary-50/40 dark:hover:bg-primary-950/40 transition-colors"
+                    onClick={() => setStockModalOpen(false)}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 p-3 transition-colors hover:border-primary/40 hover:bg-primary-50/40 dark:hover:bg-primary-950/30"
                   >
-                    <div>
-                      <div className="text-sm font-semibold text-gray-900 dark:text-gray-100">{wh.name}</div>
-                      <div className="text-xs text-gray-500 dark:text-gray-400 font-mono mt-0.5">{wh.code}</div>
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold text-gray-900 dark:text-gray-100">
+                        {wh.name}
+                      </div>
+                      <div className="mt-0.5 font-mono text-xs text-gray-500 dark:text-gray-400">
+                        {wh.code}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`text-xs px-2 py-0.5 rounded-md font-semibold ${
-                          wh.isActive
-                            ? 'bg-green-100 dark:bg-green-950 text-green-800 dark:text-green-200'
-                            : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400'
-                        }`}
-                      >
-                        {wh.isActive ? 'Aktif' : 'Tidak Aktif'}
-                      </span>
-                      <Eye className="w-4 h-4 text-gray-400 dark:text-gray-500" />
-                    </div>
+                    <span
+                      className={cn(
+                        'shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold',
+                        wh.isActive
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+                          : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400',
+                      )}
+                    >
+                      {wh.isActive ? 'Aktif' : 'Nonaktif'}
+                    </span>
                   </Link>
-                ))
-              )}
-              <Link
-                to={`/warehouses?outletId=${id}`}
-                className="text-xs text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 flex items-center gap-1 pt-1"
-              >
-                <WarehouseIcon className="w-3 h-3" />
-                Lihat semua gudang
-              </Link>
-            </CardContent>
-          </Card>
-          )}
-        </div>
-      </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-between sm:space-x-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button asChild variant="outline" size="sm" className="h-9">
+                <Link to="/inventory/stock" onClick={() => setStockModalOpen(false)}>
+                  Buka Daftar Stok Produk
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="h-9">
+                <Link
+                  to={`/warehouses?outletId=${id}`}
+                  onClick={() => setStockModalOpen(false)}
+                >
+                  Kelola Gudang
+                </Link>
+              </Button>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-9"
+              onClick={() => setStockModalOpen(false)}
+            >
+              Tutup
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Link Request Stok Modal */}
+      <Dialog open={linkModalOpen} onOpenChange={setLinkModalOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Link2 className="h-5 w-5 text-primary" />
+              Link Request Stok
+            </DialogTitle>
+            <DialogDescription>
+              Dibuat otomatis saat outlet dibuat — bagikan ke ASA/CS, form terbuka tanpa login.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3">
+            {intakeUrl ? (
+              <>
+                <div>
+                  <label htmlFor="intake-link-input" className={labelCls}>
+                    URL Link Request
+                  </label>
+                  <Input
+                    id="intake-link-input"
+                    readOnly
+                    value={intakeUrl}
+                    className="font-mono text-xs"
+                    onFocus={(e) => e.target.select()}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-9"
+                    onClick={handleCopyIntakeLink}
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    Salin Link
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-9"
+                    onClick={handleRotateIntakeToken}
+                    disabled={rotateMutation.isPending}
+                  >
+                    <RefreshCw
+                      className={cn('h-3.5 w-3.5', rotateMutation.isPending && 'animate-spin')}
+                    />
+                    {rotateMutation.isPending ? 'Memutar…' : 'Putar Token'}
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <p className="text-xs text-amber-700 dark:text-amber-300">
+                Belum ada link — hubungi admin.
+              </p>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-9"
+              onClick={() => setLinkModalOpen(false)}
+            >
+              Tutup
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
