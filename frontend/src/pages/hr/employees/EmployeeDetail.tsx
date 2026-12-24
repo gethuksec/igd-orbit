@@ -7,14 +7,10 @@ import { contractsService } from "@/services/contracts.service";
 import { formatDate, formatCurrency } from "@/utils/format";
 
 function contractBranchNames(c: any): string[] {
-  const branches = (c.contractBranches ?? []).map((cb: any) => {
+  return (c.contractBranches ?? []).map((cb: any) => {
     const name = cb.branch?.name ?? cb.branch?.code ?? "-";
     return cb.isPrimary ? `${name} (utama)` : name;
   });
-  if (branches.length > 0) return branches;
-  return (c.contractWorkingLocations ?? [])
-    .map((w: any) => w.workingLocation?.name)
-    .filter(Boolean);
 }
 
 export default function EmployeeDetail() {

@@ -304,7 +304,7 @@ describe('AttendanceService IGDERP-305 anchors (WS-290 follow-up)', () => {
     expect(() => isOutsideAllAnchors({ latitude: -8.18, longitude: 113.66 } as any, [HQ])).toThrow(BadRequestException);
   });
 
-  describe('clockIn resolves contract working-location anchors', () => {
+  describe('clockIn resolves Branch + ContractBranch anchors', () => {
     let service: AttendanceService;
     let prisma: any;
     const untaggedBranch = {
@@ -321,9 +321,24 @@ describe('AttendanceService IGDERP-305 anchors (WS-290 follow-up)', () => {
           upsert: jest.fn(async ({ create }: any) => ({ id: 'att-1', ...create })),
           update: jest.fn(),
         },
-        workingLocation: { findMany: jest.fn().mockResolvedValue([]) },
-        contract: { findMany: jest.fn().mockResolvedValue([{ id: 'c-1' }]) },
-        contractWorkingLocation: { findMany: jest.fn().mockResolvedValue([{ workingLocation: HQ }]) },
+        contract: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: 'c-1',
+              contractBranches: [
+                {
+                  branch: {
+                    id: 'b-hq',
+                    latitude: -8.1845,
+                    longitude: 113.6687,
+                    attendanceRadiusM: 100,
+                    isActive: true,
+                  },
+                },
+              ],
+            },
+          ]),
+        },
       };
       const module: TestingModule = await Test.createTestingModule({
         providers: [
@@ -367,7 +382,6 @@ describe('AttendanceService IGDERP-305 anchors (WS-290 follow-up)', () => {
           ],
         },
       ]);
-      prisma.contractWorkingLocation.findMany.mockResolvedValue([]);
 
       const anchors = await (service as any).resolveClockAnchors('emp-1', untaggedBranch);
       expect(anchors.map((a: any) => a.id)).toEqual(['b-1', 'b-2']);
