@@ -173,7 +173,7 @@ export default function SearchableSelect(props: BaseProps & (SingleProps | Multi
             value={query}
             onValueChange={setQuery}
           />
-          <CommandList>
+          <CommandList className="overscroll-contain" onWheel={(e) => e.stopPropagation()}>
             <CommandEmpty>
               {remoteLoading
                 ? 'Mencari…'

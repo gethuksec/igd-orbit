@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Plus,
@@ -15,57 +15,16 @@ import { branchesService, type BranchType } from '../../services/branches.servic
 import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { FormSelect } from '@/components/ui/form-select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/dialog';
 import { toast } from 'sonner';
 import { formatDateTimeId } from '@/lib/utils';
-import WilayahCascade from '@/components/WilayahCascade';
 
 type StatusFilter = 'all' | 'active' | 'inactive';
 type TypeFilter = BranchType | 'all';
 
-interface SimpleFormData {
-  name: string;
-  code: string;
-  type: BranchType;
-  latitude: string;
-  longitude: string;
-  attendanceRadiusM: string;
-  phone: string;
-  email: string;
-  address: string;
-  subdistrict: string;
-  city: string;
-  province: string;
-  isActive: boolean;
-}
-
-const defaultForm: SimpleFormData = {
-  name: '',
-  code: '',
-  type: 'SALES',
-  latitude: '',
-  longitude: '',
-  attendanceRadiusM: '100',
-  phone: '',
-  email: '',
-  address: '',
-  subdistrict: '',
-  city: '',
-  province: '',
-  isActive: true,
-};
-
-const parseOptionalNumber = (value: string): number | null => {
-  const trimmed = value.trim();
-  if (trimmed === '') return null;
-  const parsed = Number(trimmed);
-  return Number.isFinite(parsed) ? parsed : null;
-};
-
 export default function BranchList() {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
@@ -74,9 +33,6 @@ export default function BranchList() {
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [branchToDelete, setBranchToDelete] = useState<{ id: string; name: string } | null>(null);
-  const [showFormModal, setShowFormModal] = useState(false);
-  const [editingBranch, setEditingBranch] = useState<any>(null);
-  const [formData, setFormData] = useState<SimpleFormData>(defaultForm);
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['branches', page, limit, searchTerm, statusFilter, typeFilter],
@@ -114,81 +70,9 @@ export default function BranchList() {
     },
   });
 
-  const createMutation = useMutation({
-    mutationFn: (data: any) => branchesService.create(data),
-    onSuccess: () => {
-      toast.success('Cabang berhasil ditambahkan');
-      queryClient.invalidateQueries({ queryKey: ['branches'] });
-      setShowFormModal(false);
-      setEditingBranch(null);
-      setFormData(defaultForm);
-    },
-    onError: (err: any) => {
-      toast.error(err.response?.data?.message || 'Gagal menambahkan cabang');
-    },
-  });
-
-  const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: any }) => branchesService.update(id, data),
-    onSuccess: () => {
-      toast.success('Cabang berhasil diupdate');
-      queryClient.invalidateQueries({ queryKey: ['branches'] });
-      setShowFormModal(false);
-      setEditingBranch(null);
-      setFormData(defaultForm);
-    },
-    onError: (err: any) => {
-      toast.error(err.response?.data?.message || 'Gagal mengupdate cabang');
-    },
-  });
-
   const branches = data?.data || [];
   const pagination = data?.meta || { page: 1, limit: 20, total: 0, totalPages: 1 };
   const activeCount = branches.filter((b: any) => b.isActive).length;
-
-  const openCreateModal = () => {
-    setEditingBranch(null);
-    setFormData(defaultForm);
-    setShowFormModal(true);
-  };
-
-  const openEditModal = (branch: any) => {
-    setEditingBranch(branch);
-    setFormData({
-      name: branch.name || '',
-      code: branch.code || '',
-      type: branch.type || 'SALES',
-      latitude: branch.latitude != null ? String(branch.latitude) : '',
-      longitude: branch.longitude != null ? String(branch.longitude) : '',
-      attendanceRadiusM:
-        branch.attendanceRadiusM != null ? String(branch.attendanceRadiusM) : '',
-      phone: branch.phone || '',
-      email: branch.email || '',
-      address: branch.address || '',
-      subdistrict: branch.subdistrict || '',
-      city: branch.city || '',
-      province: branch.province || '',
-      isActive: branch.isActive !== false,
-    });
-    setShowFormModal(true);
-  };
-
-  const handleFormSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const payload = {
-      ...formData,
-      latitude: parseOptionalNumber(formData.latitude),
-      longitude: parseOptionalNumber(formData.longitude),
-      attendanceRadiusM: parseOptionalNumber(formData.attendanceRadiusM),
-    };
-    if (editingBranch) {
-      updateMutation.mutate({ id: editingBranch.id, data: payload });
-    } else {
-      createMutation.mutate(payload);
-    }
-  };
-
-  const isPending = createMutation.isPending || updateMutation.isPending;
 
   const getPageNumbers = (current: number, totalPages: number): (number | '...')[] => {
     if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
@@ -296,7 +180,7 @@ export default function BranchList() {
     <div className="w-full space-y-3">
       <BreadcrumbHeader title="Manajemen Cabang" subtitle="Kelola cabang dan lokasi">
         <Button
-          onClick={openCreateModal}
+          onClick={() => navigate('/branches/new')}
           className="flex items-center gap-2 bg-white dark:bg-gray-900 text-primary-600 dark:text-primary-400 border border-gray-200 dark:border-gray-700 hover:bg-primary-50 dark:hover:bg-primary-950"
         >
           <Plus className="w-5 h-5" />
@@ -394,7 +278,7 @@ export default function BranchList() {
             </Link>
             <button
               type="button"
-              onClick={() => openEditModal(branch)}
+              onClick={() => navigate(`/branches/${branch.id}/edit`)}
               title="Edit"
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
@@ -470,188 +354,6 @@ export default function BranchList() {
           </div>
         </div>
       )}
-
-      {/* Form Modal */}
-      <Dialog
-        open={showFormModal}
-        onOpenChange={(o) => {
-          if (!o) {
-            setShowFormModal(false);
-            setEditingBranch(null);
-            setFormData(defaultForm);
-          }
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{editingBranch ? 'Edit Cabang' : 'Tambah Cabang'}</DialogTitle>
-          </DialogHeader>
-        <form onSubmit={handleFormSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              Nama Cabang <span className="text-red-500 dark:text-red-400">*</span>
-            </label>
-            <Input
-              type="text"
-              required
-              value={formData.name}
-              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              placeholder="Nama cabang"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              Kode Cabang
-            </label>
-            <Input
-              type="text"
-              value={formData.code}
-              onChange={(e) => setFormData({ ...formData, code: e.target.value })}
-              placeholder="Kode cabang (opsional)"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              Tipe Cabang
-            </label>
-            <FormSelect
-              value={formData.type}
-              onChange={(e) =>
-                setFormData({ ...formData, type: e.target.value as BranchType })
-              }
-            >
-              <option value="SALES">Sales / Outlet</option>
-              <option value="NON_SALES">Non-Sales (Kantor / Operasional)</option>
-            </FormSelect>
-          </div>
-          <div className="grid grid-cols-3 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Latitude
-              </label>
-              <Input
-                type="number"
-                step="any"
-                value={formData.latitude}
-                onChange={(e) => setFormData({ ...formData, latitude: e.target.value })}
-                placeholder="-6.200000"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Longitude
-              </label>
-              <Input
-                type="number"
-                step="any"
-                value={formData.longitude}
-                onChange={(e) => setFormData({ ...formData, longitude: e.target.value })}
-                placeholder="106.816666"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Radius (m)
-              </label>
-              <Input
-                type="number"
-                min={0}
-                value={formData.attendanceRadiusM}
-                onChange={(e) =>
-                  setFormData({ ...formData, attendanceRadiusM: e.target.value })
-                }
-                placeholder="100"
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Telepon
-              </label>
-              <Input
-                type="text"
-                value={formData.phone}
-                onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                placeholder="Nomor telepon"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Email
-              </label>
-              <Input
-                type="email"
-                value={formData.email}
-                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                placeholder="Email (opsional)"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              Alamat
-            </label>
-            <textarea
-              value={formData.address}
-              onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-              rows={2}
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-              placeholder="Alamat lengkap (opsional)"
-            />
-          </div>
-          <WilayahCascade
-            value={{
-              province: formData.province,
-              city: formData.city,
-              subdistrict: formData.subdistrict,
-            }}
-            onChange={(next) => setFormData((prev) => ({ ...prev, ...next }))}
-          />
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Status</label>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setFormData(prev => ({ ...prev, isActive: !prev.isActive }))}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${formData.isActive ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'}`}
-              >
-                <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${formData.isActive ? 'translate-x-6' : 'translate-x-1'}`} />
-              </button>
-              <span className="text-sm text-gray-600 dark:text-gray-400">{formData.isActive ? 'Aktif' : 'Tidak Aktif'}</span>
-            </div>
-          </div>
-          <div className="flex gap-3 pt-2">
-            <button
-              type="button"
-              onClick={() => {
-                setShowFormModal(false);
-                setEditingBranch(null);
-                setFormData(defaultForm);
-              }}
-              className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 font-medium transition-colors"
-              disabled={isPending}
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={isPending}
-              className="flex-1 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
-            >
-              {isPending ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Menyimpan...
-                </>
-              ) : (
-                editingBranch ? 'Update' : 'Simpan'
-              )}
-            </button>
-          </div>
-        </form>
-        </DialogContent>
-      </Dialog>
 
       {/* Delete Confirmation Modal */}
       <Dialog
