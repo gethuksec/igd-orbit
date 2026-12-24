@@ -24,4 +24,8 @@ describe('getRequiredPermissions', () => {
   it('keeps service module permission for service order detail routes', () => {
     expect(getRequiredPermissions('/service-orders/abc-123')).toEqual(['service.*.view']);
   });
+
+  it('requires any-of create/edit for POS', () => {
+    expect(getRequiredPermissions('/pos')).toEqual(['action.pos.create', 'action.pos.edit']);
+  });
 });

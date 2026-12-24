@@ -42,7 +42,7 @@ export const ROUTE_PERMISSIONS: Record<string, string | string[]> = {
   '/customer-types': 'master_data.*.view',
   '/service-types': 'master_data.*.view',
   '/sales': 'sales.*.view',
-  '/pos': 'sales.*.view',
+  '/pos': ['action.pos.create', 'action.pos.edit'],
   '/sales/history': 'sales.*.view',
   '/sales/returns': 'sales.*.view',
   '/service-orders': 'service.*.view',
