@@ -137,6 +137,35 @@ export class PosService {
       }
     }
 
+    // Shipping consistency: shipping fields only when isShipped is enabled.
+    const isShipped = Boolean(dto.isShipped);
+    const trimmedTracking = dto.trackingNumber?.trim() || null;
+    const trimmedAddress = dto.shippingAddress?.trim() || null;
+    const rawShippingCost = dto.shippingCost ?? 0;
+    if (
+      !isShipped &&
+      (dto.expeditionId || rawShippingCost > 0 || trimmedTracking || trimmedAddress)
+    ) {
+      throw new BadRequestException(
+        'Aktifkan Barang Dikirim untuk mengisi data pengiriman',
+      );
+    }
+    if (isShipped) {
+      if (!dto.expeditionId) {
+        throw new BadRequestException(
+          'Ekspedisi wajib dipilih jika barang dikirim',
+        );
+      }
+      const expedition = await this.prisma.expedition.findFirst({
+        where: { id: dto.expeditionId, isActive: true, deletedAt: null },
+        select: { id: true },
+      });
+      if (!expedition) {
+        throw new BadRequestException('Ekspedisi tidak ditemukan atau tidak aktif');
+      }
+    }
+    const shippingCost = isShipped ? rawShippingCost : 0;
+
     // Calculate totals
     const subtotal = dto.items.reduce(
       (sum, item) => sum + item.quantity * item.unitPrice - (item.discountAmount || 0),
@@ -150,7 +179,7 @@ export class PosService {
     const taxPercentage = dto.taxPercentage ?? 11;
     const subtotalAfterDiscount = subtotal - discountValue;
     const taxAmount = subtotalAfterDiscount * (taxPercentage / 100);
-    const total = subtotalAfterDiscount + taxAmount;
+    const total = subtotalAfterDiscount + taxAmount + shippingCost;
 
     // Generate transaction number
     const today = new Date();
@@ -185,6 +214,11 @@ export class PosService {
           salesPersonId: dto.salesPersonId || null,
           warehouseId: warehouse.id,
           customerTypeId: dto.customerTypeId || null,
+          isShipped,
+          expeditionId: isShipped ? dto.expeditionId! : null,
+          shippingCost,
+          trackingNumber: isShipped ? trimmedTracking : null,
+          shippingAddress: isShipped ? trimmedAddress : null,
           // IGDERP-334: capability-enforced dates
           invoiceDate: dto.invoiceDate ? new Date(dto.invoiceDate) : null,
           dueDate: derivedDueDate,
@@ -333,7 +367,11 @@ export class PosService {
         const taxCents = this.toCents(
           this.num((transaction as any).taxAmount) ?? taxAmount,
         );
-        const netCents = subtotalCents - discountCents + taxCents;
+        const shippingCents = this.toCents(
+          this.num((transaction as any).shippingCost) ?? shippingCost,
+        );
+        const netCents =
+          subtotalCents - discountCents + taxCents + shippingCents;
         const cogsCents = this.toCents(totalCogs);
 
         const lines: PostAutoEntryLineInput[] = [];
@@ -437,6 +475,21 @@ export class PosService {
             debitAmount: 0,
             creditAmount: this.fromCents(taxCents),
             lineDescription: `Output VAT for POS sale ${reference}`,
+            branchId,
+          });
+        }
+
+        if (shippingCents > 0) {
+          const shippingAccount = await this.coaResolver.resolve(
+            tx,
+            'SALES_SHIPPING',
+            { branchId },
+          );
+          lines.push({
+            accountId: shippingAccount.id,
+            debitAmount: 0,
+            creditAmount: this.fromCents(shippingCents),
+            lineDescription: `Shipping revenue for POS sale ${reference}`,
             branchId,
           });
         }
@@ -637,6 +690,7 @@ export class PosService {
         phone: true,
         alternatePhone: true,
         email: true,
+        address: true,
         subdistrict: true,
         tierId: true, // IGDERP-187: satu nota follows customer tier
         depositBalance: true,
@@ -780,6 +834,14 @@ export class PosService {
     });
   }
 
+  async listExpeditions() {
+    return this.prisma.expedition.findMany({
+      where: { isActive: true, deletedAt: null },
+      select: { id: true, code: true, name: true },
+      orderBy: { name: 'asc' },
+    });
+  }
+
   async listCustomerTypes() {
     return this.prisma.customerType.findMany({
       where: { isActive: true },
@@ -825,6 +887,7 @@ export class PosService {
         phone: true,
         alternatePhone: true,
         email: true,
+        address: true,
         subdistrict: true,
         tierId: true,
         depositBalance: true,

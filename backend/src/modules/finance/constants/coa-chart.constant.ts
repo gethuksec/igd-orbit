@@ -35,7 +35,7 @@ export interface CoaChartRow {
   description?: string;
 }
 
-// COA_IGD_Group — 95 rows (17 headers + 78 leaves). Header codes are clean
+// COA_IGD_Group — 96 rows (17 headers + 79 leaves). Header codes are clean
 // ('1100'); leaves keep hyphenated codes ('1101-001'). Duplicate resolutions:
 // 2100-004 = Hutang PPN Keluaran / 2100-005 = Hutang Gaji / 2100-006 = Hutang PPh 23,
 // 4100-003 = Penjualan Jasa Service / 4100-005 = Potongan penjualan.
@@ -133,6 +133,7 @@ export const COA_CHART: CoaChartRow[] = [
   { code: '6200-003', name: 'Beban Penyusutan Inventaris', accountType: 'EXPENSE', accountSubType: 'Beban', parentCode: '6200', isHeader: false, description: 'beban amortisasi asset tetap' },
   { code: '8000', name: 'Pendapatan Lain-lain', accountType: 'REVENUE', accountSubType: 'Pendapatan lain-lain', isHeader: true },
   { code: '8100-001', name: 'Bunga bank', accountType: 'REVENUE', accountSubType: 'Pendapatan lain-lain', parentCode: '8000', isHeader: false, description: 'bunga bank' },
+  { code: '8100-002', name: 'Pendapatan Pengiriman / Ongkir', accountType: 'REVENUE', accountSubType: 'Pendapatan lain-lain', parentCode: '8000', isHeader: false, description: 'pendapatan ongkos kirim penjualan' },
   { code: '9000', name: 'Beban Lain-lain', accountType: 'EXPENSE', accountSubType: 'Beban Lain-lain', isHeader: true },
   { code: '9100-001', name: 'Jasa Bank', accountType: 'EXPENSE', accountSubType: 'Beban Lain-lain', parentCode: '9000', isHeader: false, description: 'Biaya admin dan pajak bank' },
 ];
@@ -161,6 +162,7 @@ export const GLOBAL_COA_MAPPING_KEYS = [
   'SALES_RETURN_SPP',
   'SALES_DISCOUNT',
   'PPN_OUT',
+  'SALES_SHIPPING',
   'COGS',
   'SERVICE_REVENUE',
   'SERVICE_PARTS_REVENUE',
@@ -208,12 +210,13 @@ export interface CoaMappingDefault {
   allowedAccountTypes: CoaAccountType[];
 }
 
-// 22 global defaults (scopeKey='GLOBAL', branchId=null).
+// 23 global defaults (scopeKey='GLOBAL', branchId=null).
 export const DEFAULT_GLOBAL_COA_MAPPINGS: CoaMappingDefault[] = [
   { mappingKey: 'SALES_REVENUE_SPP', module: 'SALES_POS', label: 'Penjualan Barang Dagang (SPP)', coaCode: '4100-001', allowedAccountTypes: ['REVENUE'] },
   { mappingKey: 'SALES_RETURN_SPP', module: 'SALES_POS', label: 'Retur Penjualan (SPP)', coaCode: '4100-002', allowedAccountTypes: ['REVENUE'] },
   { mappingKey: 'SALES_DISCOUNT', module: 'SALES_POS', label: 'Potongan Penjualan', coaCode: '4100-005', allowedAccountTypes: ['REVENUE'] },
   { mappingKey: 'PPN_OUT', module: 'SALES_POS', label: 'PPN Keluaran', coaCode: '2100-004', allowedAccountTypes: ['LIABILITY'] },
+  { mappingKey: 'SALES_SHIPPING', module: 'SALES_POS', label: 'Pendapatan Pengiriman / Ongkir', coaCode: '8100-002', allowedAccountTypes: ['REVENUE', 'LIABILITY'] },
   { mappingKey: 'COGS', module: 'SALES_POS', label: 'Harga Pokok Penjualan', coaCode: '5100-001', allowedAccountTypes: ['EXPENSE'] },
 
   { mappingKey: 'SERVICE_REVENUE', module: 'SERVICE', label: 'Pendapatan Jasa Service', coaCode: '4100-003', allowedAccountTypes: ['REVENUE'] },

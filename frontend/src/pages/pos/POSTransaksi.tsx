@@ -81,6 +81,10 @@ interface FormData {
   pelangganTierName: string;
   transferOutlet: boolean;
   barangDikirim: boolean;
+  expeditionId: string;
+  shippingCost: string;
+  trackingNumber: string;
+  shippingAddress: string;
   manualFaktur: boolean;
   keterangan: string;
   keteranganStruk: string;
@@ -159,6 +163,10 @@ export default function POSTransaksi() {
     pelangganTierName: '',
     transferOutlet: false,
     barangDikirim: false,
+    expeditionId: '',
+    shippingCost: '',
+    trackingNumber: '',
+    shippingAddress: '',
     manualFaktur: false,
     keterangan: '',
     keteranganStruk: '',
@@ -170,6 +178,10 @@ export default function POSTransaksi() {
   // ── Totals ──
   const totalQty = rows.reduce((sum, r) => sum + (r.quantity || 0), 0);
   const subTotal = rows.reduce((sum, r) => sum + (r.total || 0), 0);
+  const shippingCostValue = form.barangDikirim
+    ? Math.max(0, Number(form.shippingCost) || 0)
+    : 0;
+  const grandTotal = subTotal + shippingCostValue;
 
   // IGDERP-244: declared early — search queryFns + catalog logic below read it.
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
@@ -506,7 +518,22 @@ export default function POSTransaksi() {
       const raw = localStorage.getItem('pos-draft');
       if (raw) {
         const d = JSON.parse(raw);
-        if (d.form) setForm((prev) => ({ ...prev, ...d.form }));
+        if (d.form) {
+          setForm((prev) => {
+            const next = { ...prev, ...d.form };
+            return {
+              ...next,
+              barangDikirim: Boolean(next.barangDikirim),
+              expeditionId: typeof next.expeditionId === 'string' ? next.expeditionId : '',
+              shippingCost:
+                next.shippingCost === undefined || next.shippingCost === null
+                  ? ''
+                  : String(next.shippingCost),
+              trackingNumber: typeof next.trackingNumber === 'string' ? next.trackingNumber : '',
+              shippingAddress: typeof next.shippingAddress === 'string' ? next.shippingAddress : '',
+            };
+          });
+        }
         if (Array.isArray(d.rows) && d.rows.length) setRows(d.rows);
       }
     } catch {
@@ -533,6 +560,11 @@ export default function POSTransaksi() {
         warehouseId?: string | null;
         customerId?: string | null;
         customerName?: string | null;
+        isShipped?: boolean;
+        expeditionId?: string | null;
+        shippingCost?: number;
+        trackingNumber?: string | null;
+        shippingAddress?: string | null;
         items?: Array<{
           productId: string;
           productName?: string | null;
@@ -564,6 +596,25 @@ export default function POSTransaksi() {
                   pelangganTierId: matchedCustomer.tierId || matchedCustomer.tier?.id || '',
                   pelangganTierName: customerTierName(matchedCustomer) || '',
                 }
+              : {}),
+          }
+        : {}),
+      ...(!locked('pengiriman')
+        ? {
+            ...(duplicateSale.isShipped !== undefined
+              ? { barangDikirim: Boolean(duplicateSale.isShipped) }
+              : {}),
+            ...(duplicateSale.expeditionId
+              ? { expeditionId: duplicateSale.expeditionId }
+              : {}),
+            ...(duplicateSale.shippingCost !== undefined && duplicateSale.shippingCost !== null
+              ? { shippingCost: String(duplicateSale.shippingCost) }
+              : {}),
+            ...(duplicateSale.trackingNumber
+              ? { trackingNumber: duplicateSale.trackingNumber }
+              : {}),
+            ...(duplicateSale.shippingAddress
+              ? { shippingAddress: duplicateSale.shippingAddress }
               : {}),
           }
         : {}),
@@ -630,7 +681,9 @@ export default function POSTransaksi() {
       }));
     const termId = selectedTerm?.id ?? resolveTermId();
     const typeId = customerTypes.find((st: any) => st.name === form.tipeCustomer)?.id || undefined;
-    const total = items.reduce((s, i) => s + i.quantity * i.unitPrice - i.discountAmount, 0);
+    const total =
+      items.reduce((s, i) => s + i.quantity * i.unitPrice - i.discountAmount, 0) +
+      shippingCostValue;
     const payload: any = {
       // IGDERP-239: idempotency key — server dedupes reconnect replays
       clientMutationId: saleKeyRef.current,
@@ -649,6 +702,13 @@ export default function POSTransaksi() {
       receiptNotes: form.keteranganStruk || undefined,
       status,
     };
+    if (form.barangDikirim) {
+      payload.isShipped = true;
+      payload.expeditionId = form.expeditionId;
+      payload.shippingCost = shippingCostValue;
+      payload.trackingNumber = form.trackingNumber.trim() || undefined;
+      payload.shippingAddress = form.shippingAddress.trim() || undefined;
+    }
     if (status === 'completed' && total > 0 && !isCreditTerm) {
       payload.payment = { method: paymentMethod, amount: total };
     }
@@ -683,9 +743,20 @@ export default function POSTransaksi() {
           })),
           subtotal,
           discountAmount: discountTotal,
-          total: subtotal - discountTotal,
-          paidAmount: subtotal - discountTotal,
+          total: subtotal - discountTotal + shippingCostValue,
+          paidAmount: subtotal - discountTotal + shippingCostValue,
           createdAt: Date.now(),
+          ...(form.barangDikirim
+            ? {
+                isShipped: true,
+                expeditionName: (expeditions as Array<{ id: string; code: string; name: string }>).find(
+                  (e) => e.id === form.expeditionId,
+                )?.name,
+                trackingNumber: form.trackingNumber.trim() || undefined,
+                shippingCost: shippingCostValue,
+                shippingAddress: form.shippingAddress.trim() || undefined,
+              }
+            : {}),
         },
       });
     } catch {
@@ -700,6 +771,7 @@ export default function POSTransaksi() {
       ...prev,
       pelanggan: '', pelangganId: '', pelangganTierId: '', pelangganTierName: '', keterangan: '', keteranganStruk: '', termin: 'Tunai',
       sales: '', tipeCustomer: '', gudang: '', tanggalJatuhTempo: '',
+      barangDikirim: false, expeditionId: '', shippingCost: '', trackingNumber: '', shippingAddress: '',
     }));
     setCustomerSearch('');
     setQuickSearch('');
@@ -733,6 +805,10 @@ export default function POSTransaksi() {
     if (required('daftar_barang') && items.length === 0) { toast.error('Minimal satu barang wajib diisi'); return; }
     if (required('jumlah') && items.some((r) => (r.quantity || 0) < 1)) { toast.error('Jumlah wajib diisi (minimal 1)'); return; }
     if (required('harga') && items.some((r) => r.price === undefined || r.price === null)) { toast.error('Harga wajib diisi'); return; }
+    if (form.barangDikirim && !form.expeditionId) {
+      toast.error('Ekspedisi wajib dipilih jika Barang Dikirim aktif');
+      return;
+    }
 
     // IGDERP-349: fail fast when termin is required but unresolvable —
     // never POST a payload the backend must 400 (was: silent undefined).
@@ -776,6 +852,7 @@ export default function POSTransaksi() {
         ...prev,
         pelanggan: '', pelangganId: '', pelangganTierId: '', pelangganTierName: '', keterangan: '', keteranganStruk: '', termin: 'Tunai',
         sales: '', tipeCustomer: '', gudang: '', tanggalJatuhTempo: '',
+        barangDikirim: false, expeditionId: '', shippingCost: '', trackingNumber: '', shippingAddress: '',
       }));
       setCustomerSearch('');
       setQuickSearch('');
@@ -944,6 +1021,12 @@ export default function POSTransaksi() {
     ),
   });
 
+  const { data: expeditions = [] } = useQuery<Array<{ id: string; code: string; name: string }>>({
+    queryKey: ['pos-expeditions'],
+    networkMode: 'always',
+    queryFn: () => cachedFetch('pos-expeditions', '/api/v1/pos/expeditions'),
+  });
+
   // IGDERP-393: autofill sales with the logged-in staffer (client R3/Q3) when
   // the outlet is locked to them — privileged users (editable outlet) pick
   // manually (client R5). Runs whenever the eligible list arrives.
@@ -1033,6 +1116,13 @@ export default function POSTransaksi() {
       }
       if (locked('catatan_internal')) next.keterangan = '';
       if (locked('catatan_struk')) next.keteranganStruk = '';
+      if (locked('pengiriman')) {
+        next.barangDikirim = false;
+        next.expeditionId = '';
+        next.shippingCost = '';
+        next.trackingNumber = '';
+        next.shippingAddress = '';
+      }
       if (locked('tipe_pelanggan')) {
         const direct = customerTypes.find((t: any) =>
           String(t.name || '').toLowerCase() === 'direct',
@@ -1370,6 +1460,7 @@ export default function POSTransaksi() {
                           const chosenTerm = (allowedTerms as any[]).find(
                             (t) => t.id === c.paymentTermId && termOptions.some((o) => o.id === t.id),
                           );
+                          const customerAddress = String(c.address ?? '').trim();
                           setForm((prev) => ({
                             ...prev,
                             pelanggan: c.name || c.fullName,
@@ -1377,6 +1468,9 @@ export default function POSTransaksi() {
                             pelangganTierId: c.tierId || c.tier?.id || '',
                             pelangganTierName: customerTierName(c) || '',
                             ...(chosenTerm ? { termin: chosenTerm.name } : {}),
+                            ...(!prev.shippingAddress && customerAddress
+                              ? { shippingAddress: customerAddress }
+                              : {}),
                           }));
                           setCustomerSearch(
                             tier ? `${c.name || c.fullName} (${tier}) — ${kontak}` : `${c.name || c.fullName} — ${kontak}`,
@@ -1415,8 +1509,22 @@ export default function POSTransaksi() {
                   <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-400 cursor-pointer">
                     <Checkbox
                       checked={form.barangDikirim}
-                      onCheckedChange={(v) => setForm((prev) => ({ ...prev, barangDikirim: Boolean(v) }))}
-                      disabled
+                      onCheckedChange={(v) => {
+                        const checked = Boolean(v);
+                        setForm((prev) => {
+                          if (!checked) return { ...prev, barangDikirim: false };
+                          let nextAddress = prev.shippingAddress;
+                          if (!nextAddress && prev.pelangganId) {
+                            const cust =
+                              (customerResults as any[]).find((c: any) => c.id === prev.pelangganId) ??
+                              catalogRef.current?.customers?.find((c: any) => c.id === prev.pelangganId);
+                            const addr = String(cust?.address ?? '').trim();
+                            if (addr) nextAddress = addr;
+                          }
+                          return { ...prev, barangDikirim: true, shippingAddress: nextAddress };
+                        });
+                      }}
+                      disabled={locked('pengiriman')}
                     />
                     Barang Dikirim
                   </label>
@@ -1431,6 +1539,56 @@ export default function POSTransaksi() {
               {/* Spacer for remaining columns */}
               <div className="lg:col-span-2"></div>
             </div>
+
+            {form.barangDikirim && !locked('pengiriman') && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 mt-3 pt-3 border-t border-gray-200 dark:border-gray-700">
+                <div>
+                  <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">
+                    <span className="text-red-500 dark:text-red-400">*</span> Ekspedisi
+                  </Label>
+                  <FormSelect
+                    value={form.expeditionId}
+                    onChange={(e) => setForm((prev) => ({ ...prev, expeditionId: e.target.value }))}
+                  >
+                    <option value="">Pilih Ekspedisi</option>
+                    {expeditions.map((e) => (
+                      <option key={e.id} value={e.id}>{e.name}</option>
+                    ))}
+                  </FormSelect>
+                </div>
+                <div>
+                  <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">Ongkir (Rp)</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    value={form.shippingCost}
+                    onChange={(e) => setForm((prev) => ({ ...prev, shippingCost: e.target.value }))}
+                    placeholder="0"
+                    className="h-9 text-sm"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">No. Resi</Label>
+                  <Input
+                    value={form.trackingNumber}
+                    onChange={(e) => setForm((prev) => ({ ...prev, trackingNumber: e.target.value }))}
+                    placeholder="Opsional"
+                    maxLength={100}
+                    className="h-9 text-sm"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">Alamat Kirim</Label>
+                  <Input
+                    value={form.shippingAddress}
+                    onChange={(e) => setForm((prev) => ({ ...prev, shippingAddress: e.target.value }))}
+                    placeholder="Alamat pengiriman (opsional)"
+                    maxLength={500}
+                    className="h-9 text-sm"
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1672,9 +1830,15 @@ export default function POSTransaksi() {
               {!isOnline && (
                 <p className="text-[11px] text-yellow-700 dark:text-yellow-300">Offline: pembayaran Tunai saja — opsi lain aktif lagi saat online.</p>
               )}
+              {form.barangDikirim && shippingCostValue > 0 && (
+                <div className="flex justify-between text-sm">
+                  <span className="text-gray-600 dark:text-gray-400">Ongkir :</span>
+                  <span className="font-semibold">{formatCurrency(shippingCostValue)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-base font-bold">
                 <span>Total :</span>
-                <span className="text-primary font-bold">{formatCurrency(subTotal)}</span>
+                <span className="text-primary font-bold">{formatCurrency(grandTotal)}</span>
               </div>
               {hasPermission('action.pos.create') && (
                 <Button

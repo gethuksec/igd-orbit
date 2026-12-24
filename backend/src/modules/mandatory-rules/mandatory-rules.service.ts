@@ -168,6 +168,11 @@ export class MandatoryRulesService {
       payment?: { method?: string; amount?: number } | null;
       invoiceDate?: string;
       dueDate?: string;
+      isShipped?: boolean;
+      expeditionId?: string;
+      shippingCost?: number;
+      trackingNumber?: string;
+      shippingAddress?: string;
     },
     caps: Record<string, boolean>,
     opts?: { completed?: boolean },
@@ -209,6 +214,16 @@ export class MandatoryRulesService {
     }
     if (!on('catatan_struk') && !empty(dto.receiptNotes)) {
       throw new BadRequestException('Catatan struk tidak diizinkan untuk peran ini');
+    }
+    if (
+      !on('pengiriman') &&
+      (dto.isShipped === true ||
+        !empty(dto.expeditionId) ||
+        (dto.shippingCost ?? 0) > 0 ||
+        !empty(dto.trackingNumber) ||
+        !empty(dto.shippingAddress))
+    ) {
+      throw new BadRequestException('Pengiriman tidak diizinkan untuk peran ini');
     }
     if (
       !on('metode_bayar') &&

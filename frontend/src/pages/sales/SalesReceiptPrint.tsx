@@ -67,6 +67,9 @@ const SalesReceiptPrint = () => {
   const totalQty = items.reduce((s: number, it: any) => s + Number(it.quantity || 0), 0);
   const subtotal = Number(tx.subtotal || 0);
   const total = Number(tx.total || 0);
+  const shippingCost = Number(tx.shippingCost ?? 0);
+  const expeditionName = tx.expeditionName || tx.expedition?.name;
+  const hasShippingInfo = !!(tx.isShipped || tx.expeditionName || tx.expedition?.name || shippingCost > 0);
   const payment = payments[0] || {};
   const paidAmount = Number(payment.amount || total);
   const isPaid = tx.paymentStatus === 'paid';
@@ -113,6 +116,20 @@ const SalesReceiptPrint = () => {
         ))}
       </section>
 
+      {hasShippingInfo && (
+        <section style={{ marginTop: '8px' }}>
+          {[
+            ['Ekspedisi', expeditionName || '-'],
+            ...(tx.trackingNumber ? [['Resi', tx.trackingNumber]] : []),
+            ...(tx.shippingAddress ? [['Alamat', tx.shippingAddress]] : []),
+          ].map(([k, v], i) => (
+            <div key={i} style={{ display: 'grid', gridTemplateColumns: '64px 12px 1fr' }}>
+              <span>{k}</span><span>:</span><span>{v}</span>
+            </div>
+          ))}
+        </section>
+      )}
+
       <section style={{ marginTop: '14px' }}>
         {items.map((it: any, idx: number) => {
           const name: string = it.product?.name || it.productName || 'N/A';
@@ -134,6 +151,9 @@ const SalesReceiptPrint = () => {
       <section style={{ borderTop: '1px dashed #000', marginTop: '12px', paddingTop: '8px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Total Qty</span><span>{totalQty}</span></div>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Sub Total</span><span>{fmtPlain(subtotal)}</span></div>
+        {shippingCost > 0 && (
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Ongkir</span><span>{fmtPlain(shippingCost)}</span></div>
+        )}
         <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, borderTop: '1px dashed #000', marginTop: '6px', paddingTop: '6px' }}>
           <span>Total Faktur</span><span>{fmtPlain(total)}</span>
         </div>

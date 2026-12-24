@@ -48,6 +48,10 @@ export default function OfflineReceiptPrint() {
   if (!snap) return null;
 
   const change = snap.paidAmount - snap.total;
+  const hasShipping =
+    !!snap.isShipped ||
+    !!snap.expeditionName ||
+    (snap.shippingCost ?? 0) > 0;
 
   return (
     <div style={{ width: '72mm', fontFamily: "'Courier New', Courier, monospace", fontSize: 11, lineHeight: 1.45, color: '#000', padding: '2mm' }}>
@@ -63,6 +67,17 @@ export default function OfflineReceiptPrint() {
       <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Tgl</span><span>{fmtDate(snap.createdAt)}</span></div>
       <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Kasir</span><span>{snap.cashierName || 'Kasir'}</span></div>
       <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Customer</span><span>{snap.customerName || 'Walk-in'}</span></div>
+      {hasShipping && (
+        <>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Ekspedisi</span><span>{snap.expeditionName || '-'}</span></div>
+          {snap.trackingNumber && (
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>No. Resi</span><span>{snap.trackingNumber}</span></div>
+          )}
+          {snap.shippingAddress && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 4 }}><span>Alamat Kirim</span><span style={{ textAlign: 'right', wordBreak: 'break-word' }}>{snap.shippingAddress}</span></div>
+          )}
+        </>
+      )}
       <div style={{ textAlign: 'center', fontSize: 16, fontWeight: 'bold', border: '2px solid #000', borderRadius: 6, padding: '2px 0', margin: '6px 0', letterSpacing: 2 }}>
         BELUM TERSINKRON
       </div>
@@ -80,6 +95,9 @@ export default function OfflineReceiptPrint() {
       <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Subtotal</span><span>{fmtIDR(snap.subtotal)}</span></div>
       {snap.discountAmount > 0 && (
         <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Diskon</span><span>-{fmtIDR(snap.discountAmount)}</span></div>
+      )}
+      {hasShipping && (snap.shippingCost ?? 0) > 0 && (
+        <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Ongkir</span><span>{fmtIDR(snap.shippingCost || 0)}</span></div>
       )}
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, fontWeight: 'bold' }}><span>TOTAL</span><span>{fmtIDR(snap.total)}</span></div>
       <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Bayar (TUNAI)</span><span>{fmtIDR(snap.paidAmount)}</span></div>

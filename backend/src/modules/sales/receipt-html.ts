@@ -42,6 +42,11 @@ export interface ReceiptData {
   feedbackLine?: string;
   /** Offline queue print: OFF- number + provisional mark, no LUNAS stamp. */
   provisional?: boolean;
+  isShipped?: boolean;
+  expeditionName?: string | null;
+  trackingNumber?: string | null;
+  shippingCost?: number;
+  shippingAddress?: string | null;
 }
 
 export function escapeHtml(s: string | number | null | undefined): string {
@@ -109,6 +114,17 @@ export function buildSalesReceiptHtml(d: ReceiptData): string {
     .map(([k, v]) => `<div class="meta"><span>${k}</span><span>:</span><span>${escapeHtml(v)}</span></div>`)
     .join('\n');
 
+  const shippingCost = Number(d.shippingCost) || 0;
+  const showShipping =
+    !!d.isShipped || !!d.expeditionName || shippingCost > 0;
+  const shippingBlock = showShipping
+    ? `<section class="ship">
+    <div class="meta"><span>Ekspedisi</span><span>:</span><span>${escapeHtml(d.expeditionName || '--')}</span></div>
+    ${d.trackingNumber ? `<div class="meta"><span>Resi</span><span>:</span><span>${escapeHtml(d.trackingNumber)}</span></div>` : ''}
+    ${d.shippingAddress ? `<div class="meta"><span>Alamat Kirim</span><span>:</span><span>${escapeHtml(d.shippingAddress)}</span></div>` : ''}
+  </section>`
+    : '';
+
   return `<!DOCTYPE html>
 <html lang="id"><head><meta charset="utf-8">
 <style>
@@ -118,6 +134,7 @@ export function buildSalesReceiptHtml(d: ReceiptData): string {
   .b { font-weight: bold; }
   .meta { display: grid; grid-template-columns: 64px 12px 1fr; line-height: 1.7; }
   .items { margin-top: 14px; }
+  .ship { margin-top: 10px; }
   .item { margin-bottom: 10px; line-height: 1.6; }
   .ind { padding-left: 12px; }
   .row { display: flex; justify-content: space-between; gap: 8px; }
@@ -130,10 +147,12 @@ export function buildSalesReceiptHtml(d: ReceiptData): string {
 </style></head><body>
   <header><div class="b">Faktur</div><div class="b">${escapeHtml(d.storeName || d.branchName || '')} - Sales</div><div>${escapeHtml(d.branchAddress || '')}</div><div>Kec. Sumbersari, Kab. Jember, Jawa Timur 68122</div><div>${escapeHtml(d.branchPhone || '')}</div><div class="b" style="padding-top:14px">${escapeHtml(d.transactionNumber)}${d.provisional ? ' (OFFLINE)' : ''}</div></header>
   <section style="margin-top:26px">${metaRows}</section>
+  ${shippingBlock}
   <section class="items">${itemBlocks}</section>
   <section class="tot">
     <div class="row"><span>Total Qty</span><span>${totalQty}</span></div>
     <div class="row"><span>Sub Total</span><span>${formatPlain(d.subtotal)}</span></div>
+    ${shippingCost > 0 ? `<div class="row"><span>Ongkir</span><span>${formatPlain(shippingCost)}</span></div>` : ''}
     <div class="row rule"><span>Total Faktur</span><span>${formatPlain(d.total)}</span></div>
   </section>
   <section class="pay">

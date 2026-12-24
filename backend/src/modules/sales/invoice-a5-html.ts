@@ -76,6 +76,13 @@ export interface SalesInvoiceDetail {
   totalFaktur: number;
   payments: SalesInvoicePayment[];
   totalTerbayar: number;
+  isShipped?: boolean;
+  expeditionId?: string | null;
+  expeditionCode?: string | null;
+  expeditionName?: string | null;
+  shippingCost?: number;
+  trackingNumber?: string | null;
+  shippingAddress?: string | null;
 }
 
 function text(
@@ -178,6 +185,22 @@ export function buildInvoiceA5Html(detail: SalesInvoiceDetail): string {
           <span class="value">${escapeHtml(formatRupiah(detail.taxAmount))}</span>
         </div>`
       : '';
+  const shippingCost =
+    Number.isFinite(Number(detail.shippingCost)) ? Number(detail.shippingCost) : 0;
+  const shippingRow =
+    shippingCost > 0
+      ? `<div class="row">
+          <span>Ongkir</span>
+          <span class="value">${escapeHtml(formatRupiah(shippingCost))}</span>
+        </div>`
+      : '';
+  const showShipping = !!detail.isShipped || !!detail.expeditionName;
+  const shippingInfoRows = showShipping
+    ? `
+      <span class="label">Ekspedisi</span><span>${text(detail.expeditionName)}</span>
+      <span class="label">No. Resi</span><span>${text(detail.trackingNumber)}</span>
+      <span class="label">Alamat Kirim</span><span>${text(detail.shippingAddress)}</span>`
+    : '';
 
   const branchMeta = [
     branch?.phone
@@ -331,6 +354,7 @@ export function buildInvoiceA5Html(detail: SalesInvoiceDetail): string {
       <span class="label">Sales</span><span>${text(detail.salesPersonName || detail.cashierName)}</span>
       <span class="label">Termin</span><span>${text(detail.paymentTermName)}</span>
       <span class="label">Jatuh Tempo</span><span>${formatDateId(detail.dueDate)}</span>
+      ${shippingInfoRows}
     </div>
   </section>
 
@@ -373,6 +397,7 @@ export function buildInvoiceA5Html(detail: SalesInvoiceDetail): string {
       <div class="row"><span>Sub Total</span><span class="value">${escapeHtml(formatRupiah(detail.subtotal))}</span></div>
       ${discountRow}
       ${taxRow}
+      ${shippingRow}
       <div class="row bold"><span>Total Faktur</span><span class="value">${escapeHtml(formatRupiah(detail.totalFaktur))}</span></div>
       <div class="summary-section">
         <div class="summary-heading">Rincian Pembayaran</div>

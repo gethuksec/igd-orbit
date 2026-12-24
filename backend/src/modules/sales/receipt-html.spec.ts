@@ -74,6 +74,36 @@ describe('receipt-html (new thermal faktur)', () => {
     expect(html).toContain('&lt;b&gt;bold&lt;/b&gt;');
   });
 
+  it('non-shipped receipt omits shipping section', () => {
+    const html = buildSalesReceiptHtml(base);
+    expect(html).not.toContain('Ekspedisi');
+    expect(html).not.toContain('Alamat Kirim');
+    expect(html).not.toContain('Ongkir');
+  });
+
+  it('shipped receipt renders escaped Ekspedisi/Resi/Alamat/Ongkir', () => {
+    const html = buildSalesReceiptHtml({
+      ...base,
+      isShipped: true,
+      expeditionName: 'JNE <Express>',
+      trackingNumber: 'RESI-"123"',
+      shippingCost: 15000,
+      shippingAddress: 'Jl. <A&B> No "1"',
+      total: 45000,
+      paidAmount: 45000,
+    });
+    expect(html).toContain('Ekspedisi');
+    expect(html).toContain('JNE &lt;Express&gt;');
+    expect(html).toContain('Resi');
+    expect(html).toContain('RESI-&quot;123&quot;');
+    expect(html).toContain('Alamat Kirim');
+    expect(html).toContain('Jl. &lt;A&amp;B&gt; No &quot;1&quot;');
+    expect(html).toContain('Ongkir');
+    expect(html).toContain('15,000');
+    expect(html).not.toContain('<Express>');
+    expect(html).not.toContain('<A&B>');
+  });
+
   it('escapeHtml handles nullish as placeholder', () => {
     expect(escapeHtml(null)).toBe('--');
     expect(escapeHtml(undefined)).toBe('--');

@@ -76,6 +76,11 @@ export class PosController {
     return this.posService.listPaymentMethods();
   }
 
+  @Get('expeditions')
+  async listExpeditions() {
+    return this.posService.listExpeditions();
+  }
+
   @Get('customer-types')
   async listCustomerTypes() {
     return this.posService.listCustomerTypes();

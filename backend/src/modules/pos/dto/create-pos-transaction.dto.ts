@@ -9,6 +9,8 @@ import {
   IsString,
   IsDateString,
   IsIn,
+  IsBoolean,
+  MaxLength,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
@@ -131,4 +133,27 @@ export class CreatePosTransactionDto {
   @IsUUID('4', { message: 'clientMutationId must be a valid UUID' })
   @IsOptional()
   clientMutationId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isShipped?: boolean;
+
+  @IsOptional()
+  @IsUUID('4')
+  expeditionId?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  shippingCost?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  trackingNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  shippingAddress?: string;
 }

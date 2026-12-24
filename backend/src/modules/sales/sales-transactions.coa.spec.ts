@@ -67,6 +67,13 @@ describe('SalesTransactionsService — CoA atomic posting (Wave 2)', () => {
         }),
       },
       stockOpname: { findFirst: jest.fn().mockResolvedValue(null) },
+      expedition: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'exp-1',
+          code: 'JNE',
+          name: 'JNE',
+        }),
+      },
       product: {
         findMany: jest.fn().mockResolvedValue([
           {
@@ -183,6 +190,53 @@ describe('SalesTransactionsService — CoA atomic posting (Wave 2)', () => {
       ]),
     );
     // Balanced: total debit == total credit
+    const totalDebit = input.lines.reduce((s: number, l: any) => s + l.debitAmount, 0);
+    const totalCredit = input.lines.reduce((s: number, l: any) => s + l.creditAmount, 0);
+    expect(totalDebit).toBe(totalCredit);
+    expect(coaResolver.resolve).not.toHaveBeenCalledWith(
+      tx,
+      'SALES_SHIPPING',
+      expect.anything(),
+    );
+  });
+
+  it('adds non-taxable shipping to total and credits SALES_SHIPPING when shippingCost > 0', async () => {
+    await service.create(
+      {
+        ...baseDto(),
+        shippingCost: 15000,
+        isShipped: true,
+        expeditionId: 'exp-1',
+        trackingNumber: 'RESI-1',
+        shippingAddress: 'Jl. Kirim',
+        payment: { method: 'cash', amount: 224000 },
+      } as any,
+      'user-1',
+      'branch-1',
+    );
+
+    expect(prisma.expedition.findFirst).toHaveBeenCalledWith({
+      where: { id: 'exp-1', isActive: true, deletedAt: null },
+    });
+    expect(coaResolver.resolve).toHaveBeenCalledWith(tx, 'SALES_SHIPPING', {
+      branchId: 'branch-1',
+    });
+    expect(journalEntriesService.postAutoEntry).toHaveBeenCalledTimes(1);
+    const input = journalEntriesService.postAutoEntry.mock.calls[0][1];
+    expect(input.lines).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          accountId: 'coa-cash',
+          debitAmount: 224000,
+          creditAmount: 0,
+        }),
+        expect.objectContaining({
+          accountId: 'coa-SALES_SHIPPING',
+          debitAmount: 0,
+          creditAmount: 15000,
+        }),
+      ]),
+    );
     const totalDebit = input.lines.reduce((s: number, l: any) => s + l.debitAmount, 0);
     const totalCredit = input.lines.reduce((s: number, l: any) => s + l.creditAmount, 0);
     expect(totalDebit).toBe(totalCredit);
