@@ -5,8 +5,10 @@ import {
   LogOut,
   Moon,
   Settings,
+  ShoppingCart,
   Sun,
   User,
+  Zap,
 } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -21,11 +23,16 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useThemeStore } from '@/stores/themeStore';
 import { api } from '@/services/api';
+import { getSmartRepairLandingPath } from '@/utils/hostApp';
+import { hasCatalogAccessForUser } from '@/utils/permission-visibility';
 
 interface StoredUser {
   fullName?: string;
   position?: string | null;
   employee?: { position?: string | null } | null;
+  roles?: string[];
+  role?: { code?: string; name?: string };
+  permissions?: string[];
   [key: string]: unknown;
 }
 
@@ -83,6 +90,8 @@ export function NavbarUserMenu() {
   const rawJabatan = user?.position ?? user?.employee?.position ?? null;
   const jabatan = typeof rawJabatan === 'string' && rawJabatan.trim().length > 0 ? rawJabatan : null;
   const isDark = resolved === 'dark';
+  const canAccessPos = hasCatalogAccessForUser(user, 'POS');
+  const canAccessSmartRepair = hasCatalogAccessForUser(user, 'Smart Repair');
 
   const toggleTheme = () => setMode(isDark ? 'light' : 'dark');
 
@@ -127,6 +136,26 @@ export function NavbarUserMenu() {
           <Settings className="w-4 h-4 mr-2" />
           Pengaturan
         </DropdownMenuItem>
+        {canAccessPos && (
+          <DropdownMenuItem asChild>
+            <a href="/pos" target="_blank" rel="noopener noreferrer">
+              <ShoppingCart className="w-4 h-4 mr-2" />
+              POS
+            </a>
+          </DropdownMenuItem>
+        )}
+        {canAccessSmartRepair && (
+          <DropdownMenuItem asChild>
+            <a
+              href={getSmartRepairLandingPath(user)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Zap className="w-4 h-4 mr-2" />
+              Smart Repair
+            </a>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem
           onSelect={(e) => {
             e.preventDefault();
