@@ -263,6 +263,7 @@ export class SalesTransactionsService {
     const shippingCost = Number(createDto.shippingCost ?? 0) || 0;
     const hasShippingDetails =
       !!createDto.expeditionId ||
+      !!createDto.shippingBearer ||
       !!String(createDto.trackingNumber ?? '').trim() ||
       !!String(createDto.shippingAddress ?? '').trim() ||
       shippingCost > 0;
@@ -283,10 +284,20 @@ export class SalesTransactionsService {
       if (!expedition) {
         throw new BadRequestException('Ekspedisi tidak ditemukan atau tidak aktif');
       }
+      if (
+        createDto.shippingBearer !== 'BUYER' &&
+        createDto.shippingBearer !== 'NONE'
+      ) {
+        throw new BadRequestException('Ongkir wajib dipilih jika barang dikirim');
+      }
+      if (createDto.shippingBearer === 'NONE' && shippingCost > 0) {
+        throw new BadRequestException('Nominal ongkir harus 0 jika Tanpa Ongkir');
+      }
     }
     const trimmedTracking = createDto.trackingNumber?.trim() || null;
     const trimmedAddress = createDto.shippingAddress?.trim() || null;
-    const normalizedShippingCost = isShipped ? shippingCost : 0;
+    const normalizedShippingCost =
+      isShipped && createDto.shippingBearer === 'BUYER' ? shippingCost : 0;
 
     // IGDERP-387: term gate — same rule as the PoS sale path.
     const term = this.mandatoryRules
@@ -485,6 +496,7 @@ export class SalesTransactionsService {
           taxPercentage: createDto.taxPercentage || 11,
           total: grandTotal,
           isShipped,
+          shippingBearer: isShipped ? createDto.shippingBearer! : null,
           expeditionId: isShipped ? createDto.expeditionId || null : null,
           shippingCost: normalizedShippingCost,
           trackingNumber: isShipped ? trimmedTracking : null,
@@ -1106,6 +1118,7 @@ export class SalesTransactionsService {
       isPaid: (tx as any).paymentStatus === 'paid' || (tx as any).status === 'completed',
       receiptNotes: (tx as any).receiptNotes,
       isShipped: (tx as any).isShipped,
+      shippingBearer: (tx as any).shippingBearer ?? null,
       expeditionName: (tx as any).expeditionName ?? null,
       trackingNumber: (tx as any).trackingNumber ?? null,
       shippingCost: Number((tx as any).shippingCost ?? 0),
@@ -1664,6 +1677,7 @@ export class SalesTransactionsService {
       salesPersonId: (transaction as any).salesPersonId ?? null,
       paymentTermId: (transaction as any).paymentTermId ?? null,
       isShipped: transaction.isShipped ?? false,
+      shippingBearer: transaction.shippingBearer ?? null,
       expeditionId,
       expeditionCode: expedition?.code ?? null,
       expeditionName: expedition?.name ?? null,

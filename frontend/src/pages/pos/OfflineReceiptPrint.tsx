@@ -51,7 +51,14 @@ export default function OfflineReceiptPrint() {
   const hasShipping =
     !!snap.isShipped ||
     !!snap.expeditionName ||
+    !!snap.shippingBearer ||
     (snap.shippingCost ?? 0) > 0;
+  const shippingBearerLabel =
+    snap.shippingBearer === 'BUYER'
+      ? 'Ditanggung Pembeli'
+      : snap.shippingBearer === 'NONE'
+        ? 'Tanpa Ongkir'
+        : '';
 
   return (
     <div style={{ width: '72mm', fontFamily: "'Courier New', Courier, monospace", fontSize: 11, lineHeight: 1.45, color: '#000', padding: '2mm' }}>
@@ -70,6 +77,9 @@ export default function OfflineReceiptPrint() {
       {hasShipping && (
         <>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Ekspedisi</span><span>{snap.expeditionName || '-'}</span></div>
+          {shippingBearerLabel && (
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Ongkir</span><span>{shippingBearerLabel}</span></div>
+          )}
           {snap.trackingNumber && (
             <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>No. Resi</span><span>{snap.trackingNumber}</span></div>
           )}

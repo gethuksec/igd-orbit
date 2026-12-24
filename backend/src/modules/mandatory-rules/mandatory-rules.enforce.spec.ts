@@ -130,6 +130,20 @@ describe('MandatoryRules enforcement (IGDERP-334)', () => {
     }
   });
 
+  it('OFF pengiriman rejects shippingBearer and ON pengiriman allows it', () => {
+    for (const shippingBearer of ['BUYER', 'NONE']) {
+      expect(() =>
+        service.assertPosCapabilities({ ...fullPayload(), shippingBearer } as any, {}),
+      ).toThrow(/Pengiriman tidak diizinkan/);
+      expect(() =>
+        service.assertPosCapabilities(
+          { ...fullPayload(), shippingBearer } as any,
+          { pengiriman: true },
+        ),
+      ).not.toThrow();
+    }
+  });
+
   it('ON pengiriman allows shipped and non-shipped payloads', () => {
     const caps = { pengiriman: true };
     expect(() =>

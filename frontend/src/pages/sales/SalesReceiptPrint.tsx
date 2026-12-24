@@ -68,8 +68,9 @@ const SalesReceiptPrint = () => {
   const subtotal = Number(tx.subtotal || 0);
   const total = Number(tx.total || 0);
   const shippingCost = Number(tx.shippingCost ?? 0);
+  const shippingBearerLabel = tx.shippingBearer === 'BUYER' ? 'Ditanggung Pembeli' : tx.shippingBearer === 'NONE' ? 'Tanpa Ongkir' : null;
   const expeditionName = tx.expeditionName || tx.expedition?.name;
-  const hasShippingInfo = !!(tx.isShipped || tx.expeditionName || tx.expedition?.name || shippingCost > 0);
+  const hasShippingInfo = !!(tx.isShipped || tx.expeditionName || tx.expedition?.name || shippingCost > 0 || shippingBearerLabel);
   const payment = payments[0] || {};
   const paidAmount = Number(payment.amount || total);
   const isPaid = tx.paymentStatus === 'paid';
@@ -120,6 +121,7 @@ const SalesReceiptPrint = () => {
         <section style={{ marginTop: '8px' }}>
           {[
             ['Ekspedisi', expeditionName || '-'],
+            ...(shippingBearerLabel ? [['Ongkir', shippingBearerLabel]] : []),
             ...(tx.trackingNumber ? [['Resi', tx.trackingNumber]] : []),
             ...(tx.shippingAddress ? [['Alamat', tx.shippingAddress]] : []),
           ].map(([k, v], i) => (

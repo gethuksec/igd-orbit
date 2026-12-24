@@ -173,6 +173,7 @@ export class MandatoryRulesService {
       shippingCost?: number;
       trackingNumber?: string;
       shippingAddress?: string;
+      shippingBearer?: string;
     },
     caps: Record<string, boolean>,
     opts?: { completed?: boolean },
@@ -221,7 +222,8 @@ export class MandatoryRulesService {
         !empty(dto.expeditionId) ||
         (dto.shippingCost ?? 0) > 0 ||
         !empty(dto.trackingNumber) ||
-        !empty(dto.shippingAddress))
+        !empty(dto.shippingAddress) ||
+        !empty(dto.shippingBearer))
     ) {
       throw new BadRequestException('Pengiriman tidak diizinkan untuk peran ini');
     }

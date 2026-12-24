@@ -159,7 +159,11 @@ export class PosService {
     const rawShippingCost = dto.shippingCost ?? 0;
     if (
       !isShipped &&
-      (dto.expeditionId || rawShippingCost > 0 || trimmedTracking || trimmedAddress)
+      (dto.expeditionId ||
+        dto.shippingBearer ||
+        rawShippingCost > 0 ||
+        trimmedTracking ||
+        trimmedAddress)
     ) {
       throw new BadRequestException(
         'Aktifkan Barang Dikirim untuk mengisi data pengiriman',
@@ -178,8 +182,19 @@ export class PosService {
       if (!expedition) {
         throw new BadRequestException('Ekspedisi tidak ditemukan atau tidak aktif');
       }
+      if (dto.shippingBearer !== 'BUYER' && dto.shippingBearer !== 'NONE') {
+        throw new BadRequestException(
+          'Ongkir wajib dipilih jika barang dikirim',
+        );
+      }
+      if (dto.shippingBearer === 'NONE' && rawShippingCost > 0) {
+        throw new BadRequestException(
+          'Nominal ongkir harus 0 jika Tanpa Ongkir',
+        );
+      }
     }
-    const shippingCost = isShipped ? rawShippingCost : 0;
+    const shippingCost =
+      isShipped && dto.shippingBearer === 'BUYER' ? rawShippingCost : 0;
 
     // Calculate totals
     const subtotal = dto.items.reduce(
@@ -231,6 +246,7 @@ export class PosService {
           customerTypeId: dto.customerTypeId || null,
           isShipped,
           expeditionId: isShipped ? dto.expeditionId! : null,
+          shippingBearer: isShipped ? dto.shippingBearer! : null,
           shippingCost,
           trackingNumber: isShipped ? trimmedTracking : null,
           shippingAddress: isShipped ? trimmedAddress : null,

@@ -32,6 +32,7 @@ export interface PendingSaleSnapshot {
   createdAt: number;
   isShipped?: boolean;
   expeditionName?: string;
+  shippingBearer?: 'BUYER' | 'NONE';
   trackingNumber?: string;
   shippingCost?: number;
   shippingAddress?: string;

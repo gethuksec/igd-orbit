@@ -6,6 +6,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog';
 import { formatCurrency } from '@/utils/format';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -82,6 +89,7 @@ interface FormData {
   transferOutlet: boolean;
   barangDikirim: boolean;
   expeditionId: string;
+  shippingBearer: '' | 'BUYER' | 'NONE';
   shippingCost: string;
   trackingNumber: string;
   shippingAddress: string;
@@ -164,6 +172,7 @@ export default function POSTransaksi() {
     transferOutlet: false,
     barangDikirim: false,
     expeditionId: '',
+    shippingBearer: '',
     shippingCost: '',
     trackingNumber: '',
     shippingAddress: '',
@@ -172,15 +181,25 @@ export default function POSTransaksi() {
     keteranganStruk: '',
   });
 
+  // ── Shipping modal state ──
+  const [shippingModalOpen, setShippingModalOpen] = useState(false);
+  const [shippingDraft, setShippingDraft] = useState<{
+    expeditionId: string;
+    shippingBearer: '' | 'BUYER' | 'NONE';
+    shippingCost: string;
+    shippingAddress: string;
+  }>({ expeditionId: '', shippingBearer: '', shippingCost: '', shippingAddress: '' });
+
   // ── Item Rows ──
   const [rows, setRows] = useState<ItemRow[]>(createInitialRows);
 
   // ── Totals ──
   const totalQty = rows.reduce((sum, r) => sum + (r.quantity || 0), 0);
   const subTotal = rows.reduce((sum, r) => sum + (r.total || 0), 0);
-  const shippingCostValue = form.barangDikirim
-    ? Math.max(0, Number(form.shippingCost) || 0)
-    : 0;
+  const shippingCostValue =
+    form.barangDikirim && form.shippingBearer === 'BUYER'
+      ? Math.max(0, Number(form.shippingCost) || 0)
+      : 0;
   const grandTotal = subTotal + shippingCostValue;
 
   // IGDERP-244: declared early — search queryFns + catalog logic below read it.
@@ -252,6 +271,23 @@ export default function POSTransaksi() {
     },
     enabled: customerSearch.length >= 2,
   });
+
+  const openShippingModal = () => {
+    let address = form.shippingAddress;
+    if (!address && form.pelangganId) {
+      const cust =
+        (customerResults as any[]).find((c: any) => c.id === form.pelangganId) ??
+        catalogRef.current?.customers?.find((c: any) => c.id === form.pelangganId);
+      address = String(cust?.address ?? '').trim();
+    }
+    setShippingDraft({
+      expeditionId: form.expeditionId,
+      shippingBearer: form.shippingBearer,
+      shippingCost: form.shippingCost,
+      shippingAddress: address,
+    });
+    setShippingModalOpen(true);
+  };
 
   // Show selected customer deposit balance in POS (live check — online only;
   // deposit payments are disabled offline, so no offline fallback needed)
@@ -531,6 +567,10 @@ export default function POSTransaksi() {
                   : String(next.shippingCost),
               trackingNumber: typeof next.trackingNumber === 'string' ? next.trackingNumber : '',
               shippingAddress: typeof next.shippingAddress === 'string' ? next.shippingAddress : '',
+              shippingBearer:
+                next.shippingBearer === 'BUYER' || next.shippingBearer === 'NONE'
+                  ? next.shippingBearer
+                  : '',
             };
           });
         }
@@ -562,6 +602,7 @@ export default function POSTransaksi() {
         customerName?: string | null;
         isShipped?: boolean;
         expeditionId?: string | null;
+        shippingBearer?: 'BUYER' | 'NONE' | null;
         shippingCost?: number;
         trackingNumber?: string | null;
         shippingAddress?: string | null;
@@ -607,6 +648,13 @@ export default function POSTransaksi() {
             ...(duplicateSale.expeditionId
               ? { expeditionId: duplicateSale.expeditionId }
               : {}),
+            shippingBearer:
+              duplicateSale.shippingBearer ??
+              (duplicateSale.isShipped
+                ? Number(duplicateSale.shippingCost ?? 0) > 0
+                  ? 'BUYER'
+                  : 'NONE'
+                : ''),
             ...(duplicateSale.shippingCost !== undefined && duplicateSale.shippingCost !== null
               ? { shippingCost: String(duplicateSale.shippingCost) }
               : {}),
@@ -705,8 +753,8 @@ export default function POSTransaksi() {
     if (form.barangDikirim) {
       payload.isShipped = true;
       payload.expeditionId = form.expeditionId;
+      payload.shippingBearer = form.shippingBearer;
       payload.shippingCost = shippingCostValue;
-      payload.trackingNumber = form.trackingNumber.trim() || undefined;
       payload.shippingAddress = form.shippingAddress.trim() || undefined;
     }
     if (status === 'completed' && total > 0 && !isCreditTerm) {
@@ -752,6 +800,7 @@ export default function POSTransaksi() {
                 expeditionName: (expeditions as Array<{ id: string; code: string; name: string }>).find(
                   (e) => e.id === form.expeditionId,
                 )?.name,
+                shippingBearer: form.shippingBearer || undefined,
                 trackingNumber: form.trackingNumber.trim() || undefined,
                 shippingCost: shippingCostValue,
                 shippingAddress: form.shippingAddress.trim() || undefined,
@@ -771,7 +820,7 @@ export default function POSTransaksi() {
       ...prev,
       pelanggan: '', pelangganId: '', pelangganTierId: '', pelangganTierName: '', keterangan: '', keteranganStruk: '', termin: 'Tunai',
       sales: '', tipeCustomer: '', gudang: '', tanggalJatuhTempo: '',
-      barangDikirim: false, expeditionId: '', shippingCost: '', trackingNumber: '', shippingAddress: '',
+      barangDikirim: false, expeditionId: '', shippingBearer: '', shippingCost: '', trackingNumber: '', shippingAddress: '',
     }));
     setCustomerSearch('');
     setQuickSearch('');
@@ -805,8 +854,9 @@ export default function POSTransaksi() {
     if (required('daftar_barang') && items.length === 0) { toast.error('Minimal satu barang wajib diisi'); return; }
     if (required('jumlah') && items.some((r) => (r.quantity || 0) < 1)) { toast.error('Jumlah wajib diisi (minimal 1)'); return; }
     if (required('harga') && items.some((r) => r.price === undefined || r.price === null)) { toast.error('Harga wajib diisi'); return; }
-    if (form.barangDikirim && !form.expeditionId) {
-      toast.error('Ekspedisi wajib dipilih jika Barang Dikirim aktif');
+    if (form.barangDikirim && (!form.expeditionId || !form.shippingBearer)) {
+      toast.error('Lengkapi data Pengiriman Barang terlebih dahulu');
+      openShippingModal();
       return;
     }
 
@@ -852,7 +902,7 @@ export default function POSTransaksi() {
         ...prev,
         pelanggan: '', pelangganId: '', pelangganTierId: '', pelangganTierName: '', keterangan: '', keteranganStruk: '', termin: 'Tunai',
         sales: '', tipeCustomer: '', gudang: '', tanggalJatuhTempo: '',
-        barangDikirim: false, expeditionId: '', shippingCost: '', trackingNumber: '', shippingAddress: '',
+        barangDikirim: false, expeditionId: '', shippingBearer: '', shippingCost: '', trackingNumber: '', shippingAddress: '',
       }));
       setCustomerSearch('');
       setQuickSearch('');
@@ -1119,6 +1169,7 @@ export default function POSTransaksi() {
       if (locked('pengiriman')) {
         next.barangDikirim = false;
         next.expeditionId = '';
+        next.shippingBearer = '';
         next.shippingCost = '';
         next.trackingNumber = '';
         next.shippingAddress = '';
@@ -1132,6 +1183,7 @@ export default function POSTransaksi() {
       return next;
     });
     if (locked('metode_bayar')) setPaymentMethod('cash');
+    if (locked('pengiriman')) setShippingModalOpen(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enforced, customerTypes.length]);
 
@@ -1520,24 +1572,36 @@ export default function POSTransaksi() {
                     <Checkbox
                       checked={form.barangDikirim}
                       onCheckedChange={(v) => {
-                        const checked = Boolean(v);
-                        setForm((prev) => {
-                          if (!checked) return { ...prev, barangDikirim: false };
-                          let nextAddress = prev.shippingAddress;
-                          if (!nextAddress && prev.pelangganId) {
-                            const cust =
-                              (customerResults as any[]).find((c: any) => c.id === prev.pelangganId) ??
-                              catalogRef.current?.customers?.find((c: any) => c.id === prev.pelangganId);
-                            const addr = String(cust?.address ?? '').trim();
-                            if (addr) nextAddress = addr;
-                          }
-                          return { ...prev, barangDikirim: true, shippingAddress: nextAddress };
-                        });
+                        if (Boolean(v)) {
+                          openShippingModal();
+                        } else {
+                          setForm((prev) => ({ ...prev, barangDikirim: false, shippingCost: '' }));
+                        }
                       }}
                       disabled={locked('pengiriman')}
                     />
                     Barang Dikirim
                   </label>
+                  {form.barangDikirim && !locked('pengiriman') && (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-400">
+                      <span>
+                        {expeditions.find((e) => e.id === form.expeditionId)?.name || '-'}
+                        {' · '}
+                        {form.shippingBearer === 'BUYER'
+                          ? `Ditanggung Pembeli${shippingCostValue > 0 ? ` (${formatCurrency(shippingCostValue)})` : ''}`
+                          : form.shippingBearer === 'NONE'
+                            ? 'Tanpa Ongkir'
+                            : ''}
+                      </span>
+                      <button
+                        type="button"
+                        className="underline text-primary hover:text-primary-800 dark:hover:text-primary-200"
+                        onClick={openShippingModal}
+                      >
+                        Ubah
+                      </button>
+                    </span>
+                  )}
                   {form.pelangganId && posDepositBalance !== undefined && (
                     <span className="ml-auto text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950 border border-red-100 rounded-md px-2 py-0.5">
                       Saldo Deposit: {formatCurrency(posDepositBalance)}
@@ -1550,55 +1614,6 @@ export default function POSTransaksi() {
               <div className="lg:col-span-2"></div>
             </div>
 
-            {form.barangDikirim && !locked('pengiriman') && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 mt-3 pt-3 border-t border-gray-200 dark:border-gray-700">
-                <div>
-                  <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">
-                    <span className="text-red-500 dark:text-red-400">*</span> Ekspedisi
-                  </Label>
-                  <FormSelect
-                    value={form.expeditionId}
-                    onChange={(e) => setForm((prev) => ({ ...prev, expeditionId: e.target.value }))}
-                  >
-                    <option value="">Pilih Ekspedisi</option>
-                    {expeditions.map((e) => (
-                      <option key={e.id} value={e.id}>{e.name}</option>
-                    ))}
-                  </FormSelect>
-                </div>
-                <div>
-                  <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">Ongkir (Rp)</Label>
-                  <Input
-                    type="number"
-                    min="0"
-                    value={form.shippingCost}
-                    onChange={(e) => setForm((prev) => ({ ...prev, shippingCost: e.target.value }))}
-                    placeholder="0"
-                    className="h-9 text-sm"
-                  />
-                </div>
-                <div>
-                  <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">No. Resi</Label>
-                  <Input
-                    value={form.trackingNumber}
-                    onChange={(e) => setForm((prev) => ({ ...prev, trackingNumber: e.target.value }))}
-                    placeholder="Opsional"
-                    maxLength={100}
-                    className="h-9 text-sm"
-                  />
-                </div>
-                <div>
-                  <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">Alamat Kirim</Label>
-                  <Input
-                    value={form.shippingAddress}
-                    onChange={(e) => setForm((prev) => ({ ...prev, shippingAddress: e.target.value }))}
-                    placeholder="Alamat pengiriman (opsional)"
-                    maxLength={500}
-                    className="h-9 text-sm"
-                  />
-                </div>
-              </div>
-            )}
           </div>
         </div>
 
@@ -1873,6 +1888,129 @@ export default function POSTransaksi() {
         <span><strong>F5</strong> = Refresh</span>
         <div className="ml-auto text-primary-200">ORBIT - POS</div>
       </div>
+
+      {/* ═══ Dialog Pengiriman Barang ═══ */}
+      <Dialog
+        open={shippingModalOpen}
+        onOpenChange={(open) => {
+          if (!open) setShippingModalOpen(false);
+        }}
+      >
+        <DialogContent className="sm:max-w-md p-4 gap-3">
+          <DialogHeader>
+            <DialogTitle className="text-base">Pengiriman Barang</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-[130px_1fr] items-center gap-2">
+              <Label className="text-xs font-medium text-gray-700 dark:text-gray-300">
+                <span className="text-red-500 dark:text-red-400">*</span>Ekspedisi
+              </Label>
+              <FormSelect
+                value={shippingDraft.expeditionId}
+                onChange={(e) =>
+                  setShippingDraft((prev) => ({ ...prev, expeditionId: e.target.value }))
+                }
+                placeholder="-- Silakan Pilih --"
+                className="h-9 text-sm"
+              >
+                {expeditions.map((e) => (
+                  <option key={e.id} value={e.id}>{e.name}</option>
+                ))}
+              </FormSelect>
+            </div>
+            <div className="grid grid-cols-[130px_1fr] items-center gap-2">
+              <Label className="text-xs font-medium text-gray-700 dark:text-gray-300">
+                <span className="text-red-500 dark:text-red-400">*</span>Ongkir
+              </Label>
+              <FormSelect
+                value={shippingDraft.shippingBearer}
+                onChange={(e) => {
+                  const value = e.target.value as '' | 'BUYER' | 'NONE';
+                  setShippingDraft((prev) => ({
+                    ...prev,
+                    shippingBearer: value,
+                    ...(value === 'NONE' ? { shippingCost: '' } : {}),
+                  }));
+                }}
+                placeholder="-- Silakan Pilih --"
+                className="h-9 text-sm"
+              >
+                <option value="BUYER">Ditanggung Pembeli</option>
+                <option value="NONE">Tanpa Ongkir</option>
+              </FormSelect>
+            </div>
+            {shippingDraft.shippingBearer === 'BUYER' && (
+              <div className="grid grid-cols-[130px_1fr] items-center gap-2">
+                <Label className="text-xs font-medium text-gray-700 dark:text-gray-300">
+                  Nominal Ongkir (Rp)
+                </Label>
+                <Input
+                  type="number"
+                  min="0"
+                  value={shippingDraft.shippingCost}
+                  onChange={(e) =>
+                    setShippingDraft((prev) => ({ ...prev, shippingCost: e.target.value }))
+                  }
+                  placeholder="0 (opsional / COD kurir)"
+                  className="h-9 text-sm"
+                />
+              </div>
+            )}
+            <div className="grid grid-cols-[130px_1fr] items-start gap-2">
+              <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 pt-2">
+                Alamat Pengiriman
+              </Label>
+              <Textarea
+                rows={3}
+                maxLength={500}
+                value={shippingDraft.shippingAddress}
+                onChange={(e) =>
+                  setShippingDraft((prev) => ({ ...prev, shippingAddress: e.target.value }))
+                }
+                placeholder="Alamat pengiriman (opsional)"
+                className="text-sm resize-none"
+              />
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShippingModalOpen(false)}
+            >
+              Batal (Esc)
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                if (!shippingDraft.expeditionId) {
+                  toast.error('Ekspedisi wajib dipilih');
+                  return;
+                }
+                const bearer = shippingDraft.shippingBearer;
+                if (!bearer) {
+                  toast.error('Ongkir wajib dipilih');
+                  return;
+                }
+                setForm((prev) => ({
+                  ...prev,
+                  barangDikirim: true,
+                  expeditionId: shippingDraft.expeditionId,
+                  shippingBearer: bearer,
+                  shippingCost: bearer === 'BUYER' ? shippingDraft.shippingCost : '',
+                  shippingAddress: shippingDraft.shippingAddress,
+                  trackingNumber: '',
+                }));
+                setShippingModalOpen(false);
+              }}
+            >
+              OK
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

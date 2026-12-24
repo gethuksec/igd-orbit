@@ -131,6 +131,7 @@ export interface SalesInvoiceDetail {
   expeditionCode?: string | null;
   expeditionName?: string | null;
   shippingCost?: number;
+  shippingBearer?: 'BUYER' | 'NONE' | null;
   trackingNumber?: string | null;
   shippingAddress?: string | null;
   items: Array<{
