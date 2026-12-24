@@ -356,6 +356,30 @@ describe('AttendanceService IGDERP-305 anchors (WS-290 follow-up)', () => {
       await expect(service.clockIn('u-1', dto())).rejects.toThrow(BadRequestException);
     });
 
+    it('resolves GPS anchors from all active ContractBranch branches (deduped)', async () => {
+      prisma.contract.findMany.mockResolvedValue([
+        {
+          id: 'c-1',
+          contractBranches: [
+            { branch: { id: 'b-1', latitude: null, longitude: null, attendanceRadiusM: 100, isActive: true } },
+            { branch: { id: 'b-2', latitude: -8.1845, longitude: 113.6687, attendanceRadiusM: 150, isActive: true } },
+            { branch: { id: 'b-inactive', latitude: -8.2, longitude: 113.7, attendanceRadiusM: 100, isActive: false } },
+          ],
+        },
+      ]);
+      prisma.contractWorkingLocation.findMany.mockResolvedValue([]);
+
+      const anchors = await (service as any).resolveClockAnchors('emp-1', untaggedBranch);
+      expect(anchors.map((a: any) => a.id)).toEqual(['b-1', 'b-2']);
+
+      const res: any = await service.clockIn(
+        'u-1',
+        dto({ latitude: -8.1845, longitude: 113.6687, notes: 'Hadir cabang 2' }),
+      );
+      expect(prisma.attendance.upsert.mock.calls[0][0].create.approvalStatus).toBe('none');
+      expect(res.approvalStatus).toBe('none');
+    });
+
     it('SUPERADMIN can approve pending (matches @Roles guard)', async () => {
       prisma.attendance.findUnique.mockResolvedValue({ id: 'a1', status: 'present', approvalStatus: 'pending' });
       prisma.attendance.update.mockImplementation(async ({ data }: any) => ({ id: 'a1', status: 'present', ...data }));

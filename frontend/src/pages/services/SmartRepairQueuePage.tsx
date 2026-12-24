@@ -92,7 +92,7 @@ export default function SmartRepairQueuePage() {
   const [status, setStatus] = useState<QueueStatus>('active');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
-  const { branchId, setBranchId } = useBranchFilter();
+  const { branchId, setBranchId } = useBranchFilter({ scope: 'sales' });
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -227,6 +227,7 @@ export default function SmartRepairQueuePage() {
                 setBranchId(id);
                 resetPage();
               }}
+              scope="sales"
               allowAll
               label="Outlet"
             />

@@ -314,6 +314,21 @@ export class ServiceOrdersService {
       }
     }
 
+    // Branch must be an active sales outlet.
+    if (this.prisma.branch?.findUnique) {
+      const branch = await this.prisma.branch.findUnique({
+        where: { id: branchId },
+      });
+      if (!branch) {
+        throw new NotFoundException('Branch not found');
+      }
+      if (branch.isActive === false || (branch as any).type === 'NON_SALES') {
+        throw new BadRequestException(
+          'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk service order',
+        );
+      }
+    }
+
     const {
       customerId,
       customerName,

@@ -49,7 +49,6 @@ import {
   ScrollText,
   Gavel,
   Briefcase,
-  MapPin,
   Database,
   Stamp,
   AlarmClock,
@@ -186,8 +185,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         let branches: Branch[] = data || [];
 
         if (user?.branchIds && Array.isArray(user.branchIds) && user.branchIds.length > 0) {
-          const filtered = branches.filter((b: Branch) => user.branchIds.includes(b.id));
-          branches = filtered.length > 0 ? filtered : branches;
+          branches = branches.filter((b: Branch) => user.branchIds.includes(b.id));
         }
 
         setBranches(branches);
@@ -372,7 +370,6 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
             { icon: Building2, label: 'Divisi', path: '/hr/divisions', permission: 'hr.division.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
             { icon: Award, label: 'Grade', path: '/hr/master-data/grade', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
             { icon: Briefcase, label: 'Jabatan', path: '/hr/master-data/jabatan', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
-            { icon: MapPin, label: 'Working Location', path: '/hr/master-data/working-location', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
             { icon: Clock, label: 'Shift kerja', path: '/hr/master-data/shift', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
             { icon: Target, label: 'Aspek KPI', path: '/hr/master-data/kpi', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR', 'HS', 'SPV'] },
           ],

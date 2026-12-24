@@ -612,6 +612,11 @@ export class CustomersService {
       if (!branch) {
         throw new NotFoundException('Preferred branch not found');
       }
+      if (branch.isActive === false || (branch as any).type === 'NON_SALES') {
+        throw new BadRequestException(
+          'Cabang pilihan harus berupa cabang penjualan (sales) yang aktif',
+        );
+      }
     }
 
     // Validate greeting (sapaan IGDERP-360): normalize variants, reject unknown.
@@ -846,6 +851,11 @@ export class CustomersService {
       });
       if (!branch) {
         throw new NotFoundException('Preferred branch not found');
+      }
+      if (branch.isActive === false || (branch as any).type === 'NON_SALES') {
+        throw new BadRequestException(
+          'Cabang pilihan harus berupa cabang penjualan (sales) yang aktif',
+        );
       }
     }
 

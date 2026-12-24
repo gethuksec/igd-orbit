@@ -169,12 +169,15 @@ export default function ContractList() {
     },
     {
       key: "location",
-      header: "Lokasi",
-      cell: (row) => (
-        <span className="text-sm">
-          {(row.contractWorkingLocations ?? []).map((c) => c.workingLocation.name).join(", ") || "-"}
-        </span>
-      ),
+      header: "Cabang",
+      cell: (row) => {
+        const branchNames = (row.contractBranches ?? []).map((cb) =>
+          cb.isPrimary ? `${cb.branch.name} (utama)` : cb.branch.name,
+        );
+        const legacyNames = (row.contractWorkingLocations ?? []).map((c) => c.workingLocation.name);
+        const names = branchNames.length > 0 ? branchNames : legacyNames;
+        return <span className="text-sm">{names.join(", ") || "-"}</span>;
+      },
     },
     {
       key: "status",

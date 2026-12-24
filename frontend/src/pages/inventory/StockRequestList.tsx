@@ -402,7 +402,7 @@ export default function StockRequestList() {
   const { data: branches = [] } = useQuery({
     queryKey: ['branches'],
     queryFn: async () => {
-      const res = await api.get('/branches');
+      const res = await api.get('/branches', { params: { salesOnly: true } });
       return res.data.data || res.data;
     },
   });

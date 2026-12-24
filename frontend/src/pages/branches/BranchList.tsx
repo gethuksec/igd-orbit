@@ -11,21 +11,28 @@ import {
   Loader2,
   MapPin,
 } from 'lucide-react';
-import { branchesService } from '../../services/branches.service';
+import { branchesService, type BranchType } from '../../services/branches.service';
 import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { FormSelect } from '@/components/ui/form-select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/dialog';
 import { toast } from 'sonner';
 import { formatDateTimeId } from '@/lib/utils';
 import WilayahCascade from '@/components/WilayahCascade';
 
 type StatusFilter = 'all' | 'active' | 'inactive';
+type TypeFilter = BranchType | 'all';
 
 interface SimpleFormData {
   name: string;
   code: string;
+  type: BranchType;
+  latitude: string;
+  longitude: string;
+  attendanceRadiusM: string;
   phone: string;
   email: string;
   address: string;
@@ -38,6 +45,10 @@ interface SimpleFormData {
 const defaultForm: SimpleFormData = {
   name: '',
   code: '',
+  type: 'SALES',
+  latitude: '',
+  longitude: '',
+  attendanceRadiusM: '100',
   phone: '',
   email: '',
   address: '',
@@ -47,11 +58,19 @@ const defaultForm: SimpleFormData = {
   isActive: true,
 };
 
+const parseOptionalNumber = (value: string): number | null => {
+  const trimmed = value.trim();
+  if (trimmed === '') return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
 export default function BranchList() {
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [branchToDelete, setBranchToDelete] = useState<{ id: string; name: string } | null>(null);
@@ -60,12 +79,13 @@ export default function BranchList() {
   const [formData, setFormData] = useState<SimpleFormData>(defaultForm);
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['branches', page, limit, searchTerm, statusFilter],
-    queryFn: () => branchesService.getAll({
+    queryKey: ['branches', page, limit, searchTerm, statusFilter, typeFilter],
+    queryFn: () => branchesService.getList({
       page,
       limit,
       search: searchTerm || undefined,
       status: statusFilter === 'all' ? 'all' : statusFilter === 'active' ? 'active' : 'inactive',
+      type: typeFilter,
     }),
   });
 
@@ -79,7 +99,7 @@ export default function BranchList() {
 
   useEffect(() => {
     refetch();
-  }, [statusFilter]);
+  }, [statusFilter, typeFilter]);
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => branchesService.delete(id),
@@ -137,6 +157,11 @@ export default function BranchList() {
     setFormData({
       name: branch.name || '',
       code: branch.code || '',
+      type: branch.type || 'SALES',
+      latitude: branch.latitude != null ? String(branch.latitude) : '',
+      longitude: branch.longitude != null ? String(branch.longitude) : '',
+      attendanceRadiusM:
+        branch.attendanceRadiusM != null ? String(branch.attendanceRadiusM) : '',
       phone: branch.phone || '',
       email: branch.email || '',
       address: branch.address || '',
@@ -150,10 +175,16 @@ export default function BranchList() {
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const payload = {
+      ...formData,
+      latitude: parseOptionalNumber(formData.latitude),
+      longitude: parseOptionalNumber(formData.longitude),
+      attendanceRadiusM: parseOptionalNumber(formData.attendanceRadiusM),
+    };
     if (editingBranch) {
-      updateMutation.mutate({ id: editingBranch.id, data: formData });
+      updateMutation.mutate({ id: editingBranch.id, data: payload });
     } else {
-      createMutation.mutate(formData);
+      createMutation.mutate(payload);
     }
   };
 
@@ -188,6 +219,15 @@ export default function BranchList() {
             <div className="text-xs text-muted-foreground mt-1 font-mono">{branch.code || '-'}</div>
           </div>
         </div>
+      ),
+    },
+    {
+      key: 'type',
+      header: 'Tipe',
+      cell: (branch) => (
+        <Badge variant={branch.type === 'NON_SALES' ? 'secondary' : 'outline'}>
+          {branch.type === 'NON_SALES' ? 'Non-Sales' : 'Sales'}
+        </Badge>
       ),
     },
     {
@@ -296,6 +336,15 @@ export default function BranchList() {
         searchPlaceholder="Cari cabang, kode, lokasi, kontak..."
         fields={[
           {
+            key: 'type',
+            label: 'Tipe',
+            type: 'select',
+            options: [
+              { value: 'SALES', label: 'Sales' },
+              { value: 'NON_SALES', label: 'Non-Sales' },
+            ],
+          },
+          {
             key: 'status',
             label: 'Status',
             type: 'select',
@@ -304,14 +353,22 @@ export default function BranchList() {
               .map((b) => ({ value: b.key, label: b.label })),
           },
         ]}
-        values={{ status: statusFilter === 'all' ? '' : statusFilter }}
+        values={{
+          type: typeFilter === 'all' ? '' : typeFilter,
+          status: statusFilter === 'all' ? '' : statusFilter,
+        }}
         onFieldChange={(key, v) => {
+          if (key === 'type') {
+            setTypeFilter((v || 'all') as TypeFilter);
+            setPage(1);
+          }
           if (key === 'status') {
             setStatusFilter((v || 'all') as StatusFilter);
             setPage(1);
           }
         }}
         onReset={() => {
+          setTypeFilter('all');
           setStatusFilter('all');
           setPage(1);
         }}
@@ -452,6 +509,60 @@ export default function BranchList() {
               onChange={(e) => setFormData({ ...formData, code: e.target.value })}
               placeholder="Kode cabang (opsional)"
             />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              Tipe Cabang
+            </label>
+            <FormSelect
+              value={formData.type}
+              onChange={(e) =>
+                setFormData({ ...formData, type: e.target.value as BranchType })
+              }
+            >
+              <option value="SALES">Sales / Outlet</option>
+              <option value="NON_SALES">Non-Sales (Kantor / Operasional)</option>
+            </FormSelect>
+          </div>
+          <div className="grid grid-cols-3 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                Latitude
+              </label>
+              <Input
+                type="number"
+                step="any"
+                value={formData.latitude}
+                onChange={(e) => setFormData({ ...formData, latitude: e.target.value })}
+                placeholder="-6.200000"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                Longitude
+              </label>
+              <Input
+                type="number"
+                step="any"
+                value={formData.longitude}
+                onChange={(e) => setFormData({ ...formData, longitude: e.target.value })}
+                placeholder="106.816666"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                Radius (m)
+              </label>
+              <Input
+                type="number"
+                min={0}
+                value={formData.attendanceRadiusM}
+                onChange={(e) =>
+                  setFormData({ ...formData, attendanceRadiusM: e.target.value })
+                }
+                placeholder="100"
+              />
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>

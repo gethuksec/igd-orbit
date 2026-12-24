@@ -81,12 +81,12 @@ describe('HR contracts boundary (IGDERP-270 integration)', () => {
     expect(prisma.branch.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: outletOnlyWhere() }),
     );
-    expect(prisma.branch.findMany.mock.calls[0][0].where).toEqual({ isActive: true });
+    expect(prisma.branch.findMany.mock.calls[0][0].where).toEqual({ isActive: true, type: 'SALES' });
 
     await stockRequests.listIntakeLinks();
     const lastCall =
       prisma.branch.findMany.mock.calls[prisma.branch.findMany.mock.calls.length - 1][0];
-    expect(lastCall.where).toEqual({ isActive: true });
+    expect(lastCall.where).toEqual({ isActive: true, type: 'SALES' });
 
     expect(prisma.workingLocation.findMany).not.toHaveBeenCalled();
     expect(prisma.workingLocation.findFirst).not.toHaveBeenCalled();

@@ -2,15 +2,23 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Save, Loader2, ArrowLeft, Store, MapPin, Phone, Clock, UserCog } from 'lucide-react';
-import { branchesService } from '../../services/branches.service';
+import { branchesService, type BranchType } from '../../services/branches.service';
 import { api } from '../../services/api';
 import { toast } from 'sonner';
 import { BreadcrumbHeader } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import WilayahCascade from '@/components/WilayahCascade';
 import { FormSelect } from '@/components/ui/form-select';
+
+const parseOptionalNumber = (value: string): number | null => {
+  const trimmed = value.trim();
+  if (trimmed === '') return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+};
 
 export default function BranchForm() {
   const { id } = useParams();
@@ -20,6 +28,10 @@ export default function BranchForm() {
 
   const [formData, setFormData] = useState({
     name: '',
+    type: 'SALES' as BranchType,
+    latitude: '',
+    longitude: '',
+    attendanceRadiusM: '100',
     group: '',
     phone: '',
     email: '',
@@ -53,6 +65,10 @@ export default function BranchForm() {
     if (branch) {
       setFormData({
         name: branch.name || '',
+        type: branch.type || 'SALES',
+        latitude: branch.latitude != null ? String(branch.latitude) : '',
+        longitude: branch.longitude != null ? String(branch.longitude) : '',
+        attendanceRadiusM: branch.attendanceRadiusM != null ? String(branch.attendanceRadiusM) : '',
         group: branch.group || '',
         phone: branch.phone || '',
         email: branch.email || '',
@@ -89,7 +105,12 @@ export default function BranchForm() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    mutation.mutate(formData);
+    mutation.mutate({
+      ...formData,
+      latitude: parseOptionalNumber(formData.latitude),
+      longitude: parseOptionalNumber(formData.longitude),
+      attendanceRadiusM: parseOptionalNumber(formData.attendanceRadiusM),
+    });
   };
 
   if (loadingBranch) {
@@ -139,6 +160,20 @@ export default function BranchForm() {
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   placeholder="Contoh: Cabang Jakarta Pusat"
                 />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  Tipe Cabang
+                </label>
+                <FormSelect
+                  value={formData.type}
+                  onChange={(e) =>
+                    setFormData({ ...formData, type: e.target.value as BranchType })
+                  }
+                >
+                  <option value="SALES">Sales / Outlet</option>
+                  <option value="NON_SALES">Non-Sales (Kantor / Operasional)</option>
+                </FormSelect>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
@@ -196,6 +231,49 @@ export default function BranchForm() {
               onChange={(next) => setFormData({ ...formData, ...next })}
               required
             />
+            <div className="border-t pt-4 space-y-3">
+              <Label className="text-sm font-medium">GPS / Lokasi Absensi</Label>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Latitude
+                  </label>
+                  <Input
+                    type="number"
+                    step="any"
+                    value={formData.latitude}
+                    onChange={(e) => setFormData({ ...formData, latitude: e.target.value })}
+                    placeholder="-6.200000"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Longitude
+                  </label>
+                  <Input
+                    type="number"
+                    step="any"
+                    value={formData.longitude}
+                    onChange={(e) => setFormData({ ...formData, longitude: e.target.value })}
+                    placeholder="106.816666"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Radius Absensi (meter)
+                  </label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={formData.attendanceRadiusM}
+                    onChange={(e) =>
+                      setFormData({ ...formData, attendanceRadiusM: e.target.value })
+                    }
+                    placeholder="100"
+                  />
+                </div>
+              </div>
+            </div>
           </CardContent>
         </Card>
 
@@ -210,7 +288,12 @@ export default function BranchForm() {
           <CardContent>
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Head of Service <span className="text-red-500 dark:text-red-400">*</span>
+                Head of Service{' '}
+                {formData.type === 'SALES' ? (
+                  <span className="text-red-500 dark:text-red-400">*</span>
+                ) : (
+                  <span className="text-gray-400 dark:text-gray-500">(Opsional)</span>
+                )}
               </label>
               {loadingHSUsers ? (
                 <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
@@ -219,7 +302,7 @@ export default function BranchForm() {
                 </div>
               ) : (
                 <FormSelect
-                  required
+                  required={formData.type === 'SALES'}
                   value={formData.headOfServiceId}
                   onChange={(e) => setFormData({ ...formData, headOfServiceId: e.target.value })}
                 >

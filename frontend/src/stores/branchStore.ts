@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Branch } from '@/services/public.service';
+import type { Branch, BranchType } from '@/services/public.service';
 
 /**
  * Branch reference list (user-accessible branches).
@@ -9,6 +9,16 @@ import type { Branch } from '@/services/public.service';
  * availableBranches is kept purely as the shared reference list of branches
  * the user may pick from (populated by DashboardLayout on mount).
  */
+export interface BranchOption {
+  id: string;
+  code?: string;
+  name: string;
+  type?: BranchType;
+  latitude?: number | null;
+  longitude?: number | null;
+  attendanceRadiusM?: number | null;
+}
+
 export interface BranchState {
   availableBranches: Branch[];
   setBranches: (branches: Branch[]) => void;

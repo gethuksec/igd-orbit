@@ -54,6 +54,21 @@ export class PosService {
       if (existing) return existing;
     }
 
+    // Branch must be an active sales outlet.
+    if (this.prisma.branch?.findUnique) {
+      const branch = await this.prisma.branch.findUnique({
+        where: { id: dto.branchId },
+      });
+      if (branch === null) {
+        throw new BadRequestException('Cabang tidak ditemukan');
+      }
+      if (branch && (branch.isActive === false || (branch as any).type === 'NON_SALES')) {
+        throw new BadRequestException(
+          'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk transaksi POS',
+        );
+      }
+    }
+
     // IGDERP-334: capability gate — configured roles only (zero rows = legacy).
     let resolved: { caps: Record<string, boolean>; configured: boolean } | null = null;
     if (!roleCodes.includes('SUPERADMIN') && this.mandatoryRules) {

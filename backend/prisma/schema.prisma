@@ -170,6 +170,7 @@ model Branch {
   id              String   @id @default(uuid())
   code            String   @unique
   name            String
+  type            String   @default("SALES") @map("type") // SALES | NON_SALES
   group           String?  @map("group") // e.g., "Pusat", "Cabang"
   phone           String?
   email           String?
@@ -221,6 +222,7 @@ model Branch {
   contractBranches   ContractBranch[]
 
   @@index([code])
+  @@index([type])
   @@index([isActive])
   @@index([headOfServiceId])
   @@map("branches")

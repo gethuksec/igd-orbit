@@ -853,10 +853,13 @@ export default function POSTransaksi() {
     }
   }, []);
 
-  const { data: branches = [] } = useQuery({
+  const { data: branches = [], isLoading: branchesLoading } = useQuery({
     queryKey: ['pos-branches'],
     networkMode: 'always', // IGDERP-244: run queryFn offline (local catalog fallback)
-    queryFn: () => cachedFetch('pos-branches', '/api/v1/pos/branches'),
+    queryFn: async () => {
+      const rows = await cachedFetch('pos-branches', '/api/v1/pos/branches');
+      return (Array.isArray(rows) ? rows : []).filter((b: any) => b?.type !== 'NON_SALES');
+    },
   });
 
   const { data: paymentTerms = [] } = useQuery({
@@ -972,7 +975,7 @@ export default function POSTransaksi() {
   // IGDERP-351: outlet OFF = locked to the cashier's home branch. The old
   // code only disabled the select and left it empty ('Please select'), which
   // also starved Gudang + product search. Resolve home from the auth
-  // assignment (branchIds/userBranches), else IGD Jember, else first branch.
+  // assignment (branchIds/userBranches), else the first available sales branch.
   useEffect(() => {
     if (!enforced || !locked('outlet') || form.outletPenjual || branches.length === 0) return;
     let homeId = '';
@@ -987,13 +990,10 @@ export default function POSTransaksi() {
       const inList = ids.find((id) => (branches as any[]).some((b) => b.id === id));
       if (inList) homeId = inList;
     } catch {
-      // corrupt user cache — fall through to name/first-branch fallback
+      // corrupt user cache — fall through to first-branch fallback
     }
     if (!homeId) {
-      const jember = (branches as any[]).find((b) =>
-        String(b.name || '').toLowerCase().includes('jember'),
-      );
-      homeId = jember?.id || (branches as any[])[0]?.id || '';
+      homeId = (branches as any[])[0]?.id || '';
     }
     if (homeId) setForm((prev) => (prev.outletPenjual ? prev : { ...prev, outletPenjual: homeId }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1078,6 +1078,16 @@ export default function POSTransaksi() {
   });
 
   // ── Render ──
+
+  if (!branchesLoading && branches.length === 0) {
+    return (
+      <div className="flex flex-1 min-h-0 items-center justify-center bg-gray-50 p-6 dark:bg-gray-950">
+        <div className="max-w-md rounded-lg border border-gray-200 bg-white px-4 py-3 text-center text-sm text-gray-700 shadow-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+          Akun Anda tidak memiliki akses ke cabang penjualan (outlet).
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 min-h-0 flex flex-col bg-gray-50 dark:bg-gray-950">

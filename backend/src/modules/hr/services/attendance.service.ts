@@ -297,14 +297,55 @@ export class AttendanceService {
     branch: { id: string; latitude?: unknown; longitude?: unknown; attendanceRadiusM?: unknown },
   ): Promise<ClockAnchor[]> {
     const anchors: ClockAnchor[] = [];
-    if (branch) anchors.push(branch);
+    const seenIds = new Set<string>();
+    const pushAnchor = (anchor: any) => {
+      if (!anchor) return;
+      const id = anchor.id ?? null;
+      if (id) {
+        if (seenIds.has(id)) return;
+        seenIds.add(id);
+      }
+      anchors.push(anchor);
+    };
+    pushAnchor(branch);
+    try {
+      const db = this.prisma as any;
+      if (typeof db.contract?.findMany === 'function') {
+        const contracts: any[] = await db.contract.findMany({
+          where: { employeeId, status: 'active' },
+          include: {
+            contractBranches: {
+              include: {
+                branch: {
+                  select: {
+                    id: true,
+                    latitude: true,
+                    longitude: true,
+                    attendanceRadiusM: true,
+                    isActive: true,
+                  },
+                },
+              },
+            },
+          },
+        });
+        for (const contract of contracts ?? []) {
+          for (const link of contract?.contractBranches ?? []) {
+            const b = link?.branch;
+            if (b && b.isActive !== false) pushAnchor(b);
+          }
+        }
+      }
+    } catch {
+      // legacy DB without contract_branches → branch anchor only
+    }
     try {
       const db = this.prisma as any;
       if (typeof db.workingLocation?.findMany === 'function') {
         const linked: any[] = await db.workingLocation.findMany({
           where: { branchId: branch.id, isActive: true },
         });
-        anchors.push(...linked);
+        for (const loc of linked ?? []) pushAnchor(loc);
       }
     } catch {
       // legacy DB without working_locations → branch anchor only
@@ -323,7 +364,7 @@ export class AttendanceService {
             include: { workingLocation: true },
           });
           for (const l of links) {
-            if (l?.workingLocation && l.workingLocation.isActive !== false) anchors.push(l.workingLocation);
+            if (l?.workingLocation && l.workingLocation.isActive !== false) pushAnchor(l.workingLocation);
           }
         }
       }

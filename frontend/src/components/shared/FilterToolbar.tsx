@@ -100,6 +100,9 @@ interface FilterToolbarProps {
     allowAll?: boolean;
   };
 
+  /** Restrict branch filter options (e.g. sales-only pages hide NON_SALES). */
+  branchScope?: 'all' | 'sales';
+
   className?: string;
   children?: ReactNode; // Extra buttons etc.
 }
@@ -288,6 +291,7 @@ export function FilterToolbar({
   onReset,
   optionLabels,
   branchFilter,
+  branchScope = 'all',
   className,
   children,
 }: FilterToolbarProps) {
@@ -371,6 +375,7 @@ export function FilterToolbar({
             value={branchFilter.value}
             onChange={branchFilter.onChange}
             allowAll={branchFilter.allowAll}
+            scope={branchScope}
           />
         )}
 
@@ -481,6 +486,7 @@ export function FilterToolbar({
                     allowAll
                     label=""
                     className="h-9 w-full text-sm"
+                    scope={branchScope}
                   />
                 )}
                 {field.type === 'toggle' && (

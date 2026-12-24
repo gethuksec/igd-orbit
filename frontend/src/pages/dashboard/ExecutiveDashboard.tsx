@@ -29,7 +29,7 @@ const API_URL = import.meta.env.VITE_API_URL?.replace('/api/v1', '') || 'http://
 
 export function ExecutiveDashboard() {
   const { t } = useTranslation();
-  const { branchId, setBranchId } = useBranchFilter();
+  const { branchId, setBranchId } = useBranchFilter({ scope: 'sales' });
   const [dateRange, setDateRange] = useState<{ startDate: Date; endDate: Date }>({
     startDate: new Date(),
     endDate: new Date(),
@@ -226,7 +226,7 @@ export function ExecutiveDashboard() {
           {t('dashboard.executive.title')}
         </h1>
         <div className="flex items-center gap-4">
-          <BranchFilterSelect value={branchId} onChange={setBranchId} allowAll />
+          <BranchFilterSelect value={branchId} onChange={setBranchId} scope="sales" allowAll />
           <DateRangePicker onRangeChange={setDateRange} />
           <RefreshButton
             onRefresh={handleRefresh}

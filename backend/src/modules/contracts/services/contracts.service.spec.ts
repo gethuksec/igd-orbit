@@ -113,7 +113,7 @@ describe('ContractsService caps (IGDERP-270)', () => {
   });
 
   it('rejects probationEndDate on PKWT', async () => {
-    const { service, prisma }: any = await boot();
+    const { service }: any = await boot();
     await expect(
       service.create({
         employeeId: EMP,
@@ -527,6 +527,123 @@ describe('ContractsService intake (IGDERP-270)', () => {
     expect(res).toBeDefined();
   });
 
+  it('multi-branch intake creates all ContractBranch rows but UserBranch only for primary', async () => {
+    const tx = txBoot();
+    const { service, prisma }: any = await boot({
+      $transaction: jest.fn(async (cb: any) => cb(tx)),
+    } as any);
+    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.position.findUnique.mockResolvedValue({
+      id: 'pos-1',
+      isActive: true,
+      defaultRoleId: 'role-cashier',
+      divisionId: null,
+    });
+    prisma.role.findUnique.mockResolvedValue({ id: 'role-cashier', isActive: true });
+    prisma.branch.findMany.mockResolvedValue([
+      { id: 'b-1', isActive: true },
+      { id: 'b-2', isActive: true },
+    ]);
+    tx.user.create.mockImplementation(async ({ data }: any) => ({ id: 'u-1', ...data }));
+    tx.employee.findUniqueOrThrow.mockImplementation(async () => ({ id: 'emp-9', userId: 'u-1' }));
+    tx.contract.create.mockImplementation(async ({ data }: any) => ({ id: 'c-9', ...data }));
+    tx.user.findUniqueOrThrow.mockImplementation(async () => ({ id: 'u-1' }));
+
+    await service.intake({
+      fullName: 'Eka Putri',
+      email: 'eka@igdgroup.com',
+      type: 'trial',
+      startDate: '2026-12-01',
+      endDate: '2026-12-31',
+      positionId: 'pos-1',
+      branchIds: ['b-1', 'b-2'],
+      primaryBranchId: 'b-1',
+    } as any);
+
+    const contractData = tx.contract.create.mock.calls[0][0].data;
+    expect(contractData.contractBranches.create).toEqual([
+      { branchId: 'b-1', isPrimary: true },
+      { branchId: 'b-2', isPrimary: false },
+    ]);
+    expect(tx.userBranch.create).toHaveBeenCalledTimes(1);
+    expect(tx.userBranch.create).toHaveBeenCalledWith({
+      data: { userId: 'u-1', roleId: 'role-cashier', branchId: 'b-1', isPrimary: true },
+    });
+  });
+
+  it('multi-branch intake grants access only to explicit accessBranchIds', async () => {
+    const tx = txBoot();
+    const { service, prisma }: any = await boot({
+      $transaction: jest.fn(async (cb: any) => cb(tx)),
+    } as any);
+    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.position.findUnique.mockResolvedValue({
+      id: 'pos-1',
+      isActive: true,
+      defaultRoleId: 'role-cashier',
+      divisionId: null,
+    });
+    prisma.role.findUnique.mockResolvedValue({ id: 'role-cashier', isActive: true });
+    prisma.branch.findMany.mockResolvedValue([
+      { id: 'b-1', isActive: true },
+      { id: 'b-2', isActive: true },
+    ]);
+    tx.user.create.mockImplementation(async ({ data }: any) => ({ id: 'u-1', ...data }));
+    tx.employee.findUniqueOrThrow.mockImplementation(async () => ({ id: 'emp-9', userId: 'u-1' }));
+    tx.contract.create.mockImplementation(async ({ data }: any) => ({ id: 'c-9', ...data }));
+    tx.user.findUniqueOrThrow.mockImplementation(async () => ({ id: 'u-1' }));
+
+    await service.intake({
+      fullName: 'Eka Putri',
+      email: 'eka@igdgroup.com',
+      type: 'trial',
+      startDate: '2026-12-01',
+      endDate: '2026-12-31',
+      positionId: 'pos-1',
+      branchIds: ['b-1', 'b-2'],
+      primaryBranchId: 'b-1',
+      accessBranchIds: ['b-2'],
+    } as any);
+
+    const contractData = tx.contract.create.mock.calls[0][0].data;
+    expect(contractData.contractBranches.create).toEqual([
+      { branchId: 'b-1', isPrimary: true },
+      { branchId: 'b-2', isPrimary: false },
+    ]);
+    expect(tx.userBranch.create).toHaveBeenCalledTimes(1);
+    expect(tx.userBranch.create).toHaveBeenCalledWith({
+      data: { userId: 'u-1', roleId: 'role-cashier', branchId: 'b-2', isPrimary: false },
+    });
+  });
+
+  it('rejects accessBranchIds outside branchIds', async () => {
+    const { service, prisma }: any = await boot();
+    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.position.findUnique.mockResolvedValue({
+      id: 'pos-1',
+      isActive: true,
+      defaultRoleId: 'role-cashier',
+      divisionId: null,
+    });
+    prisma.role.findUnique.mockResolvedValue({ id: 'role-cashier', isActive: true });
+    prisma.branch.findMany.mockResolvedValue([{ id: 'b-1', isActive: true }]);
+
+    await expect(
+      service.intake({
+        fullName: 'Eka Putri',
+        email: 'eka@igdgroup.com',
+        type: 'trial',
+        startDate: '2026-12-01',
+        endDate: '2026-12-31',
+        positionId: 'pos-1',
+        branchIds: ['b-1'],
+        primaryBranchId: 'b-1',
+        accessBranchIds: ['b-2'],
+      } as any),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('rejects duplicate email', async () => {
     const { service, prisma }: any = await boot();
     prisma.user.findUnique.mockResolvedValue({ id: 'taken' });
@@ -581,6 +698,45 @@ describe('ContractsService intakeFromImport NIP identity (IGDERP-298)', () => {
     expect(empData.nip).toBe('IGD.26-0001');
     // The import never rewrites HR-entered identity: NIP conflict aborts intake.
     expect(prisma.employee.findUnique).toHaveBeenCalledWith({ where: { nip: 'IGD.26-0001' } });
+  });
+
+  it('multi-branch import creates all ContractBranch rows but UserBranch only for primary', async () => {
+    const tx = txBoot();
+    const { service, prisma }: any = await boot({
+      $transaction: jest.fn(async (cb: any) => cb(tx)),
+    } as any);
+    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.employee.findUnique.mockResolvedValue(null);
+    prisma.position.findUnique.mockResolvedValue({
+      id: 'pos-1',
+      isActive: true,
+      defaultRoleId: 'role-cashier',
+    });
+    prisma.branch.findMany.mockResolvedValue([
+      { id: 'b-1', isActive: true },
+      { id: 'b-2', isActive: true },
+    ]);
+    tx.user.create.mockImplementation(async ({ data }: any) => ({ id: 'u-1', ...data }));
+    tx.employee.create.mockImplementation(async ({ data }: any) => ({ id: 'emp-9', ...data }));
+    tx.employee.findUniqueOrThrow.mockResolvedValue({ id: 'emp-9', userId: 'u-1' });
+    tx.contract.create.mockImplementation(async ({ data }: any) => ({ id: 'c-9', ...data }));
+
+    await service.intakeFromImport({
+      ...dto,
+      positionId: 'pos-1',
+      branchIds: ['b-1', 'b-2'],
+      primaryBranchId: 'b-1',
+    });
+
+    const contractData = tx.contract.create.mock.calls[0][0].data;
+    expect(contractData.contractBranches.create).toEqual([
+      { branchId: 'b-1', isPrimary: true },
+      { branchId: 'b-2', isPrimary: false },
+    ]);
+    expect(tx.userBranch.create).toHaveBeenCalledTimes(1);
+    expect(tx.userBranch.create).toHaveBeenCalledWith({
+      data: { userId: 'u-1', roleId: 'role-cashier', branchId: 'b-1', isPrimary: true },
+    });
   });
 
   it('rejects a NIP already used as another employee NIP', async () => {
@@ -703,6 +859,47 @@ describe('ContractsService draft auto-activation', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('activates a draft with branches and empty working locations', async () => {
+    const { service, prisma }: any = await boot();
+    const existing = completeDraft({
+      startDate: new Date('2020-01-01'),
+      endDate: new Date('2020-12-01'),
+      contractWorkingLocations: [],
+      contractBranches: [{ branchId: 'b-1' }],
+    });
+    prisma.contract.findUnique.mockResolvedValue(existing);
+    prisma.contract.count.mockResolvedValue(0);
+    prisma.employee.findUnique.mockResolvedValue({ id: EMP });
+    prisma.branch.findMany.mockResolvedValue([{ id: 'b-1', isActive: true }]);
+    prisma.positionGrade.findFirst.mockResolvedValue({ positionId: 'pos-wh', gradeId: 'g3' });
+    const tx: any = {
+      contractWorkingLocation: mockDelegate({ deleteMany: jest.fn(), createMany: jest.fn() }),
+      contractBranch: mockDelegate({ deleteMany: jest.fn(), createMany: jest.fn() }),
+      contract: {
+        ...mockDelegate(),
+        findFirst: jest.fn(async () => null),
+        update: jest.fn(async (a: any) => ({ id: a.where.id, ...a.data })),
+      },
+    };
+    prisma.$transaction.mockImplementation(async (cb: any) => cb(tx));
+
+    const res: any = await service.update('c-draft', {
+      status: 'active',
+      branchIds: ['b-1'],
+      primaryBranchId: 'b-1',
+      workingLocationIds: [],
+    } as any);
+
+    expect(res.status).toBe('active');
+    expect(tx.contractWorkingLocation.deleteMany).toHaveBeenCalledWith({
+      where: { contractId: 'c-draft' },
+    });
+    expect(tx.contractWorkingLocation.createMany).not.toHaveBeenCalled();
+    expect(tx.contractBranch.createMany).toHaveBeenCalledWith({
+      data: [{ contractId: 'c-draft', branchId: 'b-1', isPrimary: true }],
+    });
   });
 
   it('rejects activation when a required field is missing and writes nothing', async () => {

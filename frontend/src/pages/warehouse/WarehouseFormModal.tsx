@@ -128,7 +128,7 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
 
   const { data: outletsData } = useQuery({
     queryKey: ["branches-active"],
-    queryFn: () => branchesService.getActive(),
+    queryFn: () => branchesService.getActive({ salesOnly: true }),
   });
   const outlets = outletsData || [];
 

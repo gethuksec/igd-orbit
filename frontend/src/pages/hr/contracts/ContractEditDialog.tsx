@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/services/api";
 import { contractsService, type Contract } from "@/services/contracts.service";
-import { workingLocationsService } from "@/services/working-locations.service";
 import SearchableSelect from "@/components/shared/SearchableSelect";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -40,7 +39,6 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
     basicSalary: "",
     positionId: "",
     gradeId: "",
-    workingLocationIds: [] as string[],
     branchIds: [] as string[],
     primaryBranchId: "",
   });
@@ -72,15 +70,6 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
     enabled: open,
   });
 
-  const { data: locations = [] } = useQuery({
-    queryKey: ["working-locations-options"],
-    queryFn: async () => {
-      const res = await workingLocationsService.getAll();
-      return res.data;
-    },
-    enabled: open,
-  });
-
   // Prefill from the draft row when the dialog opens.
   useEffect(() => {
     if (!open || !contract) return;
@@ -98,7 +87,6 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
           basicSalary: full.basicSalary === null || full.basicSalary === undefined ? "" : String(full.basicSalary),
           positionId: full.positionId ?? "",
           gradeId: full.gradeId ?? "",
-          workingLocationIds: (full.contractWorkingLocations ?? []).map((c: any) => c.workingLocationId ?? c.workingLocation?.id).filter(Boolean),
           branchIds: (full.contractBranches ?? []).map((c: any) => c.branchId ?? c.branch?.id).filter(Boolean),
           primaryBranchId: (full.contractBranches ?? []).find((c: any) => c.isPrimary)?.branchId ?? full.primaryBranchId ?? "",
         });
@@ -177,7 +165,6 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
   const gradeOptions = (gradeSource ?? []).map((g: any) => ({ value: g.id, label: g.code, sub: g.name }));
   const gradeDisabled = !selectedTitle || matrixLoading;
   const branchOptions = branches.map((b) => ({ value: b.id, label: b.code, sub: b.name }));
-  const locationOptions = locations.map((l) => ({ value: l.id, label: `${l.code} — ${l.name}` }));
 
   const isDraft = (contract?.status ?? "draft") === "draft";
 
@@ -189,7 +176,6 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
       return;
     }
     const missing: string[] = [];
-    if (form.workingLocationIds.length < 1) missing.push("Working location");
     if (!form.positionId) missing.push("Posisi");
     if (!form.gradeId) missing.push("Grade");
     if (form.basicSalary === "") missing.push("Gaji pokok");
@@ -208,7 +194,6 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
         basicSalary: form.basicSalary === "" ? null : Number(form.basicSalary),
         positionId: form.positionId === "" ? null : form.positionId,
         gradeId: form.gradeId === "" ? null : form.gradeId,
-        workingLocationIds: form.workingLocationIds,
         branchIds: form.branchIds,
         primaryBranchId: form.primaryBranchId === "" ? null : form.primaryBranchId,
       } as any);
@@ -290,16 +275,6 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
               disabled={!isDraft}
               inputMode="numeric"
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm disabled:opacity-60"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Working location</label>
-            <SearchableSelect
-              multiple
-              value={form.workingLocationIds}
-              onChange={(v) => set("workingLocationIds", v)}
-              options={locationOptions}
-              disabled={!isDraft}
             />
           </div>
           <div>

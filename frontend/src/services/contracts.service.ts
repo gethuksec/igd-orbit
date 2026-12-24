@@ -53,6 +53,7 @@ export interface IntakePayload {
   departmentId?: string;
   branchIds?: string[];
   primaryBranchId?: string;
+  accessBranchIds?: string[];
   roleId?: string;
   status?: string;
 }

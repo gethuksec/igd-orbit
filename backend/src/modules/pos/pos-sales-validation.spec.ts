@@ -58,6 +58,7 @@ describe('PosService.createTransaction staff/warehouse guards (IGDERP-393)', () 
     };
     prisma = {
       salesTransaction: { findUnique: jest.fn() },
+      branch: { findUnique: jest.fn() },
       user: { findFirst: jest.fn() },
       warehouse: { findUnique: jest.fn(), findFirst: jest.fn() },
       product: { findMany: jest.fn() },
@@ -75,6 +76,11 @@ describe('PosService.createTransaction staff/warehouse guards (IGDERP-393)', () 
 
   const readyTx = () => {
     prisma.salesTransaction.findUnique.mockResolvedValue(null);
+    prisma.branch.findUnique.mockResolvedValue({
+      id: dto().branchId,
+      isActive: true,
+      type: 'SALES',
+    });
     prisma.warehouse.findUnique.mockResolvedValue(warehouse);
     prisma.product.findMany.mockResolvedValue([product]);
     tx.salesTransaction.create.mockResolvedValue({ id: 'tx-new', transactionNumber: 'TRX-X' });
@@ -82,6 +88,34 @@ describe('PosService.createTransaction staff/warehouse guards (IGDERP-393)', () 
     tx.stockMovement.create.mockResolvedValue({});
     tx.payment.create.mockResolvedValue({});
   };
+
+  it('rejects a NON_SALES branch', async () => {
+    readyTx();
+    prisma.branch.findUnique.mockResolvedValue({
+      id: dto().branchId,
+      isActive: true,
+      type: 'NON_SALES',
+    });
+
+    await expect(service.createTransaction(dto(), 'user-1')).rejects.toThrow(
+      'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk transaksi POS',
+    );
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects an inactive branch', async () => {
+    readyTx();
+    prisma.branch.findUnique.mockResolvedValue({
+      id: dto().branchId,
+      isActive: false,
+      type: 'SALES',
+    });
+
+    await expect(service.createTransaction(dto(), 'user-1')).rejects.toThrow(
+      'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk transaksi POS',
+    );
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
 
   it('rejects a warehouse disabled for PoS', async () => {
     prisma.salesTransaction.findUnique.mockResolvedValue(null);

@@ -249,6 +249,44 @@ describe('ServiceOrdersService.create — Smart Repair v9 payload', () => {
     await expect(service.create(noUnit, 'user-1', 'br-1')).rejects.toThrow('Nama Barang wajib diisi');
   });
 
+  it('rejects a NON_SALES branch', async () => {
+    const prisma = {
+      branch: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'br-1',
+          isActive: true,
+          type: 'NON_SALES',
+        }),
+      },
+    };
+    const service = new ServiceOrdersService(prisma as any, {} as any, {} as any);
+
+    await expect(
+      service.create({ branchId: 'br-1' } as any, 'user-1', 'br-1'),
+    ).rejects.toThrow(
+      'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk service order',
+    );
+  });
+
+  it('rejects an inactive branch', async () => {
+    const prisma = {
+      branch: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'br-1',
+          isActive: false,
+          type: 'SALES',
+        }),
+      },
+    };
+    const service = new ServiceOrdersService(prisma as any, {} as any, {} as any);
+
+    await expect(
+      service.create({ branchId: 'br-1' } as any, 'user-1', 'br-1'),
+    ).rejects.toThrow(
+      'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk service order',
+    );
+  });
+
   it('rejects unknown deviceType not in master (IGDERP-169)', async () => {
     const tx = {
       serviceOrder: { create: jest.fn() },

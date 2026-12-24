@@ -22,7 +22,7 @@ export default function MyServiceOrders() {
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
-  const { branchId, setBranchId } = useBranchFilter();
+  const { branchId, setBranchId } = useBranchFilter({ scope: 'sales' });
   const user = getCurrentUser();
   const technicianId = user?.id;
 
@@ -145,6 +145,7 @@ export default function MyServiceOrders() {
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder="Cari nomor service, pelanggan, atau perangkat..."
+        branchScope="sales"
         branchFilter={{ value: branchId, onChange: setBranchId, allowAll: true }}
         fields={[
           {

@@ -24,6 +24,7 @@ import { resolvePaymentMethodOrThrow } from '../payment-methods/payment-methods.
 import { randomBytes } from 'crypto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { buildSalesReceiptHtml } from './receipt-html';
+import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
 
 /**
  * Transaction Calculation Result
@@ -299,6 +300,11 @@ export class SalesTransactionsService {
     });
     if (!branch) {
       throw new NotFoundException('Branch not found');
+    }
+    if (branch.isActive === false || (branch as any).type === 'NON_SALES') {
+      throw new BadRequestException(
+        'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk transaksi penjualan',
+      );
     }
 
     const warehouse = createDto.warehouseId
@@ -1778,7 +1784,7 @@ export class SalesTransactionsService {
   async buildTransactionImportTemplate(): Promise<Buffer> {
     const { buildTransactionImportTemplate } = require('../../shared/utils/transaction-import-template');
     const [branches, warehouses, coas] = await Promise.all([
-      this.prisma.branch.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
+      this.prisma.branch.findMany({ where: outletOnlyWhere(), orderBy: { name: 'asc' } }).catch(() => []),
       this.prisma.warehouse.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
       this.prisma.chartOfAccount.findMany({ where: { isActive: true, isHeader: false }, orderBy: { code: 'asc' } }).catch(() => []),
     ]);
@@ -1815,7 +1821,7 @@ export class SalesTransactionsService {
     const [customers, products, branches, warehouses, coas, existing] = await Promise.all([
       this.prisma.customer.findMany({ where: { deletedAt: null } }),
       this.prisma.product.findMany({ where: { deletedAt: null, isActive: true } }),
-      this.prisma.branch.findMany({ where: { isActive: true } }),
+      this.prisma.branch.findMany({ where: outletOnlyWhere() }),
       this.prisma.warehouse.findMany({ where: { isActive: true } }),
       this.prisma.chartOfAccount.findMany({ where: { isActive: true, isHeader: false } }),
       this.prisma.salesTransaction.findMany({ select: { transactionNumber: true } }),

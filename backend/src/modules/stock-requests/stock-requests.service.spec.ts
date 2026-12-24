@@ -370,6 +370,16 @@ describe('StockRequestsService', () => {
       prisma.branch.findUnique.mockResolvedValue(null);
       await expect(service.rotateIntakeToken('nope')).rejects.toThrow(NotFoundException);
     });
+
+    it('rejects rotating the token for a NON_SALES branch', async () => {
+      prisma.branch.findUnique.mockResolvedValue({
+        ...branch,
+        intakeSlug: 'jember-ab12',
+        type: 'NON_SALES',
+      });
+      await expect(service.rotateIntakeToken('branch-1')).rejects.toThrow(BadRequestException);
+      expect(prisma.branch.update).not.toHaveBeenCalled();
+    });
   });
 
   describe('listIntakeLinks', () => {
@@ -380,7 +390,7 @@ describe('StockRequestsService', () => {
       ]);
       const res = await service.listIntakeLinks();
       expect(prisma.branch.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { isActive: true } }),
+        expect.objectContaining({ where: { isActive: true, type: 'SALES' } }),
       );
       expect(res).toEqual([
         { branchId: 'b1', branchCode: 'BR-001', branchName: 'Jember Pusat', intakeToken: 'tok1', intakeSlug: 'jember-pusat-x7k2', intakePath: '/r/jember-pusat-x7k2' },
@@ -400,6 +410,13 @@ describe('StockRequestsService', () => {
     it('rejects unknown outlet token', async () => {
       prisma.branch.findUnique.mockResolvedValue(null);
       await expect(service.searchIntakeCustomers('nope', 'budi')).rejects.toThrow(NotFoundException);
+    });
+
+    it('rejects an outlet token for a NON_SALES branch', async () => {
+      prisma.branch.findUnique.mockResolvedValue({ ...branch, type: 'NON_SALES' });
+      await expect(
+        service.searchIntakeCustomers('tok', 'budi'),
+      ).rejects.toThrow(NotFoundException);
     });
 
     it('searches by name/WA with PII-light select', async () => {
