@@ -6,12 +6,12 @@
 -- This migration is intentionally expected to fail if duplicates remain.
 -- Prisma schema cannot express partial unique indexes; these live in SQL only.
 
--- CreateIndex
-CREATE UNIQUE INDEX "contracts_employee_id_draft_key"
+-- CreateIndex (idempotent: db push environments may already carry them)
+CREATE UNIQUE INDEX IF NOT EXISTS "contracts_employee_id_draft_key"
   ON "contracts" ("employee_id")
   WHERE "status" = 'draft';
 
 -- CreateIndex
-CREATE UNIQUE INDEX "contracts_employee_id_active_key"
+CREATE UNIQUE INDEX IF NOT EXISTS "contracts_employee_id_active_key"
   ON "contracts" ("employee_id")
   WHERE "status" = 'active';
