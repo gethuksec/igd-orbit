@@ -245,7 +245,7 @@ export function NotaPenjualanPage() {
           <FileDown className="h-4 w-4" />
           PDF
         </Button>
-        <Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={backToReport}>
+        <Button type="button" variant="outline" size="sm" className="ml-auto" onClick={backToReport}>
           <X className="h-4 w-4" />
           Tutup
         </Button>

@@ -193,8 +193,8 @@ export default function ContractList() {
       <BreadcrumbHeader title="Kontrak Karyawan" subtitle="Kontrak kerja — trial, probation, PKWT, PKWTT">
         <div className="flex items-center gap-2">
           <ContractImportButton onImported={() => queryClient.invalidateQueries({ queryKey: ["contracts"] })} />
-          <Button onClick={() => setIntakeOpen(true)} className="flex items-center gap-2">
-            <Plus className="w-5 h-5" />
+          <Button size="sm" onClick={() => setIntakeOpen(true)}>
+            <Plus className="w-4 h-4" />
             <span>Kontrak Baru</span>
           </Button>
         </div>

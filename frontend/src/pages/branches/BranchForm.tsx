@@ -128,7 +128,7 @@ export default function BranchForm() {
         subtitle={isEdit ? 'Ubah informasi cabang' : 'Tambahkan cabang baru ke sistem'}
       >
         <Button
-          variant="ghost"
+          variant="outline"
           size="sm"
           onClick={() => navigate('/branches')}
 

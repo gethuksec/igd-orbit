@@ -429,7 +429,7 @@ export function ContractImportButton({ onImported }: { onImported: () => void })
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button type="button" variant="outline" onClick={() => setOpen(true)} className="flex items-center gap-2">
+      <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
         <Upload className="w-4 h-4" />
         <span>Import</span>
       </Button>

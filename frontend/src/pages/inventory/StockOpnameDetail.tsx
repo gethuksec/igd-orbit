@@ -259,7 +259,7 @@ export default function StockOpnameDetail() {
         {/* IGDERP-177: signed result document (print/PDF) */}
         <Link
           to={`/inventory/opname/${opname.id}/dokumen`}
-          className="inline-flex items-center gap-2 rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700"
+          className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700"
         >
           <ClipboardCheck className="w-4 h-4" />
           Dokumen
