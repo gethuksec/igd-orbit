@@ -3,6 +3,7 @@ import {
   NotFoundException,
   ConflictException,
   BadRequestException,
+  Logger,
 } from '@nestjs/common';
 import { Decimal } from '@prisma/client/runtime/library';
 import { PrismaService } from '../../../shared/services/prisma.service';
@@ -28,6 +29,26 @@ export const CONTRACT_CAPS: Record<string, { maxCount: number; maxMonths: number
 };
 
 const TERMINAL_STATUSES = ['expired', 'terminated', 'renewed'];
+
+const JAKARTA_DATE_KEY = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Jakarta',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/**
+ * Draft auto-activation guard: compares date-only keys in Asia/Jakarta so a
+ * contract whose start date has arrived (today or earlier) becomes active.
+ */
+export function isStartDateDue(startDate: Date | string, now: Date = new Date()): boolean {
+  const key = (d: Date) => {
+    const parts = JAKARTA_DATE_KEY.formatToParts(d);
+    const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+    return `${get('year')}-${get('month')}-${get('day')}`;
+  };
+  return key(new Date(startDate)) <= key(now);
+}
 
 function monthsBetween(from: Date, to: Date): number {
   return (to.getFullYear() - from.getFullYear()) * 12 + (to.getMonth() - from.getMonth());
@@ -86,6 +107,8 @@ export async function hasActiveContract(
 
 @Injectable()
 export class ContractsService {
+  private readonly logger = new Logger(ContractsService.name);
+
   constructor(
     private prisma: PrismaService,
     private passwordService: PasswordService,
@@ -434,6 +457,7 @@ export class ContractsService {
   private async assertActivationCompleteness(
     existing: any,
     dto: UpdateContractDto,
+    effectiveStartDate: Date,
   ): Promise<{ workingLocationIds: string[]; branchIds: string[] }> {
     const workingLocationIds =
       dto.workingLocationIds ??
@@ -462,7 +486,7 @@ export class ContractsService {
         : existing.endDate
           ? new Date(existing.endDate)
           : null;
-    await this.assertCaps(existing.employeeId, existing.type, new Date(existing.startDate), endDate);
+    await this.assertCaps(existing.employeeId, existing.type, effectiveStartDate, endDate);
     return { workingLocationIds, branchIds };
   }
 
@@ -480,6 +504,9 @@ export class ContractsService {
       if (!(allowed[from] ?? []).includes(dto.status)) {
         throw new BadRequestException(`Status transition ${from} → ${dto.status} is not allowed`);
       }
+    }
+    if (dto.startDate !== undefined && existing.status !== 'draft') {
+      throw new BadRequestException('Only drafts can edit start date');
     }
     // Reference snapshots + assignments are draft-only edits — an active
     // contract changes via a new row (promotion / adjustment), never rewrite.
@@ -514,16 +541,53 @@ export class ContractsService {
         await this.assertGradeAllowed(mergedPositionId, mergedGradeId);
       }
     }
-    if (dto.endDate !== undefined) {
-      // Same-stage extension: editing endDate keeps the cap check on the new span.
-      const startDate = new Date(existing.startDate);
-      const endDate = dto.endDate ? new Date(dto.endDate) : null;
-      await this.assertCaps(existing.employeeId, existing.type, startDate, endDate);
+    const hasStartDateEdit = dto.startDate !== undefined;
+    const hasEndDateEdit = dto.endDate !== undefined;
+    const effectiveStartDate = hasStartDateEdit
+      ? new Date(dto.startDate as string)
+      : new Date(existing.startDate);
+    const effectiveEndDate = hasEndDateEdit
+      ? dto.endDate
+        ? new Date(dto.endDate)
+        : null
+      : existing.endDate
+        ? new Date(existing.endDate)
+        : null;
+    if (hasStartDateEdit || hasEndDateEdit) {
+      // Draft start edits and same-stage endDate extensions keep the cap check
+      // on the effective span.
+      await this.assertCaps(existing.employeeId, existing.type, effectiveStartDate, effectiveEndDate);
+    }
+    if (hasStartDateEdit || hasEndDateEdit || dto.probationEndDate !== undefined) {
+      const effectiveProbationEndDate =
+        dto.probationEndDate !== undefined
+          ? dto.probationEndDate
+            ? new Date(dto.probationEndDate)
+            : null
+          : existing.probationEndDate
+            ? new Date(existing.probationEndDate)
+            : null;
+      if (effectiveProbationEndDate) {
+        if (existing.type !== 'trial' && existing.type !== 'probation') {
+          throw new BadRequestException('Probation end date only applies to trial/probation contracts');
+        }
+        const capEnd = new Date(effectiveStartDate);
+        capEnd.setMonth(capEnd.getMonth() + 3);
+        if (
+          effectiveProbationEndDate < effectiveStartDate ||
+          effectiveProbationEndDate > (effectiveEndDate ?? capEnd)
+        ) {
+          throw new BadRequestException('Probation end date must fall within the contract period');
+        }
+      }
     }
 
-    const isActivation = dto.status === 'active' && existing.status === 'draft';
+    const isActivation =
+      existing.status === 'draft' &&
+      dto.status !== 'terminated' &&
+      (dto.status === 'active' || isStartDateDue(effectiveStartDate));
     if (isActivation) {
-      await this.assertActivationCompleteness(existing, dto);
+      await this.assertActivationCompleteness(existing, dto, effectiveStartDate);
       // Chain-link at activation: previous = latest non-draft row at/before
       // this start; flip it to renewed only when it is still active.
       return this.prisma.$transaction(async (tx: any) => {
@@ -555,13 +619,14 @@ export class ContractsService {
             employeeId: existing.employeeId,
             id: { not: id },
             status: { not: 'draft' },
-            startDate: { lte: new Date(existing.startDate) },
+            startDate: { lte: effectiveStartDate },
           },
           orderBy: { startDate: 'desc' },
         });
         const updated = await tx.contract.update({
           where: { id },
           data: {
+            ...(hasStartDateEdit ? { startDate: effectiveStartDate } : {}),
             ...(dto.endDate !== undefined
               ? { endDate: dto.endDate ? new Date(dto.endDate) : null }
               : {}),
@@ -620,6 +685,7 @@ export class ContractsService {
     return this.prisma.contract.update({
       where: { id },
       data: {
+        ...(hasStartDateEdit ? { startDate: effectiveStartDate } : {}),
         ...(dto.endDate !== undefined
           ? { endDate: dto.endDate ? new Date(dto.endDate) : null }
           : {}),
@@ -638,6 +704,35 @@ export class ContractsService {
       },
       include: this.include,
     });
+  }
+
+  /**
+   * Scheduled auto-activation: drafts whose start date has arrived (date-only
+   * in Asia/Jakarta) run the normal activation path. Incomplete rows are
+   * skipped and logged so one bad draft never aborts the batch.
+   */
+  async activateDueDrafts(
+    now: Date = new Date(),
+  ): Promise<{ checked: number; activated: number; skipped: number }> {
+    const drafts = await this.prisma.contract.findMany({
+      where: { status: 'draft' },
+      select: { id: true, startDate: true },
+    });
+    const due = drafts.filter((row) => isStartDateDue(row.startDate, now));
+    let activated = 0;
+    let skipped = 0;
+    for (const row of due) {
+      try {
+        await this.update(row.id, { status: 'active' });
+        activated++;
+      } catch (error: any) {
+        skipped++;
+        this.logger.warn(
+          `Failed to auto-activate contract ${row.id}: ${error?.message ?? error}`,
+        );
+      }
+    }
+    return { checked: due.length, activated, skipped };
   }
 
   /** Drafts only — history rows are never deleted. */

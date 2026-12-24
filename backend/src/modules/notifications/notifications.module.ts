@@ -8,6 +8,7 @@ import { RecipientResolverService } from './recipient-resolver.service';
 import { WebPushChannel } from './channels/web-push.channel';
 import { EmailChannel } from './channels/email.channel';
 import { NotificationsProcessor } from './channels/notifications.processor';
+import { NotificationsScheduler } from './notifications.scheduler';
 
 @Global()
 @Module({
@@ -23,6 +24,7 @@ import { NotificationsProcessor } from './channels/notifications.processor';
     WebPushChannel,
     EmailChannel,
     NotificationsProcessor,
+    NotificationsScheduler,
   ],
   exports: [NotificationsService, RecipientResolverService],
 })

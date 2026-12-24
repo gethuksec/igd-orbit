@@ -7,6 +7,7 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { PrismaModule } from './shared/modules/prisma.module';
+import { SchedulerModule } from './shared/modules/scheduler';
 import { appConfig, databaseConfig, redisConfig, jwtConfig, notificationsConfig } from './config';
 import { resolveRedisOptions } from './shared/modules/redis.module';
 import { AuthModule } from './modules/auth/auth.module';
@@ -73,6 +74,7 @@ import { FileAccessModule } from './modules/file-access/file-access.module';
       }),
     }),
     PrismaModule,
+    SchedulerModule,
     AuthModule,
     UsersModule,
     ProductsModule,

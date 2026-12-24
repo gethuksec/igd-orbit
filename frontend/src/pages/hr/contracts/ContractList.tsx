@@ -257,48 +257,47 @@ export default function ContractList() {
       />
 
       <DataTable
+        actionsPosition="left"
+        scrollHeightClass="max-h-[68vh]"
         columns={columns}
         data={rows}
         keyExtractor={(t: Contract) => t.id}
         isLoading={isLoading}
         emptyMessage="Tidak ada kontrak ditemukan"
         emptyIcon={<FileText className="w-16 h-16" />}
-        scrollHeightClass="max-h-[68vh]"
         onRowClick={(row: Contract) => {
           if (row.employee?.userId) navigate(`/hr/employees/${row.employee.userId}`);
         }}
-        actions={(row: Contract) => (
-          <div className="flex items-center justify-end gap-2">
-            {row.status === "draft" && (
-              <>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  title="Ubah draft"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setEditContract(row);
-                  }}
-                >
-                  <Pencil className="w-4 h-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-red-600 hover:bg-red-50"
-                  title="Hapus draft"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setContractToDelete({ id: row.id, contractNumber: row.contractNumber });
-                    setDeleteModalOpen(true);
-                  }}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
-              </>
-            )}
-          </div>
-        )}
+        actions={(row: Contract) => {
+          if (row.status !== "draft") return null;
+          return (
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                title="Ubah draft"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setEditContract(row);
+                }}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <Pencil className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                title="Hapus draft"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setContractToDelete({ id: row.id, contractNumber: row.contractNumber });
+                  setDeleteModalOpen(true);
+                }}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
+          );
+        }}
       />
 
       {/* Pagination */}
