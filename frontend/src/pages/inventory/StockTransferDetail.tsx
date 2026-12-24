@@ -116,7 +116,7 @@ export default function StockTransferDetail({ backPath = '/inventory/transfer' }
     return (
       <div className="w-full space-y-4">
         <BreadcrumbHeader title={detailTitle} subtitle="Dokumen tidak ditemukan">
-          <Button variant="ghost" size="sm" onClick={() => navigate(backPath)}>
+          <Button variant="outline" size="sm" onClick={() => navigate(backPath)}>
             <ArrowLeft className="w-4 h-4 mr-2" />
             Kembali
           </Button>
@@ -188,7 +188,7 @@ export default function StockTransferDetail({ backPath = '/inventory/transfer' }
   return (
     <div className="w-full space-y-4">
       <BreadcrumbHeader title={detailTitle} subtitle={`Dokumen ${doc.transferNumber}`}>
-        <Button variant="ghost" size="sm" onClick={() => navigate(backPath)}>
+        <Button variant="outline" size="sm" onClick={() => navigate(backPath)}>
           <ArrowLeft className="w-4 h-4 mr-2" />
           Kembali
         </Button>

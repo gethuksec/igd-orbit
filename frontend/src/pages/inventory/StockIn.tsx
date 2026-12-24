@@ -213,8 +213,8 @@ export default function StockIn() {
         subtitle="Riwayat dokumen stok masuk non-pembelian (stok awal, barang hadiah, dll)"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" onClick={() => setImportOpen(true)}>
-            <Upload className="w-4 h-4 mr-2" />
+          <Button type="button" variant="outline" size="sm" onClick={() => setImportOpen(true)}>
+            <Upload className="w-4 h-4" />
             Import Excel
           </Button>
           <ExportButton
@@ -224,8 +224,8 @@ export default function StockIn() {
             disabled={!warehouseId}
             title={!warehouseId ? 'Pilih gudang terlebih dahulu (filter Gudang)' : undefined}
           />
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus className="w-4 h-4 mr-2" />
+          <Button size="sm" onClick={() => setCreateOpen(true)}>
+            <Plus className="w-4 h-4" />
             Buat Stok Masuk
           </Button>
         </div>

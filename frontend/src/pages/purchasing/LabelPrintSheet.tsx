@@ -98,7 +98,7 @@ export default function LabelPrintSheet() {
             )}
             Tandai Sudah Dicetak
           </Button>
-          <Button variant="ghost" onClick={() => navigate(-1)}>
+          <Button variant="outline" onClick={() => navigate(-1)}>
             <ArrowLeft className="w-4 h-4 mr-2" />
             Kembali
           </Button>

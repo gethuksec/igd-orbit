@@ -193,17 +193,16 @@ export default function SalesHistory() {
         subtitle="Daftar semua transaksi penjualan"
       >
         {canImport && (
-          <Button variant="ghost" size="sm" onClick={() => setShowImportModal(true)}>
-            <Upload className="w-4 h-4 mr-1" />
+          <Button variant="outline" size="sm" onClick={() => setShowImportModal(true)}>
+            <Upload className="w-4 h-4" />
             Import
           </Button>
         )}
-        <Link
-          to="/sales/returns"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300"
-        >
-          Retur Penjualan <ArrowRight className="w-4 h-4" />
-        </Link>
+        <Button asChild variant="outline" size="sm">
+          <Link to="/sales/returns">
+            Retur Penjualan <ArrowRight className="h-4 w-4" />
+          </Link>
+        </Button>
       </BreadcrumbHeader>
 
       {error && (

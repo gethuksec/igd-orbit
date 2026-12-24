@@ -184,7 +184,7 @@ export function RincianTransaksiPage() {
             <Printer className="h-4 w-4" />
             Print
           </Button>
-          <Button asChild variant="ghost" size="sm">
+          <Button asChild variant="outline" size="sm">
             <Link to={`/reports/sales${location.search}`}>
               <X className="h-4 w-4" />
               Tutup

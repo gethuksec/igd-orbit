@@ -220,7 +220,7 @@ export default function BranchDetail() {
         subtitle="Detail Cabang"
       >
         <Button
-          variant="ghost"
+          variant="outline"
           size="sm"
           onClick={() => navigate('/branches')}
 

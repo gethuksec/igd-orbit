@@ -200,8 +200,8 @@ export default function StockOut() {
         subtitle="Riwayat dokumen stok keluar non-penjualan (buang, kadaluarsa, rusak, koreksi stok)"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" onClick={() => setImportOpen(true)}>
-            <Upload className="w-4 h-4 mr-2" />
+          <Button type="button" variant="outline" size="sm" onClick={() => setImportOpen(true)}>
+            <Upload className="w-4 h-4" />
             Import Excel
           </Button>
           <ExportButton
@@ -211,8 +211,8 @@ export default function StockOut() {
             disabled={!warehouseId}
             title={!warehouseId ? 'Pilih gudang terlebih dahulu (filter Gudang)' : undefined}
           />
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus className="w-4 h-4 mr-2" />
+          <Button size="sm" onClick={() => setCreateOpen(true)}>
+            <Plus className="w-4 h-4" />
             Buat Stok Keluar
           </Button>
         </div>

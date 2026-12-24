@@ -164,7 +164,7 @@ export default function ServiceReturnForm() {
       >
         <BranchFilterSelect value={branchId} onChange={setBranchId} scope="sales" />
         <Button
-          variant="ghost"
+          variant="outline"
           size="sm"
           onClick={() => navigate('/service-returns')}
 

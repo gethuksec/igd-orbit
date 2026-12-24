@@ -218,12 +218,11 @@ export default function CustomerList() {
     <div className="w-full space-y-3">
       <BreadcrumbHeader title="Manajemen Pelanggan" subtitle="Kelola data pelanggan dan riwayat transaksi">
         <Button
-          variant="ghost"
+          variant="outline"
           size="sm"
           onClick={() => setShowImportModal(true)}
-
         >
-          <Upload className="w-4 h-4 mr-1" />
+          <Upload className="w-4 h-4" />
           Import
         </Button>
         <ExportButton
@@ -232,10 +231,11 @@ export default function CustomerList() {
           onExport={() => customersService.exportCustomersXlsx()}
         />
         <Button
+          size="sm"
           onClick={() => navigate('/customers/new')}
           className="flex items-center gap-2 bg-white dark:bg-gray-900 text-primary-600 dark:text-primary-400 border border-gray-200 dark:border-gray-700 hover:bg-primary-50 dark:hover:bg-primary-950"
         >
-          <Plus className="w-5 h-5" />
+          <Plus className="w-4 h-4" />
           <span>Tambah Pelanggan</span>
         </Button>
       </BreadcrumbHeader>
