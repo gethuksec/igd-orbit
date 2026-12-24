@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  Edit,
   Package,
   Loader2,
   SlidersHorizontal,
@@ -22,11 +23,12 @@ import { api } from '../../services/api';
 import { formatCurrency } from '../../utils/format';
 import { FormSelect } from '@/components/ui/form-select';
 
-// IGDERP-374: Stitch rework — /products/:id is a single editable page with
-// 2 tabs (Detail Produk form + Aktifitas Stok table). /products/:id/edit
-// redirects here. Dropped vs old view (explicit): batch/expiry inputs (no
-// product column — lot-level), size master, subCategory, tracking flags,
-// minStock/low-stock, margin, branch carousel, sales stats.
+// IGDERP-374: Stitch rework — /products/:id is the read-only detail page with
+// an Edit button; /products/:id/edit renders the editable Detail Produk form.
+// 3 tabs: Detail Produk, Aktifitas Stok, and Asal Stok & Harga Beli. Dropped
+// vs old view (explicit): batch/expiry inputs (no product column — lot-level),
+// size master, subCategory, tracking flags, minStock/low-stock, margin,
+// branch carousel, sales stats.
 
 // ── number helpers (id-ID thousand separator) ──
 const formatNum = (v: string | number | null | undefined) => {
@@ -132,10 +134,224 @@ const emptyForm = (): DetailForm => ({
   tierWarranty: {},
 });
 
-export default function ProductDetail() {
+const ViewField = ({
+  label,
+  value,
+  mono,
+}: {
+  label: string;
+  value: string | number | null | undefined;
+  mono?: boolean;
+}) => (
+  <div>
+    <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{label}</p>
+    <p className={`mt-1 text-sm text-gray-900 dark:text-gray-100 ${mono ? 'font-mono tabular-nums' : ''}`}>
+      {value === null || value === undefined || value === '' ? '—' : value}
+    </p>
+  </div>
+);
+
+const resolveListName = (list: any[], id: any): string => {
+  if (!id) return '';
+  const visit = (items: any[]): string => {
+    for (const item of items || []) {
+      if (String(item.id) === String(id)) return item.name || '';
+      const child = item.children ? visit(item.children) : '';
+      if (child) return child;
+    }
+    return '';
+  };
+  return visit(list);
+};
+
+function DetailView({
+  p,
+  categories,
+  brands,
+  colors,
+  units,
+  suppliers,
+  grades,
+  activeTiers,
+  categoryName,
+  brandName,
+  gradeName,
+  unitName,
+}: {
+  p: any;
+  categories: any[];
+  brands: any[];
+  colors: any[];
+  units: any[];
+  suppliers: any[];
+  grades: any[];
+  activeTiers: any[];
+  categoryName: string;
+  brandName: string;
+  gradeName: string;
+  unitName: string;
+}) {
+  const categoryLabel = categoryName || resolveListName(categories, p?.categoryId || p?.category?.id);
+  const brandLabel = brandName || resolveListName(brands, p?.brandId || p?.brand?.id);
+  const colorLabel = p?.color?.name || resolveListName(colors, p?.colorId || p?.color?.id);
+  const supplierLabel = p?.supplier?.name || resolveListName(suppliers, p?.supplierId);
+  const gradeLabel = gradeName || resolveListName(grades, p?.gradeId);
+  const unitLabel = unitName || resolveListName(units, p?.unitId || p?.unit?.id);
+  const displayNum = (v: any) => {
+    if (v === null || v === undefined || v === '') return '';
+    return formatNum(v) || String(v);
+  };
+  const tierPrice = (tier: any): number => {
+    const stored = p?.memberPricing?.[tier.id];
+    if (typeof stored === 'number' && stored > 0) return stored;
+    if (stored && typeof stored.price === 'number' && stored.price > 0) return stored.price;
+    return 0;
+  };
+  const tierWarranty = (tier: any): string => {
+    const w = p?.warrantyByTier?.[tier.id];
+    return w != null && w !== '' ? String(w) : '30';
+  };
+
+  return (
+    <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-6 flex flex-col gap-8">
+      {/* Informasi Dasar */}
+      <section className="flex flex-col gap-4">
+        <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">Informasi Dasar</h2>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+            Identitas utama, kode SKU, barcode, dan deskripsi produk
+          </p>
+        </header>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <ViewField label="Nama Produk" value={p?.name} />
+          <ViewField label="Nama Tercetak" value={p?.printedName} />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <ViewField label="SKU" value={p?.sku} mono />
+          <ViewField label="Barcode" value={p?.barcode} mono />
+          <ViewField label="Satuan" value={unitLabel} />
+        </div>
+        <ViewField label="Deskripsi" value={p?.description} />
+      </section>
+
+      {/* Kategori & Brand */}
+      <section className="flex flex-col gap-4">
+        <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">Kategori &amp; Brand</h2>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+            Pengelompokan, merek, warna, supplier, dan grade produk
+          </p>
+        </header>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <ViewField label="Kategori" value={categoryLabel} />
+          <ViewField label="Brand" value={brandLabel} />
+          <ViewField label="Warna" value={colorLabel} />
+          <div className="sm:col-span-2">
+            <ViewField label="Supplier" value={supplierLabel} />
+          </div>
+          <ViewField label="Grade" value={gradeLabel} />
+        </div>
+      </section>
+
+      {/* Harga Dasar */}
+      <section className="flex flex-col gap-4">
+        <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">Harga Dasar</h2>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+            Harga modal manual — harga jual mengikuti tabel tier di bawah
+          </p>
+        </header>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <ViewField label="Harga Beli" value={formatCurrency(Number(p?.costPrice || 0))} mono />
+        </div>
+      </section>
+
+      {/* Harga & Garansi per Tier */}
+      <section className="flex flex-col gap-4">
+        <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">Harga &amp; Garansi per Tier</h2>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+            Daftar tier mengikuti master data; garansi kosong memakai default 30 hari
+          </p>
+        </header>
+        <div className="rounded-lg border border-gray-200 dark:border-gray-700 overflow-x-auto">
+          <table className="w-full text-left">
+            <thead>
+              <tr className="bg-gray-50 dark:bg-gray-950">
+                <th className="h-11 px-4 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400">Tier</th>
+                <th className="h-11 px-4 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400 text-center">Harga Tier (Rp)</th>
+                <th className="h-11 px-4 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400 text-center">Garansi (Hari)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+              {activeTiers.map((t: any) => (
+                <tr key={t.id} className="hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
+                  <td className="px-4 py-3 text-sm font-medium text-gray-900 dark:text-gray-100 whitespace-nowrap">
+                    {t.name}
+                  </td>
+                  <td className="px-4 py-3 text-center font-mono text-sm text-gray-900 dark:text-gray-100 tabular-nums">
+                    {tierPrice(t) > 0 ? formatCurrency(tierPrice(t)) : '—'}
+                  </td>
+                  <td className="px-4 py-3 text-center font-mono text-sm text-gray-900 dark:text-gray-100 tabular-nums">
+                    {tierWarranty(t)}
+                  </td>
+                </tr>
+              ))}
+              {activeTiers.length === 0 && (
+                <tr>
+                  <td colSpan={3} className="px-4 py-6 text-center text-sm text-gray-400 dark:text-gray-500">
+                    Tidak ada tier aktif
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Dimensi & Berat */}
+      <section className="flex flex-col gap-4">
+        <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">Dimensi &amp; Berat</h2>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+            Ukuran fisik dan berat pengiriman produk
+          </p>
+        </header>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <ViewField label="Panjang (cm)" value={displayNum(p?.lengthCm)} mono />
+          <ViewField label="Lebar (cm)" value={displayNum(p?.widthCm)} mono />
+          <ViewField label="Tinggi (cm)" value={displayNum(p?.heightCm)} mono />
+          <ViewField label="Berat Barang (gram)" value={displayNum(p?.weightGrams)} mono />
+          <ViewField label="Berat Paket (gram)" value={displayNum(p?.packageWeightGrams)} mono />
+        </div>
+      </section>
+
+      {/* Pengaturan Produk */}
+      <section className="flex flex-col gap-4">
+        <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">Pengaturan Produk</h2>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+            Status ketersediaan dan tipe produk
+          </p>
+        </header>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 px-4 py-3">
+            <ViewField label="Status Produk" value={p?.isActive !== false ? 'Aktif' : 'Nonaktif'} />
+          </div>
+          <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 px-4 py-3">
+            <ViewField label="Produk Jasa" value={p?.isService ? 'Ya' : 'Tidak'} />
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export default function ProductDetail({ mode = 'view' }: { mode?: 'view' | 'edit' }) {
   const { id } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const isView = mode === 'view';
   const [activeTab, setActiveTab] = useState<'detail' | 'stock' | 'cost'>('detail');
   const [form, setForm] = useState<DetailForm>(emptyForm);
   const [formReady, setFormReady] = useState(false);
@@ -467,9 +683,19 @@ export default function ProductDetail() {
             </div>
           </div>
         </div>
+        {isView && (
+          <Link
+            to={`/products/${id}/edit`}
+            onClick={() => setActiveTab('detail')}
+            className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-md bg-primary-600 hover:bg-primary-700 text-white text-sm font-medium shrink-0"
+          >
+            <Edit className="w-4 h-4" />
+            Edit
+          </Link>
+        )}
       </section>
 
-      {/* 2-tab nav */}
+      {/* 3-tab nav */}
       <section className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 overflow-x-auto">
         <div role="tablist" aria-label="Detail Produk" className="flex items-center border-b border-gray-200 dark:border-gray-700">
           <button
@@ -518,6 +744,22 @@ export default function ProductDetail() {
       </section>
 
       {activeTab === 'detail' ? (
+        isView ? (
+          <DetailView
+            p={p}
+            categories={Array.isArray(categories) ? categories : (categories as any)?.data || []}
+            brands={Array.isArray(brands) ? brands : (brands as any)?.data || []}
+            colors={colors}
+            units={units}
+            suppliers={Array.isArray(suppliers) ? suppliers : (suppliers as any)?.data || []}
+            grades={Array.isArray(grades) ? grades : []}
+            activeTiers={activeTiers}
+            categoryName={categoryName}
+            brandName={brandName}
+            gradeName={gradeName}
+            unitName={unitName}
+          />
+        ) : (
         <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-6 flex flex-col gap-8">
           {/* Informasi Dasar */}
           <section className="flex flex-col gap-4">
@@ -798,6 +1040,7 @@ export default function ProductDetail() {
             </button>
           </footer>
         </div>
+        )
       ) : activeTab === 'stock' ? (
         <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 overflow-x-auto shadow-sm">
           <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-start justify-between gap-3">
