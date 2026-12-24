@@ -287,10 +287,10 @@ export class AttendanceService {
 
   /**
    * IGDERP-305: resolve every radius anchor for a mobile clock — the
-   * selected branch (when geotagged), working locations linked to that
-   * branch, and the employee's active-contract working locations (e.g. HQ
-   * Jember for Pusat staff whose outlet branch was never geotagged, so a
-   * branch-only check silently skips and luar-lokasi never becomes pending).
+   * selected branch (when geotagged) plus all branches linked to the
+   * employee's active contract via ContractBranch (e.g. HQ Jember for Pusat
+   * staff whose outlet branch was never geotagged, so a branch-only check
+   * silently skips and luar-lokasi never becomes pending).
    */
   private async resolveClockAnchors(
     employeeId: string,
@@ -338,38 +338,6 @@ export class AttendanceService {
       }
     } catch {
       // legacy DB without contract_branches → branch anchor only
-    }
-    try {
-      const db = this.prisma as any;
-      if (typeof db.workingLocation?.findMany === 'function') {
-        const linked: any[] = await db.workingLocation.findMany({
-          where: { branchId: branch.id, isActive: true },
-        });
-        for (const loc of linked ?? []) pushAnchor(loc);
-      }
-    } catch {
-      // legacy DB without working_locations → branch anchor only
-    }
-    try {
-      const db = this.prisma as any;
-      if (typeof db.contract?.findMany === 'function' && typeof db.contractWorkingLocation?.findMany === 'function') {
-        const contracts: any[] = await db.contract.findMany({
-          where: { employeeId, status: 'active' },
-          select: { id: true },
-        });
-        const ids = contracts.map((c) => c.id);
-        if (ids.length) {
-          const links: any[] = await db.contractWorkingLocation.findMany({
-            where: { contractId: { in: ids } },
-            include: { workingLocation: true },
-          });
-          for (const l of links) {
-            if (l?.workingLocation && l.workingLocation.isActive !== false) pushAnchor(l.workingLocation);
-          }
-        }
-      }
-    } catch {
-      // contract anchors are optional enrichment
     }
     return anchors;
   }
