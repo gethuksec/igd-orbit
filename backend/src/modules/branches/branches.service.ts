@@ -109,7 +109,7 @@ export class BranchesService {
    */
   async backfillIntakeIdentities(): Promise<{ processed: number; backfilled: number }> {
     const missing = await this.prisma.branch.findMany({
-      where: { OR: [{ intakeToken: null }, { intakeSlug: null }] },
+      where: { type: 'SALES', OR: [{ intakeToken: null }, { intakeSlug: null }] },
       select: { id: true, name: true, intakeToken: true, intakeSlug: true },
     });
     let backfilled = 0;
@@ -128,7 +128,14 @@ export class BranchesService {
   /**
    * Find all branches with pagination
    */
-  async findAll(page: number = 1, limit: number = 20, search?: string, includeInactive?: boolean, status?: string) {
+  async findAll(
+    page: number = 1,
+    limit: number = 20,
+    search?: string,
+    includeInactive?: boolean,
+    status?: string,
+    type?: string,
+  ) {
     const skip = (page - 1) * limit;
     const where: any = {};
 
@@ -140,6 +147,10 @@ export class BranchesService {
       // no isActive filter
     } else if (!includeInactive) {
       where.isActive = true;
+    }
+
+    if (type === 'SALES' || type === 'NON_SALES') {
+      where.type = type;
     }
 
     if (search && search.trim().length > 0) {
@@ -203,7 +214,11 @@ export class BranchesService {
             }
           : null,
         isActive: branch.isActive,
+        type: branch.type,
         operatingHours: branch.operatingHours,
+        latitude: branch.latitude ?? null,
+        longitude: branch.longitude ?? null,
+        attendanceRadiusM: branch.attendanceRadiusM,
         userCount: branch._count.userBranches,
         productStockCount: branch._count.productStocks,
         salesTransactionCount: branch._count.salesTransactions,
@@ -279,7 +294,11 @@ export class BranchesService {
           }
         : null,
       isActive: branch.isActive,
+      type: branch.type,
       operatingHours: branch.operatingHours,
+      latitude: branch.latitude ?? null,
+      longitude: branch.longitude ?? null,
+      attendanceRadiusM: branch.attendanceRadiusM,
       intakeToken: (branch as any).intakeToken ?? null,
       intakeSlug: (branch as any).intakeSlug ?? null,
       intakePath: (branch as any).intakeSlug ? `/r/${(branch as any).intakeSlug}` : null,
@@ -352,15 +371,21 @@ export class BranchesService {
       }
     }
 
-    const [intakeToken, intakeSlug] = await Promise.all([
-      this.generateUniqueIntakeToken(),
-      this.generateUniqueIntakeSlug(createBranchDto.name),
-    ]);
+    const branchType = createBranchDto.type ?? 'SALES';
+    let intakeToken: string | null = null;
+    let intakeSlug: string | null = null;
+    if (branchType !== 'NON_SALES') {
+      [intakeToken, intakeSlug] = await Promise.all([
+        this.generateUniqueIntakeToken(),
+        this.generateUniqueIntakeSlug(createBranchDto.name),
+      ]);
+    }
 
     const branch = await this.prisma.branch.create({
       data: {
         code,
         name: createBranchDto.name,
+        type: branchType,
         intakeToken,
         intakeSlug,
         group: createBranchDto.group || null,
@@ -375,6 +400,11 @@ export class BranchesService {
         mobilePhone: createBranchDto.mobilePhone || null,
         headOfServiceId: createBranchDto.headOfServiceId,
         isActive: createBranchDto.isActive !== undefined ? createBranchDto.isActive : true,
+        latitude: createBranchDto.latitude ?? null,
+        longitude: createBranchDto.longitude ?? null,
+        ...(createBranchDto.attendanceRadiusM !== undefined
+          ? { attendanceRadiusM: createBranchDto.attendanceRadiusM }
+          : {}),
         operatingHours: createBranchDto.operatingHours
           ? (createBranchDto.operatingHours as Prisma.InputJsonValue)
           : Prisma.JsonNull,
@@ -413,7 +443,11 @@ export class BranchesService {
           }
         : null,
       isActive: branch.isActive,
+      type: branch.type,
       operatingHours: branch.operatingHours,
+      latitude: branch.latitude ?? null,
+      longitude: branch.longitude ?? null,
+      attendanceRadiusM: branch.attendanceRadiusM,
       intakeToken: branch.intakeToken,
       intakeSlug: branch.intakeSlug,
       intakePath: branch.intakeSlug ? `/r/${branch.intakeSlug}` : null,
@@ -460,7 +494,57 @@ export class BranchesService {
       }
     }
 
+    // Verify headOfServiceId exists and has HS role
+    if (updateBranchDto.headOfServiceId) {
+      const headOfService = await this.prisma.user.findUnique({
+        where: { id: updateBranchDto.headOfServiceId },
+        include: {
+          userBranches: {
+            include: {
+              role: true,
+            },
+          },
+        },
+      });
+
+      if (!headOfService) {
+        throw new NotFoundException('Head of Service user not found');
+      }
+
+      const hasHSRole = headOfService.userBranches.some((ur) => ur.role.code === 'HS');
+      if (!hasHSRole) {
+        throw new BadRequestException('Selected user must have HS (Head of Store) role');
+      }
+    }
+
     const updateData: any = {};
+
+    const currentType = (branch as any).type ?? 'SALES';
+    if (updateBranchDto.type !== undefined) {
+      if (updateBranchDto.type !== currentType) {
+        if (updateBranchDto.type === 'NON_SALES') {
+          const [salesCount, serviceCount] = await Promise.all([
+            this.prisma.salesTransaction.count({ where: { branchId: id } }),
+            this.prisma.serviceOrder.count({ where: { branchId: id } }),
+          ]);
+          if (salesCount > 0 || serviceCount > 0) {
+            throw new BadRequestException(
+              'Cabang yang sudah memiliki transaksi penjualan/servis tidak dapat diubah ke Non-Sales',
+            );
+          }
+        } else if (updateBranchDto.type === 'SALES') {
+          if (!branch.intakeToken) {
+            updateData.intakeToken = await this.generateUniqueIntakeToken();
+          }
+          if (!branch.intakeSlug) {
+            updateData.intakeSlug = await this.generateUniqueIntakeSlug(
+              updateBranchDto.name ?? branch.name,
+            );
+          }
+        }
+      }
+      updateData.type = updateBranchDto.type;
+    }
 
     if (updateBranchDto.code !== undefined) {
       updateData.code = updateBranchDto.code;
@@ -503,6 +587,15 @@ export class BranchesService {
     }
     if (updateBranchDto.isActive !== undefined) {
       updateData.isActive = updateBranchDto.isActive;
+    }
+    if (updateBranchDto.latitude !== undefined) {
+      updateData.latitude = updateBranchDto.latitude;
+    }
+    if (updateBranchDto.longitude !== undefined) {
+      updateData.longitude = updateBranchDto.longitude;
+    }
+    if (updateBranchDto.attendanceRadiusM !== undefined) {
+      updateData.attendanceRadiusM = updateBranchDto.attendanceRadiusM;
     }
     if (updateBranchDto.operatingHours !== undefined) {
       updateData.operatingHours = updateBranchDto.operatingHours
@@ -547,7 +640,11 @@ export class BranchesService {
           }
         : null,
       isActive: updated.isActive,
+      type: updated.type,
       operatingHours: updated.operatingHours,
+      latitude: updated.latitude ?? null,
+      longitude: updated.longitude ?? null,
+      attendanceRadiusM: updated.attendanceRadiusM,
       createdAt: updated.createdAt,
       updatedAt: updated.updatedAt,
     };

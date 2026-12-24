@@ -106,7 +106,6 @@ import PayrollComponentList from './pages/master-data/staff/PayrollComponentList
 import DivisionList from './pages/master-data/staff/DivisionList';
 import GradeList from './pages/master-data/staff/GradeList';
 import PositionList from './pages/master-data/staff/PositionList';
-import WorkingLocationList from './pages/master-data/staff/WorkingLocationList';
 // Master Data - Service Types
 import CustomerTierList from "./pages/master-data/customer-tiers/CustomerTierList";
 import ServiceTypeList from './pages/service-types/ServiceTypeList';
@@ -677,7 +676,7 @@ function App() {
             <Route path="/hr/master-data/komponen-payroll" element={<ProtectedRoute><DashboardLayout><PayrollComponentList /></DashboardLayout></ProtectedRoute>} />
             <Route path="/hr/master-data/grade" element={<ProtectedRoute><DashboardLayout><GradeList /></DashboardLayout></ProtectedRoute>} />
             <Route path="/hr/master-data/jabatan" element={<ProtectedRoute><DashboardLayout><PositionList /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/hr/master-data/working-location" element={<ProtectedRoute><DashboardLayout><WorkingLocationList /></DashboardLayout></ProtectedRoute>} />
+            <Route path="/hr/master-data/working-location" element={<Navigate to="/branches" replace />} />
             <Route path="/hr/master-data/shift" element={<ProtectedRoute><DashboardLayout><ShiftMasterPage /></DashboardLayout></ProtectedRoute>} />
             <Route path="/hr/master-data/kpi" element={<ProtectedRoute><DashboardLayout><KpiAspectMasterList /></DashboardLayout></ProtectedRoute>} />
             <Route path="/hr/master-data/kpi/:divisionId" element={<ProtectedRoute><DashboardLayout><KpiAspectDivision /></DashboardLayout></ProtectedRoute>} />

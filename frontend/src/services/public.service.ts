@@ -45,10 +45,16 @@ export interface ServiceType {
   slaHours: number;
 }
 
+export type BranchType = 'SALES' | 'NON_SALES';
+
 export interface Branch {
   id: string;
   code: string;
   name: string;
+  type?: BranchType;
+  latitude?: number | null;
+  longitude?: number | null;
+  attendanceRadiusM?: number | null;
   phone?: string;
   email?: string;
   address?: string;

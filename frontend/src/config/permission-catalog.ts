@@ -443,12 +443,6 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
             ],
           },
           {
-            label: 'Working Location',
-            children: [
-              { label: 'Lihat Working Location', key: 'master_data.attribute.view' },
-            ],
-          },
-          {
             label: 'Shift kerja',
             children: [
               { label: 'Lihat Shift', key: 'master_data.attribute.view' },

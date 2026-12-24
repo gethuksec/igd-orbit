@@ -25,7 +25,7 @@ export default function ServiceOrderList() {
   const [receivedTo, setReceivedTo] = useState('');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
-  const { branchId, setBranchId } = useBranchFilter();
+  const { branchId, setBranchId } = useBranchFilter({ scope: 'sales' });
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['service-orders', page, limit, searchTerm, selectedStatus, selectedTechnician, branchId, filterCode, filterCustomerId, filterPenerima, filterReceivedBy, filterDeviceUnit, filterPartSearch, filterSerial, receivedFrom, receivedTo],
@@ -221,6 +221,7 @@ export default function ServiceOrderList() {
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder="Cari nomor service atau nama pelanggan..."
+        branchScope="sales"
         branchFilter={{ value: branchId, onChange: setBranchId, allowAll: true }}
         fields={[
           {

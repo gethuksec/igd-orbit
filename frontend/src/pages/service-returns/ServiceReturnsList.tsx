@@ -14,7 +14,7 @@ export default function ServiceReturnsList() {
   const [selectedReturnType, setSelectedReturnType] = useState<string>('ALL');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
-  const { branchId, setBranchId } = useBranchFilter();
+  const { branchId, setBranchId } = useBranchFilter({ scope: 'sales' });
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['service-returns', page, limit, searchTerm, selectedStatus, selectedReturnType, branchId],
@@ -187,6 +187,7 @@ export default function ServiceReturnsList() {
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder="Cari return number, service order, atau nama customer..."
+        branchScope="sales"
         branchFilter={{ value: branchId, onChange: setBranchId, allowAll: true }}
         fields={[
           {

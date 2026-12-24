@@ -213,13 +213,18 @@ export class WarehousesService {
       throw new BadRequestException('Marketplace warehouse must be SYSTEM scope');
     }
 
-    // Verify outlet exists only for outlet-owned GOOD warehouses.
+    // Verify outlet exists and is an active sales outlet for outlet-owned warehouses.
     if (identity.outletId) {
       const outlet = await this.prisma.branch.findUnique({
         where: { id: identity.outletId },
       });
       if (!outlet) {
         throw new NotFoundException('Outlet not found');
+      }
+      if (outlet.isActive === false || outlet.type === 'NON_SALES') {
+        throw new BadRequestException(
+          'Gudang outlet hanya dapat dibuat untuk cabang penjualan (sales) yang aktif',
+        );
       }
     }
 
@@ -362,12 +367,17 @@ export class WarehousesService {
       throw new BadRequestException('Marketplace warehouse must be SYSTEM scope');
     }
 
-    if (identity.outletId && identity.outletId !== warehouse.outletId) {
+    if (identity.scope === 'OUTLET' && identity.outletId) {
       const outlet = await this.prisma.branch.findUnique({
         where: { id: identity.outletId },
       });
       if (!outlet) {
         throw new NotFoundException('Outlet not found');
+      }
+      if (outlet.isActive === false || outlet.type === 'NON_SALES') {
+        throw new BadRequestException(
+          'Gudang outlet hanya dapat dibuat untuk cabang penjualan (sales) yang aktif',
+        );
       }
     }
 

@@ -17,16 +17,59 @@ import {
   Link2,
   Copy,
   RefreshCw,
+  AlertTriangle,
 } from 'lucide-react';
 import { branchesService } from '../../services/branches.service';
+import { financeService, type BranchCoaMappingGroup } from '../../services/finance.service';
 import { stockRequestsService } from '../../services/stock-requests.service';
 import { toast } from 'sonner';
 import { warehousesService } from '../../services/warehouses.service';
 import { Warehouse as WarehouseIcon } from 'lucide-react';
 import { BreadcrumbHeader } from '@/components/shared';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+
+type BranchCoaKey = 'BANK_SPP' | 'PETTY_CASH';
+
+const BRANCH_COA_LEGACY_FIELDS: Record<BranchCoaKey, string> = {
+  BANK_SPP: 'bankSppAccountId',
+  PETTY_CASH: 'pettyCashAccountId',
+};
+
+function extractMappingAccountId(value: unknown): string {
+  if (!value) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'object') {
+    const v = value as {
+      coaId?: string;
+      coa?: { id?: string };
+      accountId?: string;
+      account_id?: string;
+      id?: string;
+    };
+    return v.coaId || v.coa?.id || v.accountId || v.account_id || v.id || '';
+  }
+  return '';
+}
+
+function readBranchCoaValue(row: BranchCoaMappingGroup, key: BranchCoaKey): string {
+  if (row.mappings) {
+    const direct = row.mappings[key];
+    if (direct !== undefined) return extractMappingAccountId(direct);
+    const caseInsensitiveKey = Object.keys(row.mappings).find(
+      (k) => k.toUpperCase() === key,
+    );
+    if (caseInsensitiveKey) return extractMappingAccountId(row.mappings[caseInsensitiveKey]);
+  }
+  const anyRow = row as unknown as Record<string, unknown>;
+  const legacy = BRANCH_COA_LEGACY_FIELDS[key];
+  if (anyRow[legacy] !== undefined) return extractMappingAccountId(anyRow[legacy]);
+  const snake = legacy.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
+  if (anyRow[snake] !== undefined) return extractMappingAccountId(anyRow[snake]);
+  return '';
+}
 
 function IntakeLinkCard({ branchId, intakePath }: { branchId: string; intakePath: string | null }) {
   const queryClient = useQueryClient();
@@ -98,6 +141,8 @@ export default function BranchDetail() {
     retry: 1,
   });
 
+  const isNonSales = branch?.type === 'NON_SALES';
+
   const { data: warehouses, isLoading: whLoading } = useQuery({
     queryKey: ['branch-warehouses', id],
     queryFn: async () => {
@@ -105,12 +150,32 @@ export default function BranchDetail() {
       const res = await warehousesService.getAll({ outletId: id, status: 'all', limit: 100 });
       return res.data || [];
     },
+    enabled: !!id && !isNonSales,
   });
 
   const { data: detailedStats, isLoading: loadingStats } = useQuery({
     queryKey: ['branch-stats', id],
     queryFn: () => branchesService.getDetailedStats(id!),
     enabled: !!id,
+  });
+
+  const { data: missingCoaMappings } = useQuery({
+    queryKey: ['branch-coa-mapping-status', id],
+    queryFn: async () => {
+      try {
+        const data = await financeService.getCoaMappings();
+        const groups = data?.branches ?? data?.branchMappings ?? [];
+        const row = groups.find((g) => (g.branchId || g.branch?.id) === id);
+        const missing: string[] = [];
+        if (!row || !readBranchCoaValue(row, 'BANK_SPP')) missing.push('Bank SPP');
+        if (!row || !readBranchCoaValue(row, 'PETTY_CASH')) missing.push('Petty Cash');
+        return missing;
+      } catch {
+        return null;
+      }
+    },
+    enabled: !!id,
+    retry: false,
   });
 
   const formatCurrency = (amount: number) => {
@@ -172,6 +237,19 @@ export default function BranchDetail() {
         </Link>
       </BreadcrumbHeader>
 
+      {missingCoaMappings && missingCoaMappings.length > 0 && (
+        <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+          <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+          <div className="flex-1">
+            <span className="font-medium">Mapping COA cabang belum lengkap:</span>{' '}
+            {missingCoaMappings.join(', ')} belum diatur.{' '}
+            <Link to="/finance/coa" className="font-medium underline">
+              Atur di COA Mappings
+            </Link>
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Left Column - Informasi Cabang */}
         <div className="space-y-4">
@@ -193,6 +271,12 @@ export default function BranchDetail() {
                   <p className="text-sm font-semibold text-gray-900 dark:text-gray-100 font-mono">{branch.code}</p>
                 </div>
               )}
+              <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
+                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Tipe Cabang</p>
+                <Badge variant={branch.type === 'NON_SALES' ? 'secondary' : 'outline'}>
+                  {branch.type === 'NON_SALES' ? 'Non-Sales' : 'Sales'}
+                </Badge>
+              </div>
               {branch.group && (
                 <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
                   <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Grup</p>
@@ -241,10 +325,18 @@ export default function BranchDetail() {
             </CardContent>
           </Card>
 
-          <IntakeLinkCard branchId={branch.id} intakePath={(branch as any).intakePath ?? null} />
+          {!isNonSales && (
+            <IntakeLinkCard branchId={branch.id} intakePath={(branch as any).intakePath ?? null} />
+          )}
 
           {/* Alamat & Lokasi */}
-          {(branch.address || branch.city || branch.province || (branch as any).subdistrict) && (
+          {(branch.address ||
+            branch.city ||
+            branch.province ||
+            (branch as any).subdistrict ||
+            branch.latitude != null ||
+            branch.longitude != null ||
+            branch.attendanceRadiusM != null) && (
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
@@ -267,6 +359,27 @@ export default function BranchDetail() {
                       .join(', ') || '-'}
                   </p>
                 </div>
+                {(branch.latitude != null ||
+                  branch.longitude != null ||
+                  branch.attendanceRadiusM != null) && (
+                  <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">
+                      GPS / Lokasi Absensi
+                    </p>
+                    <p className="text-sm text-gray-700 dark:text-gray-300">
+                      {branch.latitude != null && branch.longitude != null
+                        ? `${branch.latitude}, ${branch.longitude}`
+                        : branch.latitude != null
+                          ? `Lat: ${branch.latitude}`
+                          : branch.longitude != null
+                            ? `Lng: ${branch.longitude}`
+                            : '-'}
+                      {branch.attendanceRadiusM != null
+                        ? ` · Radius ${branch.attendanceRadiusM} m`
+                        : ''}
+                    </p>
+                  </div>
+                )}
               </CardContent>
             </Card>
           )}
@@ -308,6 +421,8 @@ export default function BranchDetail() {
             </Card>
           ) : detailedStats ? (
             <div className="space-y-4">
+              {!isNonSales && (
+                <>
               {/* Stok Produk */}
               <Card>
                 <CardHeader>
@@ -450,9 +565,12 @@ export default function BranchDetail() {
                   </div>
                 </CardContent>
               </Card>
+                </>
+              )}
 
               {/* Inventory & Users */}
-              <div className="grid grid-cols-2 gap-4">
+              <div className={isNonSales ? 'grid grid-cols-1 gap-4' : 'grid grid-cols-2 gap-4'}>
+                {!isNonSales && (
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
@@ -487,6 +605,7 @@ export default function BranchDetail() {
                     </div>
                   </CardContent>
                 </Card>
+                )}
 
                 <Card>
                   <CardHeader>
@@ -551,6 +670,7 @@ export default function BranchDetail() {
           </Card>
 
           {/* Gudang Outlet Ini (D3) */}
+          {!isNonSales && (
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
@@ -602,6 +722,7 @@ export default function BranchDetail() {
               </Link>
             </CardContent>
           </Card>
+          )}
         </div>
       </div>
     </div>

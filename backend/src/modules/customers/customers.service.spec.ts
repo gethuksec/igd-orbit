@@ -22,6 +22,7 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
     };
     customerTier: { findUnique: jest.Mock; findFirst: jest.Mock };
     supplier: { findMany: jest.Mock; findFirst: jest.Mock };
+    branch: { findUnique: jest.Mock };
   };
 
   const GOLD_TIER = { id: 'tier-gold-id', code: 'GOLD', name: 'Gold' };
@@ -40,6 +41,7 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
         findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue(null),
       },
+      branch: { findUnique: jest.fn() },
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -120,6 +122,42 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
           data: expect.not.objectContaining({ tierId: expect.anything() }),
         }),
       );
+    });
+
+    it('rejects a NON_SALES preferred branch on create', async () => {
+      prisma.branch.findUnique.mockResolvedValue({
+        id: 'br-ns',
+        isActive: true,
+        type: 'NON_SALES',
+      });
+
+      await expect(
+        service.create(
+          { ...baseDto, preferredBranchId: 'br-ns' } as CreateCustomerDto,
+          'user-1',
+        ),
+      ).rejects.toThrow(
+        'Cabang pilihan harus berupa cabang penjualan (sales) yang aktif',
+      );
+      expect(prisma.customer.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects an inactive preferred branch on create', async () => {
+      prisma.branch.findUnique.mockResolvedValue({
+        id: 'br-off',
+        isActive: false,
+        type: 'SALES',
+      });
+
+      await expect(
+        service.create(
+          { ...baseDto, preferredBranchId: 'br-off' } as CreateCustomerDto,
+          'user-1',
+        ),
+      ).rejects.toThrow(
+        'Cabang pilihan harus berupa cabang penjualan (sales) yang aktif',
+      );
+      expect(prisma.customer.create).not.toHaveBeenCalled();
     });
   });
 
@@ -229,6 +267,44 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
           data: expect.objectContaining({ isActive: true }),
         }),
       );
+    });
+
+    it('rejects a NON_SALES preferred branch on update', async () => {
+      prisma.branch.findUnique.mockResolvedValue({
+        id: 'br-ns',
+        isActive: true,
+        type: 'NON_SALES',
+      });
+
+      await expect(
+        service.update(
+          'cust-1',
+          { preferredBranchId: 'br-ns' } as UpdateCustomerDto,
+          'user-1',
+        ),
+      ).rejects.toThrow(
+        'Cabang pilihan harus berupa cabang penjualan (sales) yang aktif',
+      );
+      expect(prisma.customer.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects an inactive preferred branch on update', async () => {
+      prisma.branch.findUnique.mockResolvedValue({
+        id: 'br-off',
+        isActive: false,
+        type: 'SALES',
+      });
+
+      await expect(
+        service.update(
+          'cust-1',
+          { preferredBranchId: 'br-off' } as UpdateCustomerDto,
+          'user-1',
+        ),
+      ).rejects.toThrow(
+        'Cabang pilihan harus berupa cabang penjualan (sales) yang aktif',
+      );
+      expect(prisma.customer.update).not.toHaveBeenCalled();
     });
   });
 

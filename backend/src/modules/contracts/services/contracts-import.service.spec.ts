@@ -875,7 +875,7 @@ describe('ContractsService activation gate (IGDERP-271)', () => {
       positionId: 'pos-tc',
       gradeId: 'g-2',
       basicSalary: 1400000,
-      contractWorkingLocations: [{ workingLocationId: 'wl-1' }],
+      contractWorkingLocations: [],
       contractBranches: [{ branchId: 'b-1' }],
       ...over,
     };
@@ -887,7 +887,7 @@ describe('ContractsService activation gate (IGDERP-271)', () => {
       draftExisting({ positionId: null, gradeId: null, basicSalary: null, contractWorkingLocations: [], contractBranches: [] }),
     );
     await expect(contracts.update('c-draft', { status: 'active' } as any)).rejects.toThrow(
-      /working locations.*position.*grade.*basic salary.*penempatan/,
+      /position.*grade.*basic salary.*penempatan/,
     );
   });
 

@@ -51,7 +51,7 @@ describe('WarehousesService warehouse identity invariants', () => {
         update: jest.fn(),
         count: jest.fn(),
       },
-      branch: { findUnique: jest.fn() },
+      branch: { findUnique: jest.fn().mockResolvedValue({ id: 'br-1', isActive: true }) },
       productStock: { count: jest.fn().mockResolvedValue(0) },
       stockMovement: { count: jest.fn().mockResolvedValue(0) },
       stockTransfer: { count: jest.fn().mockResolvedValue(0) },
@@ -168,6 +168,45 @@ describe('WarehousesService warehouse identity invariants', () => {
     ).rejects.toThrow('This outlet already has an active Bad Stock warehouse');
 
     expect(prisma.warehouse.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects creating an outlet warehouse for a NON_SALES branch', async () => {
+    prisma.branch.findUnique.mockResolvedValue({
+      id: 'br-1',
+      isActive: true,
+      type: 'NON_SALES',
+    });
+
+    await expect(
+      service.create({
+        name: 'Gudang Outlet Non Sales',
+        code: 'WH-NS-01',
+        type: 'GOOD',
+        scope: 'OUTLET',
+        outletId: 'br-1',
+      } as any),
+    ).rejects.toThrow(
+      'Gudang outlet hanya dapat dibuat untuk cabang penjualan (sales) yang aktif',
+    );
+
+    expect(prisma.warehouse.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects updating an outlet warehouse whose branch is NON_SALES', async () => {
+    prisma.warehouse.findUnique.mockResolvedValue(warehouseRow({ type: 'GOOD' }));
+    prisma.branch.findUnique.mockResolvedValue({
+      id: 'br-1',
+      isActive: true,
+      type: 'NON_SALES',
+    });
+
+    await expect(
+      service.update('wh-1', { city: 'Jember' } as any),
+    ).rejects.toThrow(
+      'Gudang outlet hanya dapat dibuat untuk cabang penjualan (sales) yang aktif',
+    );
+
+    expect(prisma.warehouse.update).not.toHaveBeenCalled();
   });
 
   it('rejects switching an outlet warehouse to BAD when the outlet already has one', async () => {
@@ -309,7 +348,7 @@ describe('WarehousesService warehouse identity invariants', () => {
 
   it('flags warehouses locked by an unresolved FREEZE session', async () => {
     prisma.warehouse.findMany.mockResolvedValue([warehouseRow({ id: 'wh-1' }), warehouseRow({ id: 'wh-2' })]);
-    prisma.stockOpname.findMany.mockResolvedValue([
+    prisma.stockOpname.findMany!.mockResolvedValue([
       { warehouseId: 'wh-1', opnameNumber: 'OP-1', code: null },
     ]);
 

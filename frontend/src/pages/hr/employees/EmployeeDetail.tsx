@@ -6,6 +6,17 @@ import { api } from "@/services/api";
 import { contractsService } from "@/services/contracts.service";
 import { formatDate, formatCurrency } from "@/utils/format";
 
+function contractBranchNames(c: any): string[] {
+  const branches = (c.contractBranches ?? []).map((cb: any) => {
+    const name = cb.branch?.name ?? cb.branch?.code ?? "-";
+    return cb.isPrimary ? `${name} (utama)` : name;
+  });
+  if (branches.length > 0) return branches;
+  return (c.contractWorkingLocations ?? [])
+    .map((w: any) => w.workingLocation?.name)
+    .filter(Boolean);
+}
+
 export default function EmployeeDetail() {
   const { id } = useParams<{ id: string }>();
 
@@ -279,8 +290,8 @@ export default function EmployeeDetail() {
                     <p className="text-xs text-gray-500 dark:text-gray-400">
                       {formatDate(c.startDate)} – {c.endDate ? formatDate(c.endDate) : "tetap"}
                       {c.position?.name ? ` · ${c.position.name}` : ""}
-                      {(c.contractWorkingLocations ?? []).length > 0
-                        ? ` · ${(c.contractWorkingLocations ?? []).map((w: any) => w.workingLocation.name).join(", ")}`
+                      {contractBranchNames(c).length > 0
+                        ? ` · ${contractBranchNames(c).join(", ")}`
                         : ""}
                       {c.basicSalary != null ? ` · ${formatCurrency(c.basicSalary)}` : ""}
                     </p>

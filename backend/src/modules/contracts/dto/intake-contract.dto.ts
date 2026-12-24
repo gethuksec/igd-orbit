@@ -82,6 +82,11 @@ export class IntakeContractDto {
   @IsOptional()
   branchIds?: string[];
 
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  accessBranchIds?: string[];
+
   @IsUUID('4')
   @IsOptional()
   primaryBranchId?: string;

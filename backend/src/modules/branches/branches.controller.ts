@@ -28,8 +28,19 @@ export class BranchesController {
    */
   @Get()
   @Public()
-  async findAllPublic() {
-    const result = await this.branchesService.findAll(1, 1000);
+  async findAllPublic(
+    @Query('salesOnly') salesOnly?: string,
+    @Query('type') type?: string,
+  ) {
+    const effectiveType = salesOnly === 'true' ? 'SALES' : type;
+    const result = await this.branchesService.findAll(
+      1,
+      1000,
+      undefined,
+      undefined,
+      undefined,
+      effectiveType,
+    );
     return result.data;
   }
 
@@ -47,11 +58,19 @@ export class BranchesController {
     @Query('search') search?: string,
     @Query('includeInactive') includeInactive?: string,
     @Query('status') status?: string,
+    @Query('type') type?: string,
   ) {
     const pageNum = page ? parseInt(page) : 1;
     const limitNum = limit ? parseInt(limit) : 20;
     const includeInactiveBool = includeInactive === 'true';
-    return this.branchesService.findAll(pageNum, limitNum, search, includeInactiveBool, status);
+    return this.branchesService.findAll(
+      pageNum,
+      limitNum,
+      search,
+      includeInactiveBool,
+      status,
+      type,
+    );
   }
 
   /**

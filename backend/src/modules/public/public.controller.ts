@@ -1,4 +1,4 @@
-import { Controller, Get, Param, HttpException, HttpStatus } from '@nestjs/common';
+import { Controller, Get, Param, Query, HttpException, HttpStatus } from '@nestjs/common';
 import { ServiceTypesService } from '../service/service-types.service';
 import { ServiceOrdersService } from '../service/service-orders.service';
 import { PrismaService } from '../../shared/services/prisma.service';
@@ -46,13 +46,13 @@ export class PublicController {
   }
 
   /**
-   * Get all active branches
-   * GET /api/v1/public/branches
+   * Get active branches
+   * GET /api/v1/public/branches?salesOnly=true
    */
   @Get('branches')
-  async getBranches() {
+  async getBranches(@Query('salesOnly') salesOnly?: string) {
     return this.prisma.branch.findMany({
-      where: outletOnlyWhere(),
+      where: salesOnly === 'true' ? outletOnlyWhere() : { isActive: true },
       select: {
         id: true,
         code: true,
@@ -63,6 +63,10 @@ export class PublicController {
         city: true,
         province: true,
         operatingHours: true,
+        type: true,
+        latitude: true,
+        longitude: true,
+        attendanceRadiusM: true,
       },
       orderBy: { name: 'asc' },
     });
@@ -86,6 +90,10 @@ export class PublicController {
         city: true,
         province: true,
         operatingHours: true,
+        type: true,
+        latitude: true,
+        longitude: true,
+        attendanceRadiusM: true,
       },
     });
   }

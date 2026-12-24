@@ -35,7 +35,15 @@ describe('AuthService getCurrentUser employee block (IGDERP-373)', () => {
       position: { name: 'Manager Operasional' },
       division: { name: 'Operasional' },
       department: { name: 'Operasi' },
-      branch: { name: 'Kantor Pusat Jakarta', headOfService: branchHead },
+      branch: {
+        id: 'b-1',
+        name: 'Kantor Pusat Jakarta',
+        type: 'SALES',
+        latitude: { toNumber: () => -6.2 },
+        longitude: { toNumber: () => 106.8166 },
+        attendanceRadiusM: 120,
+        headOfService: branchHead,
+      },
       hireDate: new Date('2021-03-12'),
       employmentType: 'full-time',
     },
@@ -67,6 +75,14 @@ describe('AuthService getCurrentUser employee block (IGDERP-373)', () => {
       division: 'Operasional',
       department: 'Operasi',
       branch: 'Kantor Pusat Jakarta',
+      branchDetail: {
+        id: 'b-1',
+        name: 'Kantor Pusat Jakarta',
+        type: 'SALES',
+        latitude: -6.2,
+        longitude: 106.8166,
+        attendanceRadiusM: 120,
+      },
       employmentType: 'full-time',
       manager: 'Hendra Kusuma',
     });
@@ -79,14 +95,18 @@ describe('AuthService getCurrentUser employee block (IGDERP-373)', () => {
     expect(me.employee).toBeNull();
   });
 
-  it('omits the manager when the outlet has no head', async () => {
+  it('returns manager null when the outlet has no head', async () => {
     prisma.user.findUnique.mockResolvedValue({
       ...userRow,
-      employee: { ...userRow.employee, branch: { name: 'Outlet X', headOfService: null } },
+      employee: {
+        ...userRow.employee,
+        branch: { id: 'b-2', name: 'Outlet X', type: 'SALES', headOfService: null },
+      },
     });
     const me: any = await service.getCurrentUser('u-1');
     expect(me.employee.branch).toBe('Outlet X');
-    expect(me.employee.manager).toBeUndefined();
+    expect(me.employee.branchDetail).toMatchObject({ id: 'b-2', name: 'Outlet X', type: 'SALES' });
+    expect(me.employee.manager).toBeNull();
   });
 
   it('still 401s for inactive users', async () => {

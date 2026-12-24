@@ -66,18 +66,23 @@ export default function MHome() {
     retry: false,
   });
 
-  // Live radius status: branch GPS (if exposed) vs device GPS.
+  // Live radius status: branch GPS vs device GPS.
   const [radiusOk, setRadiusOk] = useState<boolean | null>(null);
   useEffect(() => {
-    const lat = (branch as any)?.latitude ?? (branch as any)?.lat;
-    const lng = (branch as any)?.longitude ?? (branch as any)?.lng;
-    if (lat == null || lng == null || !navigator.geolocation) {
+    const rawLat = (branch as any)?.latitude ?? (branch as any)?.lat;
+    const rawLng = (branch as any)?.longitude ?? (branch as any)?.lng;
+    const lat = rawLat == null || rawLat === "" ? NaN : Number(rawLat);
+    const lng = rawLng == null || rawLng === "" ? NaN : Number(rawLng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !navigator.geolocation) {
       setRadiusOk(null);
       return;
     }
+    const rawRadius =
+      (branch as any)?.attendanceRadiusM ?? (branch as any)?.radiusM ?? (branch as any)?.attendanceRadius;
+    const parsedRadius = rawRadius == null || rawRadius === "" ? 100 : Number(rawRadius);
+    const radiusM = Number.isFinite(parsedRadius) ? parsedRadius : 100;
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const radiusM = (branch as any)?.radiusM ?? (branch as any)?.attendanceRadius ?? 100;
         setRadiusOk(haversineM(lat, lng, pos.coords.latitude, pos.coords.longitude) <= radiusM);
       },
       () => setRadiusOk(null),

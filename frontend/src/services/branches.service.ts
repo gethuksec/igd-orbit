@@ -1,9 +1,15 @@
 import { api, handleApiError } from './api';
 
+export type BranchType = 'SALES' | 'NON_SALES';
+
 export interface Branch {
   id: string;
   code: string;
   name: string;
+  type?: BranchType;
+  latitude?: number | null;
+  longitude?: number | null;
+  attendanceRadiusM?: number | null;
   group?: string;
   phone?: string;
   email?: string;
@@ -39,6 +45,30 @@ export interface Branch {
   updatedAt: string;
 }
 
+export interface CreateBranchDto {
+  name: string;
+  code?: string;
+  type?: BranchType;
+  latitude?: number | null;
+  longitude?: number | null;
+  attendanceRadiusM?: number | null;
+  group?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  subdistrict?: string;
+  city?: string;
+  province?: string;
+  director?: string;
+  contactPerson?: string;
+  mobilePhone?: string;
+  headOfServiceId?: string | null;
+  isActive?: boolean;
+  operatingHours?: Record<string, any>;
+}
+
+export type UpdateBranchDto = Partial<CreateBranchDto>;
+
 export interface BranchListResponse {
   data: Branch[];
   meta: {
@@ -49,14 +79,17 @@ export interface BranchListResponse {
   };
 }
 
+interface BranchListParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  includeInactive?: boolean;
+  status?: string;
+  type?: BranchType | 'all';
+}
+
 export const branchesService = {
-  async getAll(params?: {
-    page?: number;
-    limit?: number;
-    search?: string;
-    includeInactive?: boolean;
-    status?: string;
-  }): Promise<BranchListResponse> {
+  async getAll(params?: BranchListParams): Promise<BranchListResponse> {
     try {
       const queryParams: any = { ...(params || {}) };
       const response = await api.get('/branches/list', { params: queryParams });
@@ -74,10 +107,15 @@ export const branchesService = {
     }
   },
 
+  async getList(params?: BranchListParams): Promise<BranchListResponse> {
+    return branchesService.getAll(params);
+  },
+
   /** Active branches for dropdowns — public endpoint, array response (role-safe) */
-  async getActive(): Promise<Branch[]> {
+  async getActive(params?: { salesOnly?: boolean; type?: BranchType }): Promise<Branch[]> {
     try {
-      const response = await api.get('/branches');
+      const queryParams: any = { ...(params || {}) };
+      const response = await api.get('/branches', { params: queryParams });
       const data = Array.isArray(response.data) ? response.data : response.data?.data || [];
       return data.filter((b: any) => b.isActive !== false);
     } catch (error: any) {
@@ -94,7 +132,7 @@ export const branchesService = {
     }
   },
 
-  async create(data: any): Promise<Branch> {
+  async create(data: CreateBranchDto): Promise<Branch> {
     try {
       const response = await api.post('/branches', data);
       return response.data;
@@ -103,7 +141,7 @@ export const branchesService = {
     }
   },
 
-  async update(id: string, data: any): Promise<Branch> {
+  async update(id: string, data: UpdateBranchDto): Promise<Branch> {
     try {
       const response = await api.put(`/branches/${id}`, data);
       return response.data;

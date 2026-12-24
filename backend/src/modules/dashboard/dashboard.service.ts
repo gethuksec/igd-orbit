@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
 
 @Injectable()
 export class DashboardService {
@@ -471,6 +472,7 @@ export class DashboardService {
     end.setHours(23, 59, 59, 999);
 
     const branches = await this.prisma.branch.findMany({
+      where: outletOnlyWhere(),
       include: {
         salesTransactions: {
           where: {

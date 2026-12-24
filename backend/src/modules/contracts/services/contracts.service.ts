@@ -486,9 +486,10 @@ export class ContractsService {
 
   /**
    * Activation gate (IGDERP-271): draft → active requires a complete row
-   * (≥1 working location, position, salary, ≥1 penempatan branch) and
-   * passes the stage caps. Imports land incomplete drafts; HR completes
-   * them here (draft-only ref edits) and activates.
+   * (≥1 penempatan branch, position, grade, salary) and passes the stage
+   * caps. Working locations stay optional/backwards-compatible; clock-in
+   * GPS now anchors on ContractBranch. Imports land incomplete drafts; HR
+   * completes them here (draft-only ref edits) and activates.
    */
   private async assertActivationCompleteness(
     existing: any,
@@ -504,7 +505,6 @@ export class ContractsService {
     const gradeId = dto.gradeId !== undefined ? dto.gradeId : existing.gradeId;
     const basicSalary = dto.basicSalary !== undefined ? dto.basicSalary : existing.basicSalary;
     const missing: string[] = [];
-    if (workingLocationIds.length === 0) missing.push('working locations');
     if (!positionId) missing.push('position');
     if (!gradeId) missing.push('grade');
     if (basicSalary === null || basicSalary === undefined) missing.push('basic salary');
@@ -936,6 +936,14 @@ export class ContractsService {
         throw new BadRequestException('Branch not found or inactive');
       }
     }
+    const primaryBranchId = dto.primaryBranchId ?? branchIds[0] ?? null;
+    if (dto.accessBranchIds) {
+      const assigned = new Set(branchIds);
+      if (dto.accessBranchIds.some((id) => !assigned.has(id))) {
+        throw new BadRequestException('accessBranchIds must be a subset of branchIds');
+      }
+    }
+    const accessBranchIds = dto.accessBranchIds ?? (primaryBranchId ? [primaryBranchId] : []);
     // Stage caps apply to the first row too (trial 1x, probation 2x, ...).
     // No prior rows exist for a new employee, but the duration check still runs.
     const cap = CONTRACT_CAPS[dto.type];
@@ -979,7 +987,6 @@ export class ContractsService {
           isVerified: false,
         },
       });
-      const primaryBranchId = dto.primaryBranchId ?? branchIds[0] ?? null;
       await tx.employee.create({
         data: {
           userId: user.id,
@@ -1028,7 +1035,7 @@ export class ContractsService {
               : undefined,
         },
       });
-      for (const branchId of branchIds) {
+      for (const branchId of accessBranchIds) {
         await tx.userBranch.create({
           data: {
             userId: user.id,
@@ -1164,12 +1171,10 @@ export class ContractsService {
         },
       });
       let accessNote: string | undefined;
-      if (roleId && branchIds.length > 0) {
-        for (const branchId of branchIds) {
-          await tx.userBranch.create({
-            data: { userId: user.id, roleId, branchId, isPrimary: branchId === primaryBranchId },
-          });
-        }
+      if (roleId && primaryBranchId) {
+        await tx.userBranch.create({
+          data: { userId: user.id, roleId, branchId: primaryBranchId, isPrimary: true },
+        });
       } else {
         accessNote = 'Akses outlet belum dibuat (role/penempatan belum lengkap) — lengkapi via menu user';
       }

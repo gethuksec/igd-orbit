@@ -340,7 +340,7 @@ export default function ContractImportDialog({
               Import selesai — {createdCount} draft dibuat{updatedCount ? `, ${updatedCount} diperbarui` : ''}
             </p>
             <p className="text-xs text-green-800 dark:text-green-200 mt-1">
-              Lengkapi working location, posisi, gaji, dan penempatan lalu aktifkan per kontrak.
+              Lengkapi branch penempatan, posisi, grade, dan gaji lalu aktifkan per kontrak.
               {created.some((c) => c.isNew) && (
                 <span className="block mt-1 font-medium">
                   Akun baru tidak punya password — karyawan membuatnya sendiri saat login pertama.

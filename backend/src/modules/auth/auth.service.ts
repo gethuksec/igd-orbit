@@ -695,6 +695,15 @@ export class AuthService {
 
     // D-PERM: single merge function (defaultPermissions − deniedPermissions)
     const permissions = computeEffectivePermissions(activeRoles);
+    const employeeRow = (user as any).employee;
+    const branchRow = employeeRow?.branch ?? null;
+    const toNumberOrNull = (value: any) => {
+      if (value === null || value === undefined) return null;
+      if (typeof value === 'number') return value;
+      if (typeof value?.toNumber === 'function') return value.toNumber();
+      const n = Number(value);
+      return Number.isNaN(n) ? null : n;
+    };
 
     return {
       id: user.id,
@@ -711,19 +720,28 @@ export class AuthService {
       mustChangePassword: (user as any).mustChangePassword ?? false,
       // IGDERP-373: employee employment block for the Stitch PWA Profil screen.
       // Atasan resolves from the outlet head (branch.headOfService); null when unknown.
-      employee: ((user as any).employee as any)
+      employee: employeeRow
         ? {
-            id: (user as any).employee.id,
-            nip: (user as any).employee.nip ?? undefined,
+            id: employeeRow.id,
+            nip: employeeRow.nip ?? undefined,
             phone: user.phone ?? undefined,
-            position: (user as any).employee.position?.name ?? undefined,
-            division: (user as any).employee.division?.name ?? undefined,
-            department: (user as any).employee.department?.name ?? undefined,
-            branch: (user as any).employee.branch?.name ?? undefined,
-            hireDate: (user as any).employee.hireDate ?? undefined,
-            employmentType: (user as any).employee.employmentType ?? undefined,
-            manager:
-              (user as any).employee.branch?.headOfService?.fullName ?? undefined,
+            position: employeeRow.position?.name ?? undefined,
+            division: employeeRow.division?.name ?? undefined,
+            department: employeeRow.department?.name ?? undefined,
+            branch: branchRow?.name ?? undefined,
+            branchDetail: branchRow
+              ? {
+                  id: branchRow.id,
+                  name: branchRow.name,
+                  type: branchRow.type ?? null,
+                  latitude: toNumberOrNull(branchRow.latitude),
+                  longitude: toNumberOrNull(branchRow.longitude),
+                  attendanceRadiusM: branchRow.attendanceRadiusM ?? null,
+                }
+              : null,
+            hireDate: employeeRow.hireDate ?? undefined,
+            employmentType: employeeRow.employmentType ?? undefined,
+            manager: branchRow?.headOfService?.fullName ?? null,
           }
         : null,
       roles,

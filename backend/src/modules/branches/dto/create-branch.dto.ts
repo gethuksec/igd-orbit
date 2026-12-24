@@ -4,7 +4,14 @@ import {
   IsOptional,
   IsBoolean,
   IsObject,
+  IsIn,
+  IsNumber,
+  IsInt,
+  Min,
+  Max,
+  ValidateIf,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class CreateBranchDto {
   @IsString({ message: 'Code must be a string' })
@@ -62,6 +69,33 @@ export class CreateBranchDto {
   @IsBoolean({ message: 'isActive must be a boolean' })
   @IsOptional()
   isActive?: boolean = true;
+
+  @IsOptional()
+  @IsIn(['SALES', 'NON_SALES'])
+  type?: 'SALES' | 'NON_SALES';
+
+  @ValidateIf((_, v) => v !== null)
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  latitude?: number | null;
+
+  @ValidateIf((_, v) => v !== null)
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  longitude?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(10)
+  @Max(50000)
+  attendanceRadiusM?: number;
 
   @IsObject({ message: 'Operating hours must be an object' })
   @IsOptional()

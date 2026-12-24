@@ -55,7 +55,7 @@ export function MonitoringTeknisiPage() {
 
   const { data: branches = [] } = useQuery({
     queryKey: ['branches-active'],
-    queryFn: () => branchesService.getActive(),
+    queryFn: () => branchesService.getActive({ salesOnly: true }),
   });
 
   const { data, isLoading, error } = useQuery({

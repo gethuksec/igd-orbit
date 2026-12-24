@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBranchStore } from '@/stores/branchStore';
 import { FormSelect } from '@/components/ui/form-select';
 
@@ -11,6 +11,7 @@ interface UseBranchFilterOptions {
    * - >1 branch → "Semua Cabang" is the default on lists; forms stay explicit.
    */
   defaultAll?: boolean;
+  scope?: 'all' | 'sales';
 }
 
 /**
@@ -24,9 +25,18 @@ interface UseBranchFilterOptions {
  */
 export function useBranchFilter(options?: UseBranchFilterOptions) {
   const defaultAll = options?.defaultAll ?? true;
+  const scope = options?.scope ?? 'all';
   const { availableBranches } = useBranchStore();
   const [branchId, setBranchId] = useState<string>('');
   const userTouched = useRef(false);
+
+  const branches = useMemo(
+    () =>
+      scope === 'sales'
+        ? availableBranches.filter((b) => b.type !== 'NON_SALES')
+        : availableBranches,
+    [availableBranches, scope],
+  );
 
   const handleSetBranchId = useCallback((id: string) => {
     userTouched.current = true;
@@ -37,17 +47,17 @@ export function useBranchFilter(options?: UseBranchFilterOptions) {
     if (userTouched.current) return;
     if (branchId !== '') return;
 
-    if (availableBranches.length === 1) {
+    if (branches.length === 1) {
       // Single branch → auto-select it (client decision §1)
-      setBranchId(availableBranches[0].id);
-    } else if (!defaultAll && availableBranches.length > 0) {
+      setBranchId(branches[0].id);
+    } else if (!defaultAll && branches.length > 0) {
       // Forms: fall back to the first-in-list branch (decision #32)
-      setBranchId(availableBranches[0].id);
+      setBranchId(branches[0].id);
     }
     // Multi-branch lists: stay on '' = "Semua Cabang"
-  }, [availableBranches, branchId, defaultAll]);
+  }, [branches, branchId, defaultAll]);
 
-  return { branchId, setBranchId: handleSetBranchId, branches: availableBranches };
+  return { branchId, setBranchId: handleSetBranchId, branches };
 }
 
 interface BranchFilterSelectProps {
@@ -56,6 +66,7 @@ interface BranchFilterSelectProps {
   allowAll?: boolean;
   label?: string;
   className?: string;
+  scope?: 'all' | 'sales';
 }
 
 /**
@@ -69,8 +80,16 @@ export function BranchFilterSelect({
   allowAll = false,
   label = 'Cabang',
   className = '',
+  scope = 'all',
 }: BranchFilterSelectProps) {
   const { availableBranches } = useBranchStore();
+  const branches = useMemo(
+    () =>
+      scope === 'sales'
+        ? availableBranches.filter((b) => b.type !== 'NON_SALES')
+        : availableBranches,
+    [availableBranches, scope],
+  );
 
   return (
     <div className="flex items-center gap-2 text-sm">
@@ -82,7 +101,7 @@ export function BranchFilterSelect({
         onChange={(e) => onChange(e.target.value)}
       >
         {allowAll && <option value="">Semua Cabang</option>}
-        {availableBranches.map((branch) => (
+        {branches.map((branch) => (
           <option key={branch.id} value={branch.id}>
             {branch.name}
           </option>

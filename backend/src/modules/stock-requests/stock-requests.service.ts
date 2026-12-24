@@ -112,13 +112,13 @@ export class StockRequestsService {
     const branch =
       (await this.prisma.branch.findUnique({
         where: { intakeSlug: token },
-        select: { id: true, code: true, name: true, isActive: true },
+        select: { id: true, code: true, name: true, isActive: true, type: true },
       })) ||
       (await this.prisma.branch.findUnique({
         where: { intakeToken: token },
-        select: { id: true, code: true, name: true, isActive: true },
+        select: { id: true, code: true, name: true, isActive: true, type: true },
       }));
-    if (!branch || branch.isActive === false) {
+    if (!branch || branch.isActive === false || branch.type === 'NON_SALES') {
       throw new NotFoundException('Tautan request tidak valid.');
     }
     return branch;
@@ -616,9 +616,14 @@ export class StockRequestsService {
   async rotateIntakeToken(branchId: string) {
     const branch = await this.prisma.branch.findUnique({
       where: { id: branchId },
-      select: { id: true, code: true, name: true, intakeSlug: true },
+      select: { id: true, code: true, name: true, intakeSlug: true, type: true },
     });
     if (!branch) throw new NotFoundException('Outlet tidak ditemukan.');
+    if (branch.type === 'NON_SALES') {
+      throw new BadRequestException(
+        'Tautan request hanya dapat dibuat untuk cabang penjualan (sales).',
+      );
+    }
     const intakeToken = randomBytes(24).toString('hex');
     // Slug is stable across rotations; backfill it when missing on legacy outlets.
     const data: any = { intakeToken };

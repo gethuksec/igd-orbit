@@ -74,7 +74,7 @@ export function StatistikProdukPage() {
 
   const { data: branches = [] } = useQuery({
     queryKey: ['sales-report-active-branches'],
-    queryFn: () => branchesService.getActive(),
+    queryFn: () => branchesService.getActive({ salesOnly: true }),
     staleTime: 5 * 60 * 1000,
   });
 

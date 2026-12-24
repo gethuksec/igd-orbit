@@ -46,6 +46,50 @@ describe('SalesTransactionsService — -B unsellable guard (IGDERP-326)', () => 
     (service as any).journalEntriesService = {};
   });
 
+  it('rejects a NON_SALES branch', async () => {
+    prisma.branch.findUnique.mockResolvedValue({
+      id: 'branch-1',
+      isActive: true,
+      type: 'NON_SALES',
+    });
+
+    await expect(
+      service.create(
+        {
+          payment: { method: 'cash' },
+          items: [{ productId: 'p1', quantity: 1 }],
+        } as any,
+        'user-1',
+        'branch-1',
+      ),
+    ).rejects.toThrow(
+      'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk transaksi penjualan',
+    );
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects an inactive branch', async () => {
+    prisma.branch.findUnique.mockResolvedValue({
+      id: 'branch-1',
+      isActive: false,
+      type: 'SALES',
+    });
+
+    await expect(
+      service.create(
+        {
+          payment: { method: 'cash' },
+          items: [{ productId: 'p1', quantity: 1 }],
+        } as any,
+        'user-1',
+        'branch-1',
+      ),
+    ).rejects.toThrow(
+      'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk transaksi penjualan',
+    );
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('rejects an explicit BAD central warehouse (home of -B racks)', async () => {
     prisma.warehouse.findUnique.mockResolvedValue({
       id: 'wh-bad',

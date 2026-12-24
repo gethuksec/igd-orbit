@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/services/api";
 import { contractsService, type ContractType } from "@/services/contracts.service";
-import { workingLocationsService } from "@/services/working-locations.service";
 import SearchableSelect from "@/components/shared/SearchableSelect";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { FormSelect } from '@/components/ui/form-select';
 
@@ -47,10 +47,10 @@ const emptyForm = {
   type: "trial" as ContractType,
   startDate: "",
   endDate: "",
-  workingLocationIds: [] as string[],
   basicSalary: "",
   branchIds: [] as string[],
   primaryBranchId: "",
+  extraAccessBranchIds: [] as string[],
   roleId: "",
   changeReason: "",
 };
@@ -109,15 +109,6 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
       const res = await api.get("/roles", { params: { limit: 100 } });
       const body = res.data;
       return ((body?.data ?? body ?? []) as { id: string; code: string; name: string }[]);
-    },
-    enabled: open,
-  });
-
-  const { data: locations = [] } = useQuery({
-    queryKey: ["working-locations-options"],
-    queryFn: async () => {
-      const res = await workingLocationsService.getAll();
-      return res.data;
     },
     enabled: open,
   });
@@ -218,6 +209,15 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const norm = (v: string) => (v === "" ? undefined : v);
+    const accessBranchIds =
+      form.branchIds.length > 1
+        ? [
+            form.primaryBranchId,
+            ...form.extraAccessBranchIds.filter(
+              (id) => id !== form.primaryBranchId && form.branchIds.includes(id),
+            ),
+          ].filter(Boolean)
+        : undefined;
     setSaving(true);
     try {
       if (mode === "karyawan") {
@@ -232,12 +232,12 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
           type: form.type,
           startDate: form.startDate,
           endDate: norm(form.endDate),
-          workingLocationIds: form.workingLocationIds,
           basicSalary: form.basicSalary === "" ? undefined : Number(form.basicSalary),
           positionId: norm(form.positionId),
           gradeId: norm(form.gradeId),
           branchIds: form.branchIds,
           primaryBranchId: norm(form.primaryBranchId),
+          ...(accessBranchIds ? { accessBranchIds } : {}),
           roleId: norm(form.roleId),
           status: autoStatus,
         });
@@ -262,7 +262,6 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
           type: form.type,
           startDate: form.startDate,
           endDate: norm(form.endDate),
-          workingLocationIds: form.workingLocationIds,
           basicSalary: form.basicSalary === "" ? undefined : Number(form.basicSalary),
           positionId: norm(form.positionId),
           gradeId: norm(form.gradeId),
@@ -288,7 +287,10 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
     label: `${u.employee.nip} — ${u.fullName || u.email}`,
   }));
   const branchOptions = branches.map((b) => ({ value: b.id, label: b.code, sub: b.name }));
-  const locationOptions = locations.map((l) => ({ value: l.id, label: `${l.code} — ${l.name}` }));
+  const nonPrimaryBranches = form.branchIds
+    .filter((id) => id !== form.primaryBranchId)
+    .map((id) => branches.find((b) => b.id === id))
+    .filter((b): b is { id: string; code: string; name: string } => !!b);
   const roleOptions = roles.map((r) => ({ value: r.id, label: r.code, sub: r.name }));
   // IGDERP-380: grade options = the title's active pivot rungs.
   // Non-staff titles expose G1 only.
@@ -451,15 +453,6 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
             <h4 className="text-xs font-bold uppercase tracking-wide text-gray-400 dark:text-gray-500">Penempatan</h4>
           </div>
           <div>
-            <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Working location</label>
-            <SearchableSelect
-              multiple
-              value={form.workingLocationIds}
-              onChange={(v) => set("workingLocationIds", v)}
-              options={locationOptions}
-            />
-          </div>
-          <div>
             <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Gaji pokok</label>
             <input value={form.basicSalary} onChange={(e) => set("basicSalary", e.target.value)}
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm" />
@@ -473,19 +466,58 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
                 const primaryBranchId = v.includes(form.primaryBranchId)
                   ? form.primaryBranchId
                   : (v[0] ?? "");
-                setForm((f) => ({ ...f, branchIds: v, primaryBranchId }));
+                setForm((f) => ({
+                  ...f,
+                  branchIds: v,
+                  primaryBranchId,
+                  extraAccessBranchIds: f.extraAccessBranchIds.filter(
+                    (id) => id !== primaryBranchId && v.includes(id),
+                  ),
+                }));
               }}
               options={branchOptions}
             />
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              Semua cabang penempatan dapat digunakan untuk absensi (clock-in/out); secara default akses data ERP hanya diberikan ke cabang primer.
+            </p>
           </div>
           {form.branchIds.length > 1 && (
             <div>
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Branch primer</label>
               <SearchableSelect
                 value={form.primaryBranchId}
-                onChange={(v) => set("primaryBranchId", v)}
+                onChange={(v) =>
+                  setForm((f) => ({
+                    ...f,
+                    primaryBranchId: v,
+                    extraAccessBranchIds: f.extraAccessBranchIds.filter((id) => id !== v),
+                  }))
+                }
                 options={branchOptions.filter((b) => form.branchIds.includes(b.value))}
               />
+            </div>
+          )}
+          {mode === "karyawan" && form.branchIds.length > 1 && nonPrimaryBranches.length > 0 && (
+            <div className="md:col-span-2">
+              <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Akses data ERP tambahan (opsional)</label>
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                {nonPrimaryBranches.map((b) => (
+                  <label key={b.id} className="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                    <Checkbox
+                      checked={form.extraAccessBranchIds.includes(b.id)}
+                      onCheckedChange={(checked) =>
+                        setForm((f) => ({
+                          ...f,
+                          extraAccessBranchIds: checked
+                            ? [...f.extraAccessBranchIds.filter((id) => id !== b.id), b.id]
+                            : f.extraAccessBranchIds.filter((id) => id !== b.id),
+                        }))
+                      }
+                    />
+                    <span>{b.code} — {b.name}</span>
+                  </label>
+                ))}
+              </div>
             </div>
           )}
 

@@ -1,14 +1,23 @@
 /**
- * Outlet-only scope (IGDERP-270 hygiene).
+ * Outlet scope helpers.
  *
- * Branches stay outlet-only by construction: HQ-like sites live in the
- * separate WorkingLocation table, so no branch row is ever a non-outlet.
- * Selling-outlet pickers (POS, public, intake links, fallbacks) must route
- * through this scope so a future branch-type split has exactly one place
- * to tighten — and so tests can assert HQ-like rows never leak into
- * outlet dropdowns. No DB view involved.
+ * Branches are split by Branch.type: SALES outlets sell goods/services, while
+ * NON_SALES branches (e.g. gudang/logistics sites) must never leak into
+ * selling-outlet pickers (POS, public, intake links, fallbacks). HQ-like
+ * sites still live in the separate WorkingLocation table. Route outlet
+ * queries through outletOnlyWhere() so this split has exactly one place to
+ * tighten. No DB view involved.
  */
+export const BRANCH_TYPES = ['SALES', 'NON_SALES'] as const;
+export type BranchType = (typeof BRANCH_TYPES)[number];
+
 export function outletOnlyWhere<T extends object = Record<string, never>>(
+  extra?: T,
+): { isActive: true; type: 'SALES' } & T {
+  return { isActive: true, type: 'SALES', ...(extra ?? ({} as T)) };
+}
+
+export function activeBranchesWhere<T extends object = Record<string, never>>(
   extra?: T,
 ): { isActive: true } & T {
   return { isActive: true, ...(extra ?? ({} as T)) };

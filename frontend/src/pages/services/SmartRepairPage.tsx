@@ -255,7 +255,13 @@ function SmartRepairIntake() {
     }
   }, [authHeader]);
 
-  const { data: branches = [] } = useQuery({ queryKey: ['smart-repair', 'branches'], queryFn: () => fetchList('/api/v1/pos/branches') });
+  const { data: branches = [], isLoading: branchesLoading } = useQuery({
+    queryKey: ['smart-repair', 'branches'],
+    queryFn: async () => {
+      const rows = await fetchList('/api/v1/pos/branches');
+      return (Array.isArray(rows) ? rows : []).filter((b: any) => b?.type !== 'NON_SALES');
+    },
+  });
   const { data: warehouses = [] } = useQuery({
     queryKey: ['smart-repair', 'warehouses', form.outlet], enabled: Boolean(form.outlet),
     queryFn: () => fetchList('/api/v1/pos/warehouses?outletId=' + encodeURIComponent(form.outlet) + '&usage=sr'),
@@ -540,6 +546,16 @@ function SmartRepairIntake() {
     setProductDraft(null); setProductSearch(''); setOpenBarang(false);
   };
   const updateRow = (index: number, patch: Partial<ItemRow>) => setRows((items) => items.map((row, i) => i === index ? { ...row, ...patch, total: (patch.quantity ?? row.quantity) * (patch.price ?? row.price) } : row));
+
+  if (!branchesLoading && branches.length === 0) {
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center bg-gray-50 p-6 dark:bg-gray-950">
+        <div className="max-w-md rounded-lg border border-gray-200 bg-white px-4 py-3 text-center text-sm text-gray-700 shadow-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+          Akun Anda tidak memiliki akses ke cabang penjualan (outlet).
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-gray-50 dark:bg-gray-950">

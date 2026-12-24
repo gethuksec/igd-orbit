@@ -14,7 +14,7 @@ export default function ServiceReturnForm() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { branchId, setBranchId } = useBranchFilter({ defaultAll: false });
+  const { branchId, setBranchId } = useBranchFilter({ defaultAll: false, scope: 'sales' });
   const serviceOrderIdFromUrl = searchParams.get('serviceOrderId');
 
   const [selectedServiceOrderId, setSelectedServiceOrderId] = useState<string>(
@@ -162,7 +162,7 @@ export default function ServiceReturnForm() {
         title="Buat Retur & Komplain Service"
         subtitle="Formulir untuk membuat retur atau komplain service"
       >
-        <BranchFilterSelect value={branchId} onChange={setBranchId} />
+        <BranchFilterSelect value={branchId} onChange={setBranchId} scope="sales" />
         <Button
           variant="ghost"
           size="sm"
