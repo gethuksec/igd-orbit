@@ -35,6 +35,8 @@ import CustomerDetail from './pages/customers/CustomerDetail';
 import SalesHistory from './pages/sales/SalesHistory';
 import SalesTransactionDetail from './pages/sales/SalesTransactionDetail';
 import ReturnsList from './pages/sales/ReturnsList';
+import SalesReturnForm from './pages/sales/SalesReturnForm';
+import SalesReturnDetail from './pages/sales/SalesReturnDetail';
 import SalesReceiptPrint from './pages/sales/SalesReceiptPrint';
 import OfflineReceiptPrint from './pages/pos/OfflineReceiptPrint';
 // Service Orders
@@ -811,6 +813,26 @@ function App() {
                 <ProtectedRoute>
                   <DashboardLayout>
                     <ReturnsList />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/sales/returns/new"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <SalesReturnForm />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/sales/returns/:id"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <SalesReturnDetail />
                   </DashboardLayout>
                 </ProtectedRoute>
               }

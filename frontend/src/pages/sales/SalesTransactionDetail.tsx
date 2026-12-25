@@ -22,11 +22,30 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { StatusDot } from '@/components/shared';
+import { usePermissions } from '@/hooks/usePermissions';
+
+const SETTLEMENT_META: Record<string, { label: string; tone: 'ok' | 'warn' | 'off' | 'bad' | 'info' }> = {
+  cash: { label: 'Tunai', tone: 'ok' },
+  deposit: { label: 'Deposit', tone: 'info' },
+  exchange: { label: 'Tukar Barang', tone: 'warn' },
+  credit: { label: 'Kredit / AR', tone: 'off' },
+};
 
 export default function SalesTransactionDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [downloading, setDownloading] = useState(false);
+  const { hasPermission } = usePermissions();
+  const canCreateReturn = hasPermission('sales.retur.create');
 
   // IGDERP-241 (D5): thermal PDF via Gotenberg, generate-on-download.
   const handleDownloadPdf = async () => {
@@ -55,13 +74,13 @@ export default function SalesTransactionDetail() {
     enabled: !!id,
   });
 
-  // NOTE: hooks must stay above the early returns (Rules of Hooks). The
-  // retur lookup stays disabled until a retur-status transaction loads.
-  const { data: returInfo } = useQuery({
-    queryKey: ['sales-return-by-transaction', id],
-    queryFn: () => salesService.getReturnByTransaction(id!),
-    enabled: !!id && transaction?.status === 'retur',
+  // All returns for this transaction (retur is separate from void).
+  const { data: returnsResponse } = useQuery({
+    queryKey: ['sales-returns', 'by-transaction', id],
+    queryFn: () => salesService.getReturns({ transactionId: id!, limit: 100, page: 1 }),
+    enabled: !!id,
   });
+  const returns: any[] = returnsResponse?.data || [];
 
   if (isLoading) {
     return (
@@ -89,7 +108,6 @@ export default function SalesTransactionDetail() {
   const tx = transaction as any;
   const branch = tx.branch || {};
 
-  // Retur info for retur-status transactions (hook lives above the early returns)
   const customer = tx.customer || {};
   const cashier = tx.cashier || {};
   const items = tx.items || [];
@@ -174,6 +192,12 @@ export default function SalesTransactionDetail() {
               </div>
             </div>
             <div className="flex items-center gap-2">
+              {String(tx.status || '').toLowerCase() === 'completed' && canCreateReturn && (
+                <Button onClick={() => navigate(`/sales/returns/new?mode=invoice&transactionId=${id}`)}>
+                  <RotateCcw className="w-4 h-4 mr-1" />
+                  Buat Retur
+                </Button>
+              )}
               <Link to={`/sales/transactions/${id}/print`} target="_blank">
                 <Button>
                   <Printer className="w-4 h-4 mr-1" />
@@ -189,8 +213,8 @@ export default function SalesTransactionDetail() {
         </CardContent>
       </Card>
 
-      {/* Retur info (only for retur-status transactions) */}
-      {tx.status === 'retur' && returInfo && (
+      {/* All returns for this transaction */}
+      {returns.length > 0 && (
         <Card className="border-orange-200 dark:border-orange-800">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-lg text-orange-700 dark:text-orange-300">
@@ -199,36 +223,52 @@ export default function SalesTransactionDetail() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div className="p-3 bg-orange-50 dark:bg-orange-950 rounded-lg border border-orange-200 dark:border-orange-800">
-                <p className="text-xs text-muted-foreground mb-1">No. Retur</p>
-                <p className="text-sm font-semibold">{returInfo.returnNumber}</p>
-              </div>
-              <div className="p-3 bg-orange-50 dark:bg-orange-950 rounded-lg border border-orange-200 dark:border-orange-800">
-                <p className="text-xs text-muted-foreground mb-1">Tanggal Retur</p>
-                <p className="text-sm font-semibold">{formatDate(returInfo.createdAt)}</p>
-              </div>
-              <div className="p-3 bg-orange-50 dark:bg-orange-950 rounded-lg border border-orange-200 dark:border-orange-800">
-                <p className="text-xs text-muted-foreground mb-1">Penyelesaian</p>
-                <p className="text-sm font-semibold">
-                  {returInfo.settlementType === 'cash'
-                    ? 'Tunai (kembalikan uang)'
-                    : returInfo.settlementType === 'exchange'
-                      ? 'Tukar Barang'
-                      : 'Deposit'}
-                </p>
-              </div>
-              <div className="p-3 bg-orange-50 dark:bg-orange-950 rounded-lg border border-orange-200 dark:border-orange-800">
-                <p className="text-xs text-muted-foreground mb-1">Akun (COA)</p>
-                <p className="text-sm font-semibold">
-                  {returInfo.coa ? `${returInfo.coa.code} — ${returInfo.coa.name}` : '-'}
-                </p>
-              </div>
-              <div className="md:col-span-2 p-3 bg-orange-50 dark:bg-orange-950 rounded-lg border border-orange-200 dark:border-orange-800">
-                <p className="text-xs text-muted-foreground mb-1">Alasan Retur</p>
-                <p className="text-sm">{returInfo.reason}</p>
-              </div>
-            </div>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>No. Retur</TableHead>
+                  <TableHead>Tanggal</TableHead>
+                  <TableHead>Penyelesaian</TableHead>
+                  <TableHead>Metode Refund</TableHead>
+                  <TableHead className="text-right">Jumlah</TableHead>
+                  <TableHead>Diproses Oleh</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {returns.map((ret: any) => {
+                  const meta = SETTLEMENT_META[ret.settlementType] || {
+                    label: ret.settlementType || '-',
+                    tone: 'off' as const,
+                  };
+                  return (
+                    <TableRow key={ret.id}>
+                      <TableCell>
+                        <Link
+                          to={`/sales/returns/${ret.id}`}
+                          className="font-medium text-primary-600 hover:underline dark:text-primary-400"
+                        >
+                          {ret.returnNumber}
+                        </Link>
+                      </TableCell>
+                      <TableCell>{formatDate(ret.returnDate || ret.createdAt)}</TableCell>
+                      <TableCell>
+                        <StatusDot tone={meta.tone}>{meta.label}</StatusDot>
+                      </TableCell>
+                      <TableCell>{ret.refundMethod || '-'}</TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatCurrency(Number(ret.refundAmount ?? 0))}
+                      </TableCell>
+                      <TableCell>
+                        {ret.processedByUser?.fullName ||
+                          ret.processedBy?.fullName ||
+                          ret.processedByName ||
+                          (typeof ret.processedBy === 'string' ? ret.processedBy : '-')}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
           </CardContent>
         </Card>
       )}
@@ -517,13 +557,13 @@ export default function SalesTransactionDetail() {
             </Card>
           )}
 
-          {/* Return Detail (voided/cancelled transaction) */}
+          {/* Pembatalan (void/cancelled transaction) — distinct from retur */}
           {(tx.status === 'void' || tx.status === 'cancelled') && (
             <Card className="border-red-200 dark:border-red-800">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-lg text-red-600 dark:text-red-400">
                   <RotateCcw className="w-5 h-5" />
-                  Detail Retur
+                  Detail Pembatalan (Void)
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -543,7 +583,7 @@ export default function SalesTransactionDetail() {
                     )}
                     {tx.voidedAt && (
                       <div className="mt-2">
-                        <span className="text-xs text-muted-foreground">Tanggal Retur</span>
+                        <span className="text-xs text-muted-foreground">Tanggal Pembatalan</span>
                         <p className="text-sm text-foreground mt-1">{formatDate(tx.voidedAt)}</p>
                       </div>
                     )}

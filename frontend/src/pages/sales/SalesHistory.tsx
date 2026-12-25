@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Eye, Receipt, RotateCcw, Upload, ArrowRight } from 'lucide-react';
 import { salesService } from '../../services/sales.service';
@@ -13,7 +13,6 @@ import {
 } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
-import ReturDialog from './ReturDialog';
 import SalesImportModal from './SalesImportModal';
 
 const STATUS_TONE: Record<string, { label: string; tone: 'ok' | 'warn' | 'off' | 'bad' }> = {
@@ -26,6 +25,7 @@ const STATUS_TONE: Record<string, { label: string; tone: 'ok' | 'warn' | 'off' |
 };
 
 export default function SalesHistory() {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
@@ -34,7 +34,6 @@ export default function SalesHistory() {
   const [sortBy, setSortBy] = useState<'createdAt' | 'transactionNumber'>('createdAt');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [showImportModal, setShowImportModal] = useState(false);
-  const [selectedTransaction, setSelectedTransaction] = useState<any>(null);
   const { hasPermission } = usePermissions();
 
   const canCreateReturn = hasPermission('sales.retur.create');
@@ -271,7 +270,9 @@ export default function SalesHistory() {
               {isSelesai && canCreateReturn && (
                 <button
                   type="button"
-                  onClick={() => setSelectedTransaction(transaction)}
+                  onClick={() =>
+                    navigate(`/sales/returns/new?mode=invoice&transactionId=${transaction.id}`)
+                  }
                   title="Buat Retur"
                   className="inline-flex h-8 items-center gap-1.5 px-2.5 rounded-lg bg-primary-600 text-white text-xs font-medium hover:bg-primary-700"
                 >
@@ -343,13 +344,6 @@ export default function SalesHistory() {
           refetch();
           queryClient.invalidateQueries({ queryKey: ['sales-transactions'] });
         }}
-      />
-
-      <ReturDialog
-        open={!!selectedTransaction}
-        onOpenChange={(open) => !open && setSelectedTransaction(null)}
-        transaction={selectedTransaction}
-        onSuccess={() => refetch()}
       />
     </div>
   );
