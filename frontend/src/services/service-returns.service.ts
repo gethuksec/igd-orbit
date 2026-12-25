@@ -9,11 +9,20 @@ export interface ServiceReturn {
   customerComplaint?: string;
   isWithinWarranty: boolean;
   isWithinReturnPeriod: boolean;
-  status: 'pending' | 'investigating' | 'approved' | 'rejected' | 'resolved';
+  status: 'pending' | 'approved' | 'rejected' | 'resolved';
   resolution?: string;
   resolutionType?: 're-service' | 'refund' | 'discount' | 'replacement';
   newServiceOrderId?: string;
-  refundAmount?: number;
+  refundAmount?: number | string | null;
+  refundMethod?: string | null;
+  coaId?: string | null;
+  coa?: {
+    id: string;
+    code: string;
+    name: string;
+  } | null;
+  restockParts?: boolean;
+  restockedPartIds?: string[] | null;
   approvedBy?: string;
   approvedAt?: string;
   rejectedBy?: string;
@@ -32,8 +41,23 @@ export interface ServiceReturn {
     customerPhone: string;
     deviceType: string;
     deviceUnit?: string;
-    deliveredAt?: string;
-    warrantyDays: number;
+    completedAt?: string | null;
+    warrantyDays?: number | null;
+    warrantyExpiryDate?: string | null;
+    partsUsed?: Array<{
+      id: string;
+      productId: string;
+      product?: {
+        id: string;
+        name?: string;
+        sku?: string;
+      } | null;
+      name?: string | null;
+      purchaseType?: string | null;
+      quantity: number | string;
+      unitCost: number | string;
+      unitPrice?: number | string;
+    }>;
     customer?: {
       id: string;
       name: string;
@@ -84,10 +108,19 @@ export interface ApproveServiceReturnDto {
   resolutionType: 're-service' | 'refund' | 'discount' | 'replacement';
   resolution: string;
   refundAmount?: number;
+  refundMethod?: string;
+  coaId?: string;
+  restockParts?: boolean;
+  restockedPartIds?: string[];
 }
 
 export interface RejectServiceReturnDto {
   rejectionReason: string;
+}
+
+export interface ResolveServiceReturnDto {
+  restockParts?: boolean;
+  restockedPartIds?: string[];
 }
 
 export interface CreateReServiceDto {
@@ -109,6 +142,7 @@ export const serviceReturnsService = {
     status?: string;
     returnType?: string;
     branchId?: string;
+    serviceOrderId?: string;
     startDate?: string;
     endDate?: string;
   }): Promise<ServiceReturnListResponse> {
@@ -161,9 +195,8 @@ export const serviceReturnsService = {
     return response.data;
   },
 
-  async resolve(id: string): Promise<ServiceReturn> {
-    const response = await api.post(`/service-returns/${id}/resolve`);
+  async resolve(id: string, data?: ResolveServiceReturnDto): Promise<ServiceReturn> {
+    const response = await api.post(`/service-returns/${id}/resolve`, data ?? {});
     return response.data;
   },
 };
-
