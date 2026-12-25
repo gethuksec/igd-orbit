@@ -145,6 +145,130 @@ export interface SalesImportResult {
   errors: Array<{ row: number; error: string }>;
 }
 
+export type SalesReturnMode = 'invoice' | 'manual';
+export type SalesReturnSettlementType = 'cash' | 'deposit' | 'exchange' | 'credit';
+
+export interface SalesReturnListParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  transactionId?: string;
+  branchId?: string;
+  mode?: SalesReturnMode | string;
+  settlementType?: SalesReturnSettlementType | string;
+  startDate?: string;
+  endDate?: string;
+}
+
+export interface SalesReturnItemPayload {
+  transactionItemId?: string;
+  productId: string;
+  productName?: string;
+  quantity: number;
+  unitPrice?: number;
+  discount?: number;
+  subtotal?: number;
+}
+
+export interface CreateSalesReturnPayload {
+  mode?: SalesReturnMode;
+  transactionId?: string;
+  branchId?: string;
+  customerId?: string;
+  items?: SalesReturnItemPayload[];
+  warehouseId?: string;
+  salesPersonId?: string;
+  returnDate?: string;
+  reasonCategory?: string;
+  reason: string;
+  notes?: string;
+  isConsignment?: boolean;
+  settlementType: SalesReturnSettlementType;
+  refundMethod?: string;
+  coaId?: string;
+  referenceNumber?: string;
+  shippingRefund?: number;
+  discountAdjustment?: number;
+  roundingAdjustment?: number;
+}
+
+export interface SalesReturnItem {
+  id: string;
+  transactionItemId?: string | null;
+  productId: string;
+  productName?: string;
+  productSku?: string | null;
+  product?: { id: string; name: string; sku?: string };
+  quantity: number | string;
+  unitPrice: number | string;
+  discount?: number | string;
+  subtotal: number | string;
+  unitCost?: number | string;
+  [key: string]: any;
+}
+
+export interface SalesReturn {
+  id: string;
+  returnNumber: string;
+  mode?: SalesReturnMode;
+  transactionId?: string | null;
+  transaction?: {
+    id?: string;
+    transactionNumber?: string;
+    status?: string;
+    [key: string]: any;
+  } | null;
+  branchId?: string;
+  branch?: { id: string; name: string; code?: string } | null;
+  customerId?: string | null;
+  customer?: { id: string; name: string; customerCode?: string } | null;
+  warehouseId?: string | null;
+  warehouse?: { id: string; name: string; type?: string; code?: string } | null;
+  salesPersonId?: string | null;
+  salesPerson?: { id: string; fullName: string } | null;
+  processedByUser?: { id?: string; fullName?: string } | null;
+  coa?: { id: string; code: string; name: string } | null;
+  returnDate?: string;
+  createdAt?: string;
+  reason?: string;
+  reasonCategory?: string | null;
+  notes?: string | null;
+  isConsignment?: boolean;
+  settlementType: SalesReturnSettlementType | string;
+  refundMethod?: string | null;
+  referenceNumber?: string | null;
+  paymentProofPath?: string | null;
+  paymentProofUrl?: string | null;
+  paymentProofContentUrl?: string | null;
+  subtotal?: number | string;
+  shippingRefund?: number | string;
+  discountAdjustment?: number | string;
+  roundingAdjustment?: number | string;
+  creditReturnAmount?: number | string;
+  cashReturnAmount?: number | string;
+  refundAmount?: number | string;
+  items?: SalesReturnItem[];
+  journalEntries?: any[];
+  journalEntry?: any | null;
+  stockMovements?: any[];
+  customerDeposits?: any[];
+  [key: string]: any;
+}
+
+export interface SalesReturnListResponse {
+  data: SalesReturn[];
+  meta: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+export interface ReturnableTransaction {
+  [key: string]: any;
+}
+
 export const salesService = {
   async getAll(params?: {
     page?: number;
@@ -354,22 +478,35 @@ export const salesService = {
     return response.data;
   },
 
-  // === Sales Return (IGDERP-85) ===
+  // === Sales Return (IGDERP-85 / redesigned) ===
 
-  async createReturn(data: {
-    transactionId: string;
-    reason: string;
-    settlementType: 'cash' | 'exchange';
-    refundMethod?: string;
-    coaId?: string;
-  }): Promise<any> {
+  async createReturn(data: CreateSalesReturnPayload): Promise<SalesReturn> {
     const response = await api.post('/sales-returns', data);
+    return response.data?.data || response.data;
+  },
+
+  async getReturns(params?: SalesReturnListParams): Promise<SalesReturnListResponse> {
+    const response = await api.get('/sales-returns', { params });
     return response.data;
   },
 
-  async getReturns(params?: { page?: number; limit?: number; search?: string; transactionId?: string }): Promise<any> {
-    const response = await api.get('/sales-returns', { params });
-    return response.data;
+  async getReturnById(id: string): Promise<SalesReturn> {
+    const response = await api.get(`/sales-returns/${id}`);
+    return response.data?.data || response.data;
+  },
+
+  async getReturnableTransaction(transactionId: string): Promise<ReturnableTransaction> {
+    const response = await api.get(`/sales-returns/returnable/${transactionId}`);
+    return response.data?.data || response.data;
+  },
+
+  async uploadReturnProof(id: string, file: File): Promise<SalesReturn> {
+    const form = new FormData();
+    form.append('file', file);
+    const response = await api.post(`/sales-returns/${id}/proof`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return response.data?.data || response.data;
   },
 
   async getReturnByTransaction(transactionId: string): Promise<any> {

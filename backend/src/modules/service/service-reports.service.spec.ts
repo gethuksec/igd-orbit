@@ -1,3 +1,4 @@
+import { Decimal } from '@prisma/client/runtime/library';
 import { ServiceReportsService } from './service-reports.service';
 import { ServiceReportStatusBucket } from './dto/service-reports.dto';
 
@@ -60,9 +61,9 @@ describe('ServiceReportsService', () => {
         ServiceReportStatusBucket.KOMPLAIN,
       ],
       [
-        'return investigating -> KOMPLAIN',
+        'return investigating is retired -> falls through to order status',
         { status: 'done', serviceReturns: [{ status: 'investigating' }] },
-        ServiceReportStatusBucket.KOMPLAIN,
+        ServiceReportStatusBucket.SELESAI_DIAMBIL,
       ],
       [
         'return approved -> KOMPLAIN',
@@ -119,7 +120,7 @@ describe('ServiceReportsService', () => {
           status: 'pending',
           assignedTechnicianId: 'tech-b',
           assignedTechnician: { id: 'tech-b', fullName: 'Budi' },
-          serviceReturns: [{ status: 'investigating' }],
+          serviceReturns: [{ status: 'pending' }],
         }),
         baseOrder({
           id: 'o4',
@@ -182,6 +183,37 @@ describe('ServiceReportsService', () => {
       expect(result.summary.totalLaba).toBe(105000);
     });
 
+    it('nets resolved return refunds out of omset and laba only', async () => {
+      prisma.serviceOrder.findMany.mockResolvedValue([
+        baseOrder({
+          id: 'o-refund',
+          status: 'done',
+          finalPrice: 100000,
+          assignedTechnicianId: 'tech-a',
+          assignedTechnician: { id: 'tech-a', fullName: 'Ahmad' },
+          partsUsed: [{ totalCost: 30000 }],
+          serviceReturns: [
+            { status: 'resolved', refundAmount: 20000 },
+            { status: 'resolved', refundAmount: 5000 },
+            { status: 'pending', refundAmount: 99999 },
+            { status: 'rejected', refundAmount: 10000 },
+          ],
+        }),
+      ]);
+
+      const result = await service.getTechniciansMonitoring(
+        undefined,
+        '2026-12-01',
+        '2026-12-31',
+      );
+
+      expect(result.rows[0].omset).toBe(75000);
+      expect(result.rows[0].spp).toBe(30000);
+      expect(result.rows[0].laba).toBe(45000);
+      expect(result.summary.totalOmset).toBe(75000);
+      expect(result.summary.totalLaba).toBe(45000);
+    });
+
     it('omits unassigned row when every order has a technician', async () => {
       prisma.serviceOrder.findMany.mockResolvedValue([
         baseOrder({
@@ -223,7 +255,6 @@ describe('ServiceReportsService', () => {
       customerName: 'Ahmad',
       customerPhone: '081234',
       receivedDate: new Date('2026-12-05T03:00:00.000Z'),
-      deliveredAt: null,
       completedAt: null,
       createdBy: 'cs-1',
       deviceUnit: 'Samsung A52',
@@ -249,7 +280,7 @@ describe('ServiceReportsService', () => {
           id: 'so-2',
           serviceNumber: 'SRV-002',
           status: 'done',
-          deliveredAt: new Date('2026-12-06T05:00:00.000Z'),
+          completedAt: new Date('2026-12-06T05:00:00.000Z'),
           createdBy: 'cs-2',
           assignedTechnicianId: 'tech-2',
           assignedTechnician: { id: 'tech-2', fullName: 'Teknisi Dua' },
@@ -425,8 +456,7 @@ describe('ServiceReportsService', () => {
       accessoriesIncluded: ['Box'],
       warrantyDays: 30,
       receivedDate: new Date('2026-12-01T02:00:00.000Z'),
-      deliveredAt: new Date('2026-12-08T02:00:00.000Z'),
-      completedAt: null,
+      completedAt: new Date('2026-12-08T02:00:00.000Z'),
       pickedUpBy: 'Siti',
       estimatedCost: 120000,
       finalPrice: 150000,
@@ -650,6 +680,35 @@ describe('ServiceReportsService', () => {
       expect(prisma.notificationDeliveryLog.findMany).not.toHaveBeenCalled();
       expect(result.order.id).toBe('so-2');
       expect(result.confirmations).toHaveLength(2);
+    });
+
+    it('includes serviceReturns with normalized refund amounts in detail response', async () => {
+      const order = makeDetailOrder({
+        serviceReturns: [
+          {
+            id: 'sr-1',
+            returnNumber: 'RET-SRV-1',
+            status: 'resolved',
+            resolutionType: 'refund',
+            refundAmount: new Decimal(25000),
+            returnedAt: new Date('2026-12-09T02:00:00.000Z'),
+          },
+        ],
+      });
+      prisma.serviceOrder.findUnique.mockResolvedValue(order);
+      prisma.notification.findMany.mockResolvedValue([]);
+
+      const result = await service.getNoteDetail('so-1');
+
+      expect(result.serviceReturns).toHaveLength(1);
+      expect(result.serviceReturns[0]).toEqual(
+        expect.objectContaining({
+          id: 'sr-1',
+          returnNumber: 'RET-SRV-1',
+          status: 'resolved',
+          refundAmount: 25000,
+        }),
+      );
     });
   });
 });

@@ -1,3 +1,4 @@
+import { Transform } from 'class-transformer';
 import {
   IsString,
   IsNotEmpty,
@@ -5,6 +6,9 @@ import {
   IsEnum,
   IsBoolean,
 } from 'class-validator';
+
+const trimString = ({ value }: { value: any }) =>
+  typeof value === 'string' ? value.trim() : value;
 
 export enum ReturnType {
   RE_SERVICE = 're-service',
@@ -22,12 +26,15 @@ export class CreateServiceReturnDto {
   @IsNotEmpty()
   returnType!: ReturnType;
 
+  @Transform(trimString)
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'Alasan retur wajib diisi' })
   returnReason!: string;
 
+  @Transform(trimString)
   @IsString()
   @IsOptional()
+  @IsNotEmpty({ message: 'Komplain pelanggan tidak boleh kosong' })
   customerComplaint?: string;
 
   @IsBoolean()
@@ -38,4 +45,3 @@ export class CreateServiceReturnDto {
   @IsOptional()
   isWithinReturnPeriod?: boolean;
 }
-

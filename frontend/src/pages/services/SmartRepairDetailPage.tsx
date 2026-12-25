@@ -43,6 +43,7 @@ import {
   getWhatsAppLink,
 } from '@/components/services/smart-repair-constants';
 import { serviceOrdersService } from '@/services/service-orders.service';
+import { usePermissions } from '@/hooks/usePermissions';
 import { formatCurrency } from '@/utils/format';
 
 const getUserRoles = (): string[] => {
@@ -71,6 +72,7 @@ export default function SmartRepairDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { hasPermission } = usePermissions();
 
   const userRoles = getUserRoles();
   const hasRole = (allowed: string[]) =>
@@ -88,6 +90,7 @@ export default function SmartRepairDetailPage() {
   const canRevealLock = hasRole(['TC', 'HS', 'SPV']);
   const canProcessPayment = hasRole(['CS', 'HS', 'SPV', 'CMO', 'CFO', 'OWNER']);
   const canVoidPayment = hasRole(['CS', 'TC', 'HS', 'SPV', 'CMO', 'CFO', 'OWNER']);
+  const canCreateReturn = hasPermission('service.return.create');
 
   const [openCancel, setOpenCancel] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
@@ -422,6 +425,7 @@ export default function SmartRepairDetailPage() {
   const showVoid = canVoidPayment && status === 'done' && isPaid && !isCancelled;
   const showFastClose = canFastClose && status === 'pending' && !isCancelled;
   const showPickupClose = canAdvanceStatus && status === 'ready-cancel' && !isCancelled;
+  const showCreateReturn = canCreateReturn && status === 'done' && !isCancelled;
   const showCancel =
     canCancel &&
     ['pending', 'diagnosed', 'in-progress', 'qc'].includes(status) &&
@@ -436,6 +440,7 @@ export default function SmartRepairDetailPage() {
     showVoid,
     showFastClose,
     showPickupClose,
+    showCreateReturn,
     showCancel,
   ].some(Boolean);
 
@@ -644,6 +649,14 @@ export default function SmartRepairDetailPage() {
                       onClick={() => { setVoidReason(''); setOpenVoid(true); }}
                     >
                       Void pembayaran
+                    </DropdownMenuItem>
+                  )}
+                  {showCreateReturn && (
+                    <DropdownMenuItem
+                      className="font-semibold"
+                      onClick={() => navigate(`/service-returns/new?serviceOrderId=${order.id || id}`)}
+                    >
+                      Buat Retur / Komplain
                     </DropdownMenuItem>
                   )}
                   {canAddParts && (!status || (status !== 'in-progress' && status !== 'ready')) && (

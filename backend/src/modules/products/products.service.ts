@@ -1678,31 +1678,64 @@ export class ProductsService {
       });
     });
 
+    // Map returned sales to their SalesReturn id so retur activity links to the return.
+    const saleTransactionIds = salesItems
+      .map((item: any) => item?.transaction?.id)
+      .filter((id: any): id is string => typeof id === 'string' && !!id);
+    const salesReturnDelegate = (this.prisma as any).salesReturn;
+    const salesReturns: any[] =
+      saleTransactionIds.length > 0 &&
+      typeof salesReturnDelegate?.findMany === 'function'
+        ? await salesReturnDelegate.findMany({
+            where: { transactionId: { in: [...new Set(saleTransactionIds)] } },
+            select: { id: true, transactionId: true },
+          })
+        : [];
+    const salesReturnByTransactionId = new Map<string, any>();
+    for (const retur of salesReturns ?? []) {
+      if (retur?.transactionId && retur?.id) {
+        salesReturnByTransactionId.set(retur.transactionId, retur);
+      }
+    }
+
     // Add sales transactions - get stock movement data for quantityBefore/After
     for (const item of salesItems) {
       const qty = item.quantity.toNumber();
       const price = item.unitPrice.toNumber();
       const status = item.transaction.status;
+      const isRetur = status === 'retur';
       
       // Find related stock movement for this transaction
       const relatedMovement = stockMovements.find(
         (m) => m.referenceType === 'SALE' && m.referenceId === item.transaction.id
       );
+      const salesReturn = salesReturnByTransactionId.get(item.transaction.id);
+      const returnMovement = stockMovements.find(
+        (m) =>
+          m.referenceType === 'SALES_RETURN' &&
+          (m.referenceId === salesReturn?.id ||
+            (!!item.transaction.transactionNumber &&
+              m.notes?.includes(item.transaction.transactionNumber))),
+      );
+      const returReferenceId =
+        salesReturn?.id ??
+        returnMovement?.referenceId ??
+        item.transaction.id;
       
       allActivities.push({
         id: `sales-${item.id}`,
-        type: status === 'completed' ? 'SALES' : status === 'void' || status === 'cancelled' ? 'SALES_RETURN' : 'SALES_PENDING',
+        type: status === 'completed' ? 'SALES' : status === 'retur' || status === 'void' || status === 'cancelled' ? 'SALES_RETURN' : 'SALES_PENDING',
         description: status === 'completed' 
           ? `Terjual: ${qty} unit (${item.transaction.transactionNumber})`
-          : status === 'void' || status === 'cancelled'
+          : status === 'retur' || status === 'void' || status === 'cancelled'
           ? `Retur penjualan: ${qty} unit (${item.transaction.transactionNumber})`
           : `Penjualan pending: ${qty} unit (${item.transaction.transactionNumber})`,
         branch: item.transaction.branch,
-        quantityBefore: relatedMovement ? relatedMovement.quantityBefore.toNumber() : undefined,
-        quantityAfter: relatedMovement ? relatedMovement.quantityAfter.toNumber() : undefined,
-        quantityChange: status === 'void' || status === 'cancelled' ? qty : -qty,
-        referenceType: 'SALES_TRANSACTION',
-        referenceId: item.transaction.id,
+        quantityBefore: (isRetur ? returnMovement : relatedMovement)?.quantityBefore.toNumber(),
+        quantityAfter: (isRetur ? returnMovement : relatedMovement)?.quantityAfter.toNumber(),
+        quantityChange: status === 'retur' || status === 'void' || status === 'cancelled' ? qty : -qty,
+        referenceType: isRetur ? 'SALES_RETURN' : 'SALES_TRANSACTION',
+        referenceId: isRetur ? returReferenceId : item.transaction.id,
         notes: `Total: ${this.formatCurrency(qty * price)}`,
         createdAt: item.transaction.createdAt,
         createdBy: null,

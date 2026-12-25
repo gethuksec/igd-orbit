@@ -72,8 +72,12 @@ export const PERMISSION_LABELS: Record<string, string> = {
 
   // Sales / POS
   'sales.history.view': 'Lihat Riwayat Penjualan',
-  'sales.return.create': 'Buat Retur Penjualan',
-  'sales.return.edit': 'Edit Retur Penjualan',
+  // Canonical Sales Return keys
+  'sales.retur.view': 'Lihat Retur Penjualan',
+  'sales.retur.create': 'Buat Retur Penjualan',
+  // Legacy aliases kept labeled for existing role configurations
+  'sales.return.create': 'Buat Retur Penjualan (alias lama)',
+  'sales.return.edit': 'Edit Retur Penjualan (alias lama)',
   'sales.pos.view': 'Lihat Halaman POS',
   'sales.pos.create': 'Tambah Transaksi POS',
   'sales.pos.edit': 'Edit Transaksi POS',
@@ -89,8 +93,10 @@ export const PERMISSION_LABELS: Record<string, string> = {
   'service.checkpoint.create': 'Tambah Checkpoint',
   'service.checkpoint.edit': 'Edit Checkpoint',
   'service.checkpoint.delete': 'Hapus Checkpoint',
+  'service.return.view': 'Lihat Retur Servis',
   'service.return.create': 'Buat Retur Servis',
   'service.return.edit': 'Edit Retur Servis',
+  'service.return.approve': 'Setujui Retur Servis',
   'service.*.view': 'Lihat Semua Data Servis',
 
   // Inventory

@@ -1156,6 +1156,7 @@ export class CustomersService {
   /**
    * Transaction bucket for the single Status pill on the customer detail
    * Riwayat tab (Stitch rework, IGDERP-375):
+   * - retur: status === 'retur' takes precedence over payment/order state
    * - lunas: paymentStatus === 'paid' (either type)
    * - selesai: unpaid but order-state done (service completed/delivered,
    *   sales completed)
@@ -1166,7 +1167,8 @@ export class CustomersService {
     type: 'sales' | 'service',
     status: string,
     paymentStatus: string,
-  ): 'lunas' | 'selesai' | 'proses' {
+  ): 'lunas' | 'selesai' | 'proses' | 'retur' {
+    if (status === 'retur') return 'retur';
     if (paymentStatus === 'paid') return 'lunas';
     if (
       type === 'service'

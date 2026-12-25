@@ -273,6 +273,7 @@ model Warehouse {
   stockIns           StockIn[]
   stockOuts          StockOut[]
   salesTransactions  SalesTransaction[]
+  salesReturns       SalesReturn[]
   serviceOrders      ServiceOrder[]
   servicePartsUsed   ServicePartsUsed[]
   incomingTransferSales SalesTransaction[] @relation("SalesTargetWarehouse")
@@ -838,6 +839,7 @@ model Product {
   supplier           Supplier?            @relation("ProductSupplier", fields: [supplierId], references: [id], onDelete: SetNull)
   productStocks      ProductStock[]
   transactionItems   SalesTransactionItem[]
+  salesReturnItems   SalesReturnItem[]
   stockMovements     StockMovement[]
   transferItems      StockTransferItem[]
   opnameItems        StockOpnameItem[]
@@ -877,7 +879,7 @@ model StockLot {
   id                String    @id @default(uuid())
   productId         String    @map("product_id")
   warehouseId       String    @map("warehouse_id")
-  sourceType        String    @map("source_type") // 'GR' | 'STOCK_IN' | 'TRANSFER' | 'OPNAME' | 'PURCHASE_RETURN'
+  sourceType        String    @map("source_type") // 'GR' | 'STOCK_IN' | 'TRANSFER' | 'OPNAME' | 'PURCHASE_RETURN' | 'SALES_RETURN' | 'SERVICE_RETURN'
   sourceId          String?   @map("source_id") // goods_receipts.id / stock_ins.id / stock_transfers.id / opname id
   sourceNumber      String?   @map("source_number") // human ref: GR-2026-021, SM-..., TRF-...
   supplierId        String?   @map("supplier_id")
@@ -1362,8 +1364,9 @@ model SalesTransactionItem {
   updatedAt          DateTime @updatedAt @map("updated_at")
 
   // Relations
-  transaction SalesTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
-  product     Product          @relation(fields: [productId], references: [id], onDelete: Restrict)
+  transaction      SalesTransaction   @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  product          Product            @relation(fields: [productId], references: [id], onDelete: Restrict)
+  salesReturnItems SalesReturnItem[]
 
   @@index([transactionId])
   @@index([productId])
@@ -1371,34 +1374,80 @@ model SalesTransactionItem {
 }
 
 model SalesReturn {
-  id             String   @id @default(uuid())
-  returnNumber   String   @unique @map("return_number") // RET-YYYYMMDD-XXXXXX
-  transactionId  String   @map("transaction_id")
-  branchId       String   @map("branch_id") // outlet where the sale happened (denormalized)
-  customerId     String?  @map("customer_id")
-  processedBy    String   @map("processed_by") // User ID who created the retur
-  reason         String   @db.Text // mandatory return reason
-  settlementType String   @map("settlement_type") // 'cash', 'exchange' (deposit later via IGDERP-102)
-  refundMethod   String?  @map("refund_method") // IGDERP-388: cash-settlement refund method (payment_methods.code); null for exchange/legacy
-  coaId          String?  @map("coa_id") // manual COA pick, snapshot at creation (IGDERP-117 config later)
-  refundAmount   Decimal  @map("refund_amount") @db.Decimal(15, 2) // = original invoice total (immutable nominal)
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
+  id                String   @id @default(uuid())
+  returnNumber      String   @unique @map("return_number") // RET-YYYYMMDD-XXXXXX
+  transactionId     String?  @map("transaction_id")
+  branchId          String   @map("branch_id") // outlet where the sale happened (denormalized)
+  customerId        String?  @map("customer_id")
+  processedBy       String   @map("processed_by") // User ID who created the retur
+  mode              String   @default("invoice") @map("mode") // 'invoice' | 'manual'
+  warehouseId       String?  @map("warehouse_id")
+  salesPersonId     String?  @map("sales_person_id")
+  returnDate        DateTime @default(now()) @map("return_date")
+  reason            String   @db.Text // mandatory return reason
+  reasonCategory    String?  @map("reason_category")
+  notes             String?  @db.Text
+  isConsignment     Boolean  @default(false) @map("is_consignment")
+  settlementType    String   @map("settlement_type") // 'cash', 'deposit', 'exchange', 'credit'
+  refundMethod      String?  @map("refund_method") // IGDERP-388: cash-settlement refund method (payment_methods.code); null for exchange/legacy
+  coaId             String?  @map("coa_id") // manual COA pick, snapshot at creation (IGDERP-117 config later)
+  subtotal          Decimal  @default(0) @db.Decimal(15, 2)
+  shippingRefund    Decimal  @default(0) @map("shipping_refund") @db.Decimal(15, 2)
+  discountAdjustment Decimal @default(0) @map("discount_adjustment") @db.Decimal(15, 2)
+  roundingAdjustment Decimal @default(0) @map("rounding_adjustment") @db.Decimal(15, 2)
+  creditReturnAmount Decimal @default(0) @map("credit_return_amount") @db.Decimal(15, 2)
+  cashReturnAmount  Decimal  @default(0) @map("cash_return_amount") @db.Decimal(15, 2)
+  refundAmount      Decimal  @map("refund_amount") @db.Decimal(15, 2) // = original invoice total (immutable nominal)
+  referenceNumber   String?  @map("reference_number")
+  paymentProofPath  String?  @map("payment_proof_path")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
 
   // Relations
-  transaction      SalesTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
-  branch           Branch           @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  customer         Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  processedByUser  User             @relation("SalesReturnProcessedBy", fields: [processedBy], references: [id], onDelete: Restrict)
-  coa              ChartOfAccount?  @relation(fields: [coaId], references: [id], onDelete: SetNull)
-  transferPurchaseReturn PurchaseReturn? @relation("TransferOutletPurchaseReturn")
+  transaction            SalesTransaction? @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  branch                 Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customer               Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  processedByUser        User              @relation("SalesReturnProcessedBy", fields: [processedBy], references: [id], onDelete: Restrict)
+  coa                    ChartOfAccount?   @relation(fields: [coaId], references: [id], onDelete: SetNull)
+  warehouse              Warehouse?        @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+  items                  SalesReturnItem[]
+  transferPurchaseReturn PurchaseReturn?   @relation("TransferOutletPurchaseReturn")
 
   @@index([transactionId])
   @@index([branchId])
   @@index([customerId])
   @@index([processedBy])
+  @@index([warehouseId])
+  @@index([returnDate])
   @@index([createdAt])
   @@map("sales_returns")
+}
+
+model SalesReturnItem {
+  id                String   @id @default(uuid())
+  salesReturnId     String   @map("sales_return_id")
+  transactionItemId String?  @map("transaction_item_id")
+  productId         String   @map("product_id")
+  productName       String   @map("product_name")
+  productSku        String?  @map("product_sku")
+  quantity          Decimal  @db.Decimal(15, 4)
+  unitPrice         Decimal  @map("unit_price") @db.Decimal(15, 2)
+  discount          Decimal  @default(0) @db.Decimal(15, 2)
+  subtotal          Decimal  @db.Decimal(15, 2)
+  unitCost          Decimal  @default(0) @map("unit_cost") @db.Decimal(15, 2)
+  batchNumber       String?  @map("batch_number")
+  serialNumber      String?  @map("serial_number")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  // Relations
+  salesReturn     SalesReturn           @relation(fields: [salesReturnId], references: [id], onDelete: Cascade)
+  transactionItem SalesTransactionItem? @relation(fields: [transactionItemId], references: [id], onDelete: SetNull)
+  product         Product               @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([salesReturnId])
+  @@index([transactionItemId])
+  @@index([productId])
+  @@map("sales_return_items")
 }
 
 model Payment {
@@ -2052,7 +2101,6 @@ model ServiceOrder {
   startedAt    DateTime? @map("started_at")
   readyAt      DateTime? @map("ready_at") // IGDERP-133: Ready (selesai, siap diambil)
   completedAt  DateTime? @map("completed_at")
-  deliveredAt  DateTime? @map("delivered_at")
   cancelledAt  DateTime? @map("cancelled_at")
 
   // Warranty
@@ -2237,13 +2285,17 @@ model ServiceReturn {
   isWithinWarranty     Boolean @default(false) @map("is_within_warranty")
   isWithinReturnPeriod Boolean @default(true) @map("is_within_return_period")
 
-  status String @default("pending") // 'pending', 'investigating', 'approved', 'rejected', 'resolved'
+  status String @default("pending") // 'pending', 'approved', 'rejected', 'resolved'
 
   // Resolution
   resolution        String?  @db.Text
   resolutionType    String?  @map("resolution_type") // 're-service', 'refund', 'discount', 'replacement'
   newServiceOrderId String?  @map("new_service_order_id")
   refundAmount      Decimal? @map("refund_amount") @db.Decimal(15, 2)
+  refundMethod      String?  @map("refund_method")
+  coaId             String?  @map("coa_id")
+  restockParts      Boolean  @default(false) @map("restock_parts")
+  restockedPartIds  Json?    @map("restocked_part_ids")
 
   // Approval
   approvedBy      String?   @map("approved_by")
@@ -2262,8 +2314,9 @@ model ServiceReturn {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   // Relations
-  serviceOrder    ServiceOrder  @relation("ServiceReturnOriginal", fields: [serviceOrderId], references: [id], onDelete: Restrict)
-  newServiceOrder ServiceOrder? @relation("ServiceReturnReService", fields: [newServiceOrderId], references: [id], onDelete: SetNull)
+  serviceOrder    ServiceOrder    @relation("ServiceReturnOriginal", fields: [serviceOrderId], references: [id], onDelete: Restrict)
+  newServiceOrder ServiceOrder?   @relation("ServiceReturnReService", fields: [newServiceOrderId], references: [id], onDelete: SetNull)
+  coa             ChartOfAccount? @relation("ServiceReturnCoa", fields: [coaId], references: [id], onDelete: SetNull)
 
   @@index([serviceOrderId])
   @@index([status])
@@ -2299,6 +2352,7 @@ model ChartOfAccount {
   coaMappings   CoaMapping[]
   arPayments    ARPayment[]
   salesReturns  SalesReturn[]
+  serviceReturns ServiceReturn[] @relation("ServiceReturnCoa")
 
   @@index([code])
   @@index([accountType])

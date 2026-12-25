@@ -13,9 +13,16 @@ import { FinanceModule } from '../finance/finance.module';
 import { SalesModule } from '../sales/sales.module';
 import { ApprovalSettingsModule } from '../approval-settings/approval-settings.module';
 import { MandatoryRulesModule } from '../mandatory-rules/mandatory-rules.module';
+import { CostingModule } from '../costing/costing.module';
 
 @Module({
-  imports: [FinanceModule, SalesModule, ApprovalSettingsModule, MandatoryRulesModule],
+  imports: [
+    FinanceModule,
+    SalesModule,
+    ApprovalSettingsModule,
+    MandatoryRulesModule,
+    CostingModule,
+  ],
   providers: [
     StorageService,
     FileTokenService,
