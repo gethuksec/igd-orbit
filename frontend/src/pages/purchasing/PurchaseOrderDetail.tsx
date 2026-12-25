@@ -184,7 +184,19 @@ export default function PurchaseOrderDetail() {
   return (
     <div className="w-full space-y-6">
       {/* Header */}
-      <BreadcrumbHeader title={po.poNumber} subtitle={getStatusBadge(po.status)}>
+      <BreadcrumbHeader
+        title={po.poNumber}
+        subtitle={
+          <span className="inline-flex items-center gap-2">
+            {getStatusBadge(po.status)}
+            {po.isTransferOutlet === true && (
+              <Badge variant="secondary" className="px-2 py-0 text-[10px] leading-5 font-medium">
+                Transfer Outlet
+              </Badge>
+            )}
+          </span>
+        }
+      >
         {hasActions && (
           <div className="relative" ref={actionBarRef}>
             <div className="flex">
@@ -241,6 +253,33 @@ export default function PurchaseOrderDetail() {
           <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
           <span>Alasan penolakan: {po.rejectionReason}</span>
         </div>
+      )}
+
+      {/* Transfer Outlet source info */}
+      {(po.isTransferOutlet === true || po.sourceSalesTransactionId || po.targetWarehouse) && (
+        <Card>
+          <CardContent className="flex flex-wrap items-center gap-x-6 gap-y-2 p-4">
+            <div className="text-sm">
+              <span className="text-muted-foreground">Gudang Tujuan: </span>
+              <span className="font-medium text-foreground">
+                {po.targetWarehouse
+                  ? [po.targetWarehouse.code, po.targetWarehouse.name].filter(Boolean).join(' — ')
+                  : '-'}
+              </span>
+            </div>
+            {po.sourceSalesTransactionId && (
+              <div className="text-sm">
+                <span className="text-muted-foreground">Invoice Penjualan Sumber: </span>
+                <Link
+                  to={`/sales/transactions/${po.sourceSalesTransactionId}`}
+                  className="font-medium text-primary hover:underline"
+                >
+                  {po.sourceSalesTransaction?.transactionNumber || 'Lihat Invoice'}
+                </Link>
+              </div>
+            )}
+          </CardContent>
+        </Card>
       )}
 
       {/* Info Cards */}

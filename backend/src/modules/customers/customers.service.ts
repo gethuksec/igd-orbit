@@ -374,6 +374,13 @@ export class CustomersService {
                 code: true,
               },
             },
+            linkedBranch: {
+              select: {
+                id: true,
+                code: true,
+                name: true,
+              },
+            },
           },
         }),
         this.prisma.customer.count({ where }),
@@ -419,6 +426,9 @@ export class CustomersService {
             isBlacklisted: customer.isBlacklisted,
             isActive: customer.isActive,
             preferredBranch: customer.preferredBranch,
+            linkedBranchId: customer.linkedBranchId ?? null,
+            linkedBranch: customer.linkedBranch ?? null,
+            linkedBranchName: customer.linkedBranch?.name ?? null,
             createdAt: customer.createdAt,
             updatedAt: customer.updatedAt,
           };
@@ -470,6 +480,13 @@ export class CustomersService {
             id: true,
             name: true,
             code: true,
+          },
+        },
+        linkedBranch: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
           },
         },
       },
@@ -526,6 +543,9 @@ export class CustomersService {
         : 0,
       paymentTermDays: customer.paymentTermDays,
       preferredBranch: customer.preferredBranch,
+      linkedBranchId: customer.linkedBranchId ?? null,
+      linkedBranch: customer.linkedBranch ?? null,
+      linkedBranchName: customer.linkedBranch?.name ?? null,
       isBlacklisted: customer.isBlacklisted,
       blacklistReason: customer.blacklistReason,
       blacklistUntil: customer.blacklistUntil,

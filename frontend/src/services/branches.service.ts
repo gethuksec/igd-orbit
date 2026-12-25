@@ -7,6 +7,7 @@ export interface Branch {
   code: string;
   name: string;
   type?: BranchType;
+  outletLevel?: number;
   latitude?: number | null;
   longitude?: number | null;
   attendanceRadiusM?: number | null;
@@ -20,6 +21,8 @@ export interface Branch {
   director?: string;
   contactPerson?: string;
   mobilePhone?: string;
+  linkedCustomer?: { id: string; customerCode: string; name: string } | null;
+  linkedSupplier?: { id: string; supplierCode: string; name: string } | null;
   headOfServiceId?: string;
   headOfService?: {
     id: string;
@@ -49,6 +52,7 @@ export interface CreateBranchDto {
   name: string;
   code?: string;
   type?: BranchType;
+  outletLevel?: number;
   latitude?: number | null;
   longitude?: number | null;
   attendanceRadiusM?: number | null;
@@ -68,6 +72,19 @@ export interface CreateBranchDto {
 }
 
 export type UpdateBranchDto = Partial<CreateBranchDto>;
+
+export interface UpdateInternalEntitiesDto {
+  customerId?: string | null;
+  supplierId?: string | null;
+  autoCreateCustomer?: boolean;
+  autoCreateSupplier?: boolean;
+}
+
+export interface UpdateInternalEntitiesResult {
+  branchId: string;
+  linkedCustomer: Branch['linkedCustomer'];
+  linkedSupplier: Branch['linkedSupplier'];
+}
 
 export interface BranchListResponse {
   data: Branch[];
@@ -145,6 +162,18 @@ export const branchesService = {
     try {
       const response = await api.put(`/branches/${id}`, data);
       return response.data;
+    } catch (error: any) {
+      throw error;
+    }
+  },
+
+  async updateInternalEntities(
+    branchId: string,
+    payload: UpdateInternalEntitiesDto,
+  ): Promise<UpdateInternalEntitiesResult> {
+    try {
+      const response = await api.patch(`/branches/${branchId}/internal-entities`, payload);
+      return response.data?.data ?? response.data;
     } catch (error: any) {
       throw error;
     }

@@ -13,6 +13,8 @@ import {
   type StatusTone,
 } from '@/components/shared';
 import CoaSelect from '@/components/shared/CoaSelect';
+import { Badge } from '@/components/ui/badge';
+import { useBranchFilter } from '@/components/branch/BranchFilter';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -34,6 +36,8 @@ interface APRow {
   dueDate?: string | null;
   supplier?: { id: string; name: string; supplierCode?: string } | null;
   branch?: { id: string; code?: string; name?: string } | null;
+  isTransferOutlet?: boolean;
+  returnedAmount?: number;
   total: number;
   paid: number;
   remaining: number;
@@ -110,6 +114,7 @@ export default function APList() {
   const [coaId, setCoaId] = useState('');
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0]);
   const [notes, setNotes] = useState('');
+  const { branchId, setBranchId } = useBranchFilter();
 
   const canPay = useMemo(
     () => getCurrentUserRoles().some((role) => PAY_ROLES.includes(role.toUpperCase())),
@@ -117,9 +122,11 @@ export default function APList() {
   );
 
   const { data, isLoading } = useQuery({
-    queryKey: ['purchasing-ap'],
+    queryKey: ['purchasing-ap', branchId],
     queryFn: async () => {
-      const res = await api.get('/purchasing/ap');
+      const res = await api.get('/purchasing/ap', {
+        params: { branchId: branchId || undefined },
+      });
       return res.data as { data: APRow[]; summary?: { total: number; paid: number; remaining: number } };
     },
   });
@@ -189,8 +196,20 @@ export default function APList() {
       frozenWidth: 200,
       cell: (row) => (
         <div>
-          <div className="font-mono text-sm font-medium">{row.poNumber}</div>
+          <div className="flex items-center gap-1.5">
+            <span className="font-mono text-sm font-medium">{row.poNumber}</span>
+            {row.isTransferOutlet === true && (
+              <Badge variant="secondary" className="px-2 py-0 text-[10px] leading-5 font-medium">
+                Transfer Outlet
+              </Badge>
+            )}
+          </div>
           <div className="text-xs text-muted-foreground">{row.invoiceNumber || '-'}</div>
+          {Number(row.returnedAmount || 0) > 0 && (
+            <div className="text-xs text-amber-600 dark:text-amber-400">
+              Retur: {formatCurrency(Number(row.returnedAmount))}
+            </div>
+          )}
         </div>
       ),
     },
@@ -198,6 +217,11 @@ export default function APList() {
       key: 'supplier',
       header: 'Supplier',
       cell: (row) => <span className="text-sm">{row.supplier?.name || '-'}</span>,
+    },
+    {
+      key: 'branch',
+      header: 'Outlet',
+      cell: (row) => <span className="text-sm">{row.branch?.name || '-'}</span>,
     },
     {
       key: 'dueDate',
@@ -293,6 +317,14 @@ export default function APList() {
           setPage(1);
         }}
         searchPlaceholder="Cari PO / invoice / supplier..."
+        branchFilter={{
+          value: branchId,
+          onChange: (value) => {
+            setBranchId(value);
+            setPage(1);
+          },
+          allowAll: true,
+        }}
         fields={[
           {
             key: 'status',
@@ -314,6 +346,7 @@ export default function APList() {
         }}
         onReset={() => {
           setStatus('');
+          setBranchId('');
           setPage(1);
         }}
       />
@@ -376,12 +409,27 @@ export default function APList() {
                       <Wallet className="h-4 w-4" />
                     </button>
                     <div className="min-w-0">
-                      <p className="truncate font-mono text-sm font-medium text-foreground">
-                        {row.poNumber}
-                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <p className="truncate font-mono text-sm font-medium text-foreground">
+                          {row.poNumber}
+                        </p>
+                        {row.isTransferOutlet === true && (
+                          <Badge
+                            variant="secondary"
+                            className="shrink-0 px-2 py-0 text-[10px] leading-5 font-medium"
+                          >
+                            Transfer Outlet
+                          </Badge>
+                        )}
+                      </div>
                       <p className="truncate text-xs text-muted-foreground">
                         {row.invoiceNumber || '-'}
                       </p>
+                      {Number(row.returnedAmount || 0) > 0 && (
+                        <p className="truncate text-xs text-amber-600 dark:text-amber-400">
+                          Retur: {formatCurrency(Number(row.returnedAmount))}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <StatusDot tone={STATUS_TONES[row.status]}>
@@ -389,7 +437,9 @@ export default function APList() {
                   </StatusDot>
                 </div>
                 <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                  <span className="truncate">{row.supplier?.name || '-'}</span>
+                  <span className="truncate">
+                    {[row.supplier?.name, row.branch?.name].filter(Boolean).join(' · ') || '-'}
+                  </span>
                   <span className="shrink-0 font-mono tabular-nums">
                     {formatDate(row.dueDate)}
                   </span>

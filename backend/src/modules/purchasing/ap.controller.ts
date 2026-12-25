@@ -25,8 +25,9 @@ export class ApController {
   async list(
     @Query('search') search?: string,
     @Query('status') status?: string,
+    @Query('branchId') branchId?: string,
   ) {
-    return this.apService.list({ search, status });
+    return this.apService.list({ search, status, branchId });
   }
 
   @Post(':poId/payment')

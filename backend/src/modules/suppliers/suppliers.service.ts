@@ -104,7 +104,15 @@ export class SuppliersService {
     let total: number;
     try {
       [suppliers, total] = await Promise.all([
-        this.prisma.supplier.findMany({ where, skip, take: limitNum, orderBy }),
+        this.prisma.supplier.findMany({
+          where,
+          skip,
+          take: limitNum,
+          orderBy,
+          include: {
+            linkedBranch: { select: { id: true, code: true, name: true } },
+          },
+        }),
         this.prisma.supplier.count({ where }),
       ]);
     } catch (error) {
@@ -197,6 +205,7 @@ export class SuppliersService {
 
     return suppliers.map((s) => ({
       ...s,
+      linkedBranchName: (s as any).linkedBranch?.name ?? null,
       totalHutang: hutangBySupplier.get(s.id) ?? 0,
       totalPiutang: piutangBySupplier.get(s.id) ?? 0,
       stokTerhutang: stokBySupplier.get(s.id) ?? 0,
@@ -213,6 +222,7 @@ export class SuppliersService {
       where: { id },
       include: {
         paymentTerm: { select: { id: true, name: true, days: true } },
+        linkedBranch: { select: { id: true, code: true, name: true } },
       },
     });
 

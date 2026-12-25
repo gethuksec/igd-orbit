@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Put,
+  Patch,
   Delete,
   Body,
   Param,
@@ -17,6 +18,7 @@ import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
 import { Roles } from '../../shared/decorators';
 import { CreateBranchDto } from './dto/create-branch.dto';
 import { UpdateBranchDto } from './dto/update-branch.dto';
+import { LinkInternalEntitiesDto } from './dto/link-internal-entities.dto';
 
 @Controller('branches')
 export class BranchesController {
@@ -131,6 +133,21 @@ export class BranchesController {
   @HttpCode(HttpStatus.OK)
   async backfillIntake() {
     return this.branchesService.backfillIntakeIdentities();
+  }
+
+  /**
+   * Link internal customer/supplier to branch (or auto-create outlet entities)
+   * PATCH /api/v1/branches/:id/internal-entities
+   * Permissions: SUPERADMIN, OWNER
+   */
+  @Patch(':id/internal-entities')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('SUPERADMIN', 'OWNER')
+  async linkInternalEntities(
+    @Param('id') id: string,
+    @Body() dto: LinkInternalEntitiesDto,
+  ) {
+    return this.branchesService.linkInternalEntities(id, dto);
   }
 
   /**

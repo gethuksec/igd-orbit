@@ -365,6 +365,8 @@ export interface AccountsReceivable {
   transactionId: string;
   transactionType: 'SALES' | 'SERVICE';
   transactionNumber: string;
+  branch?: { id: string; code?: string; name?: string } | null;
+  isTransferOutlet?: boolean;
   invoiceDate: string;
   dueDate: string;
   originalAmount: number;
@@ -960,10 +962,10 @@ export const financeService = {
   },
 
   // Accounts Receivable
-  async getARAgingReport(asOfDate?: string): Promise<ARAgingReport[]> {
+  async getARAgingReport(asOfDate?: string, branchId?: string): Promise<ARAgingReport[]> {
     try {
       const response = await api.get('/accounts-receivable', {
-        params: { asOfDate },
+        params: { asOfDate, branchId },
       });
       return response.data.data || response.data;
     } catch (error) {
@@ -971,9 +973,11 @@ export const financeService = {
     }
   },
 
-  async getCustomerAR(customerId: string): Promise<AccountsReceivable[]> {
+  async getCustomerAR(customerId: string, branchId?: string): Promise<AccountsReceivable[]> {
     try {
-      const response = await api.get(`/accounts-receivable/${customerId}`);
+      const response = await api.get(`/accounts-receivable/${customerId}`, {
+        params: branchId ? { branchId } : undefined,
+      });
       return response.data.data || response.data;
     } catch (error) {
       throw error;

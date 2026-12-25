@@ -13,9 +13,11 @@ import {
 } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import SalesImportModal from './SalesImportModal';
 
 const STATUS_TONE: Record<string, { label: string; tone: 'ok' | 'warn' | 'off' | 'bad' }> = {
+  draft: { label: 'Draft', tone: 'off' },
   completed: { label: 'Selesai', tone: 'ok' },
   retur: { label: 'Retur', tone: 'warn' },
   cancelled: { label: 'Batal', tone: 'bad' },
@@ -124,12 +126,19 @@ export default function SalesHistory() {
       sortable: true,
       cell: (t) => (
         <div>
-          <Link
-            to={`/sales/transactions/${t.id}`}
-            className="text-[15px] font-medium text-foreground hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
-          >
-            {t.transactionNumber}
-          </Link>
+          <div className="flex items-center gap-1.5">
+            <Link
+              to={`/sales/transactions/${t.id}`}
+              className="text-[15px] font-medium text-foreground hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+            >
+              {t.transactionNumber}
+            </Link>
+            {t.isTransferOutlet === true && (
+              <Badge variant="secondary" className="px-2 py-0 text-[10px] leading-5 font-medium">
+                Transfer Outlet
+              </Badge>
+            )}
+          </div>
           <div className="text-xs text-muted-foreground mt-0.5">
             {t.branch?.name || '-'}
           </div>
@@ -222,6 +231,7 @@ export default function SalesHistory() {
             label: 'Status',
             type: 'select',
             options: [
+              { value: 'draft', label: 'Draft' },
               { value: 'completed', label: 'Selesai' },
               { value: 'pending', label: 'Pending' },
               { value: 'held', label: 'Held' },

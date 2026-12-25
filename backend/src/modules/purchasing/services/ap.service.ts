@@ -43,6 +43,7 @@ export class ApService {
     const entries = await tx.journalEntry.findMany({
       where: {
         referenceType: 'ap_payment',
+        status: { not: 'reversed' },
         OR: [
           { referenceId: { startsWith: `${poId}:` } },
           { referenceId: poId },
@@ -53,10 +54,29 @@ export class ApService {
     return this.sumPaid(entries, poId).get(poId) ?? 0;
   }
 
-  async list(params: { search?: string; status?: string } = {}) {
+  private async returnedForPo(tx: any, poId: string): Promise<number> {
+    if (!tx?.purchaseReturn?.findMany) return 0;
+    const returns = await tx.purchaseReturn.findMany({
+      where: { status: 'completed', purchaseOrderId: poId },
+      select: { totalValue: true },
+    });
+    return round2(
+      returns.reduce(
+        (sum: number, r: any) => sum + Number(r.totalValue ?? 0),
+        0,
+      ),
+    );
+  }
+
+  async list(params: { search?: string; status?: string; branchId?: string } = {}) {
+    const where: any = { status: { in: ['received', 'partially_received'] } };
+    if (params.branchId && params.branchId !== 'all') {
+      where.branchId = params.branchId;
+    }
+
     const [purchaseOrders, payments] = await Promise.all([
       this.prisma.purchaseOrder.findMany({
-        where: { status: { in: ['received', 'partially_received'] } },
+        where,
         include: {
           supplier: { select: { id: true, name: true, supplierCode: true } },
           branch: { select: { id: true, code: true, name: true } },
@@ -64,16 +84,34 @@ export class ApService {
         orderBy: { orderDate: 'desc' },
       }),
       this.prisma.journalEntry.findMany({
-        where: { referenceType: 'ap_payment' },
+        where: { referenceType: 'ap_payment', status: { not: 'reversed' } },
         include: { lines: { select: { debitAmount: true } } },
       }),
     ]);
 
+    const poIds = purchaseOrders.map((po: any) => po.id);
+    const returns = poIds.length && this.prisma.purchaseReturn?.findMany
+      ? await this.prisma.purchaseReturn.findMany({
+          where: { status: 'completed', purchaseOrderId: { in: poIds } },
+          select: { purchaseOrderId: true, totalValue: true },
+        })
+      : [];
+    const returnedByPo = new Map<string, number>();
+    for (const r of returns) {
+      if (!r.purchaseOrderId) continue;
+      returnedByPo.set(
+        r.purchaseOrderId,
+        round2((returnedByPo.get(r.purchaseOrderId) ?? 0) + Number(r.totalValue ?? 0)),
+      );
+    }
+
     const paidByPo = this.sumPaid(payments);
     let rows = purchaseOrders.map((po: any) => {
       const total = Number(po.totalAmount ?? 0);
-      const paid = round2(Math.min(total, paidByPo.get(po.id) ?? 0));
-      const remaining = Math.max(0, round2(total - paid));
+      const returnedAmount = returnedByPo.get(po.id) ?? 0;
+      const netTotal = Math.max(0, round2(total - returnedAmount));
+      const paid = round2(Math.min(netTotal, paidByPo.get(po.id) ?? 0));
+      const remaining = Math.max(0, round2(netTotal - paid));
       const status = remaining <= 0 ? 'paid' : paid > 0 ? 'partial' : 'unpaid';
       return {
         id: po.id,
@@ -86,9 +124,13 @@ export class ApService {
         supplier: po.supplier,
         branch: po.branch,
         total,
+        returnedAmount,
+        netTotal,
         paid,
         remaining,
         status,
+        isTransferOutlet: Boolean(po.isTransferOutlet),
+        sourceSalesTransactionId: po.sourceSalesTransactionId ?? null,
       };
     });
 
@@ -106,7 +148,7 @@ export class ApService {
 
     const summary = rows.reduce(
       (acc: { total: number; paid: number; remaining: number }, row: any) => ({
-        total: round2(acc.total + row.total),
+        total: round2(acc.total + row.netTotal),
         paid: round2(acc.paid + row.paid),
         remaining: round2(acc.remaining + row.remaining),
       }),
@@ -139,8 +181,10 @@ export class ApService {
       }
 
       const total = Number(po.totalAmount ?? 0);
+      const returnedAmount = await this.returnedForPo(tx, po.id);
+      const netTotal = Math.max(0, round2(total - returnedAmount));
       const paid = await this.paidForPo(tx, po.id);
-      const remaining = Math.max(0, round2(total - paid));
+      const remaining = Math.max(0, round2(netTotal - paid));
       if (remaining <= 0) {
         throw new BadRequestException('Hutang PO ini sudah lunas');
       }
@@ -194,13 +238,15 @@ export class ApService {
       });
 
       const newPaid = round2(paid + amount);
-      const newRemaining = Math.max(0, round2(total - newPaid));
+      const newRemaining = Math.max(0, round2(netTotal - newPaid));
       return {
         poId: po.id,
         poNumber: po.poNumber,
         paymentId,
         amount: round2(amount),
         total,
+        returnedAmount,
+        netTotal,
         paid: newPaid,
         remaining: newRemaining,
         status: newRemaining <= 0 ? 'paid' : 'partial',

@@ -174,6 +174,9 @@ export class MandatoryRulesService {
       trackingNumber?: string;
       shippingAddress?: string;
       shippingBearer?: string;
+      isTransferOutlet?: boolean;
+      targetWarehouseId?: string;
+      status?: string;
     },
     caps: Record<string, boolean>,
     opts?: { completed?: boolean },
@@ -228,12 +231,43 @@ export class MandatoryRulesService {
       throw new BadRequestException('Pengiriman tidak diizinkan untuk peran ini');
     }
     if (
+      !on('transfer_outlet') &&
+      (dto.isTransferOutlet === true || !empty(dto.targetWarehouseId))
+    ) {
+      throw new BadRequestException(
+        'Transfer Outlet tidak diizinkan untuk peran ini',
+      );
+    }
+    if (!on('draf') && dto.status === 'draft') {
+      throw new BadRequestException('Simpan draf tidak diizinkan untuk peran ini');
+    }
+    if (
       !on('metode_bayar') &&
       opts?.completed &&
       dto.payment &&
       (dto.payment.method ?? '') !== 'cash'
     ) {
       throw new BadRequestException('Metode pembayaran dikunci Tunai untuk peran ini');
+    }
+  }
+
+  /**
+   * Strictly opt-in transfer_outlet gate: unconfigured roles are denied
+   * unless SUPERADMIN or legacy resolution applies.
+   */
+  assertTransferOutletCapability(
+    dto: { isTransferOutlet?: boolean; targetWarehouseId?: string },
+    resolved: { legacy: boolean; caps: Record<string, boolean> },
+    roleCodes: string[] = [],
+  ): void {
+    const empty = (v: unknown) =>
+      v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
+    if (dto.isTransferOutlet !== true && empty(dto.targetWarehouseId)) return;
+    if (roleCodes.includes('SUPERADMIN') || resolved.legacy === true) return;
+    if (resolved.caps?.transfer_outlet !== true) {
+      throw new BadRequestException(
+        'Transfer Outlet tidak diizinkan untuk peran ini',
+      );
     }
   }
 

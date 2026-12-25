@@ -25,7 +25,7 @@ export const POS_MANDATORY_FIELDS: MandatoryField[] = [
   { key: 'tanggal_faktur', label: 'Tanggal faktur terkunci hari ini' },
   { key: 'tanggal_jatuh_tempo', label: 'Tanggal jatuh tempo diisi jika termin selain tunai' },
   { key: 'pelanggan', label: 'Pelanggan wajib diisi' },
-  { key: 'transfer_outlet', label: 'Transfer outlet antar cabang terkunci' },
+  { key: 'transfer_outlet', label: 'Transfer outlet antar cabang (stok & faktur tujuan) opsional' },
   { key: 'pengiriman', label: 'Pengiriman barang via ekspedisi beserta ongkir dan alamat opsional' },
   { key: 'sales', label: 'Sales penjual terisi otomatis' },
   { key: 'tipe_pelanggan', label: 'Tipe pelanggan dan tipe penjualan wajib diisi' },

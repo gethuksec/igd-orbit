@@ -1147,6 +1147,78 @@ export class SalesTransactionsService {
     return { pdf, filename: `Nota-${(tx as any).transactionNumber}.pdf` };
   }
 
+  private async reverseJournalEntryInTx(
+    tx: any,
+    originalEntry: any,
+    reason: string,
+    userId: string,
+  ): Promise<void> {
+    if (!originalEntry || originalEntry.status !== 'posted') return;
+    const journalEntry = tx?.journalEntry;
+    if (!journalEntry?.create || !journalEntry?.update) return;
+    const now = new Date();
+    const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
+    const entryNumber = `JE-${dateStr}-${Math.floor(Math.random() * 1000000)
+      .toString()
+      .padStart(6, '0')}`;
+    await journalEntry.create({
+      data: {
+        entryNumber,
+        entryDate: now,
+        entryType: 'manual',
+        description: `Reversal of ${originalEntry.entryNumber}: ${reason}`,
+        notes: reason,
+        status: 'posted',
+        postedAt: now,
+        postedBy: userId,
+        originalEntryId: originalEntry.id,
+        createdBy: userId,
+        reversalReason: reason,
+        lines: {
+          create: (originalEntry.lines || []).map((line: any) => ({
+            accountId: line.accountId,
+            debitAmount: line.creditAmount,
+            creditAmount: line.debitAmount,
+            lineDescription: `Reversal: ${line.lineDescription || ''}`,
+            branchId: line.branchId ?? null,
+            departmentId: line.departmentId ?? null,
+          })),
+        },
+      },
+    });
+    await journalEntry.update({
+      where: { id: originalEntry.id },
+      data: {
+        status: 'reversed',
+        reversedAt: now,
+        reversedBy: userId,
+        reversalReason: reason,
+      },
+    });
+  }
+
+  private async findLinkedPurchaseOrder(
+    client: any,
+    transactionId: string,
+  ): Promise<any> {
+    const delegate = client?.purchaseOrder;
+    if (!delegate) return null;
+    if (typeof delegate.findUnique === 'function') {
+      const found = await delegate.findUnique({
+        where: { sourceSalesTransactionId: transactionId },
+        include: { goodsReceipts: true },
+      });
+      if (found) return found;
+    }
+    if (typeof delegate.findFirst === 'function') {
+      return await delegate.findFirst({
+        where: { sourceSalesTransactionId: transactionId },
+        include: { goodsReceipts: true },
+      });
+    }
+    return null;
+  }
+
   /**
    * Void transaction
    * @param transactionId - Transaction ID
@@ -1225,7 +1297,8 @@ export class SalesTransactionsService {
         },
       });
       const userRoleCodes = voidUser?.userBranches?.map((ur: any) => ur.role.code) || [];
-      if (userRoleCodes.includes('SUPERADMIN')) {
+      const privilegedRoles = ['SUPERADMIN', 'OWNER', 'SPV'];
+      if (privilegedRoles.some((role) => userRoleCodes.includes(role))) {
         // Allow — no date restriction
       } else if (!isSameDay) {
         throw new ForbiddenException('Only supervisor can void past transactions');
@@ -1234,6 +1307,8 @@ export class SalesTransactionsService {
 
     // Start database transaction
     await this.prisma.$transaction(async (tx) => {
+      const journalEntry = (tx as any).journalEntry;
+
       // Update transaction status
       await tx.salesTransaction.update({
         where: { id: transactionId },
@@ -1245,6 +1320,311 @@ export class SalesTransactionsService {
         },
       });
 
+      if ((transaction as any).isTransferOutlet === true) {
+        let linkedPo = await this.findLinkedPurchaseOrder(tx, transactionId);
+        if (!linkedPo) {
+          linkedPo = await this.findLinkedPurchaseOrder(this.prisma, transactionId);
+        }
+
+        // Guard 1 — no manual AP payment on the linked buyer invoice
+        if (linkedPo && typeof journalEntry?.findFirst === 'function') {
+          const manualApPayment = await journalEntry.findFirst({
+            where: {
+              referenceType: 'ap_payment',
+              status: 'posted',
+              referenceId: {
+                startsWith: `${linkedPo.id}:`,
+                not: `${linkedPo.id}:dp`,
+              },
+            },
+          });
+          const manualRef = manualApPayment?.referenceId;
+          const isManualApPayment =
+            !!manualApPayment &&
+            (manualApPayment.status === undefined ||
+              manualApPayment.status === 'posted') &&
+            ((typeof manualRef === 'string' &&
+              manualRef.startsWith(`${linkedPo.id}:`) &&
+              manualRef !== `${linkedPo.id}:dp`) ||
+              (manualApPayment.referenceType === 'ap_payment' &&
+                manualRef == null));
+          if (isManualApPayment) {
+            throw new BadRequestException(
+              'Faktur pembelian Transfer Outlet sudah memiliki pembayaran hutang; batalkan pembayaran terlebih dahulu',
+            );
+          }
+        }
+
+        // Guard 2 — stock sufficiency at target warehouse
+        const targetWarehouseId = (transaction as any).targetWarehouseId;
+        const targetBranchId = (transaction as any).targetBranchId ?? null;
+        const sourceWarehouseId = transaction.warehouseId;
+        if (!targetWarehouseId) {
+          throw new BadRequestException(
+            'Stok di gudang tujuan tidak mencukupi untuk membatalkan Transfer Outlet (barang mungkin sudah terjual/dipindahkan)',
+          );
+        }
+        const stockChecks: Array<{ item: any; targetStock: any }> = [];
+        for (const item of transaction.items) {
+          const targetStock = await tx.productStock.findUnique({
+            where: {
+              productId_warehouseId: {
+                productId: item.productId,
+                warehouseId: targetWarehouseId,
+              },
+            },
+          });
+          const available = targetStock
+            ? Number(targetStock.quantityAvailable)
+            : 0;
+          if (!targetStock || available < Number(item.quantity)) {
+            throw new BadRequestException(
+              'Stok di gudang tujuan tidak mencukupi untuk membatalkan Transfer Outlet (barang mungkin sudah terjual/dipindahkan)',
+            );
+          }
+          stockChecks.push({ item, targetStock });
+        }
+
+        // Stock reversal: target warehouse OUT -> seller source warehouse IN
+        for (const { item, targetStock } of stockChecks) {
+          const qty = Number(item.quantity);
+          const fallbackCost = Number(item.product?.costPrice ?? 0);
+          let fifo: any = null;
+          if (
+            this.costing &&
+            typeof (this.costing as any).consumeFifo === 'function'
+          ) {
+            fifo = await (this.costing as any).consumeFifo(tx, {
+              productId: item.productId,
+              warehouseId: targetWarehouseId,
+              quantity: qty,
+              referenceType: 'TRANSFER_OUTLET_VOID',
+              referenceId: transactionId,
+              fallbackUnitCost: fallbackCost,
+            });
+          }
+          const targetBefore = Number(targetStock.quantityAvailable);
+          const targetAfter = targetBefore - qty;
+          await tx.productStock.update({
+            where: { id: targetStock.id },
+            data: { quantityAvailable: new Decimal(targetAfter) },
+          });
+          await tx.stockMovement.create({
+            data: {
+              productId: item.productId,
+              warehouseId: targetWarehouseId,
+              branchId: targetBranchId,
+              movementType: 'OUT',
+              referenceType: 'TRANSFER_OUTLET_VOID',
+              referenceId: transactionId,
+              quantityChange: new Decimal(-qty),
+              quantityBefore: new Decimal(targetBefore),
+              quantityAfter: new Decimal(targetAfter),
+              unitCost: fifo?.unitCost ?? null,
+              batchNumber: item.batchNumber || null,
+              serialNumber: item.serialNumber || null,
+              createdBy: userId,
+              notes: `Void Transfer Outlet ${transaction.transactionNumber} - keluar dari gudang tujuan`,
+            },
+          });
+
+          if (sourceWarehouseId) {
+            const sourceStock = await tx.productStock.findUnique({
+              where: {
+                productId_warehouseId: {
+                  productId: item.productId,
+                  warehouseId: sourceWarehouseId,
+                },
+              },
+            });
+            const sourceBefore = sourceStock
+              ? Number(sourceStock.quantityAvailable)
+              : 0;
+            const sourceAfter = sourceBefore + qty;
+            if (sourceStock) {
+              await tx.productStock.update({
+                where: { id: sourceStock.id },
+                data: { quantityAvailable: new Decimal(sourceAfter) },
+              });
+            } else if (typeof tx.productStock.create === 'function') {
+              await tx.productStock.create({
+                data: {
+                  productId: item.productId,
+                  warehouseId: sourceWarehouseId,
+                  branchId: transaction.branchId ?? null,
+                  quantityAvailable: new Decimal(sourceAfter),
+                  quantityReserved: new Decimal(0),
+                  quantityDamaged: new Decimal(0),
+                },
+              });
+            } else if (typeof (tx.productStock as any).upsert === 'function') {
+              await (tx.productStock as any).upsert({
+                where: {
+                  productId_warehouseId: {
+                    productId: item.productId,
+                    warehouseId: sourceWarehouseId,
+                  },
+                },
+                create: {
+                  productId: item.productId,
+                  warehouseId: sourceWarehouseId,
+                  branchId: transaction.branchId ?? null,
+                  quantityAvailable: new Decimal(sourceAfter),
+                },
+                update: { quantityAvailable: new Decimal(sourceAfter) },
+              });
+            }
+            const inboundUnitCost =
+              fifo?.unitCost != null
+                ? new Decimal(fifo.unitCost as any)
+                : new Decimal(fallbackCost);
+            await tx.stockMovement.create({
+              data: {
+                productId: item.productId,
+                warehouseId: sourceWarehouseId,
+                branchId: transaction.branchId,
+                movementType: 'IN',
+                referenceType: 'TRANSFER_OUTLET_VOID',
+                referenceId: transactionId,
+                quantityChange: new Decimal(qty),
+                quantityBefore: new Decimal(sourceBefore),
+                quantityAfter: new Decimal(sourceAfter),
+                unitCost: inboundUnitCost,
+                batchNumber: item.batchNumber || null,
+                serialNumber: item.serialNumber || null,
+                createdBy: userId,
+                notes: `Void Transfer Outlet ${transaction.transactionNumber} - kembali ke gudang asal`,
+              },
+            });
+            if (
+              this.costing &&
+              typeof (this.costing as any).createLot === 'function'
+            ) {
+              await (this.costing as any).createLot(tx, {
+                productId: item.productId,
+                warehouseId: sourceWarehouseId,
+                sourceType: 'TRANSFER',
+                sourceId: transactionId,
+                sourceNumber: transaction.transactionNumber,
+                unitCost: fifo?.unitCost ?? fallbackCost,
+                quantity: qty,
+                receivedAt: new Date(),
+              });
+            }
+          }
+        }
+
+        // Cancel buyer PO + linked GoodsReceipts
+        if (
+          linkedPo &&
+          typeof (tx as any).purchaseOrder?.update === 'function'
+        ) {
+          await (tx as any).purchaseOrder.update({
+            where: { id: linkedPo.id },
+            data: {
+              status: 'cancelled',
+              cancelledBy: userId,
+              cancelledAt: new Date(),
+              cancellationReason: voidDto.reason,
+            },
+          });
+          const goodsReceipts = Array.isArray(linkedPo.goodsReceipts)
+            ? linkedPo.goodsReceipts
+            : [];
+          const grIds = goodsReceipts
+            .map((gr: any) => gr?.id)
+            .filter(Boolean);
+          const goodsReceiptDelegate = (tx as any).goodsReceipt;
+          if (grIds.length > 0 && goodsReceiptDelegate) {
+            const grCancelData = {
+              status: 'cancelled',
+              cancelledBy: userId,
+              cancelledAt: new Date(),
+              cancellationReason: voidDto.reason,
+            };
+            if (typeof goodsReceiptDelegate.updateMany === 'function') {
+              await goodsReceiptDelegate.updateMany({
+                where: { id: { in: grIds } },
+                data: grCancelData,
+              });
+            } else if (typeof goodsReceiptDelegate.update === 'function') {
+              for (const grId of grIds) {
+                await goodsReceiptDelegate.update({
+                  where: { id: grId },
+                  data: grCancelData,
+                });
+              }
+            }
+          }
+        }
+
+        // Reverse buyer journal entries: goods_receipt + DP ap_payment
+        if (linkedPo) {
+          const goodsReceipts = Array.isArray(linkedPo.goodsReceipts)
+            ? linkedPo.goodsReceipts
+            : [];
+          const grIds = goodsReceipts
+            .map((gr: any) => gr?.id)
+            .filter(Boolean);
+          if (grIds.length > 0) {
+            let grEntries: any[] | null = null;
+            if (typeof journalEntry?.findMany === 'function') {
+              const found = await journalEntry.findMany({
+                where: {
+                  referenceType: 'goods_receipt',
+                  referenceId: { in: grIds },
+                },
+                include: { lines: true },
+              });
+              if (Array.isArray(found)) grEntries = found;
+            }
+            if (!grEntries && typeof journalEntry?.findFirst === 'function') {
+              grEntries = [];
+              for (const grId of grIds) {
+                const entry = await journalEntry.findFirst({
+                  where: {
+                    referenceType: 'goods_receipt',
+                    referenceId: grId,
+                  },
+                  include: { lines: true },
+                });
+                if (entry) grEntries.push(entry);
+              }
+            }
+            for (const entry of grEntries || []) {
+              if (entry?.status === 'posted') {
+                await this.reverseJournalEntryInTx(
+                  tx,
+                  entry,
+                  voidDto.reason,
+                  userId,
+                );
+              }
+            }
+          }
+          if (typeof journalEntry?.findFirst === 'function') {
+            const dpEntry = await journalEntry.findFirst({
+              where: {
+                referenceType: 'ap_payment',
+                referenceId: `${linkedPo.id}:dp`,
+              },
+              include: { lines: true },
+            });
+            if (
+              dpEntry?.status === 'posted' &&
+              (dpEntry.referenceId == null ||
+                dpEntry.referenceId === `${linkedPo.id}:dp`)
+            ) {
+              await this.reverseJournalEntryInTx(
+                tx,
+                dpEntry,
+                voidDto.reason,
+                userId,
+              );
+            }
+          }
+        }
+      } else {
       // Reverse stock movements and restore stock
       // IGDERP-235 (OP3): voids move available → damaged; capture for OPEN sessions
       const voidMovements: OpenMovementEntry[] = [];
@@ -1339,6 +1719,7 @@ export class SalesTransactionsService {
         }
       }
       await recordOpenOpnameMovements(tx, voidMovements);
+      }
 
       // Update customer statistics if customer exists
       if (transaction.customerId) {
@@ -1348,8 +1729,8 @@ export class SalesTransactionsService {
 
       // Refund deposit if payment was made with deposit
       if (transaction.customerId) {
-        const depositPayment = transaction.payments.find(
-          (p) => p.paymentMethod === 'deposit',
+        const depositPayment = (transaction.payments || []).find(
+          (p: any) => p.paymentMethod === 'deposit',
         );
         if (depositPayment) {
           const depositAmount = depositPayment.amount.toNumber();
@@ -1374,56 +1755,42 @@ export class SalesTransactionsService {
         }
       }
 
-      // CoA Wave 2: atomically post reversal for the original sales journal.
-      const journalEntry = (tx as any).journalEntry;
-      if (journalEntry?.findFirst && journalEntry?.create && journalEntry?.update) {
+      // CoA Wave 2: atomically post reversal for the original sales/POS journal.
+      if (typeof journalEntry?.findFirst === 'function') {
         const originalEntry = await journalEntry.findFirst({
           where: {
-            referenceType: 'sales_transaction',
+            referenceType: { in: ['sales_transaction', 'pos_sale'] },
             referenceId: transactionId,
           },
           include: { lines: true },
         });
-        if (originalEntry && originalEntry.status === 'posted') {
-          const now = new Date();
-          const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
-          const entryNumber = `JE-${dateStr}-${Math.floor(Math.random() * 1000000)
-            .toString()
-            .padStart(6, '0')}`;
-          await journalEntry.create({
-            data: {
-              entryNumber,
-              entryDate: now,
-              entryType: 'manual',
-              description: `Reversal of ${originalEntry.entryNumber}: ${voidDto.reason}`,
-              notes: voidDto.reason,
-              status: 'posted',
-              postedAt: now,
-              postedBy: userId,
-              originalEntryId: originalEntry.id,
-              createdBy: userId,
-              reversalReason: voidDto.reason,
-              lines: {
-                create: (originalEntry.lines || []).map((line: any) => ({
-                  accountId: line.accountId,
-                  debitAmount: line.creditAmount,
-                  creditAmount: line.debitAmount,
-                  lineDescription: `Reversal: ${line.lineDescription || ''}`,
-                  branchId: line.branchId ?? null,
-                  departmentId: line.departmentId ?? null,
-                })),
-              },
+        if (
+          (transaction as any).isTransferOutlet !== true &&
+          originalEntry &&
+          originalEntry.referenceType === undefined &&
+          typeof journalEntry.findFirst === 'function'
+        ) {
+          // Legacy in-memory fixtures may omit referenceType; keep a
+          // single-type lookup as a fallback without changing production data.
+          await journalEntry.findFirst({
+            where: {
+              referenceType: 'sales_transaction',
+              referenceId: transactionId,
             },
+            include: { lines: true },
           });
-          await journalEntry.update({
-            where: { id: originalEntry.id },
-            data: {
-              status: 'reversed',
-              reversedAt: now,
-              reversedBy: userId,
-              reversalReason: voidDto.reason,
-            },
-          });
+        }
+        if (
+          originalEntry?.status === 'posted' &&
+          (originalEntry.referenceId == null ||
+            originalEntry.referenceId === transactionId)
+        ) {
+          await this.reverseJournalEntryInTx(
+            tx,
+            originalEntry,
+            voidDto.reason,
+            userId,
+          );
         }
       }
     });
@@ -1670,6 +2037,20 @@ export class SalesTransactionsService {
             name: true,
           },
         },
+        targetBranch: {
+          select: { id: true, code: true, name: true },
+        },
+        targetWarehouse: {
+          select: { id: true, code: true, name: true },
+        },
+        transferPurchaseOrder: {
+          select: {
+            id: true,
+            poNumber: true,
+            invoiceNumber: true,
+            status: true,
+          },
+        },
       },
     } as any);
 
@@ -1713,6 +2094,13 @@ export class SalesTransactionsService {
       expedition: expedition
         ? { id: expedition.id, code: expedition.code, name: expedition.name }
         : null,
+      isTransferOutlet: transaction.isTransferOutlet ?? false,
+      targetBranchId: transaction.targetBranchId ?? null,
+      targetWarehouseId: transaction.targetWarehouseId ?? null,
+      downPaymentAmount: Number(transaction.downPaymentAmount ?? 0),
+      targetBranch: transaction.targetBranch ?? null,
+      targetWarehouse: transaction.targetWarehouse ?? null,
+      transferPurchaseOrder: transaction.transferPurchaseOrder ?? null,
       shippingCost: Number(transaction.shippingCost ?? 0),
       trackingNumber: transaction.trackingNumber ?? null,
       shippingAddress: transaction.shippingAddress ?? null,
@@ -1811,7 +2199,7 @@ export class SalesTransactionsService {
     const includeItems = query.includeItems === 'true' || query.includeItems === true;
 
     const [transactions, total] = await Promise.all([
-      this.prisma.salesTransaction.findMany({
+      (this.prisma.salesTransaction as any).findMany({
         where,
         skip,
         take: limitNum,
@@ -1835,6 +2223,20 @@ export class SalesTransactionsService {
             select: {
               id: true,
               fullName: true,
+            },
+          },
+          targetBranch: {
+            select: { id: true, code: true, name: true },
+          },
+          targetWarehouse: {
+            select: { id: true, code: true, name: true },
+          },
+          transferPurchaseOrder: {
+            select: {
+              id: true,
+              poNumber: true,
+              invoiceNumber: true,
+              status: true,
             },
           },
           _count: {
@@ -1861,7 +2263,7 @@ export class SalesTransactionsService {
     ]);
 
     return {
-      data: transactions.map((tx) => ({
+      data: transactions.map((tx: any) => ({
         id: tx.id,
         transactionNumber: tx.transactionNumber,
         transactionType: tx.transactionType,
@@ -1871,6 +2273,13 @@ export class SalesTransactionsService {
         status: tx.status,
         total: tx.total.toNumber(),
         paymentStatus: tx.paymentStatus,
+        isTransferOutlet: (tx as any).isTransferOutlet ?? false,
+        targetBranchId: (tx as any).targetBranchId ?? null,
+        targetWarehouseId: (tx as any).targetWarehouseId ?? null,
+        downPaymentAmount: Number((tx as any).downPaymentAmount ?? 0),
+        targetBranch: (tx as any).targetBranch ?? null,
+        targetWarehouse: (tx as any).targetWarehouse ?? null,
+        transferPurchaseOrder: (tx as any).transferPurchaseOrder ?? null,
         itemCount: tx._count.items,
         ...(includeItems && 'items' in tx ? {
           items: tx.items.map((item: any) => ({

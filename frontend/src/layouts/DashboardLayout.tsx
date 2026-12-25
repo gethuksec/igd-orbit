@@ -407,6 +407,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
           children: [
             { icon: ScanBarcode, label: 'Barcode Setting', path: '/admin/general/barcode', permission: 'users.user.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
             { icon: Bell, label: 'Notification Settings', path: '/admin/general/notifications', permission: 'users.user.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
+            { icon: Settings, label: 'Umum', path: '/admin/general', permission: 'users.user.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
           ],
         },
         {

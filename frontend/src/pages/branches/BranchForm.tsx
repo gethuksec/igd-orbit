@@ -40,6 +40,7 @@ export default function BranchForm() {
     latitude: '',
     longitude: '',
     attendanceRadiusM: '100',
+    outletLevel: '1',
     group: '',
     phone: '',
     email: '',
@@ -81,6 +82,7 @@ export default function BranchForm() {
         latitude,
         longitude,
         attendanceRadiusM: branch.attendanceRadiusM != null ? String(branch.attendanceRadiusM) : '',
+        outletLevel: branch.outletLevel != null ? String(branch.outletLevel) : '1',
         group: branch.group || '',
         phone: branch.phone || '',
         email: branch.email || '',
@@ -124,6 +126,7 @@ export default function BranchForm() {
       latitude: parseOptionalNumber(formData.latitude),
       longitude: parseOptionalNumber(formData.longitude),
       attendanceRadiusM: parseOptionalInt(formData.attendanceRadiusM),
+      outletLevel: Math.max(1, parseOptionalInt(formData.outletLevel) ?? 1),
       headOfServiceId: formData.headOfServiceId || null,
     };
     if (!isEdit && code.trim()) {
@@ -265,7 +268,7 @@ export default function BranchForm() {
             </div>
           </div>
 
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label className={labelCls}>Grup</label>
               <Input
@@ -274,6 +277,23 @@ export default function BranchForm() {
                 onChange={(e) => setFormData({ ...formData, group: e.target.value })}
                 placeholder="Contoh: Pusat, Cabang"
               />
+            </div>
+            <div>
+              <label className={labelCls}>Level Outlet</label>
+              <Input
+                type="number"
+                min={1}
+                step={1}
+                value={formData.outletLevel}
+                onChange={(e) =>
+                  setFormData({ ...formData, outletLevel: e.target.value })
+                }
+                placeholder="1"
+                className="font-mono"
+              />
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Level 1 = Pusat/Distributor, dapat melakukan Transfer Outlet
+              </p>
             </div>
             <div>
               <label className={labelCls}>

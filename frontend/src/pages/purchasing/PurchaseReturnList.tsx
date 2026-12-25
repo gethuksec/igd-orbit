@@ -12,6 +12,7 @@ import {
 } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { purchasingService, type PurchaseReturn } from '@/services/purchasing.service';
 import { formatCurrency, formatDate } from '@/utils/format';
 
@@ -84,7 +85,21 @@ export default function PurchaseReturnList() {
       key: 'returnNumber',
       header: 'No. Retur',
       stickyLeft: true,
-      cell: (r) => <span className="font-medium">{r.returnNumber}</span>,
+      cell: (r) => (
+        <div>
+          <div className="flex items-center gap-1.5">
+            <span className="font-medium">{r.returnNumber}</span>
+            {r.sourceSalesReturnId && (
+              <Badge variant="secondary" className="px-2 py-0 text-[10px] leading-5 font-medium">
+                Transfer Outlet
+              </Badge>
+            )}
+          </div>
+          {r.branch?.name && (
+            <div className="text-xs text-muted-foreground mt-0.5">{r.branch.name}</div>
+          )}
+        </div>
+      ),
     },
     {
       key: 'createdAt',

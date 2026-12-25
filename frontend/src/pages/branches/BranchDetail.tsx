@@ -18,6 +18,7 @@ import {
   Loader2,
   MapPin,
   Package,
+  Plus,
   RefreshCw,
   Save,
   ShoppingCart,
@@ -25,8 +26,18 @@ import {
   Users,
   Warehouse as WarehouseIcon,
   Wrench,
+  X,
 } from 'lucide-react';
-import { branchesService, type BranchType, type UpdateBranchDto } from '../../services/branches.service';
+import {
+  branchesService,
+  type BranchType,
+  type UpdateBranchDto,
+  type UpdateInternalEntitiesDto,
+} from '../../services/branches.service';
+import { customersService } from '../../services/customers.service';
+import { suppliersService } from '../../services/suppliers.service';
+import { usePermissions } from '../../hooks/usePermissions';
+import SearchableSelect from '@/components/shared/SearchableSelect';
 import { financeService, type BranchCoaMappingGroup } from '../../services/finance.service';
 import { stockRequestsService } from '../../services/stock-requests.service';
 import { warehousesService } from '../../services/warehouses.service';
@@ -97,6 +108,7 @@ interface BranchFormState {
   latitude: string;
   longitude: string;
   attendanceRadiusM: string;
+  outletLevel: string;
   group: string;
   phone: string;
   email: string;
@@ -117,6 +129,7 @@ const emptyBranchForm: BranchFormState = {
   latitude: '',
   longitude: '',
   attendanceRadiusM: '',
+  outletLevel: '1',
   group: '',
   phone: '',
   email: '',
@@ -246,6 +259,12 @@ export default function BranchDetail() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const initializedBranchIdRef = useRef<string | null>(null);
+  const { userRoles } = usePermissions();
+  const isAdmin = userRoles.some((role: string) =>
+    ['SUPERADMIN', 'OWNER', 'ADMIN', 'CFO', 'MGR', 'CHR'].includes(role),
+  );
+  const canEditInternalRelation =
+    userRoles.includes('SUPERADMIN') || userRoles.includes('OWNER');
 
   const [formData, setFormData] = useState<BranchFormState>(emptyBranchForm);
   const [coordInput, setCoordInput] = useState('');
@@ -283,6 +302,49 @@ export default function BranchDetail() {
     queryFn: async () => {
       const response = await api.get('/branches/hs-users/list');
       return Array.isArray(response.data) ? response.data : response.data?.data || [];
+    },
+  });
+
+  const { data: customersResp, isLoading: loadingCustomers } = useQuery({
+    queryKey: ['customers', 'transfer-outlet-options'],
+    queryFn: () => customersService.getAll({ page: 1, limit: 100, status: 'active' }),
+    enabled: !!branch && !isNonSales && isAdmin && canEditInternalRelation,
+    retry: false,
+  });
+
+  const { data: suppliersResp, isLoading: loadingSuppliers } = useQuery({
+    queryKey: ['suppliers', 'transfer-outlet-options'],
+    queryFn: () => suppliersService.getAll({ page: 1, limit: 100, status: 'active' }),
+    enabled: !!branch && !isNonSales && isAdmin && canEditInternalRelation,
+    retry: false,
+  });
+
+  const internalEntitiesMutation = useMutation({
+    mutationFn: (payload: UpdateInternalEntitiesDto) =>
+      branchesService.updateInternalEntities(id!, payload),
+    onSuccess: (_updated, payload) => {
+      queryClient.invalidateQueries({ queryKey: ['branch', id] });
+      queryClient.invalidateQueries({ queryKey: ['branches'] });
+      if (payload.autoCreateCustomer) {
+        queryClient.invalidateQueries({ queryKey: ['customers'] });
+      }
+      if (payload.autoCreateSupplier) {
+        queryClient.invalidateQueries({ queryKey: ['suppliers'] });
+      }
+      toast.success(
+        payload.autoCreateCustomer
+          ? 'Customer internal dibuat dan ditautkan.'
+          : payload.autoCreateSupplier
+            ? 'Supplier internal dibuat dan ditautkan.'
+            : payload.customerId === null
+              ? 'Tautan customer internal dikosongkan.'
+              : payload.supplierId === null
+                ? 'Tautan supplier internal dikosongkan.'
+                : 'Relasi transfer outlet diperbarui.',
+      );
+    },
+    onError: (e: any) => {
+      toast.error(e?.response?.data?.message || 'Gagal memperbarui relasi transfer outlet.');
     },
   });
 
@@ -344,6 +406,7 @@ export default function BranchDetail() {
       latitude: branch.latitude != null ? String(branch.latitude) : '',
       longitude: branch.longitude != null ? String(branch.longitude) : '',
       attendanceRadiusM: branch.attendanceRadiusM != null ? String(branch.attendanceRadiusM) : '',
+      outletLevel: branch.outletLevel != null ? String(branch.outletLevel) : '1',
       group: branch.group || '',
       phone: branch.phone || '',
       email: branch.email || '',
@@ -411,6 +474,44 @@ export default function BranchDetail() {
 
   const intakeUrl = branch.intakePath ? `${window.location.origin}${branch.intakePath}` : '';
 
+  const customerRelationOptions = [
+    ...(branch.linkedCustomer
+      ? [
+          {
+            value: branch.linkedCustomer.id,
+            label: branch.linkedCustomer.name,
+            sub: branch.linkedCustomer.customerCode,
+          },
+        ]
+      : []),
+    ...(customersResp?.data ?? [])
+      .filter((customer) => customer.id !== branch.linkedCustomer?.id)
+      .map((customer) => ({
+        value: customer.id,
+        label: customer.name,
+        sub: customer.customerCode,
+      })),
+  ];
+
+  const supplierRelationOptions = [
+    ...(branch.linkedSupplier
+      ? [
+          {
+            value: branch.linkedSupplier.id,
+            label: branch.linkedSupplier.name,
+            sub: branch.linkedSupplier.supplierCode,
+          },
+        ]
+      : []),
+    ...(suppliersResp?.data ?? [])
+      .filter((supplier) => supplier.id !== branch.linkedSupplier?.id)
+      .map((supplier) => ({
+        value: supplier.id,
+        label: supplier.name,
+        sub: supplier.supplierCode,
+      })),
+  ];
+
   const handleFocusName = () => {
     const el = document.getElementById('branch-name-input') as HTMLInputElement | null;
     if (!el) return;
@@ -469,6 +570,7 @@ export default function BranchDetail() {
       latitude: parseOptionalNumber(formData.latitude),
       longitude: parseOptionalNumber(formData.longitude),
       attendanceRadiusM: parseOptionalInt(formData.attendanceRadiusM),
+      outletLevel: Math.max(1, parseOptionalInt(formData.outletLevel) ?? 1),
     });
   };
 
@@ -686,6 +788,165 @@ export default function BranchDetail() {
         </div>
       )}
 
+      {/* Relasi Transfer Outlet */}
+      {!isNonSales && isAdmin && (
+        <section className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 dark:border-gray-700 pb-2">
+            <div className="flex items-center gap-2">
+              <Link2 className="h-4 w-4 text-primary" />
+              <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
+                Relasi Transfer Outlet
+              </h2>
+            </div>
+            {internalEntitiesMutation.isPending && (
+              <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+            )}
+          </div>
+
+          <p className="mt-2 text-xs text-muted-foreground">
+            Identitas internal yang dipakai saat transfer stok &amp; faktur antar outlet.
+          </p>
+
+          <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-950/40 p-3 space-y-2">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-gray-900 dark:text-gray-100">
+                    Customer Internal
+                  </p>
+                  <Badge
+                    variant={branch.linkedCustomer ? 'secondary' : 'outline'}
+                    className="h-5 px-2 py-0 text-[10px]"
+                  >
+                    {branch.linkedCustomer ? branch.linkedCustomer.customerCode : 'Belum tertaut'}
+                  </Badge>
+                </div>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  Pembeli saat outlet lain menjual/transfer ke cabang ini
+                </p>
+                {branch.linkedCustomer && (
+                  <p className="mt-1 text-xs font-medium text-gray-900 dark:text-gray-100">
+                    {branch.linkedCustomer.name}
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="min-w-[180px] flex-1">
+                  <SearchableSelect
+                    options={customerRelationOptions}
+                    value={branch.linkedCustomer?.id || ''}
+                    onChange={(value) => {
+                      if (!value || value === branch.linkedCustomer?.id) return;
+                      internalEntitiesMutation.mutate({ customerId: value });
+                    }}
+                    placeholder={loadingCustomers ? 'Memuat customer…' : 'Pilih customer internal…'}
+                    searchPlaceholder="Cari customer…"
+                    selectSize="sm"
+                    disabled={!canEditInternalRelation || internalEntitiesMutation.isPending}
+                  />
+                </div>
+                {branch.linkedCustomer && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 w-8 shrink-0 p-0"
+                    title="Kosongkan tautan customer internal"
+                    aria-label="Kosongkan tautan customer internal"
+                    disabled={!canEditInternalRelation || internalEntitiesMutation.isPending}
+                    onClick={() => internalEntitiesMutation.mutate({ customerId: null })}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 shrink-0 gap-1 px-2 text-xs"
+                  disabled={!canEditInternalRelation || internalEntitiesMutation.isPending}
+                  onClick={() => internalEntitiesMutation.mutate({ autoCreateCustomer: true })}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Buat Otomatis
+                </Button>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-950/40 p-3 space-y-2">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-gray-900 dark:text-gray-100">
+                    Supplier Internal
+                  </p>
+                  <Badge
+                    variant={branch.linkedSupplier ? 'secondary' : 'outline'}
+                    className="h-5 px-2 py-0 text-[10px]"
+                  >
+                    {branch.linkedSupplier ? branch.linkedSupplier.supplierCode : 'Belum tertaut'}
+                  </Badge>
+                </div>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  Penjual saat cabang ini menjual/transfer ke outlet lain
+                </p>
+                {branch.linkedSupplier && (
+                  <p className="mt-1 text-xs font-medium text-gray-900 dark:text-gray-100">
+                    {branch.linkedSupplier.name}
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="min-w-[180px] flex-1">
+                  <SearchableSelect
+                    options={supplierRelationOptions}
+                    value={branch.linkedSupplier?.id || ''}
+                    onChange={(value) => {
+                      if (!value || value === branch.linkedSupplier?.id) return;
+                      internalEntitiesMutation.mutate({ supplierId: value });
+                    }}
+                    placeholder={loadingSuppliers ? 'Memuat supplier…' : 'Pilih supplier internal…'}
+                    searchPlaceholder="Cari supplier…"
+                    selectSize="sm"
+                    disabled={!canEditInternalRelation || internalEntitiesMutation.isPending}
+                  />
+                </div>
+                {branch.linkedSupplier && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 w-8 shrink-0 p-0"
+                    title="Kosongkan tautan supplier internal"
+                    aria-label="Kosongkan tautan supplier internal"
+                    disabled={!canEditInternalRelation || internalEntitiesMutation.isPending}
+                    onClick={() => internalEntitiesMutation.mutate({ supplierId: null })}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 shrink-0 gap-1 px-2 text-xs"
+                  disabled={!canEditInternalRelation || internalEntitiesMutation.isPending}
+                  onClick={() => internalEntitiesMutation.mutate({ autoCreateSupplier: true })}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Buat Otomatis
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          {!canEditInternalRelation && (
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              Hanya SUPERADMIN/OWNER yang dapat mengubah relasi transfer outlet.
+            </p>
+          )}
+        </section>
+      )}
+
       {/* Main Branch Profile & Settings Card (Inline Editable — No Tabs) */}
       <form
         onSubmit={handleSave}
@@ -779,7 +1040,7 @@ export default function BranchDetail() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label htmlFor="branch-group" className={labelCls}>
                 Grup
@@ -791,6 +1052,26 @@ export default function BranchDetail() {
                 onChange={(e) => setFormData({ ...formData, group: e.target.value })}
                 placeholder="Pusat, Cabang"
               />
+            </div>
+            <div>
+              <label htmlFor="branch-outlet-level" className={labelCls}>
+                Level Outlet
+              </label>
+              <Input
+                id="branch-outlet-level"
+                type="number"
+                min={1}
+                step={1}
+                value={formData.outletLevel}
+                onChange={(e) =>
+                  setFormData({ ...formData, outletLevel: e.target.value })
+                }
+                placeholder="1"
+                className="font-mono"
+              />
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Level 1 = Pusat/Distributor, dapat melakukan Transfer Outlet
+              </p>
             </div>
             <div>
               <label htmlFor="branch-head-of-service" className={labelCls}>

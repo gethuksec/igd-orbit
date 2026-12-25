@@ -8,6 +8,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { CreateBranchDto } from './dto/create-branch.dto';
 import { UpdateBranchDto } from './dto/update-branch.dto';
+import { LinkInternalEntitiesDto } from './dto/link-internal-entities.dto';
 import { randomBytes } from 'crypto';
 import { buildPerWordSearch } from '../../shared/services/search.utils';
 
@@ -215,6 +216,7 @@ export class BranchesService {
           : null,
         isActive: branch.isActive,
         type: branch.type,
+        outletLevel: branch.outletLevel ?? 1,
         operatingHours: branch.operatingHours,
         latitude: branch.latitude ?? null,
         longitude: branch.longitude ?? null,
@@ -242,6 +244,14 @@ export class BranchesService {
     const branch = await this.prisma.branch.findUnique({
       where: { id },
       include: {
+        linkedCustomers: {
+          select: { id: true, customerCode: true, name: true },
+          take: 1,
+        },
+        linkedSuppliers: {
+          select: { id: true, supplierCode: true, name: true },
+          take: 1,
+        },
         headOfService: {
           select: {
             id: true,
@@ -295,6 +305,7 @@ export class BranchesService {
         : null,
       isActive: branch.isActive,
       type: branch.type,
+      outletLevel: branch.outletLevel ?? 1,
       operatingHours: branch.operatingHours,
       latitude: branch.latitude ?? null,
       longitude: branch.longitude ?? null,
@@ -302,6 +313,8 @@ export class BranchesService {
       intakeToken: (branch as any).intakeToken ?? null,
       intakeSlug: (branch as any).intakeSlug ?? null,
       intakePath: (branch as any).intakeSlug ? `/r/${(branch as any).intakeSlug}` : null,
+      linkedCustomer: branch.linkedCustomers?.[0] ?? null,
+      linkedSupplier: branch.linkedSuppliers?.[0] ?? null,
       userCount: branch._count.userBranches,
       productStockCount: branch._count.productStocks,
       salesTransactionCount: branch._count.salesTransactions,
@@ -386,6 +399,7 @@ export class BranchesService {
         code,
         name: createBranchDto.name,
         type: branchType,
+        outletLevel: createBranchDto.outletLevel ?? 1,
         intakeToken,
         intakeSlug,
         group: createBranchDto.group || null,
@@ -444,6 +458,7 @@ export class BranchesService {
         : null,
       isActive: branch.isActive,
       type: branch.type,
+      outletLevel: branch.outletLevel ?? 1,
       operatingHours: branch.operatingHours,
       latitude: branch.latitude ?? null,
       longitude: branch.longitude ?? null,
@@ -597,6 +612,9 @@ export class BranchesService {
     if (updateBranchDto.attendanceRadiusM !== undefined) {
       updateData.attendanceRadiusM = updateBranchDto.attendanceRadiusM;
     }
+    if (updateBranchDto.outletLevel !== undefined) {
+      updateData.outletLevel = updateBranchDto.outletLevel;
+    }
     if (updateBranchDto.operatingHours !== undefined) {
       updateData.operatingHours = updateBranchDto.operatingHours
         ? (updateBranchDto.operatingHours as Prisma.InputJsonValue)
@@ -641,6 +659,7 @@ export class BranchesService {
         : null,
       isActive: updated.isActive,
       type: updated.type,
+      outletLevel: updated.outletLevel ?? 1,
       operatingHours: updated.operatingHours,
       latitude: updated.latitude ?? null,
       longitude: updated.longitude ?? null,
@@ -648,6 +667,232 @@ export class BranchesService {
       createdAt: updated.createdAt,
       updatedAt: updated.updatedAt,
     };
+  }
+
+  /**
+   * Link internal customer/supplier to a branch, or auto-create outlet entities.
+   */
+  async linkInternalEntities(id: string, dto: LinkInternalEntitiesDto) {
+    const branch = await this.prisma.branch.findUnique({ where: { id } });
+    if (!branch || branch.deletedAt) {
+      throw new NotFoundException('Branch not found');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      let linkedCustomer:
+        | { id: string; customerCode: string; name: string }
+        | null
+        | undefined;
+
+      if (dto.autoCreateCustomer === true) {
+        const existing = await tx.customer.findFirst({
+          where: { linkedBranchId: branch.id },
+          select: { id: true, customerCode: true, name: true },
+        });
+        if (existing) {
+          linkedCustomer = existing;
+        } else {
+          const baseCode = `OUT-${branch.code}`;
+          const byCode = await tx.customer.findUnique({
+            where: { customerCode: baseCode },
+            select: {
+              id: true,
+              customerCode: true,
+              name: true,
+              linkedBranchId: true,
+            },
+          });
+          if (
+            byCode &&
+            (!byCode.linkedBranchId || byCode.linkedBranchId === branch.id)
+          ) {
+            linkedCustomer = await tx.customer.update({
+              where: { id: byCode.id },
+              data: {
+                linkedBranchId: branch.id,
+                isActive: true,
+                deletedAt: null,
+              },
+              select: { id: true, customerCode: true, name: true },
+            });
+          } else {
+            const customerCode =
+              byCode && byCode.linkedBranchId !== branch.id
+                ? `${baseCode}-${branch.id.slice(0, 6).toUpperCase()}`
+                : baseCode;
+            linkedCustomer = await tx.customer.create({
+              data: {
+                name: branch.name,
+                customerCode,
+                phone: branch.phone || '-',
+                linkedBranchId: branch.id,
+                isActive: true,
+              },
+              select: { id: true, customerCode: true, name: true },
+            });
+          }
+        }
+      } else if (dto.customerId !== undefined) {
+        if (dto.customerId === null) {
+          await tx.customer.updateMany({
+            where: { linkedBranchId: branch.id },
+            data: { linkedBranchId: null },
+          });
+          linkedCustomer = null;
+        } else {
+          const customer = await tx.customer.findUnique({
+            where: { id: dto.customerId },
+            select: {
+              id: true,
+              customerCode: true,
+              name: true,
+              linkedBranchId: true,
+              deletedAt: true,
+            },
+          });
+          if (!customer || customer.deletedAt) {
+            throw new NotFoundException('Customer not found');
+          }
+          if (
+            customer.linkedBranchId &&
+            customer.linkedBranchId !== branch.id
+          ) {
+            throw new ConflictException(
+              'Customer is already linked to another branch',
+            );
+          }
+          await tx.customer.updateMany({
+            where: { linkedBranchId: branch.id, id: { not: customer.id } },
+            data: { linkedBranchId: null },
+          });
+          await tx.customer.update({
+            where: { id: customer.id },
+            data: { linkedBranchId: branch.id },
+          });
+          linkedCustomer = {
+            id: customer.id,
+            customerCode: customer.customerCode,
+            name: customer.name,
+          };
+        }
+      } else {
+        linkedCustomer =
+          (await tx.customer.findFirst({
+            where: { linkedBranchId: branch.id },
+            select: { id: true, customerCode: true, name: true },
+          })) ?? null;
+      }
+
+      let linkedSupplier:
+        | { id: string; supplierCode: string; name: string }
+        | null
+        | undefined;
+
+      if (dto.autoCreateSupplier === true) {
+        const existing = await tx.supplier.findFirst({
+          where: { linkedBranchId: branch.id },
+          select: { id: true, supplierCode: true, name: true },
+        });
+        if (existing) {
+          linkedSupplier = existing;
+        } else {
+          const baseCode = `SUP-OUT-${branch.code}`;
+          const byCode = await tx.supplier.findUnique({
+            where: { supplierCode: baseCode },
+            select: {
+              id: true,
+              supplierCode: true,
+              name: true,
+              linkedBranchId: true,
+            },
+          });
+          if (
+            byCode &&
+            (!byCode.linkedBranchId || byCode.linkedBranchId === branch.id)
+          ) {
+            linkedSupplier = await tx.supplier.update({
+              where: { id: byCode.id },
+              data: {
+                linkedBranchId: branch.id,
+                isActive: true,
+                deletedAt: null,
+              },
+              select: { id: true, supplierCode: true, name: true },
+            });
+          } else {
+            const supplierCode =
+              byCode && byCode.linkedBranchId !== branch.id
+                ? `${baseCode}-${branch.id.slice(0, 6).toUpperCase()}`
+                : baseCode;
+            linkedSupplier = await tx.supplier.create({
+              data: {
+                name: branch.name,
+                supplierCode,
+                phone: branch.phone || '-',
+                linkedBranchId: branch.id,
+                isActive: true,
+              },
+              select: { id: true, supplierCode: true, name: true },
+            });
+          }
+        }
+      } else if (dto.supplierId !== undefined) {
+        if (dto.supplierId === null) {
+          await tx.supplier.updateMany({
+            where: { linkedBranchId: branch.id },
+            data: { linkedBranchId: null },
+          });
+          linkedSupplier = null;
+        } else {
+          const supplier = await tx.supplier.findUnique({
+            where: { id: dto.supplierId },
+            select: {
+              id: true,
+              supplierCode: true,
+              name: true,
+              linkedBranchId: true,
+              deletedAt: true,
+            },
+          });
+          if (!supplier || supplier.deletedAt) {
+            throw new NotFoundException('Supplier not found');
+          }
+          if (
+            supplier.linkedBranchId &&
+            supplier.linkedBranchId !== branch.id
+          ) {
+            throw new ConflictException(
+              'Supplier is already linked to another branch',
+            );
+          }
+          await tx.supplier.updateMany({
+            where: { linkedBranchId: branch.id, id: { not: supplier.id } },
+            data: { linkedBranchId: null },
+          });
+          await tx.supplier.update({
+            where: { id: supplier.id },
+            data: { linkedBranchId: branch.id },
+          });
+          linkedSupplier = {
+            id: supplier.id,
+            supplierCode: supplier.supplierCode,
+            name: supplier.name,
+          };
+        }
+      } else {
+        linkedSupplier =
+          (await tx.supplier.findFirst({
+            where: { linkedBranchId: branch.id },
+            select: { id: true, supplierCode: true, name: true },
+          })) ?? null;
+      }
+
+      return {
+        branchId: branch.id,
+        linkedCustomer: linkedCustomer ?? null,
+        linkedSupplier: linkedSupplier ?? null,
+      };
+    });
   }
 
   /**

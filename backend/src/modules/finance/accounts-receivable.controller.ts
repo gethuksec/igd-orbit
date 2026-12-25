@@ -29,8 +29,11 @@ export class AccountsReceivableController {
    */
   @Get()
   @Roles('SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'AO')
-  async getAgingReport(@Query('asOfDate') asOfDate?: string) {
-    return this.accountsReceivableService.getAgingReport(asOfDate);
+  async getAgingReport(
+    @Query('asOfDate') asOfDate?: string,
+    @Query('branchId') branchId?: string,
+  ) {
+    return this.accountsReceivableService.getAgingReport(asOfDate, branchId);
   }
 
   /**
@@ -40,8 +43,11 @@ export class AccountsReceivableController {
    */
   @Get(':customerId')
   @Roles('SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'AO')
-  async getCustomerAR(@Param('customerId') customerId: string) {
-    return this.accountsReceivableService.getCustomerAR(customerId);
+  async getCustomerAR(
+    @Param('customerId') customerId: string,
+    @Query('branchId') branchId?: string,
+  ) {
+    return this.accountsReceivableService.getCustomerAR(customerId, branchId);
   }
 
   /**

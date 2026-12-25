@@ -138,6 +138,176 @@ describe('BranchesService intake identity', () => {
     });
   });
 
+  describe('linkInternalEntities — idempotent autoCreate', () => {
+    let tx: any;
+    let prismaWithTx: any;
+    let branchService: BranchesService;
+
+    beforeEach(async () => {
+      tx = {
+        customer: {
+          findFirst: jest.fn(),
+          findUnique: jest.fn(),
+          create: jest.fn(),
+          update: jest.fn(),
+          updateMany: jest.fn(),
+        },
+        supplier: {
+          findFirst: jest.fn(),
+          findUnique: jest.fn(),
+          create: jest.fn(),
+          update: jest.fn(),
+          updateMany: jest.fn(),
+        },
+      };
+      prismaWithTx = {
+        branch: { findUnique: jest.fn() },
+        $transaction: jest.fn(async (cb: any) => cb(tx)),
+      };
+      const module: TestingModule = await Test.createTestingModule({
+        providers: [BranchesService, { provide: PrismaService, useValue: prismaWithTx }],
+      }).compile();
+      branchService = module.get<BranchesService>(BranchesService);
+    });
+
+    it('autoCreateCustomer re-links & re-activates an existing unlinked customer', async () => {
+      prismaWithTx.branch.findUnique.mockResolvedValue({
+        id: 'br-004',
+        code: 'BR-004',
+        name: 'Outlet 4',
+        phone: '08123',
+        deletedAt: null,
+      });
+      const existing = {
+        id: 'cust-1',
+        customerCode: 'OUT-BR-004',
+        name: 'Outlet 4',
+        linkedBranchId: null,
+        isActive: false,
+        deletedAt: new Date('2026-01-01'),
+      };
+      tx.customer.findFirst.mockImplementation(async ({ where }: any) => {
+        if (where?.customerCode === 'OUT-BR-004') return existing;
+        if (where?.linkedBranchId === 'br-004') return null;
+        return null;
+      });
+      tx.customer.findUnique.mockImplementation(async ({ where }: any) => {
+        if (where?.customerCode === 'OUT-BR-004') return existing;
+        if (where?.id === 'cust-1') return existing;
+        return null;
+      });
+      tx.customer.update.mockResolvedValue({
+        id: 'cust-1',
+        customerCode: 'OUT-BR-004',
+        name: 'Outlet 4',
+      });
+
+      await branchService.linkInternalEntities('br-004', { autoCreateCustomer: true } as any);
+
+      expect(tx.customer.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            linkedBranchId: 'br-004',
+            isActive: true,
+            deletedAt: null,
+          }),
+        }),
+      );
+      expect(tx.customer.create).not.toHaveBeenCalled();
+    });
+
+    it('autoCreateSupplier re-links & re-activates an existing unlinked supplier', async () => {
+      prismaWithTx.branch.findUnique.mockResolvedValue({
+        id: 'br-001',
+        code: 'BR-001',
+        name: 'Outlet 1',
+        phone: '08123',
+        deletedAt: null,
+      });
+      const existing = {
+        id: 'sup-1',
+        supplierCode: 'SUP-OUT-BR-001',
+        name: 'Outlet 1',
+        linkedBranchId: null,
+        isActive: false,
+        deletedAt: new Date('2026-01-01'),
+      };
+      tx.supplier.findFirst.mockImplementation(async ({ where }: any) => {
+        if (where?.supplierCode === 'SUP-OUT-BR-001') return existing;
+        if (where?.linkedBranchId === 'br-001') return null;
+        return null;
+      });
+      tx.supplier.findUnique.mockImplementation(async ({ where }: any) => {
+        if (where?.supplierCode === 'SUP-OUT-BR-001') return existing;
+        if (where?.id === 'sup-1') return existing;
+        return null;
+      });
+      tx.supplier.update.mockResolvedValue({
+        id: 'sup-1',
+        supplierCode: 'SUP-OUT-BR-001',
+        name: 'Outlet 1',
+      });
+
+      await branchService.linkInternalEntities('br-001', { autoCreateSupplier: true } as any);
+
+      expect(tx.supplier.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            linkedBranchId: 'br-001',
+            isActive: true,
+            deletedAt: null,
+          }),
+        }),
+      );
+      expect(tx.supplier.create).not.toHaveBeenCalled();
+    });
+
+    it('autoCreateCustomer falls back to a suffixed code when OUT-BR-004 belongs to another branch', async () => {
+      prismaWithTx.branch.findUnique.mockResolvedValue({
+        id: 'abcdef123456',
+        code: 'BR-004',
+        name: 'Outlet 4',
+        phone: '08123',
+        deletedAt: null,
+      });
+      const ownedByAnotherBranch = {
+        id: 'cust-other',
+        customerCode: 'OUT-BR-004',
+        name: 'Other Outlet',
+        linkedBranchId: 'other-branch',
+        isActive: true,
+        deletedAt: null,
+      };
+      tx.customer.findFirst.mockImplementation(async ({ where }: any) => {
+        if (where?.customerCode === 'OUT-BR-004') return ownedByAnotherBranch;
+        if (where?.linkedBranchId === 'abcdef123456') return null;
+        return null;
+      });
+      tx.customer.findUnique.mockImplementation(async ({ where }: any) => {
+        if (where?.customerCode === 'OUT-BR-004') return ownedByAnotherBranch;
+        if (where?.id === 'cust-other') return ownedByAnotherBranch;
+        return null;
+      });
+      tx.customer.create.mockImplementation(async ({ data }: any) => ({
+        id: 'cust-new',
+        ...data,
+      }));
+
+      await branchService.linkInternalEntities('abcdef123456', { autoCreateCustomer: true } as any);
+
+      expect(tx.customer.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            customerCode: 'OUT-BR-004-ABCDEF',
+            linkedBranchId: 'abcdef123456',
+            isActive: true,
+          }),
+        }),
+      );
+      expect(tx.customer.update).not.toHaveBeenCalled();
+    });
+  });
+
   describe('backfillIntakeIdentities', () => {
     it('fills only null fields and never rotates existing values', async () => {
       prisma.branch.findMany.mockResolvedValue([
