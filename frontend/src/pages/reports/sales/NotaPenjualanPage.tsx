@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Copy, FileDown, Printer, Share2, X } from 'lucide-react';
+import { ArrowLeft, Copy, FileDown, Printer, RotateCcw, Share2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { salesReportsService } from '@/services/sales-reports.service';
-import { ExportButton } from '@/components/shared';
+import { ExportButton, StatusDot } from '@/components/shared';
 import { saveBlob } from '@/components/shared/file';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -207,6 +207,25 @@ export function NotaPenjualanPage() {
   const shippingCost = Number(data.shippingCost ?? 0);
   const shippingBearerLabel = data.shippingBearer === 'BUYER' ? 'Ditanggung Pembeli' : data.shippingBearer === 'NONE' ? 'Tanpa Ongkir' : null;
   const showShipping = data.isShipped || data.expeditionName || shippingCost > 0 || !!shippingBearerLabel;
+  const returns: Array<{
+    id: string;
+    returnNumber?: string;
+    createdAt?: string | null;
+    totalReturned?: number;
+    refundAmount?: number;
+    settlementType?: string;
+  }> = Array.isArray((data as any).returns) ? (data as any).returns : [];
+  const isRetur = data.status === 'retur' || returns.length > 0;
+  const settlementLabel = (type?: string) =>
+    type === 'cash'
+      ? 'Tunai'
+      : type === 'exchange'
+        ? 'Tukar Barang'
+        : type === 'deposit'
+          ? 'Deposit'
+          : type === 'credit'
+            ? 'Kredit'
+            : type || '-';
 
   return (
     <div className="min-h-screen w-full bg-muted/40 px-3 py-4 dark:bg-background sm:px-6 print:min-h-0 print:bg-white print:p-0">
@@ -287,6 +306,41 @@ export function NotaPenjualanPage() {
             </p>
           </div>
         </div>
+
+        {isRetur && (
+          <div className="mt-4 flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900 print:mt-2 print:px-2 print:py-1 print:text-[10px]">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <StatusDot tone="warn">Retur</StatusDot>
+              <span>Faktur ini telah diretur.</span>
+            </div>
+            {returns.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {returns.map((ret) => {
+                  const amount = Number(ret.totalReturned ?? ret.refundAmount ?? 0);
+                  return (
+                    <Link
+                      key={ret.id}
+                      to={`/sales/returns/${ret.id}`}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-white/70 px-2 py-1 text-xs font-medium text-amber-900 transition-colors hover:bg-amber-100"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span className="font-mono">{ret.returnNumber || 'Retur'}</span>
+                      {ret.createdAt && (
+                        <span className="text-amber-700">{formatDateId(ret.createdAt)}</span>
+                      )}
+                      {amount > 0 && (
+                        <span className="font-mono tabular-nums">{formatRupiah(amount)}</span>
+                      )}
+                      {ret.settlementType && (
+                        <span className="text-amber-700">· {settlementLabel(ret.settlementType)}</span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Customer + invoice info */}
         <div className="grid grid-cols-1 gap-5 border-b border-border py-5 text-sm print:grid-cols-2 print:gap-2 print:border-black/20 print:py-2 print:text-[10px] sm:grid-cols-2">
