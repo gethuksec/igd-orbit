@@ -30,6 +30,14 @@ export class PosTransactionItemDto {
   @Min(0)
   @IsOptional()
   discountAmount?: number;
+
+  @IsString()
+  @IsOptional()
+  serialNumber?: string;
+
+  @IsString()
+  @IsOptional()
+  batchNumber?: string;
 }
 
 export class PosPaymentDto {
@@ -93,7 +101,7 @@ export class CreatePosTransactionDto {
   @IsOptional()
   customerTypeId?: string;
 
-  @IsIn(['pending', 'held', 'completed'])
+  @IsIn(['pending', 'held', 'completed', 'draft'])
   @IsOptional()
   status?: string;
 
@@ -160,4 +168,16 @@ export class CreatePosTransactionDto {
   @IsString()
   @MaxLength(500)
   shippingAddress?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isTransferOutlet?: boolean;
+
+  @IsOptional()
+  @IsUUID('4', { message: 'Target Warehouse ID must be a valid UUID' })
+  targetWarehouseId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isManualNote?: boolean;
 }

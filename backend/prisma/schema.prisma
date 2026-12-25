@@ -171,6 +171,7 @@ model Branch {
   code            String   @unique
   name            String
   type            String   @default("SALES") @map("type") // SALES | NON_SALES
+  outletLevel     Int      @default(1) @map("outlet_level")
   group           String?  @map("group") // e.g., "Pusat", "Cabang"
   phone           String?
   email           String?
@@ -220,6 +221,10 @@ model Branch {
   attendances        Attendance[]
   workingLocations   WorkingLocation[]
   contractBranches   ContractBranch[]
+  linkedCustomers    Customer[]         @relation("CustomerLinkedBranch")
+  linkedSuppliers    Supplier[]         @relation("SupplierLinkedBranch")
+  incomingTransferSales SalesTransaction[] @relation("SalesTargetBranch")
+  purchaseReturns    PurchaseReturn[]   @relation("PurchaseReturnBranch")
 
   @@index([code])
   @@index([type])
@@ -270,6 +275,10 @@ model Warehouse {
   salesTransactions  SalesTransaction[]
   serviceOrders      ServiceOrder[]
   servicePartsUsed   ServicePartsUsed[]
+  incomingTransferSales SalesTransaction[] @relation("SalesTargetWarehouse")
+  transferPurchaseOrders PurchaseOrder[]    @relation("PurchaseOrderTargetWarehouse")
+  goodsReceipts      GoodsReceipt[]         @relation("GoodsReceiptWarehouse")
+  purchaseReturns    PurchaseReturn[]       @relation("PurchaseReturnWarehouse")
 
   @@index([outletId])
   @@index([isActive])
@@ -1065,6 +1074,16 @@ model RackSetting {
   @@map("rack_settings")
 }
 
+// Key/value company settings (e.g. pos_transfer_outlet_enabled).
+model CompanySetting {
+  key       String   @id
+  value     Json
+  updatedBy String?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("company_settings")
+}
+
 // IGDERP-339: per-avalon stock corrections (append-only). Miscalculate fixes
 // the avalon in place; damaged-found moves units to central-bad -B racks.
 // |new-old| above the RackSetting threshold stays PENDING until approved.
@@ -1161,6 +1180,7 @@ model Customer {
   paymentTermId        String?   @map("payment_term_id")
   paymentTermDays      Int?      @map("payment_term_days")
   preferredBranchId    String?   @map("preferred_branch_id")
+  linkedBranchId       String?   @unique @map("linked_branch_id")
   depositBalance       Decimal   @default(0) @map("deposit_balance") @db.Decimal(15, 2)
   isBlacklisted        Boolean   @default(false) @map("is_blacklisted")
   blacklistReason      String?   @map("blacklist_reason")
@@ -1174,6 +1194,7 @@ model Customer {
   // Relations
   tier             CustomerTier?      @relation(fields: [tierId], references: [id], onDelete: SetNull)
   preferredBranch  Branch?            @relation(fields: [preferredBranchId], references: [id], onDelete: SetNull)
+  linkedBranch     Branch?            @relation("CustomerLinkedBranch", fields: [linkedBranchId], references: [id], onDelete: SetNull)
   paymentTerm      PaymentTerm?       @relation(fields: [paymentTermId], references: [id], onDelete: SetNull)
   transactions     SalesTransaction[]
   salesReturns     SalesReturn[]
@@ -1220,6 +1241,7 @@ model Supplier {
   taxTransactionDetail String?   @map("tax_transaction_detail") // Detail Transaksi Pajak (01/02/03..dst)
   paymentTermId        String?   @map("payment_term_id") // IGDERP-387: termin pembayaran supplier
   paymentTermDays      Int?      @map("payment_term_days") // snapshot of the term's days
+  linkedBranchId       String?   @unique @map("linked_branch_id")
   notes                String?   @db.Text // Keterangan
   isActive             Boolean   @default(true) @map("is_active")
   createdAt            DateTime  @default(now()) @map("created_at")
@@ -1231,6 +1253,7 @@ model Supplier {
   purchaseOrders  PurchaseOrder[]  @relation("PurchaseOrderSupplier")
   purchaseReturns PurchaseReturn[] @relation("PurchaseReturnSupplier")
   paymentTerm     PaymentTerm?     @relation("SupplierPaymentTerm", fields: [paymentTermId], references: [id], onDelete: SetNull)
+  linkedBranch    Branch?          @relation("SupplierLinkedBranch", fields: [linkedBranchId], references: [id], onDelete: SetNull)
   stockLots       StockLot[] // IGDERP-385: provenance of FIFO cost layers
 
   @@index([supplierCode])
@@ -1256,7 +1279,7 @@ model SalesTransaction {
   serviceOrderId     String?   @map("service_order_id") // IGDERP-138: POS No Service faktur linked to Smart Repair order
   warehouseId        String?   @map("warehouse_id")
   customerTypeId        String?   @map("customer_type_id") // T21: plain ref to customer_types (no FK until Workstream D)
-  status             String    @default("pending") // 'pending', 'completed', 'cancelled', 'void', 'held'
+  status             String    @default("pending") // pending | draft | completed | cancelled | void | held | retur | written_off
   subtotal           Decimal   @db.Decimal(15, 2)
   discountAmount     Decimal   @default(0) @map("discount_amount") @db.Decimal(15, 2)
   discountPercentage Decimal?  @map("discount_percentage") @db.Decimal(5, 2)
@@ -1281,6 +1304,11 @@ model SalesTransaction {
   shippingBearer     String?   @map("shipping_bearer")
   trackingNumber     String?   @map("tracking_number")
   shippingAddress    String?   @map("shipping_address")
+  isTransferOutlet   Boolean   @default(false) @map("is_transfer_outlet")
+  targetBranchId     String?   @map("target_branch_id")
+  targetWarehouseId  String?   @map("target_warehouse_id")
+  isManualNote       Boolean   @default(false) @map("is_manual_note")
+  downPaymentAmount  Decimal   @default(0) @map("down_payment_amount") @db.Decimal(15, 2)
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
@@ -1288,6 +1316,9 @@ model SalesTransaction {
   branch         Branch?                @relation(fields: [branchId], references: [id], onDelete: Restrict)
   expedition     Expedition?            @relation(fields: [expeditionId], references: [id])
   warehouse      Warehouse?             @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+  targetBranch   Branch?                @relation("SalesTargetBranch", fields: [targetBranchId], references: [id], onDelete: SetNull)
+  targetWarehouse Warehouse?            @relation("SalesTargetWarehouse", fields: [targetWarehouseId], references: [id], onDelete: SetNull)
+  transferPurchaseOrder PurchaseOrder?  @relation("TransferOutletPurchaseOrder")
   serviceOrder   ServiceOrder?          @relation("SalesTransactionServiceOrder", fields: [serviceOrderId], references: [id], onDelete: SetNull)
   customer       Customer?              @relation(fields: [customerId], references: [id], onDelete: SetNull)
   cashier        User                   @relation(fields: [cashierId], references: [id], onDelete: Restrict)
@@ -1306,6 +1337,9 @@ model SalesTransaction {
   @@index([transactionType])
   @@index([serviceOrderId])
   @@index([expeditionId])
+  @@index([targetBranchId])
+  @@index([targetWarehouseId])
+  @@index([isTransferOutlet])
   @@index([createdAt])
   @@map("sales_transactions")
 }
@@ -1357,6 +1391,7 @@ model SalesReturn {
   customer         Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
   processedByUser  User             @relation("SalesReturnProcessedBy", fields: [processedBy], references: [id], onDelete: Restrict)
   coa              ChartOfAccount?  @relation(fields: [coaId], references: [id], onDelete: SetNull)
+  transferPurchaseReturn PurchaseReturn? @relation("TransferOutletPurchaseReturn")
 
   @@index([transactionId])
   @@index([branchId])
@@ -3162,6 +3197,9 @@ model PurchaseOrder {
   cancelledBy          String?   @map("cancelled_by") // User ID
   cancelledAt          DateTime? @map("cancelled_at")
   cancellationReason   String?   @map("cancellation_reason") @db.Text
+  isTransferOutlet     Boolean   @default(false) @map("is_transfer_outlet")
+  sourceSalesTransactionId String? @unique @map("source_sales_transaction_id")
+  targetWarehouseId    String?   @map("target_warehouse_id")
   createdAt            DateTime  @default(now()) @map("created_at")
   updatedAt            DateTime  @updatedAt @map("updated_at")
 
@@ -3174,6 +3212,8 @@ model PurchaseOrder {
   journalEntry   JournalEntry?       @relation(fields: [journalEntryId], references: [id], onDelete: SetNull)
   editLogs       PurchaseOrderEditLog[]
   purchaseReturns PurchaseReturn[]
+  sourceSalesTransaction SalesTransaction? @relation("TransferOutletPurchaseOrder", fields: [sourceSalesTransactionId], references: [id], onDelete: SetNull)
+  targetWarehouse Warehouse?          @relation("PurchaseOrderTargetWarehouse", fields: [targetWarehouseId], references: [id], onDelete: SetNull)
 
   @@index([poNumber])
   @@index([invoiceNumber])
@@ -3182,6 +3222,7 @@ model PurchaseOrder {
   @@index([status])
   @@index([orderDate])
   @@index([createdBy])
+  @@index([isTransferOutlet])
   @@map("purchase_orders")
 }
 
@@ -3234,6 +3275,9 @@ model PurchaseReturn {
   returnNumber    String   @unique @map("return_number") // RTP-YYYYMMDD-XXXXXX
   purchaseOrderId String?  @map("purchase_order_id") // null for manual returns (pre-system data)
   supplierId      String   @map("supplier_id")
+  branchId        String?  @map("branch_id")
+  warehouseId     String?  @map("warehouse_id")
+  sourceSalesReturnId String? @unique @map("source_sales_return_id")
   invoiceNumber   String?  @map("invoice_number") // snapshot from the PO / manual input
   processedBy     String   @map("processed_by") // User ID
   reason          String   @db.Text // mandatory header reason
@@ -3252,10 +3296,15 @@ model PurchaseReturn {
   supplier        Supplier      @relation("PurchaseReturnSupplier", fields: [supplierId], references: [id], onDelete: Restrict)
   processedByUser User          @relation("PurchaseReturnProcessedBy", fields: [processedBy], references: [id], onDelete: Restrict)
   completedByUser User?         @relation("PurchaseReturnCompletedBy", fields: [completedBy], references: [id], onDelete: SetNull)
+  branch          Branch?       @relation("PurchaseReturnBranch", fields: [branchId], references: [id], onDelete: SetNull)
+  warehouse       Warehouse?    @relation("PurchaseReturnWarehouse", fields: [warehouseId], references: [id], onDelete: SetNull)
+  sourceSalesReturn SalesReturn? @relation("TransferOutletPurchaseReturn", fields: [sourceSalesReturnId], references: [id], onDelete: SetNull)
   items           PurchaseReturnItem[]
 
   @@index([purchaseOrderId])
   @@index([supplierId])
+  @@index([branchId])
+  @@index([warehouseId])
   @@index([processedBy])
   @@index([createdAt])
   @@map("purchase_returns")
@@ -3286,6 +3335,8 @@ model GoodsReceipt {
   grNumber           String    @unique @map("gr_number") // e.g., "GR-2025-001"
   purchaseOrderId    String?   @map("purchase_order_id") // Optional, can receive without PO
   branchId           String    @map("branch_id")
+  warehouseId        String?   @map("warehouse_id")
+  isTransferOutlet   Boolean   @default(false) @map("is_transfer_outlet")
   receiptDate        DateTime  @map("receipt_date")
   status             String    @default("draft") // 'draft', 'received', 'inspected', 'revisit', 'approved', 'rejected', 'cancelled'
   inspectionStatus   String?   @map("inspection_status") // 'pending', 'passed', 'failed', 'partial'
@@ -3313,6 +3364,7 @@ model GoodsReceipt {
   // Relations
   purchaseOrder PurchaseOrder?     @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
   branch        Branch             @relation("GoodsReceiptBranch", fields: [branchId], references: [id], onDelete: Restrict)
+  warehouse     Warehouse?         @relation("GoodsReceiptWarehouse", fields: [warehouseId], references: [id], onDelete: SetNull)
   items         GoodsReceiptItem[]
   events        GoodsReceiptEvent[]
   labelPrintJobs LabelPrintJob[]
@@ -3320,6 +3372,7 @@ model GoodsReceipt {
   @@index([grNumber])
   @@index([purchaseOrderId])
   @@index([branchId])
+  @@index([warehouseId])
   @@index([status])
   @@index([receiptDate])
   @@index([receivedBy])

@@ -97,6 +97,13 @@ export class CreateBranchDto {
   @Max(50000)
   attendanceRadiusM?: number;
 
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  outletLevel?: number;
+
   @IsObject({ message: 'Operating hours must be an object' })
   @IsOptional()
   operatingHours?: Record<string, any>; // JSONB format

@@ -21,6 +21,16 @@ export interface SalesTransaction {
   shippingBearer?: 'BUYER' | 'NONE' | null;
   trackingNumber?: string | null;
   shippingAddress?: string | null;
+  isTransferOutlet?: boolean;
+  targetBranch?: { id: string; code: string; name: string } | null;
+  targetWarehouse?: { id: string; code: string; name: string } | null;
+  downPaymentAmount?: number;
+  transferPurchaseOrder?: {
+    id: string;
+    poNumber: string;
+    invoiceNumber: string;
+    status: string;
+  } | null;
   itemCount?: number;
   items?: Array<{
     id: string;

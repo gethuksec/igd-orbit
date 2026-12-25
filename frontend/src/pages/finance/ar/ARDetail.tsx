@@ -25,6 +25,7 @@ import {
 import { toast } from 'sonner';
 import { FormSelect } from '@/components/ui/form-select';
 import CoaSelect from '@/components/shared/CoaSelect';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
 const PAYMENT_ROLES = ['SUPERADMIN', 'OWNER', 'SPV-FO', 'AO'];
@@ -222,16 +223,28 @@ export default function ARDetail() {
       stickyLeft: true,
       frozenWidth: 190,
       cell: (ar) => (
-        <Link
-          to={
-            ar.transactionType === 'SALES'
-              ? `/sales/transactions/${ar.transactionId}`
-              : `/service-orders/${ar.transactionId}`
-          }
-          className="font-mono text-sm font-medium tabular-nums text-primary hover:underline"
-        >
-          {ar.transactionNumber}
-        </Link>
+        <div>
+          <div className="flex items-center gap-1.5">
+            <Link
+              to={
+                ar.transactionType === 'SALES'
+                  ? `/sales/transactions/${ar.transactionId}`
+                  : `/service-orders/${ar.transactionId}`
+              }
+              className="font-mono text-sm font-medium tabular-nums text-primary hover:underline"
+            >
+              {ar.transactionNumber}
+            </Link>
+            {ar.isTransferOutlet === true && (
+              <Badge variant="secondary" className="px-2 py-0 text-[10px] leading-5 font-medium">
+                Transfer Outlet
+              </Badge>
+            )}
+          </div>
+          {ar.branch?.name && (
+            <div className="text-xs text-muted-foreground mt-0.5">{ar.branch.name}</div>
+          )}
+        </div>
       ),
     },
     {
@@ -419,16 +432,31 @@ export default function ARDetail() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <Link
-                      to={
-                        ar.transactionType === 'SALES'
-                          ? `/sales/transactions/${ar.transactionId}`
-                          : `/service-orders/${ar.transactionId}`
-                      }
-                      className="block truncate font-mono text-sm font-medium tabular-nums text-primary hover:underline"
-                    >
-                      {ar.transactionNumber}
-                    </Link>
+                    <div className="flex items-center gap-1.5">
+                      <Link
+                        to={
+                          ar.transactionType === 'SALES'
+                            ? `/sales/transactions/${ar.transactionId}`
+                            : `/service-orders/${ar.transactionId}`
+                        }
+                        className="block truncate font-mono text-sm font-medium tabular-nums text-primary hover:underline"
+                      >
+                        {ar.transactionNumber}
+                      </Link>
+                      {ar.isTransferOutlet === true && (
+                        <Badge
+                          variant="secondary"
+                          className="shrink-0 px-2 py-0 text-[10px] leading-5 font-medium"
+                        >
+                          Transfer Outlet
+                        </Badge>
+                      )}
+                    </div>
+                    {ar.branch?.name && (
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                        {ar.branch.name}
+                      </p>
+                    )}
                     <p className="mt-0.5 font-mono text-xs tabular-nums text-muted-foreground">
                       {formatInvoiceDate(ar.invoiceDate)} · Due: {formatDueDate(ar.dueDate)}
                     </p>

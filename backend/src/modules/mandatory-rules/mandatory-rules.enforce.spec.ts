@@ -161,4 +161,113 @@ describe('MandatoryRules enforcement (IGDERP-334)', () => {
     ).not.toThrow();
     expect(() => service.assertPosCapabilities(fullPayload() as any, caps)).not.toThrow();
   });
+
+  it('OFF transfer_outlet rejects isTransferOutlet and targetWarehouseId', () => {
+    const caps = {};
+    expect(() =>
+      service.assertPosCapabilities(
+        { ...fullPayload(), isTransferOutlet: true } as any,
+        caps,
+      ),
+    ).toThrow(/Transfer Outlet tidak diizinkan/);
+    expect(() =>
+      service.assertPosCapabilities(
+        { ...fullPayload(), targetWarehouseId: 'wh-target' } as any,
+        caps,
+      ),
+    ).toThrow(/Transfer Outlet tidak diizinkan/);
+  });
+
+  it('ON transfer_outlet allows isTransferOutlet and targetWarehouseId', () => {
+    const caps = { transfer_outlet: true };
+    expect(() =>
+      service.assertPosCapabilities(
+        { ...fullPayload(), isTransferOutlet: true } as any,
+        caps,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      service.assertPosCapabilities(
+        { ...fullPayload(), targetWarehouseId: 'wh-target' } as any,
+        caps,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      service.assertPosCapabilities(
+        {
+          ...fullPayload(),
+          isTransferOutlet: true,
+          targetWarehouseId: 'wh-target',
+        } as any,
+        caps,
+      ),
+    ).not.toThrow();
+  });
+
+  it('assertTransferOutletCapability rejects unconfigured non-SUPERADMIN role', () => {
+    const resolved = {
+      legacy: false,
+      caps: { transfer_outlet: false },
+    };
+    expect(() =>
+      service.assertTransferOutletCapability(
+        { isTransferOutlet: true },
+        resolved,
+        ['CR'],
+      ),
+    ).toThrow(/Transfer Outlet tidak diizinkan/);
+    expect(() =>
+      service.assertTransferOutletCapability(
+        { targetWarehouseId: 'wh-target' },
+        resolved,
+        ['CR'],
+      ),
+    ).toThrow(/Transfer Outlet tidak diizinkan/);
+  });
+
+  it('assertTransferOutletCapability allows SUPERADMIN, legacy, and opted-in role', () => {
+    const denied = { legacy: false, caps: { transfer_outlet: false } };
+    const legacy = { legacy: true, caps: { transfer_outlet: false } };
+    const optedIn = { legacy: false, caps: { transfer_outlet: true } };
+
+    expect(() =>
+      service.assertTransferOutletCapability(
+        { isTransferOutlet: true, targetWarehouseId: 'wh-target' },
+        denied,
+        ['SUPERADMIN'],
+      ),
+    ).not.toThrow();
+    expect(() =>
+      service.assertTransferOutletCapability(
+        { isTransferOutlet: true, targetWarehouseId: 'wh-target' },
+        legacy,
+        ['CR'],
+      ),
+    ).not.toThrow();
+    expect(() =>
+      service.assertTransferOutletCapability(
+        { isTransferOutlet: true, targetWarehouseId: 'wh-target' },
+        optedIn,
+        ['CR'],
+      ),
+    ).not.toThrow();
+    expect(() =>
+      service.assertTransferOutletCapability({}, denied, ['CR']),
+    ).not.toThrow();
+  });
+
+  it('OFF draf rejects status draft and ON draf allows it', () => {
+    expect(() =>
+      service.assertPosCapabilities(
+        { ...fullPayload(), status: 'draft' } as any,
+        {},
+      ),
+    ).toThrow(/Simpan draf tidak diizinkan/);
+    expect(() =>
+      service.assertPosCapabilities(
+        { ...fullPayload(), status: 'draft' } as any,
+        { draf: true },
+      ),
+    ).not.toThrow();
+  });
 });

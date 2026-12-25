@@ -161,7 +161,7 @@ export class SalesTransactionsController {
    */
   @Post(':id/void')
   @UseGuards(RolesGuard)
-  @Roles('CS', 'HS', 'SPV', 'CMO')
+  @Roles('SUPERADMIN', 'OWNER', 'CS', 'HS', 'SPV', 'CMO')
   @HttpCode(HttpStatus.OK)
   async void(
     @Param('id') id: string,

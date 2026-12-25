@@ -1,5 +1,5 @@
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Printer,
@@ -14,6 +14,7 @@ import {
   MapPin,
   CreditCard,
   RotateCcw,
+  Ban,
 } from 'lucide-react';
 import { salesService } from '../../services/sales.service';
 import { formatCurrency } from '../../utils/format';
@@ -22,11 +23,47 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Textarea } from '@/components/ui/textarea';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+
+function getCurrentUserRoles(): string[] {
+  try {
+    const raw = localStorage.getItem('user');
+    if (!raw) return [];
+    const user = JSON.parse(raw);
+    if (Array.isArray(user?.roles) && user.roles.length > 0) {
+      return user.roles
+        .map((role: unknown) => {
+          if (typeof role === 'string') return role;
+          const r = role as { code?: string; role?: { code?: string } };
+          return r?.role?.code || r?.code || '';
+        })
+        .filter(Boolean);
+    }
+    if (user?.role?.code) return [user.role.code];
+  } catch {
+    // Ignore malformed local storage
+  }
+  return [];
+}
 
 export default function SalesTransactionDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [downloading, setDownloading] = useState(false);
+  const [voidDialogOpen, setVoidDialogOpen] = useState(false);
+  const [voidReason, setVoidReason] = useState('');
+  const canVoid = getCurrentUserRoles().some((role) =>
+    ['SUPERADMIN', 'OWNER'].includes(role.toUpperCase()),
+  );
 
   // IGDERP-241 (D5): thermal PDF via Gotenberg, generate-on-download.
   const handleDownloadPdf = async () => {
@@ -61,6 +98,27 @@ export default function SalesTransactionDetail() {
     queryKey: ['sales-return-by-transaction', id],
     queryFn: () => salesService.getReturnByTransaction(id!),
     enabled: !!id && transaction?.status === 'retur',
+  });
+
+  const voidMutation = useMutation({
+    mutationFn: (reason: string) => salesService.voidTransaction(id!, reason),
+    onSuccess: () => {
+      toast.success(
+        transaction?.isTransferOutlet
+          ? 'Transaksi Transfer Outlet dibatalkan — PO pembeli terkait ikut dibatalkan'
+          : 'Transaksi berhasil dibatalkan',
+      );
+      setVoidDialogOpen(false);
+      setVoidReason('');
+      queryClient.invalidateQueries({ queryKey: ['sales-transactions'] });
+      queryClient.invalidateQueries({ queryKey: ['sales-transaction', id] });
+      queryClient.invalidateQueries({ queryKey: ['purchase-orders'] });
+      queryClient.invalidateQueries({ queryKey: ['purchase-order'] });
+      queryClient.invalidateQueries({ queryKey: ['purchasing-ap'] });
+    },
+    onError: (error: any) => {
+      toast.error(error.response?.data?.message || 'Gagal membatalkan transaksi');
+    },
   });
 
   if (isLoading) {
@@ -155,8 +213,13 @@ export default function SalesTransactionDetail() {
                   <h1 className="text-2xl font-bold text-foreground">{tx.transactionNumber}</h1>
                   <div className="flex items-center gap-3 mt-1">
                     <Badge variant={statusVariant(tx.status)}>
-                      {tx.status === 'completed' ? 'Selesai' : tx.status === 'pending' ? 'Pending' : tx.status === 'retur' ? 'Retur' : tx.status === 'cancelled' || tx.status === 'void' ? 'Dibatalkan' : tx.status}
+                      {tx.status === 'completed' ? 'Selesai' : tx.status === 'draft' ? 'Draft' : tx.status === 'pending' ? 'Pending' : tx.status === 'retur' ? 'Retur' : tx.status === 'cancelled' || tx.status === 'void' ? 'Dibatalkan' : tx.status}
                     </Badge>
+                    {tx.isTransferOutlet === true && (
+                      <Badge variant="secondary" className="px-2 py-0 text-[10px] leading-5 font-medium">
+                        Transfer Outlet
+                      </Badge>
+                    )}
                     {tx.paymentStatus && (
                       <Badge variant={paymentStatusVariant(tx.paymentStatus)}>
                         {tx.paymentStatus === 'paid' ? 'Lunas' : tx.paymentStatus === 'partial' ? 'Cicilan' : tx.paymentStatus === 'pending' ? 'Belum Bayar' : tx.paymentStatus === 'refunded' ? 'Dikembalikan' : tx.paymentStatus}
@@ -174,6 +237,12 @@ export default function SalesTransactionDetail() {
               </div>
             </div>
             <div className="flex items-center gap-2">
+              {canVoid && tx.status === 'completed' && (
+                <Button variant="destructive" onClick={() => setVoidDialogOpen(true)}>
+                  <Ban className="w-4 h-4 mr-1" />
+                  Batalkan Transaksi
+                </Button>
+              )}
               <Link to={`/sales/transactions/${id}/print`} target="_blank">
                 <Button>
                   <Printer className="w-4 h-4 mr-1" />
@@ -188,6 +257,54 @@ export default function SalesTransactionDetail() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Transfer Outlet metadata */}
+      {tx.isTransferOutlet === true && (
+        <Card>
+          <CardContent className="p-4">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <div>
+                <p className="text-xs text-muted-foreground mb-0.5">Outlet Tujuan</p>
+                <p className="text-sm font-semibold text-foreground">
+                  {tx.targetBranch
+                    ? [tx.targetBranch.code, tx.targetBranch.name].filter(Boolean).join(' — ')
+                    : '-'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground mb-0.5">Gudang Tujuan</p>
+                <p className="text-sm font-semibold text-foreground">
+                  {tx.targetWarehouse
+                    ? [tx.targetWarehouse.code, tx.targetWarehouse.name].filter(Boolean).join(' — ')
+                    : '-'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground mb-0.5">Uang Muka (DP)</p>
+                <p className="text-sm font-semibold text-foreground tabular-nums">
+                  {formatCurrency(Number(tx.downPaymentAmount || 0))}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground mb-0.5">PO Pembeli</p>
+                {tx.transferPurchaseOrder?.id ? (
+                  <Link
+                    to={`/purchasing/po/${tx.transferPurchaseOrder.id}`}
+                    className="text-sm font-semibold text-primary hover:underline"
+                  >
+                    {tx.transferPurchaseOrder.poNumber}
+                    {tx.transferPurchaseOrder.invoiceNumber
+                      ? ` · ${tx.transferPurchaseOrder.invoiceNumber}`
+                      : ''}
+                  </Link>
+                ) : (
+                  <p className="text-sm font-semibold text-muted-foreground">-</p>
+                )}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Retur info (only for retur-status transactions) */}
       {tx.status === 'retur' && returInfo && (
@@ -566,6 +683,67 @@ export default function SalesTransactionDetail() {
           )}
         </div>
       </div>
+
+      {/* Void confirmation dialog */}
+      <Dialog
+        open={voidDialogOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            setVoidDialogOpen(false);
+            setVoidReason('');
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Batalkan Transaksi</DialogTitle>
+            <DialogDescription>
+              Apakah Anda yakin ingin membatalkan transaksi{' '}
+              <strong>{tx.transactionNumber}</strong>?
+              {tx.isTransferOutlet === true &&
+                ' Pembatalan ini juga akan membatalkan PO pembeli terkait (Transfer Outlet).'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div>
+              <label className="block text-sm font-semibold mb-2">
+                Alasan Pembatalan *
+              </label>
+              <Textarea
+                value={voidReason}
+                onChange={(e) => setVoidReason(e.target.value)}
+                placeholder="Alasan pembatalan (wajib)..."
+                rows={3}
+                required
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setVoidDialogOpen(false);
+                  setVoidReason('');
+                }}
+              >
+                Batal
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  if (!voidReason.trim()) {
+                    toast.error('Alasan pembatalan harus diisi');
+                    return;
+                  }
+                  voidMutation.mutate(voidReason.trim());
+                }}
+                disabled={voidMutation.isPending || !voidReason.trim()}
+              >
+                {voidMutation.isPending ? 'Membatalkan...' : 'Ya, Batalkan'}
+              </Button>
+            </DialogFooter>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

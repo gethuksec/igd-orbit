@@ -2,7 +2,10 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
+  Delete,
   Body,
+  Param,
   Query,
   Request,
   UseGuards,
@@ -39,6 +42,96 @@ export class PosController {
     return this.posService.createTransaction(dto, req.user.id, req.user.roles ?? []);
   }
 
+  // ─── POS draft endpoints ───
+
+  @Get('drafts')
+  async listDrafts(
+    @Query('branchId') branchId: string | undefined,
+    @Request() req: ExpressRequest & { user: any },
+  ) {
+    this.assertDraftViewPermission(req);
+    return this.posService.listDrafts(branchId);
+  }
+
+  @Get('drafts/:id')
+  async getDraft(
+    @Param('id') id: string,
+    @Request() req: ExpressRequest & { user: any },
+  ) {
+    this.assertDraftViewPermission(req);
+    return this.posService.getDraft(id);
+  }
+
+  @Patch('drafts/:id')
+  async updateDraft(
+    @Param('id') id: string,
+    @Body() dto: CreatePosTransactionDto,
+    @Request() req: ExpressRequest & { user: any },
+  ) {
+    this.assertEditPermission(req);
+    return this.posService.updateDraft(
+      id,
+      dto,
+      req.user.id,
+      req.user.roles ?? [],
+    );
+  }
+
+  @Delete('drafts/:id')
+  async deleteDraft(
+    @Param('id') id: string,
+    @Request() req: ExpressRequest & { user: any },
+  ) {
+    this.assertEditPermission(req);
+    return this.posService.deleteDraft(id);
+  }
+
+  @Post('drafts/:id/finalize')
+  @HttpCode(HttpStatus.OK)
+  async finalizeDraft(
+    @Param('id') id: string,
+    @Body()
+    body: {
+      payment?: {
+        method: string;
+        amount: number;
+        details?: Record<string, any>;
+      };
+    },
+    @Request() req: ExpressRequest & { user: any },
+  ) {
+    if (!hasUserPermission(req.user, 'action.pos.create')) {
+      throw new ForbiddenException(
+        'Anda tidak memiliki izin untuk membuat transaksi PoS',
+      );
+    }
+    return this.posService.finalizeDraft(
+      id,
+      body ?? {},
+      req.user.id,
+      req.user.roles ?? [],
+    );
+  }
+
+  private assertDraftViewPermission(req: ExpressRequest & { user: any }) {
+    if (
+      !hasUserPermission(req.user, 'action.pos.create') &&
+      !hasUserPermission(req.user, 'action.pos.edit')
+    ) {
+      throw new ForbiddenException(
+        'Anda tidak memiliki izin untuk melihat draft transaksi PoS',
+      );
+    }
+  }
+
+  private assertEditPermission(req: ExpressRequest & { user: any }) {
+    if (!hasUserPermission(req.user, 'action.pos.edit')) {
+      throw new ForbiddenException(
+        'Anda tidak memiliki izin untuk mengubah transaksi PoS',
+      );
+    }
+  }
+
   // ─── Supporting list endpoints ───
 
   @Get('products')
@@ -65,6 +158,13 @@ export class PosController {
     @Query('usage') usage?: 'pos' | 'sr',
   ) {
     return this.posService.listWarehouses(outletId, usage === 'pos' || usage === 'sr' ? usage : undefined);
+  }
+
+  @Get('transfer-outlet/warehouses')
+  async listTransferOutletWarehouses(
+    @Query('targetBranchId') targetBranchId?: string,
+  ) {
+    return this.posService.listTransferOutletWarehouses(targetBranchId ?? '');
   }
 
   @Get('sales-persons')

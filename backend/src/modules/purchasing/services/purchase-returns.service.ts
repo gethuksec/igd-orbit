@@ -428,11 +428,15 @@ export class PurchaseReturnsService {
     limit?: number;
     search?: string;
     purchaseOrderId?: string;
+    branchId?: string;
   }) {
     const page = params.page && params.page > 0 ? params.page : 1;
     const limit = Math.min(params.limit || 20, 100);
     const where: any = {};
     if (params.purchaseOrderId) where.purchaseOrderId = params.purchaseOrderId;
+    if (params.branchId && params.branchId !== 'all') {
+      where.branchId = params.branchId;
+    }
     if (params.search && params.search.trim()) {
       const q = params.search.trim();
       const prFilter = buildPerWordOrSearch(q, (word) => [
@@ -449,6 +453,11 @@ export class PurchaseReturnsService {
         include: {
           purchaseOrder: { select: { id: true, poNumber: true, status: true } },
           supplier: { select: { id: true, name: true, supplierCode: true } },
+          branch: { select: { id: true, code: true, name: true } },
+          warehouse: { select: { id: true, code: true, name: true } },
+          sourceSalesReturn: {
+            select: { id: true, returnNumber: true, transactionId: true },
+          },
           processedByUser: { select: { id: true, fullName: true } },
           items: { select: { id: true, quantity: true } },
         },
@@ -472,6 +481,11 @@ export class PurchaseReturnsService {
           select: { id: true, poNumber: true, invoiceNumber: true, status: true },
         },
         supplier: { select: { id: true, name: true, supplierCode: true } },
+        branch: { select: { id: true, code: true, name: true } },
+        warehouse: { select: { id: true, code: true, name: true } },
+        sourceSalesReturn: {
+          select: { id: true, returnNumber: true, transactionId: true },
+        },
         processedByUser: { select: { id: true, fullName: true } },
         completedByUser: { select: { id: true, fullName: true } },
         items: {
