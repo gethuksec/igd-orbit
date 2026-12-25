@@ -692,16 +692,45 @@ export class BranchesService {
         if (existing) {
           linkedCustomer = existing;
         } else {
-          linkedCustomer = await tx.customer.create({
-            data: {
-              name: branch.name,
-              customerCode: `OUT-${branch.code}`,
-              phone: branch.phone || '-',
-              linkedBranchId: branch.id,
-              isActive: true,
+          const baseCode = `OUT-${branch.code}`;
+          const byCode = await tx.customer.findUnique({
+            where: { customerCode: baseCode },
+            select: {
+              id: true,
+              customerCode: true,
+              name: true,
+              linkedBranchId: true,
             },
-            select: { id: true, customerCode: true, name: true },
           });
+          if (
+            byCode &&
+            (!byCode.linkedBranchId || byCode.linkedBranchId === branch.id)
+          ) {
+            linkedCustomer = await tx.customer.update({
+              where: { id: byCode.id },
+              data: {
+                linkedBranchId: branch.id,
+                isActive: true,
+                deletedAt: null,
+              },
+              select: { id: true, customerCode: true, name: true },
+            });
+          } else {
+            const customerCode =
+              byCode && byCode.linkedBranchId !== branch.id
+                ? `${baseCode}-${branch.id.slice(0, 6).toUpperCase()}`
+                : baseCode;
+            linkedCustomer = await tx.customer.create({
+              data: {
+                name: branch.name,
+                customerCode,
+                phone: branch.phone || '-',
+                linkedBranchId: branch.id,
+                isActive: true,
+              },
+              select: { id: true, customerCode: true, name: true },
+            });
+          }
         }
       } else if (dto.customerId !== undefined) {
         if (dto.customerId === null) {
@@ -767,16 +796,45 @@ export class BranchesService {
         if (existing) {
           linkedSupplier = existing;
         } else {
-          linkedSupplier = await tx.supplier.create({
-            data: {
-              name: branch.name,
-              supplierCode: `SUP-OUT-${branch.code}`,
-              phone: branch.phone || '-',
-              linkedBranchId: branch.id,
-              isActive: true,
+          const baseCode = `SUP-OUT-${branch.code}`;
+          const byCode = await tx.supplier.findUnique({
+            where: { supplierCode: baseCode },
+            select: {
+              id: true,
+              supplierCode: true,
+              name: true,
+              linkedBranchId: true,
             },
-            select: { id: true, supplierCode: true, name: true },
           });
+          if (
+            byCode &&
+            (!byCode.linkedBranchId || byCode.linkedBranchId === branch.id)
+          ) {
+            linkedSupplier = await tx.supplier.update({
+              where: { id: byCode.id },
+              data: {
+                linkedBranchId: branch.id,
+                isActive: true,
+                deletedAt: null,
+              },
+              select: { id: true, supplierCode: true, name: true },
+            });
+          } else {
+            const supplierCode =
+              byCode && byCode.linkedBranchId !== branch.id
+                ? `${baseCode}-${branch.id.slice(0, 6).toUpperCase()}`
+                : baseCode;
+            linkedSupplier = await tx.supplier.create({
+              data: {
+                name: branch.name,
+                supplierCode,
+                phone: branch.phone || '-',
+                linkedBranchId: branch.id,
+                isActive: true,
+              },
+              select: { id: true, supplierCode: true, name: true },
+            });
+          }
         }
       } else if (dto.supplierId !== undefined) {
         if (dto.supplierId === null) {
