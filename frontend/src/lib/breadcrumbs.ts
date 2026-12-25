@@ -77,7 +77,16 @@ const TRAILS: Record<string, Crumb[]> = {
   '/sales': [{ label: 'Sales' }],
   '/sales/history': [{ label: 'Sales' }, { label: 'Riwayat Penjualan' }],
   '/sales/returns': [{ label: 'Sales' }, { label: 'Retur Penjualan' }],
-  '/sales/returns/new': [{ label: 'Sales' }, { label: 'Retur Penjualan', href: '/sales/returns' }],
+  '/sales/returns/new': [
+    { label: 'Sales' },
+    { label: 'Retur Penjualan', href: '/sales/returns' },
+    { label: 'Buat Retur' },
+  ],
+  '/sales/returns/:id': [
+    { label: 'Sales' },
+    { label: 'Retur Penjualan', href: '/sales/returns' },
+    { label: 'Detail Retur' },
+  ],
   '/sales/transactions/:id': [{ label: 'Sales' }, { label: 'Riwayat Penjualan', href: '/sales/history' }],
 
   // ── Servis ───────────────────────────────────────────────────
