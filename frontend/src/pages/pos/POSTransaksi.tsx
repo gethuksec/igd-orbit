@@ -1910,7 +1910,7 @@ export default function POSTransaksi() {
                 onChange={(e) =>
                   setShippingDraft((prev) => ({ ...prev, expeditionId: e.target.value }))
                 }
-                placeholder="-- Silakan Pilih --"
+                placeholder="Pilih Ekspedisi"
                 className="h-9 text-sm"
               >
                 {expeditions.map((e) => (
@@ -1932,7 +1932,7 @@ export default function POSTransaksi() {
                     ...(value === 'NONE' ? { shippingCost: '' } : {}),
                   }));
                 }}
-                placeholder="-- Silakan Pilih --"
+                placeholder="Pilih Ongkir"
                 className="h-9 text-sm"
               >
                 <option value="BUYER">Ditanggung Pembeli</option>
