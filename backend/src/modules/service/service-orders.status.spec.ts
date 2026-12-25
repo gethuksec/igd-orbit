@@ -17,7 +17,7 @@ describe('ServiceOrdersService.updateStatus — Smart Repair lifecycle (IGDERP-1
     laborCost: null,
     quotationNumber: null,
     qualityStatus: null,
-    deliveredAt: null,
+    completedAt: null,
   });
 
   const tx = {
