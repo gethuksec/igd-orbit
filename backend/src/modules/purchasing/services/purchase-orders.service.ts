@@ -415,6 +415,12 @@ export class PurchaseOrdersService {
               name: true,
             },
           },
+          sourceSalesTransaction: {
+            select: { id: true, transactionNumber: true },
+          },
+          targetWarehouse: {
+            select: { id: true, code: true, name: true },
+          },
           items: {
             include: {
               product: {
@@ -467,6 +473,12 @@ export class PurchaseOrdersService {
       include: {
         supplier: true,
         branch: true,
+        sourceSalesTransaction: {
+          select: { id: true, transactionNumber: true },
+        },
+        targetWarehouse: {
+          select: { id: true, code: true, name: true },
+        },
         items: {
           include: {
             product: {

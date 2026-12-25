@@ -4,9 +4,32 @@ import { posCatalogCache } from '@/lib/offline-db';
 // IGDERP-244: bulk catalog for offline PoS. Stored on page render (online),
 // searched locally when offline. Same shapes as /pos/products + /pos/customers.
 
+export interface CachedCustomer {
+  id: string;
+  name?: string;
+  fullName?: string;
+  customerCode?: string | null;
+  phone?: string | null;
+  alternatePhone?: string | null;
+  kontak?: string | null;
+  email?: string | null;
+  address?: string | null;
+  subdistrict?: string | null;
+  tierId?: string | null;
+  tierName?: string | null;
+  tier?: { id?: string; code?: string; name?: string } | null;
+  deposit?: number | null;
+  depositBalance?: number | null;
+  paymentTermId?: string | null;
+  linkedBranchId?: string | null;
+  linkedBranchName?: string | null;
+  linkedBranch?: { id?: string; name?: string } | null;
+  [key: string]: any;
+}
+
 export interface PosCatalog {
   products: any[];
-  customers: any[];
+  customers: CachedCustomer[];
   warehouseId: string | null;
   cachedAt: string;
 }

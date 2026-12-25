@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
+import { Badge } from '@/components/ui/badge';
 import {
   Dialog,
   DialogContent,
@@ -14,10 +15,12 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { formatCurrency } from '@/utils/format';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { salesService } from '../../services/sales.service';
 import { api } from '@/services/api';
+import TransferOutletDialog from './TransferOutletDialog';
+import PosDraftsDrawer, { normalizePosDrafts, type PosDraft } from './PosDraftsDrawer';
 // IGDERP-239: offline outbox + sync (cash-only offline)
 import { posOutbox, provisionalNumber, posCatalogCache } from '@/lib/offline-db';
 import { syncPendingSales } from '@/services/pos-offline-sync.service';
@@ -43,6 +46,7 @@ import {
   Info,
   User,
   Save,
+  List,
 } from 'lucide-react';
 import { usePermissions } from '@/hooks/usePermissions';
 import { mandatoryRulesService } from '@/services/mandatory-rules.service';
@@ -87,6 +91,9 @@ interface FormData {
   pelangganTierId: string;
   pelangganTierName: string;
   transferOutlet: boolean;
+  targetWarehouseId: string;
+  targetWarehouseName: string;
+  downPaymentAmount: number;
   barangDikirim: boolean;
   expeditionId: string;
   shippingBearer: '' | 'BUYER' | 'NONE';
@@ -134,13 +141,91 @@ function tierPillClass(tier?: string | null): string {
   return 'border-gray-200 text-gray-500 dark:border-gray-700 dark:text-gray-400';
 }
 
+function numValue(value: any, fallback = 0): number {
+  if (value === null || value === undefined || value === '') return fallback;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : fallback;
+  if (typeof value?.toNumber === 'function') {
+    const n = Number(value.toNumber());
+    return Number.isFinite(n) ? n : fallback;
+  }
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function customerLinkedBranchId(c: any): string | null {
+  const id = c?.linkedBranchId ?? c?.linkedBranch?.id ?? null;
+  return id ? String(id) : null;
+}
+
+function customerLinkedBranchName(c: any): string | null {
+  const name = c?.linkedBranchName ?? c?.linkedBranch?.name ?? null;
+  return name ? String(name) : null;
+}
+
+function resolvePosTransferOutletEnabled(raw: any): boolean {
+  if (raw === null || raw === undefined) return false;
+  if (Array.isArray(raw)) {
+    const row = raw.find(
+      (r: any) =>
+        r?.key === 'pos_transfer_outlet_enabled' ||
+        r?.key === 'posTransferOutletEnabled',
+    );
+    if (!row) return false;
+    const value = row.value;
+    return value === true || value === 'true' || value === 1 || value === '1';
+  }
+  if (typeof raw !== 'object') return false;
+  if (typeof raw.posTransferOutletEnabled === 'boolean') {
+    return raw.posTransferOutletEnabled;
+  }
+  if (typeof raw.pos_transfer_outlet_enabled === 'boolean') {
+    return raw.pos_transfer_outlet_enabled;
+  }
+  if (raw.data !== undefined) return resolvePosTransferOutletEnabled(raw.data);
+  if (raw.settings !== undefined) return resolvePosTransferOutletEnabled(raw.settings);
+  const value = raw.posTransferOutletEnabled ?? raw.pos_transfer_outlet_enabled;
+  if (typeof value === 'string') return value.trim().toLowerCase() === 'true';
+  if (typeof value === 'number') return value === 1;
+  return false;
+}
+
+function unwrapApiData(raw: any): any {
+  if (!raw || typeof raw !== 'object') return raw;
+  if (raw.id) return raw;
+  if (raw.data && typeof raw.data === 'object') return unwrapApiData(raw.data);
+  if (raw.transaction && typeof raw.transaction === 'object') return raw.transaction;
+  if (raw.draft && typeof raw.draft === 'object') return raw.draft;
+  return raw;
+}
+
+function apiErrorMessage(error: any, fallback: string): string {
+  const err = error?.response?.data;
+  if (Array.isArray(err?.message)) return err.message.join(', ');
+  return err?.message || err?.data?.message || fallback;
+}
+
 // ─── Component ───────────────────────────────────
 
 export default function POSTransaksi() {
   const { hasPermission } = usePermissions();
   const location = useLocation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const today = new Date().toISOString().slice(0, 10);
+
+  // Company settings: feature flag for Transfer Outlet (default false while loading).
+  const {
+    data: companySettingsData,
+    isLoading: companySettingsLoading,
+  } = useQuery({
+    queryKey: ['company-settings'],
+    queryFn: async () => {
+      const res = await api.get('/company-settings');
+      return res.data;
+    },
+    staleTime: 60 * 1000,
+  });
+  const posTransferOutletEnabled = resolvePosTransferOutletEnabled(companySettingsData);
 
   // IGDERP-334: capability set for the cashier's role (one call).
   // enforced = configured non-SUPERADMIN role. OFF = locked at default.
@@ -154,6 +239,10 @@ export default function POSTransaksi() {
   const enforced = !!capsData && !capsData.legacy && capsData.configured;
   const caps: Record<string, boolean> = capsData?.caps ?? {};
   const locked = (k: string) => enforced && !caps[k];
+  const transferOutletLocked =
+    capsData?.legacy === true
+      ? false
+      : capsData?.caps?.transfer_outlet !== true;
   const required = (k: string) => (enforced ? !!caps[k] : !!LEGACY_REQUIRED[k]);
 
   // ── Form State ──
@@ -170,6 +259,9 @@ export default function POSTransaksi() {
     pelangganTierId: '',
     pelangganTierName: '',
     transferOutlet: false,
+    targetWarehouseId: '',
+    targetWarehouseName: '',
+    downPaymentAmount: 0,
     barangDikirim: false,
     expeditionId: '',
     shippingBearer: '',
@@ -189,6 +281,11 @@ export default function POSTransaksi() {
     shippingCost: string;
     shippingAddress: string;
   }>({ expeditionId: '', shippingBearer: '', shippingCost: '', shippingAddress: '' });
+
+  // ── POS Drafts / Transfer Outlet dialog state ──
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+  const [transferDialogOpen, setTransferDialogOpen] = useState(false);
+  const [draftsOpen, setDraftsOpen] = useState(false);
 
   // ── Item Rows ──
   const [rows, setRows] = useState<ItemRow[]>(createInitialRows);
@@ -249,6 +346,8 @@ export default function POSTransaksi() {
   const [customerSearch, setCustomerSearch] = useState('');
   const [showCustomerResults, setShowCustomerResults] = useState(false);
   const customerRef = useRef<HTMLDivElement>(null);
+  const [selectedCustomerLinkedBranchId, setSelectedCustomerLinkedBranchId] = useState<string | null>(null);
+  const [selectedCustomerLinkedBranchName, setSelectedCustomerLinkedBranchName] = useState<string | null>(null);
 
   const { data: customerResults = [] } = useQuery({
     queryKey: ['pos-customers', customerSearch],
@@ -460,6 +559,8 @@ export default function POSTransaksi() {
   // Idempotency key for the in-progress sale — stable across retries, rotated after save/queue
   const saleKeyRef = useRef(crypto.randomUUID());
   const draftLoadedRef = useRef(false);
+  const skipDraftPersistRef = useRef(false);
+  const [draftHydrated, setDraftHydrated] = useState(false);
   const duplicateSaleAppliedRef = useRef(false);
   // IGDERP-350: single-flight guard — one POST per click, button disabled
   // while pending. Growing 4x→5x→6x duplicate POSTs came from re-clicks
@@ -560,6 +661,12 @@ export default function POSTransaksi() {
             return {
               ...next,
               barangDikirim: Boolean(next.barangDikirim),
+              transferOutlet: Boolean(next.transferOutlet),
+              targetWarehouseId:
+                typeof next.targetWarehouseId === 'string' ? next.targetWarehouseId : '',
+              targetWarehouseName:
+                typeof next.targetWarehouseName === 'string' ? next.targetWarehouseName : '',
+              downPaymentAmount: Math.max(0, numValue(next.downPaymentAmount, 0)),
               expeditionId: typeof next.expeditionId === 'string' ? next.expeditionId : '',
               shippingCost:
                 next.shippingCost === undefined || next.shippingCost === null
@@ -575,21 +682,59 @@ export default function POSTransaksi() {
           });
         }
         if (Array.isArray(d.rows) && d.rows.length) setRows(d.rows);
+        if (typeof d.activeDraftId === 'string' && d.activeDraftId) {
+          setActiveDraftId(d.activeDraftId);
+        }
+        if (d.selectedCustomerLinkedBranchId !== undefined) {
+          setSelectedCustomerLinkedBranchId(
+            d.selectedCustomerLinkedBranchId
+              ? String(d.selectedCustomerLinkedBranchId)
+              : null,
+          );
+        }
+        if (d.selectedCustomerLinkedBranchName !== undefined) {
+          setSelectedCustomerLinkedBranchName(
+            d.selectedCustomerLinkedBranchName
+              ? String(d.selectedCustomerLinkedBranchName)
+              : null,
+          );
+        }
       }
     } catch {
       // corrupt draft — ignore
     }
     draftLoadedRef.current = true;
+    setDraftHydrated(true);
   }, []);
 
   useEffect(() => {
-    if (!draftLoadedRef.current) return;
+    if (!draftLoadedRef.current || !draftHydrated) return;
+    if (skipDraftPersistRef.current) {
+      skipDraftPersistRef.current = false;
+      return;
+    }
     try {
-      localStorage.setItem('pos-draft', JSON.stringify({ form, rows }));
+      localStorage.setItem(
+        'pos-draft',
+        JSON.stringify({
+          form,
+          rows,
+          activeDraftId,
+          selectedCustomerLinkedBranchId,
+          selectedCustomerLinkedBranchName,
+        }),
+      );
     } catch {
       // quota — draft is best-effort
     }
-  }, [form, rows]);
+  }, [
+    form,
+    rows,
+    activeDraftId,
+    selectedCustomerLinkedBranchId,
+    selectedCustomerLinkedBranchName,
+    draftHydrated,
+  ]);
 
   // Duplicate sale prefill from Nota Penjualan print page (runs once per navigation state)
   useEffect(() => {
@@ -668,6 +813,11 @@ export default function POSTransaksi() {
         : {}),
     }));
     if (duplicateSale.customerId) {
+      const linkedBranchId = customerLinkedBranchId(matchedCustomer);
+      setSelectedCustomerLinkedBranchId(linkedBranchId);
+      setSelectedCustomerLinkedBranchName(
+        linkedBranchId ? customerLinkedBranchName(matchedCustomer) : null,
+      );
       setCustomerSearch(matchedCustomer?.name || duplicateSale.customerName || '');
     }
 
@@ -718,7 +868,7 @@ export default function POSTransaksi() {
     return undefined;
   };
 
-  const buildPayload = (status: 'completed' | 'held') => {
+  const buildPayload = (status: 'completed' | 'held' | 'draft') => {
     const items = rows
       .filter((r) => r.productId)
       .map((r) => ({
@@ -748,6 +898,9 @@ export default function POSTransaksi() {
       items,
       internalNotes: form.keterangan || undefined,
       receiptNotes: form.keteranganStruk || undefined,
+      isTransferOutlet: form.transferOutlet,
+      targetWarehouseId: form.transferOutlet ? form.targetWarehouseId : undefined,
+      isManualNote: form.manualFaktur || undefined,
       status,
     };
     if (form.barangDikirim) {
@@ -757,11 +910,38 @@ export default function POSTransaksi() {
       payload.shippingCost = shippingCostValue;
       payload.shippingAddress = form.shippingAddress.trim() || undefined;
     }
-    if (status === 'completed' && total > 0 && !isCreditTerm) {
+    if (form.transferOutlet && form.downPaymentAmount > 0) {
+      payload.payment = { method: paymentMethod, amount: form.downPaymentAmount };
+    } else if (status === 'completed' && total > 0 && !isCreditTerm) {
       payload.payment = { method: paymentMethod, amount: total };
     }
     return payload;
   };
+
+  const resetPosTransaction = useCallback(() => {
+    setActiveDraftId(null);
+    setRows(createInitialRows());
+    setForm((prev) => ({
+      ...prev,
+      pelanggan: '', pelangganId: '', pelangganTierId: '', pelangganTierName: '', keterangan: '', keteranganStruk: '', termin: 'Tunai',
+      sales: '', tipeCustomer: '', gudang: '', tanggalJatuhTempo: '',
+      barangDikirim: false, expeditionId: '', shippingBearer: '', shippingCost: '', trackingNumber: '', shippingAddress: '',
+      transferOutlet: false, targetWarehouseId: '', targetWarehouseName: '', downPaymentAmount: 0,
+      manualFaktur: false,
+    }));
+    setSelectedCustomerLinkedBranchId(null);
+    setSelectedCustomerLinkedBranchName(null);
+    setCustomerSearch('');
+    setQuickSearch('');
+    setPaymentMethod('cash');
+    setTransferDialogOpen(false);
+    skipDraftPersistRef.current = true;
+    try {
+      localStorage.removeItem('pos-draft');
+    } catch {
+      // ignore
+    }
+  }, []);
 
   // ── Queue an offline cash sale (IGDERP-239) ──
   const queueOfflineSale = async (payload: any, failedOnline = false) => {
@@ -815,24 +995,40 @@ export default function POSTransaksi() {
     saleKeyRef.current = crypto.randomUUID();
     refreshPending();
     toast.success(failedOnline ? 'Koneksi putus — penjualan masuk antrean offline' : 'Offline — penjualan Tunai masuk antrean');
-    setRows(createInitialRows);
-    setForm((prev) => ({
-      ...prev,
-      pelanggan: '', pelangganId: '', pelangganTierId: '', pelangganTierName: '', keterangan: '', keteranganStruk: '', termin: 'Tunai',
-      sales: '', tipeCustomer: '', gudang: '', tanggalJatuhTempo: '',
-      barangDikirim: false, expeditionId: '', shippingBearer: '', shippingCost: '', trackingNumber: '', shippingAddress: '',
-    }));
-    setCustomerSearch('');
-    setQuickSearch('');
-    try {
-      localStorage.removeItem('pos-draft');
-    } catch {
-      // ignore
-    }
+    resetPosTransaction();
   };
 
-  // ── Save transaction (real POST — T21 rewiring) ──
-  const saveTransaction = async (status: 'completed' | 'held') => {
+  // ── Save transaction (completed / true draft workflow) ──
+  const saveTransaction = async (status: 'completed' | 'held' | 'draft') => {
+    const offline = !isOnline || !navigator.onLine;
+
+    // Transfer Outlet guards.
+    if (form.transferOutlet && offline) {
+      toast.error('Transfer Outlet memerlukan koneksi online');
+      return;
+    }
+    if (form.transferOutlet && !form.targetWarehouseId) {
+      setTransferDialogOpen(true);
+      toast.error('Pilih gudang tujuan Transfer Outlet terlebih dahulu');
+      return;
+    }
+    if (form.transferOutlet) {
+      const dp = Number(form.downPaymentAmount) || 0;
+      if (dp < 0 || dp >= grandTotal) {
+        toast.error('Uang Muka (DP) harus ≥ 0 dan lebih kecil dari total');
+        return;
+      }
+    }
+    // Drafts are server-side — require online for draft save and finalize.
+    if ((status === 'draft' || status === 'held') && offline) {
+      toast.error('Draf butuh koneksi — hanya penjualan selesai (Simpan) yang bisa antre offline');
+      return;
+    }
+    if (activeDraftId && status === 'completed' && offline) {
+      toast.error('Finalisasi draf memerlukan koneksi online');
+      return;
+    }
+
     // IGDERP-334: capability-driven required checks (legacy set when !enforced).
     const need = (k: string, v: unknown, label: string) => {
       const empty = v === undefined || v === null || v === '' || (typeof v === 'string' && !v.trim());
@@ -874,55 +1070,81 @@ export default function POSTransaksi() {
 
     const payload = buildPayload(status);
 
-    // IGDERP-239: drafts are server-side (held) — queue completed sales only
-    if (!navigator.onLine && status === 'held') {
-      toast.error('Draf butuh koneksi — hanya penjualan selesai (Simpan) yang bisa antre offline');
-      return;
-    }
-
-    // IGDERP-239: fully offline → queue, don't lose the sale
-    if (!navigator.onLine) {
-      await queueOfflineSale(payload);
-      return;
-    }
-
-    // IGDERP-241/D4: online POST via the api instance so an expired access
-    // token triggers silent refresh + retry instead of failing the sale.
     try {
-      const { data } = await api.post('/pos/transactions', payload);
-      saleKeyRef.current = crypto.randomUUID();
-      if (status === 'held') {
-        // T21 decision: draft stays on page — data kept for further editing
-        toast.success('Draf penjualan tersimpan');
+      // ── F3: save new draft / update existing draft, keep form open ──
+      if (status === 'draft' || status === 'held') {
+        if (activeDraftId) {
+          await api.patch(`/pos/drafts/${activeDraftId}`, payload);
+          queryClient.invalidateQueries({ queryKey: ['pos-drafts'] });
+          saleKeyRef.current = crypto.randomUUID();
+          toast.success('Draf penjualan diperbarui');
+        } else {
+          const res = await api.post('/pos/transactions', payload);
+          const created = unwrapApiData(res?.data);
+          const createdId = created?.id ?? created?.draftId ?? created?.transactionId ?? null;
+          if (createdId) setActiveDraftId(String(createdId));
+          queryClient.invalidateQueries({ queryKey: ['pos-drafts'] });
+          saleKeyRef.current = crypto.randomUUID();
+          toast.success('Draf penjualan disimpan — stok belum dipotong');
+        }
         return;
       }
-      toast.success('Transaksi berhasil disimpan');
-      setRows(createInitialRows);
-      setForm((prev) => ({
-        ...prev,
-        pelanggan: '', pelangganId: '', pelangganTierId: '', pelangganTierName: '', keterangan: '', keteranganStruk: '', termin: 'Tunai',
-        sales: '', tipeCustomer: '', gudang: '', tanggalJatuhTempo: '',
-        barangDikirim: false, expeditionId: '', shippingBearer: '', shippingCost: '', trackingNumber: '', shippingAddress: '',
-      }));
-      setCustomerSearch('');
-      setQuickSearch('');
-      try {
-        localStorage.removeItem('pos-draft');
-      } catch {
-        // ignore
+
+      // ── F2 with active draft: PATCH latest edits → finalize → clear → print ──
+      if (activeDraftId) {
+        const draftId = activeDraftId;
+        await api.patch(`/pos/drafts/${draftId}`, buildPayload('draft'));
+        const finalizePayment = buildPayload('completed').payment;
+        const finalizeRes = finalizePayment
+          ? await api.post(`/pos/drafts/${draftId}/finalize`, {
+              payment: finalizePayment,
+            })
+          : await api.post(`/pos/drafts/${draftId}/finalize`);
+        const finalized = unwrapApiData(finalizeRes?.data);
+        const finalizedId =
+          finalized?.id ?? finalized?.transactionId ?? finalized?.transaction?.id ?? draftId;
+        saleKeyRef.current = crypto.randomUUID();
+        queryClient.invalidateQueries({ queryKey: ['pos-drafts'] });
+        toast.success('Transaksi berhasil disimpan');
+        resetPosTransaction();
+        if (finalizedId) {
+          // New faktur format: faktur opens in a new tab, cashier stays on PoS.
+          window.open(`/sales/transactions/${finalizedId}/print`, '_blank');
+        }
+        return;
       }
-      if (data?.id) {
+
+      // IGDERP-239: fully offline → queue, don't lose the sale
+      if (offline) {
+        await queueOfflineSale(payload);
+        return;
+      }
+
+      // IGDERP-241/D4: online POST via the api instance so an expired access
+      // token triggers silent refresh + retry instead of failing the sale.
+      const res = await api.post('/pos/transactions', payload);
+      const saved = unwrapApiData(res?.data);
+      saleKeyRef.current = crypto.randomUUID();
+      toast.success('Transaksi berhasil disimpan');
+      resetPosTransaction();
+      if (saved?.id) {
         // New faktur format: faktur opens in a new tab, cashier stays on PoS.
-        window.open(`/sales/transactions/${data.id}/print`, '_blank');
+        window.open(`/sales/transactions/${saved.id}/print`, '_blank');
       }
     } catch (e: any) {
       // Server responded (4xx/5xx validation) → show it, don't queue.
       // No response at all → network died mid-request, queue instead of losing the sale
       // (server dedupes by clientMutationId if the POST actually landed).
       if (e?.response) {
-        const err = e.response.data;
-        const msg = Array.isArray(err?.message) ? err.message.join(', ') : (err?.message || 'Gagal menyimpan transaksi');
-        toast.error(msg);
+        toast.error(apiErrorMessage(e, 'Gagal menyimpan transaksi'));
+        return;
+      }
+      if (status !== 'completed' || activeDraftId || form.transferOutlet) {
+        toast.error(
+          status === 'draft' || status === 'held' || activeDraftId
+            ? 'Gagal menyimpan draf — periksa koneksi'
+            : 'Gagal menyimpan transaksi Transfer Outlet — periksa koneksi',
+        );
         return;
       }
       await queueOfflineSale(payload, true);
@@ -949,7 +1171,7 @@ export default function POSTransaksi() {
     if (isSavingRef.current) return;
     if (!hasPermission('action.pos.create')) return;
     if (enforced && !caps.shortcut_f3 && !caps.draf) return;
-    saveTransaction('held');
+    saveTransaction('draft');
   }, { enableOnFormTags: true });
 
   useHotkeys('f5', (e) => {
@@ -1018,7 +1240,7 @@ export default function POSTransaksi() {
   }, [paymentMethods]);
 
   // IGDERP-387: terms this role may pick (master role list) — offline cached.
-  const { data: allowedTerms = [] } = useQuery({
+  const { data: allowedTerms = [], isLoading: allowedTermsLoading } = useQuery({
     queryKey: ['pos-allowed-terms'],
     networkMode: 'always',
     queryFn: () => cachedFetch('pos-allowed-terms', '/api/v1/payment-terms/allowed'),
@@ -1041,6 +1263,65 @@ export default function POSTransaksi() {
       .toISOString()
       .slice(0, 10);
   })();
+
+  // Transfer Outlet eligibility — all guards must pass.
+  const selectedOutlet = (branches as any[]).find(
+    (b: any) => b.id === form.outletPenjual,
+  );
+  const outletLevel = selectedOutlet?.outletLevel ?? 1;
+  const canUseTransferOutlet =
+    isOnline &&
+    posTransferOutletEnabled === true &&
+    !transferOutletLocked &&
+    Number(outletLevel) === 1 &&
+    isCreditTerm &&
+    !!selectedCustomerLinkedBranchId &&
+    selectedCustomerLinkedBranchId !== form.outletPenjual &&
+    !form.manualFaktur;
+  const transferEligibilityReady =
+    !companySettingsLoading && !branchesLoading && !allowedTermsLoading;
+  const transferDisabledReason = !canUseTransferOutlet
+    ? !isOnline
+      ? 'Transfer Outlet memerlukan koneksi online'
+      : !posTransferOutletEnabled
+        ? 'Fitur Transfer Outlet nonaktif di pengaturan perusahaan'
+        : transferOutletLocked
+          ? 'Transfer Outlet terkunci untuk peran Anda'
+          : Number(outletLevel) !== 1
+            ? 'Transfer Outlet hanya untuk outlet level 1'
+            : !isCreditTerm
+              ? 'Pilih termin Kredit terlebih dahulu'
+              : !selectedCustomerLinkedBranchId
+                ? 'Pelanggan belum terhubung ke outlet lain'
+                : selectedCustomerLinkedBranchId === form.outletPenjual
+                  ? 'Pelanggan terhubung ke outlet yang sama'
+                  : form.manualFaktur
+                    ? 'Tidak dapat digunakan dengan No Faktur manual'
+                    : undefined
+    : undefined;
+  const selectedCustomerBranchName =
+    selectedCustomerLinkedBranchName ||
+    ((branches as any[]).find((b: any) => b.id === selectedCustomerLinkedBranchId)?.name ??
+      '');
+  const transferDpActive = form.transferOutlet && Number(form.downPaymentAmount) > 0;
+
+  // Automatically uncheck Transfer Outlet when eligibility becomes false.
+  useEffect(() => {
+    if (!transferEligibilityReady) return;
+    if (!form.transferOutlet || canUseTransferOutlet) return;
+    setForm((prev) => {
+      if (!prev.transferOutlet) return prev;
+      return {
+        ...prev,
+        transferOutlet: false,
+        targetWarehouseId: '',
+        targetWarehouseName: '',
+        downPaymentAmount: 0,
+      };
+    });
+    setTransferDialogOpen(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transferEligibilityReady, canUseTransferOutlet, form.transferOutlet]);
 
   const { data: customerTypes = [] } = useQuery({
     queryKey: ['pos-customer-types'],
@@ -1073,6 +1354,19 @@ export default function POSTransaksi() {
       '/api/v1/pos/warehouses?outletId=' + encodeURIComponent(form.outletPenjual) + '&usage=pos',
     ),
   });
+
+  // Open POS drafts count for the selected outlet (shared key with drawer).
+  const { data: drafts = [] } = useQuery<PosDraft[]>({
+    queryKey: ['pos-drafts', form.outletPenjual || 'all'],
+    enabled: Boolean(form.outletPenjual) && isOnline,
+    queryFn: async () => {
+      const res = await api.get('/pos/drafts', {
+        params: { branchId: form.outletPenjual },
+      });
+      return normalizePosDrafts(res?.data);
+    },
+  });
+  const draftCount = drafts.length;
 
   const { data: expeditions = [] } = useQuery<Array<{ id: string; code: string; name: string }>>({
     queryKey: ['pos-expeditions'],
@@ -1182,6 +1476,10 @@ export default function POSTransaksi() {
       }
       return next;
     });
+    if (locked('pelanggan')) {
+      setSelectedCustomerLinkedBranchId(null);
+      setSelectedCustomerLinkedBranchName(null);
+    }
     if (locked('metode_bayar')) setPaymentMethod('cash');
     if (locked('pengiriman')) setShippingModalOpen(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1218,6 +1516,196 @@ export default function POSTransaksi() {
     },
     enabled: quickClean.length >= 2 && !!form.outletPenjual && !!form.gudang,
   });
+
+  const handleResumeDraft = (draft: PosDraft) => {
+    const d: any = draft;
+    const draftCustomer =
+      d.customer && typeof d.customer === 'object' ? d.customer : {};
+    const customerId = d.customerId ?? draftCustomer.id ?? null;
+    const matchedCustomer =
+      (catalogRef.current?.customers as any[] | undefined)?.find(
+        (c: any) => c.id === customerId,
+      ) ??
+      (customerResults as any[]).find((c: any) => c.id === customerId) ??
+      null;
+
+    const customerName =
+      draftCustomer.name ||
+      draftCustomer.fullName ||
+      d.customerName ||
+      matchedCustomer?.name ||
+      matchedCustomer?.fullName ||
+      '';
+    const linkedBranchId =
+      draftCustomer.linkedBranchId ??
+      draftCustomer.linkedBranch?.id ??
+      d.linkedBranchId ??
+      d.customerLinkedBranchId ??
+      d.targetBranchId ??
+      customerLinkedBranchId(matchedCustomer);
+    const linkedBranchName =
+      draftCustomer.linkedBranchName ??
+      draftCustomer.linkedBranch?.name ??
+      d.linkedBranchName ??
+      d.customerLinkedBranchName ??
+      d.targetBranch?.name ??
+      customerLinkedBranchName(matchedCustomer) ??
+      (linkedBranchId
+        ? (branches as any[]).find((b: any) => b.id === linkedBranchId)?.name ?? null
+        : null);
+
+    const draftTierId =
+      draftCustomer.tierId ??
+      draftCustomer.tier?.id ??
+      d.customerTierId ??
+      matchedCustomer?.tierId ??
+      matchedCustomer?.tier?.id ??
+      '';
+    const draftTierName =
+      draftCustomer.tierName ??
+      draftCustomer.tier?.name ??
+      d.customerTierName ??
+      customerTierName(matchedCustomer) ??
+      '';
+    const draftKontak =
+      draftCustomer.kontak ??
+      draftCustomer.phone ??
+      draftCustomer.alternatePhone ??
+      matchedCustomer?.kontak ??
+      matchedCustomer?.phone ??
+      draftCustomer.email ??
+      '';
+    const searchLabel =
+      customerName && draftTierName
+        ? `${customerName} (${draftTierName})${draftKontak ? ` — ${draftKontak}` : ''}`
+        : customerName && draftKontak
+          ? `${customerName} — ${draftKontak}`
+          : customerName;
+
+    const outletId = d.branchId ?? d.outletPenjual ?? d.branch?.id ?? '';
+    const warehouseId = d.warehouseId ?? d.warehouse?.id ?? '';
+    const termId = d.paymentTermId ?? d.paymentTerm?.id ?? '';
+    const directTermName = d.termin ?? d.paymentTerm?.name ?? d.paymentTermName ?? '';
+    const resolvedTerm =
+      (termOptions as any[]).find((t) => t.name === directTermName) ??
+      (termOptions as any[]).find((t) => t.id === termId) ??
+      [...(allowedTerms as any[]), ...(paymentTerms as any[])].find(
+        (t) => t.id === termId,
+      );
+    const termName = directTermName || resolvedTerm?.name || '';
+    const allowedTermName =
+      termName &&
+      (!termOptions.length ||
+        (termOptions as any[]).some((t) => t.name === termName))
+        ? termName
+        : resolvedTerm?.name || termName;
+
+    const salesId = d.salesPersonId ?? d.sales?.id ?? '';
+    const typeId = d.customerTypeId ?? d.customerType?.id ?? '';
+    const typeName =
+      d.customerType?.name ??
+      d.customerTypeName ??
+      (customerTypes as any[]).find((t: any) => t.id === typeId)?.name ??
+      '';
+
+    const isShipped = Boolean(d.isShipped ?? d.shipping?.isShipped);
+    const bearerRaw = d.shippingBearer ?? d.shipping?.shippingBearer ?? '';
+    const shippingBearer: '' | 'BUYER' | 'NONE' =
+      bearerRaw === 'BUYER' || bearerRaw === 'NONE' ? bearerRaw : '';
+    const shippingAddress = d.shippingAddress ?? d.shipping?.shippingAddress ?? '';
+    const trackingNumber = d.trackingNumber ?? d.shipping?.trackingNumber ?? '';
+    const shippingCostRaw = d.shippingCost ?? d.shipping?.shippingCost;
+    const shippingCost =
+      shippingCostRaw === undefined || shippingCostRaw === null
+        ? ''
+        : String(numValue(shippingCostRaw, 0));
+    const expeditionId =
+      d.expeditionId ?? d.expedition?.id ?? d.shipping?.expeditionId ?? '';
+
+    const rawItems = Array.isArray(d.items) ? d.items : [];
+    const resumedRows: ItemRow[] = rawItems
+      .filter((item: any) => item && (item.productId || item.product?.id))
+      .map((item: any) => {
+        const quantity = numValue(item.quantity, 0);
+        const price = numValue(item.unitPrice ?? item.price, 0);
+        const discount = numValue(item.discountAmount ?? item.discount, 0);
+        const product = item.product && typeof item.product === 'object' ? item.product : {};
+        const subtotal =
+          item.subtotal !== undefined
+            ? numValue(item.subtotal, quantity * price - discount)
+            : quantity * price - discount;
+        return {
+          id: crypto.randomUUID(),
+          productId: String(item.productId ?? product.id ?? ''),
+          productSearch: item.productName ?? product.name ?? '',
+          barcode: item.barcode ?? product.barcode ?? '',
+          productName: item.productName ?? product.name ?? '',
+          refCode: item.productSku ?? item.sku ?? product.sku ?? '',
+          quantity,
+          price,
+          discount,
+          total: Math.max(0, subtotal),
+        };
+      });
+
+    const targetWarehouse =
+      d.targetWarehouse && typeof d.targetWarehouse === 'object' ? d.targetWarehouse : {};
+    const targetWarehouseId = d.targetWarehouseId ?? targetWarehouse.id ?? '';
+    const targetWarehouseName =
+      d.targetWarehouseName ?? targetWarehouse.name ?? '';
+    const downPaymentAmount = Math.max(
+      0,
+      numValue(d.downPaymentAmount ?? d.downPayment ?? d.paymentAmount, 0),
+    );
+    const draftNotes = d.internalNotes ?? d.keterangan ?? d.notes ?? '';
+    const draftReceiptNotes = d.receiptNotes ?? d.keteranganStruk ?? '';
+
+    setForm((prev) => ({
+      ...prev,
+      outletPenjual: outletId || prev.outletPenjual,
+      gudang: warehouseId,
+      termin: allowedTermName || prev.termin,
+      tanggalJatuhTempo: '',
+      sales: salesId,
+      tipeCustomer: typeName,
+      tanggalFaktur:
+        typeof d.invoiceDate === 'string' && d.invoiceDate
+          ? d.invoiceDate.slice(0, 10)
+          : typeof d.transactionDate === 'string' && d.transactionDate
+            ? d.transactionDate.slice(0, 10)
+            : prev.tanggalFaktur,
+      pelanggan: customerName,
+      pelangganId: customerId ? String(customerId) : '',
+      pelangganTierId: draftTierId ? String(draftTierId) : '',
+      pelangganTierName: draftTierName || '',
+      transferOutlet: Boolean(d.isTransferOutlet),
+      targetWarehouseId: d.isTransferOutlet ? String(targetWarehouseId || '') : '',
+      targetWarehouseName: d.isTransferOutlet ? String(targetWarehouseName || '') : '',
+      downPaymentAmount: d.isTransferOutlet ? downPaymentAmount : 0,
+      barangDikirim: isShipped,
+      expeditionId: isShipped ? expeditionId : '',
+      shippingBearer: isShipped ? shippingBearer : '',
+      shippingCost: isShipped ? shippingCost : '',
+      trackingNumber: isShipped ? trackingNumber : '',
+      shippingAddress: isShipped ? shippingAddress : '',
+      manualFaktur: Boolean(d.isManualNote ?? d.manualFaktur),
+      keterangan: draftNotes,
+      keteranganStruk: draftReceiptNotes,
+    }));
+    setSelectedCustomerLinkedBranchId(
+      linkedBranchId ? String(linkedBranchId) : null,
+    );
+    setSelectedCustomerLinkedBranchName(
+      linkedBranchName ? String(linkedBranchName) : null,
+    );
+    setCustomerSearch(searchLabel);
+    setQuickSearch('');
+    setRows(resumedRows.length > 0 ? resumedRows : createInitialRows());
+    setActiveDraftId(String(d.id));
+    setDraftsOpen(false);
+    setTransferDialogOpen(false);
+    saleKeyRef.current = crypto.randomUUID();
+  };
 
   // ── Render ──
 
@@ -1313,6 +1801,19 @@ export default function POSTransaksi() {
               />
               Centang untuk menentukan No Faktur Penjualan secara manual
             </label>
+            {activeDraftId && (
+              <span className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                Mode Edit Draf
+                <button
+                  type="button"
+                  className="font-medium underline"
+                  title="Batalkan edit draf dan mulai transaksi baru"
+                  onClick={resetPosTransaction}
+                >
+                  Batal Edit Draf / Baru
+                </button>
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2">
             {/* IGDERP-334: dead control — always disabled until wired */}
@@ -1324,11 +1825,23 @@ export default function POSTransaksi() {
               variant="outline"
               size="sm"
               className="text-xs border-primary text-primary hover:bg-primary-50 dark:hover:bg-primary-950"
-              onClick={() => saveTransaction('held')}
+              onClick={() => saveTransaction('draft')}
               disabled={locked('draf') || isSaving}
+              title={activeDraftId ? 'Perbarui draf aktif (F3)' : 'Simpan draf penjualan (F3)'}
             >
               <FileText className="w-3.5 h-3.5 mr-1" />
               {isSaving ? 'Menyimpan…' : 'Draf Penjualan'}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-xs border-primary text-primary hover:bg-primary-50 dark:hover:bg-primary-950"
+              onClick={() => setDraftsOpen(true)}
+              disabled={!isOnline}
+              title={!isOnline ? 'Draf memerlukan koneksi online' : 'Lihat draf penjualan'}
+            >
+              <List className="w-3.5 h-3.5 mr-1" />
+              Draf ({draftCount})
             </Button>
             {/* IGDERP-334: dead control — always disabled until wired */}
             <Button size="sm" className="text-xs bg-primary text-primary-foreground hover:bg-primary-700" disabled>
@@ -1365,11 +1878,28 @@ export default function POSTransaksi() {
                 <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">
                   {required('termin') && (<span className="text-red-500 dark:text-red-400">*</span>)} Termin
                 </Label>
-                <div className="flex items-center gap-1">
+                <div
+                  className="flex items-center gap-1"
+                  title={
+                    form.transferOutlet
+                      ? 'Hapus centang Transfer Outlet untuk mengubah termin'
+                      : undefined
+                  }
+                >
                   <FormSelect wrapperClassName="flex-1"
                     value={form.termin}
                     onChange={(e) => setForm((prev) => ({ ...prev, termin: e.target.value }))}
-                    disabled={locked('termin') || termLocked || termOptions.length <= 1}
+                    disabled={
+                      locked('termin') ||
+                      termLocked ||
+                      termOptions.length <= 1 ||
+                      form.transferOutlet
+                    }
+                    title={
+                      form.transferOutlet
+                        ? 'Hapus centang Transfer Outlet untuk mengubah termin'
+                        : undefined
+                    }
                   >
                     {/* IGDERP-349: keep Tunai selectable even when the master
                         list lacks it, without duplicating once it exists. */}
@@ -1500,6 +2030,22 @@ export default function POSTransaksi() {
                     <User className="w-4 h-4 text-primary" />
                   </div>
                 </div>
+                {form.pelangganId && selectedCustomerLinkedBranchId && (
+                  <div className="mt-1 flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-400">
+                    <Badge
+                      variant="outline"
+                      className="h-4 border-amber-300 bg-amber-50 px-1.5 py-0 text-[10px] font-medium text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
+                    >
+                      Outlet
+                    </Badge>
+                    <span className="truncate">{form.pelanggan}</span>
+                    {selectedCustomerBranchName && (
+                      <span className="truncate text-gray-500 dark:text-gray-400">
+                        → {selectedCustomerBranchName}
+                      </span>
+                    )}
+                  </div>
+                )}
                 {/* Customer results dropdown — Stitch design 1:1 (structure; tokens mapped to light/dark) */}
                 {showCustomerResults && customerSearch.trim() !== '' && (
                   <div className="absolute z-50 mt-1 w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl overflow-hidden">
@@ -1512,6 +2058,12 @@ export default function POSTransaksi() {
                       const tier = customerTierName(c);
                       const dep = c.deposit ?? c.depositBalance;
                       const depNum = typeof dep === 'object' && dep?.toNumber ? Number(dep.toNumber()) : Number(dep ?? 0);
+                      const linkedBranchId = customerLinkedBranchId(c);
+                      const linkedBranchName =
+                        customerLinkedBranchName(c) ||
+                        (linkedBranchId
+                          ? (branches as any[]).find((b: any) => b.id === linkedBranchId)?.name ?? null
+                          : null);
                       return (
                       <button
                         key={c.id}
@@ -1523,12 +2075,26 @@ export default function POSTransaksi() {
                             (t) => t.id === c.paymentTermId && termOptions.some((o) => o.id === t.id),
                           );
                           const customerAddress = String(c.address ?? '').trim();
+                          setSelectedCustomerLinkedBranchId(linkedBranchId);
+                          setSelectedCustomerLinkedBranchName(
+                            linkedBranchId ? linkedBranchName : null,
+                          );
                           setForm((prev) => ({
                             ...prev,
                             pelanggan: c.name || c.fullName,
                             pelangganId: c.id,
                             pelangganTierId: c.tierId || c.tier?.id || '',
                             pelangganTierName: customerTierName(c) || '',
+                            ...(prev.transferOutlet &&
+                            prev.pelangganId &&
+                            prev.pelangganId !== c.id
+                              ? {
+                                  transferOutlet: false,
+                                  targetWarehouseId: '',
+                                  targetWarehouseName: '',
+                                  downPaymentAmount: 0,
+                                }
+                              : {}),
                             ...(chosenTerm ? { termin: chosenTerm.name } : {}),
                             ...(!prev.shippingAddress && customerAddress
                               ? { shippingAddress: customerAddress }
@@ -1542,6 +2108,15 @@ export default function POSTransaksi() {
                       >
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{c.name || c.fullName}</span>
+                          {linkedBranchId && (
+                            <Badge
+                              variant="outline"
+                              className="h-4 border-amber-300 bg-amber-50 px-1.5 py-0 text-[10px] font-medium text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
+                              title={linkedBranchName ? `Terhubung ke outlet ${linkedBranchName}` : 'Pelanggan terhubung ke outlet'}
+                            >
+                              Outlet
+                            </Badge>
+                          )}
                           {tier && <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${tierPillClass(c.tier?.code || tier)}`}>{tier}</span>}
                         </div>
                         <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1559,15 +2134,50 @@ export default function POSTransaksi() {
                   </div>
                 )}
                 {/* Checkboxes below pelanggan */}
-                <div className="flex items-center gap-4 mt-1.5">
-                  <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-400 cursor-pointer">
+                <div className="flex flex-wrap items-center gap-4 mt-1.5">
+                  <label
+                    className={`flex items-center gap-1.5 text-xs ${
+                      canUseTransferOutlet
+                        ? 'text-gray-600 dark:text-gray-400 cursor-pointer'
+                        : 'text-gray-400 dark:text-gray-500 cursor-not-allowed'
+                    }`}
+                    title={transferDisabledReason}
+                  >
                     <Checkbox
                       checked={form.transferOutlet}
-                      onCheckedChange={(v) => setForm((prev) => ({ ...prev, transferOutlet: Boolean(v) }))}
-                      disabled
+                      onCheckedChange={(v) => {
+                        if (!v) {
+                          setForm((prev) => ({
+                            ...prev,
+                            transferOutlet: false,
+                            targetWarehouseId: '',
+                            targetWarehouseName: '',
+                            downPaymentAmount: 0,
+                          }));
+                          return;
+                        }
+                        if (!canUseTransferOutlet) return;
+                        setTransferDialogOpen(true);
+                      }}
+                      disabled={!canUseTransferOutlet}
+                      title={transferDisabledReason}
                     />
                     Transfer Outlet
                   </label>
+                  {form.transferOutlet && form.targetWarehouseName && (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-400">
+                      <span className="max-w-[200px] truncate">
+                        Gudang Tujuan: {form.targetWarehouseName}
+                      </span>
+                      <button
+                        type="button"
+                        className="underline text-primary hover:text-primary-800 dark:hover:text-primary-200"
+                        onClick={() => setTransferDialogOpen(true)}
+                      >
+                        Edit
+                      </button>
+                    </span>
+                  )}
                   <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-400 cursor-pointer">
                     <Checkbox
                       checked={form.barangDikirim}
@@ -1837,17 +2447,55 @@ export default function POSTransaksi() {
                 <span className="font-semibold">{formatCurrency(subTotal)}</span>
               </div>
               <hr className="my-2" />
+              {form.transferOutlet && (
+                <div className="flex items-center justify-between gap-2">
+                  <Label
+                    className="text-xs font-medium text-gray-700 dark:text-gray-300"
+                    title="Isi 0 untuk kredit penuh"
+                  >
+                    Uang Muka (DP)
+                  </Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={form.downPaymentAmount || ''}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setForm((prev) => ({
+                        ...prev,
+                        downPaymentAmount: raw === '' ? 0 : Number(raw) || 0,
+                      }));
+                    }}
+                    placeholder="0"
+                    className="h-8 w-32 text-right text-xs"
+                  />
+                </div>
+              )}
               {/* IGDERP-388: options from the payment_methods master (surface pos) */}
               {/* IGDERP-239: offline forces Tunai (other methods need online) */}
               <div className="flex items-center justify-between gap-2">
                 <Label className="text-xs font-medium text-gray-700 dark:text-gray-300">Metode Bayar</Label>
                 <FormSelect
-                  value={isCreditTerm ? 'credit' : paymentMethod}
+                  value={isCreditTerm && !transferDpActive ? 'credit' : paymentMethod}
                   onChange={(e) => setPaymentMethod(e.target.value as any)}
-                  disabled={isCreditTerm || !isOnline || locked('metode_bayar')}
-                  title={!isOnline ? 'Offline: Tunai saja' : undefined}
+                  disabled={
+                    (isCreditTerm && !transferDpActive) ||
+                    !isOnline ||
+                    locked('metode_bayar')
+                  }
+                  title={
+                    form.transferOutlet && !transferDpActive
+                      ? 'Kredit penuh — isi Uang Muka (DP) untuk memilih metode bayar'
+                      : !isOnline
+                        ? 'Offline: Tunai saja'
+                        : undefined
+                  }
                 >
-                  {Object.entries(isCreditTerm ? { ...PAYMENT_LABELS, credit: 'Kredit' } : PAYMENT_LABELS).map(([key, label]) => (
+                  {Object.entries(
+                    isCreditTerm && !transferDpActive
+                      ? { ...PAYMENT_LABELS, credit: 'Kredit' }
+                      : PAYMENT_LABELS,
+                  ).map(([key, label]) => (
                     <option key={key} value={key} disabled={key !== 'cash' && !isOnline}>{label}</option>
                   ))}
                 </FormSelect>
@@ -1873,7 +2521,7 @@ export default function POSTransaksi() {
                   className="w-full bg-primary text-primary-foreground hover:bg-primary-700 disabled:opacity-60"
                 >
                   <Save className="w-3.5 h-3.5 mr-1" />
-                  {isSaving ? 'Menyimpan…' : 'Simpan'}
+                  {isSaving ? 'Menyimpan…' : activeDraftId ? 'Simpan Final' : 'Simpan'}
                 </Button>
               )}
             </div>
@@ -1884,7 +2532,7 @@ export default function POSTransaksi() {
       {/* ═══ Status Bar ═══ */}
       <div className="shrink-0 bg-primary text-primary-foreground text-xs py-2 px-4 flex items-center gap-6">
         <span><strong>F2</strong> = Simpan</span>
-        <span><strong>F3</strong> = Simpan Sementara</span>
+        <span><strong>F3</strong> = Draf Penjualan</span>
         <span><strong>F5</strong> = Refresh</span>
         <div className="ml-auto text-primary-200">ORBIT - POS</div>
       </div>
@@ -2011,6 +2659,35 @@ export default function POSTransaksi() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* ═══ Dialog Gudang Tujuan Transfer Outlet ═══ */}
+      <TransferOutletDialog
+        open={transferDialogOpen}
+        onOpenChange={setTransferDialogOpen}
+        targetBranchId={selectedCustomerLinkedBranchId || ''}
+        targetBranchName={selectedCustomerBranchName}
+        selectedWarehouseId={form.targetWarehouseId}
+        onConfirm={(warehouse) => {
+          setForm((prev) => ({
+            ...prev,
+            transferOutlet: true,
+            targetWarehouseId: warehouse.id,
+            targetWarehouseName: warehouse.name,
+          }));
+          setTransferDialogOpen(false);
+        }}
+      />
+
+      {/* ═══ Drawer Draf Penjualan ═══ */}
+      <PosDraftsDrawer
+        open={draftsOpen}
+        onOpenChange={setDraftsOpen}
+        selectedOutletId={form.outletPenjual}
+        onResume={handleResumeDraft}
+        onDeleted={(id) => {
+          if (id === activeDraftId) setActiveDraftId(null);
+        }}
+      />
     </div>
   );
 }

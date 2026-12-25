@@ -57,6 +57,7 @@ import { StockOutModule } from './modules/stock-out/stock-out.module';
 import { TransferStockModule } from './modules/transfer-stock/transfer-stock.module';
 import { MutasiModule } from './modules/mutasi/mutasi.module';
 import { ApprovalSettingsModule } from './modules/approval-settings/approval-settings.module';
+import { CompanySettingsModule } from './modules/company-settings/company-settings.module';
 import { LabelPrintingModule } from './modules/label-printing/label-printing.module';
 import { FileAccessModule } from './modules/file-access/file-access.module';
 @Module({
@@ -121,6 +122,7 @@ import { FileAccessModule } from './modules/file-access/file-access.module';
     TransferStockModule,
     MutasiModule,
     ApprovalSettingsModule,
+    CompanySettingsModule,
     LabelPrintingModule,
     FileAccessModule,
     AuditLogsModule,

@@ -5,6 +5,7 @@ import { Package, Eye, Plus, AlertCircle, Printer } from 'lucide-react';
 import { BreadcrumbHeader, FilterToolbar, StatusDot, DataTable, RowsPerPageSelect } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { purchasingService, type GoodsReceipt } from '@/services/purchasing.service';
 import { labelPrintingService } from '@/services/labelPrinting.service';
 import { formatDate } from '@/utils/format';
@@ -95,12 +96,19 @@ export default function GoodsReceiptList() {
       header: 'Nomor GR',
       stickyLeft: true,
       cell: (gr) => (
-        <Link
-          to={`/purchasing/goods-receipt/${gr.id}`}
-          className="font-mono font-medium text-primary hover:underline"
-        >
-          {gr.grNumber}
-        </Link>
+        <div className="flex items-center gap-1.5">
+          <Link
+            to={`/purchasing/goods-receipt/${gr.id}`}
+            className="font-mono font-medium text-primary hover:underline"
+          >
+            {gr.grNumber}
+          </Link>
+          {gr.isTransferOutlet === true && (
+            <Badge variant="secondary" className="px-2 py-0 text-[10px] leading-5 font-medium">
+              Transfer Outlet
+            </Badge>
+          )}
+        </div>
       ),
     },
     {

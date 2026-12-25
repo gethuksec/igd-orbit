@@ -88,13 +88,14 @@ export class AccountsReceivableService {
   /**
    * Get AR aging report
    */
-  async getAgingReport(asOfDate?: string) {
+  async getAgingReport(asOfDate?: string, branchId?: string) {
     const date = asOfDate ? new Date(asOfDate) : new Date();
 
     // Get all sales transactions that are not fully paid
     const transactions = await this.prisma.salesTransaction.findMany({
       where: {
         status: { in: ['completed', 'paid_partial'] },
+        ...(branchId && branchId !== 'all' ? { branchId } : {}),
         OR: [
           { paymentStatus: { in: ['pending', 'partial', 'paid_partial'] } },
           { status: 'paid_partial' },
@@ -212,7 +213,7 @@ export class AccountsReceivableService {
   /**
    * Get customer AR detail
    */
-  async getCustomerAR(customerId: string) {
+  async getCustomerAR(customerId: string, branchId?: string) {
     const customer = await this.prisma.customer.findUnique({
       where: { id: customerId },
     });
@@ -225,6 +226,7 @@ export class AccountsReceivableService {
       where: {
         customerId,
         status: { in: ['completed', 'paid_partial'] },
+        ...(branchId && branchId !== 'all' ? { branchId } : {}),
         OR: [
           { paymentStatus: { in: ['pending', 'partial', 'paid_partial'] } },
           { status: 'paid_partial' },
@@ -232,6 +234,7 @@ export class AccountsReceivableService {
       },
       include: {
         payments: true,
+        branch: { select: { id: true, name: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -267,6 +270,13 @@ export class AccountsReceivableService {
           invoiceId: txn.id,
           invoiceNumber: txn.transactionNumber,
           invoiceDate: txn.createdAt,
+          branchId: txn.branchId ?? null,
+          branchName: txn.branch?.name ?? null,
+          branch: txn.branch
+            ? { id: txn.branch.id, name: txn.branch.name }
+            : null,
+          isTransferOutlet: Boolean(txn.isTransferOutlet),
+          targetBranchId: txn.targetBranchId ?? null,
           totalAmount,
           paidAmount,
           outstanding,

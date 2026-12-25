@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { FileText, Eye, Plus, CheckCircle, XCircle, Clock, Package, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { purchasingService, type PurchaseOrder } from '@/services/purchasing.service';
 import { formatCurrency, formatDate } from '@/utils/format';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
@@ -122,12 +123,19 @@ export default function PurchaseOrderList() {
       header: 'Nomor PO',
       stickyLeft: true,
       cell: (order) => (
-        <Link
-          to={`/purchasing/po/${order.id}`}
-          className="font-mono font-medium text-primary hover:underline"
-        >
-          {order.poNumber}
-        </Link>
+        <div className="flex items-center gap-1.5">
+          <Link
+            to={`/purchasing/po/${order.id}`}
+            className="font-mono font-medium text-primary hover:underline"
+          >
+            {order.poNumber}
+          </Link>
+          {order.isTransferOutlet === true && (
+            <Badge variant="secondary" className="px-2 py-0 text-[10px] leading-5 font-medium">
+              Transfer Outlet
+            </Badge>
+          )}
+        </div>
       ),
     },
     {

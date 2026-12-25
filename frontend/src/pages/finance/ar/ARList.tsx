@@ -18,6 +18,7 @@ import {
   type Column,
 } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { useBranchFilter } from '@/components/branch/BranchFilter';
 
 function getPageNumbers(current: number, totalPages: number): (number | '...')[] {
   if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
@@ -38,10 +39,11 @@ export default function ARList() {
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
+  const { branchId, setBranchId } = useBranchFilter();
 
   const { data: agingReport, isLoading } = useQuery({
-    queryKey: ['ar-aging-report', asOfDate],
-    queryFn: () => financeService.getARAgingReport(asOfDate),
+    queryKey: ['ar-aging-report', asOfDate, branchId],
+    queryFn: () => financeService.getARAgingReport(asOfDate, branchId || undefined),
   });
 
   const agingReportArray = Array.isArray(agingReport) ? agingReport : [];
@@ -54,7 +56,7 @@ export default function ARList() {
 
   useEffect(() => {
     setPage(1);
-  }, [searchTerm, asOfDate]);
+  }, [searchTerm, asOfDate, branchId]);
 
   const totalPages = Math.max(1, Math.ceil(filteredReport.length / limit));
   const paginatedReport = filteredReport.slice((page - 1) * limit, page * limit);
@@ -197,6 +199,14 @@ export default function ARList() {
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder="Cari customer..."
+        branchFilter={{
+          value: branchId,
+          onChange: (value) => {
+            setBranchId(value);
+            setPage(1);
+          },
+          allowAll: true,
+        }}
         fields={[
           {
             key: 'date',
@@ -215,6 +225,7 @@ export default function ARList() {
         }}
         onReset={() => {
           setAsOfDate(new Date().toISOString().split('T')[0]);
+          setBranchId('');
         }}
       />
 

@@ -311,6 +311,8 @@ export class GoodsReceiptsService {
             select: {
               id: true,
               poNumber: true,
+              isTransferOutlet: true,
+              sourceSalesTransactionId: true,
               supplier: {
                 select: {
                   id: true,
@@ -320,6 +322,13 @@ export class GoodsReceiptsService {
             },
           },
           branch: {
+            select: {
+              id: true,
+              code: true,
+              name: true,
+            },
+          },
+          warehouse: {
             select: {
               id: true,
               code: true,
@@ -375,6 +384,13 @@ export class GoodsReceiptsService {
           },
         },
         branch: true,
+        warehouse: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+          },
+        },
         events: {
           orderBy: { createdAt: 'asc' },
           include: {

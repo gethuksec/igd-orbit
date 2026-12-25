@@ -52,6 +52,19 @@ export interface PurchaseOrder {
     code: string;
     name: string;
   };
+  isTransferOutlet?: boolean;
+  sourceSalesTransactionId?: string | null;
+  sourceSalesTransaction?: {
+    id: string;
+    transactionNumber: string;
+    status?: string;
+  } | null;
+  targetWarehouseId?: string | null;
+  targetWarehouse?: {
+    id: string;
+    code?: string;
+    name: string;
+  } | null;
   items?: PurchaseOrderItem[];
   goodsReceipts?: GoodsReceipt[];
 }
@@ -115,6 +128,13 @@ export interface GoodsReceipt {
     code: string;
     name: string;
   };
+  isTransferOutlet?: boolean;
+  warehouseId?: string | null;
+  warehouse?: {
+    id: string;
+    code?: string;
+    name: string;
+  } | null;
   items?: GoodsReceiptItem[];
   events?: GoodsReceiptEvent[];
 }
@@ -503,6 +523,20 @@ export interface PurchaseReturn {
   returnNumber: string;
   purchaseOrderId?: string | null;
   supplierId: string;
+  branchId?: string | null;
+  branch?: {
+    id: string;
+    code?: string;
+    name: string;
+  } | null;
+  warehouseId?: string | null;
+  warehouse?: {
+    id: string;
+    code?: string;
+    name: string;
+  } | null;
+  sourceSalesReturnId?: string | null;
+  isTransferOutlet?: boolean;
   invoiceNumber?: string | null;
   processedBy: string;
   reason: string;

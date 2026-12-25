@@ -3,12 +3,14 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Decimal } from '@prisma/client/runtime/library';
 import { assertNoFreezeOpname } from '../inventory/opname-freeze.guard';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { CoaResolverService } from '../finance/services/coa-resolver.service';
 import { JournalEntriesService } from '../finance/services/journal-entries.service';
+import { CostingService } from '../costing/costing.service';
 import { resolvePaymentMethodOrThrow } from '../payment-methods/payment-methods.service';
 import { placeIntoRacks, rackDefaultCapacity } from '../warehouses/rack-codegen';
 import { CreateSalesReturnDto } from './dto';
@@ -27,6 +29,7 @@ export class SalesReturnsService {
     private prisma: PrismaService,
     private readonly coaResolver: CoaResolverService,
     private readonly journalEntriesService: JournalEntriesService,
+    @Optional() private readonly costing?: CostingService,
   ) {}
 
   private generateReturnNumber(): string {
@@ -35,6 +38,33 @@ export class SalesReturnsService {
       .toString()
       .padStart(6, '0');
     return `RET-${dateStr}-${random}`;
+  }
+
+  private generateTransferPurchaseReturnNumber(): string {
+    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const suffix = Math.floor(Math.random() * 1000000)
+      .toString()
+      .padStart(6, '0');
+    return `RTP-TO-${dateStr}-${suffix}`;
+  }
+
+  private async findLinkedPurchaseOrder(
+    client: any,
+    transactionId: string,
+    includeGoodsReceipts = false,
+  ): Promise<any> {
+    const delegate = client?.purchaseOrder;
+    if (!delegate) return null;
+    const args: any = { where: { sourceSalesTransactionId: transactionId } };
+    if (includeGoodsReceipts) args.include = { goodsReceipts: true };
+    if (typeof delegate.findUnique === 'function') {
+      const found = await delegate.findUnique(args);
+      if (found) return found;
+    }
+    if (typeof delegate.findFirst === 'function') {
+      return await delegate.findFirst(args);
+    }
+    return null;
   }
 
   /**
@@ -116,6 +146,289 @@ export class SalesReturnsService {
         });
       }
 
+      let transferPurchaseReturn: any = null;
+      if ((transaction as any).isTransferOutlet === true) {
+        let linkedPo = await this.findLinkedPurchaseOrder(
+          tx,
+          transaction.id,
+          false,
+        );
+        if (!linkedPo) {
+          linkedPo = await this.findLinkedPurchaseOrder(
+            this.prisma,
+            transaction.id,
+            false,
+          );
+        }
+        if (!linkedPo) {
+          throw new BadRequestException(
+            'Purchase Order Transfer Outlet tidak ditemukan',
+          );
+        }
+
+        const targetWarehouseId = (transaction as any).targetWarehouseId;
+        const targetBranchId = (transaction as any).targetBranchId ?? null;
+        if (!targetWarehouseId) {
+          throw new BadRequestException(
+            'Stok di gudang tujuan tidak mencukupi untuk retur Transfer Outlet',
+          );
+        }
+        const stockChecks: Array<{ item: any; targetStock: any }> = [];
+        for (const item of transaction.items) {
+          const targetStock = await tx.productStock.findUnique({
+            where: {
+              productId_warehouseId: {
+                productId: item.productId,
+                warehouseId: targetWarehouseId,
+              },
+            },
+          });
+          const available = targetStock
+            ? Number(targetStock.quantityAvailable)
+            : 0;
+          if (!targetStock || available < Number(item.quantity)) {
+            throw new BadRequestException(
+              'Stok di gudang tujuan tidak mencukupi untuk retur Transfer Outlet',
+            );
+          }
+          stockChecks.push({ item, targetStock });
+        }
+
+        const totalQty = transaction.items.reduce(
+          (sum: number, item: any) => sum + Number(item.quantity),
+          0,
+        );
+        transferPurchaseReturn = await (tx as any).purchaseReturn.create({
+          data: {
+            returnNumber: this.generateTransferPurchaseReturnNumber(),
+            purchaseOrderId: linkedPo.id,
+            supplierId: linkedPo.supplierId,
+            branchId: targetBranchId,
+            warehouseId: targetWarehouseId,
+            sourceSalesReturnId: retur.id,
+            invoiceNumber: transaction.transactionNumber,
+            processedBy: userId,
+            completedBy: userId,
+            completedAt: new Date(),
+            reason: `Retur otomatis dari Transfer Outlet ${transaction.transactionNumber}: ${dto.reason}`,
+            totalQty: new Decimal(totalQty),
+            totalValue: transaction.total,
+            status: 'completed',
+            items: {
+              create: transaction.items.map((item: any) => {
+                const qty = new Decimal(item.quantity ?? 0);
+                const unitPrice = new Decimal(item.unitPrice ?? 0);
+                const subtotal =
+                  item.subtotal != null
+                    ? new Decimal(item.subtotal)
+                    : qty.mul(unitPrice);
+                return {
+                  productId: item.productId,
+                  quantity: qty,
+                  unitPrice,
+                  subtotal,
+                  reason: dto.reason,
+                  notes: item.notes ?? null,
+                };
+              }),
+            },
+          },
+        });
+
+        const sourceWarehouseId = transaction.warehouseId;
+        for (const { item, targetStock } of stockChecks) {
+          const qty = Number(item.quantity);
+          const fallbackCost = Number((item as any).product?.costPrice ?? 0);
+          let fifo: any = null;
+          if (
+            this.costing &&
+            typeof (this.costing as any).consumeFifo === 'function'
+          ) {
+            fifo = await (this.costing as any).consumeFifo(tx as any, {
+              productId: item.productId,
+              warehouseId: targetWarehouseId,
+              quantity: qty,
+              referenceType: 'PURCHASE_RETURN',
+              referenceId: transferPurchaseReturn?.id,
+              fallbackUnitCost: fallbackCost,
+            });
+          }
+          const targetBefore = Number(targetStock.quantityAvailable);
+          const targetAfter = targetBefore - qty;
+          await tx.productStock.update({
+            where: { id: targetStock.id },
+            data: { quantityAvailable: new Decimal(targetAfter) },
+          });
+          await tx.stockMovement.create({
+            data: {
+              productId: item.productId,
+              warehouseId: targetWarehouseId,
+              branchId: targetBranchId,
+              movementType: 'OUT',
+              referenceType: 'PURCHASE_RETURN',
+              referenceId: transferPurchaseReturn?.id ?? null,
+              quantityChange: new Decimal(-qty),
+              quantityBefore: new Decimal(targetBefore),
+              quantityAfter: new Decimal(targetAfter),
+              unitCost: fifo?.unitCost ?? null,
+              batchNumber: item.batchNumber || null,
+              serialNumber: item.serialNumber || null,
+              createdBy: userId,
+              notes: `Retur Transfer Outlet ${retur.returnNumber} - keluar dari gudang tujuan`,
+            },
+          });
+
+          if (sourceWarehouseId) {
+            const sourceStock = await tx.productStock.findUnique({
+              where: {
+                productId_warehouseId: {
+                  productId: item.productId,
+                  warehouseId: sourceWarehouseId,
+                },
+              },
+            });
+            const sourceBefore = sourceStock
+              ? Number(sourceStock.quantityAvailable)
+              : 0;
+            const sourceAfter = sourceBefore + qty;
+            if (sourceStock) {
+              await tx.productStock.update({
+                where: { id: sourceStock.id },
+                data: { quantityAvailable: new Decimal(sourceAfter) },
+              });
+            } else if (typeof tx.productStock.create === 'function') {
+              await tx.productStock.create({
+                data: {
+                  productId: item.productId,
+                  warehouseId: sourceWarehouseId,
+                  branchId: transaction.branchId ?? null,
+                  quantityAvailable: new Decimal(sourceAfter),
+                  quantityReserved: new Decimal(0),
+                  quantityDamaged: new Decimal(0),
+                },
+              });
+            } else if (typeof (tx.productStock as any).upsert === 'function') {
+              await (tx.productStock as any).upsert({
+                where: {
+                  productId_warehouseId: {
+                    productId: item.productId,
+                    warehouseId: sourceWarehouseId,
+                  },
+                },
+                create: {
+                  productId: item.productId,
+                  warehouseId: sourceWarehouseId,
+                  branchId: transaction.branchId ?? null,
+                  quantityAvailable: new Decimal(sourceAfter),
+                },
+                update: { quantityAvailable: new Decimal(sourceAfter) },
+              });
+            }
+            const inboundUnitCost =
+              fifo?.unitCost != null
+                ? new Decimal(fifo.unitCost as any)
+                : new Decimal(fallbackCost);
+            await tx.stockMovement.create({
+              data: {
+                productId: item.productId,
+                warehouseId: sourceWarehouseId,
+                branchId: transaction.branchId,
+                movementType: 'IN',
+                referenceType: 'SALES_RETURN',
+                referenceId: retur.id,
+                quantityChange: new Decimal(qty),
+                quantityBefore: new Decimal(sourceBefore),
+                quantityAfter: new Decimal(sourceAfter),
+                unitCost: inboundUnitCost,
+                batchNumber: item.batchNumber || null,
+                serialNumber: item.serialNumber || null,
+                createdBy: userId,
+                notes: `Retur Transfer Outlet ${retur.returnNumber} - kembali ke gudang asal`,
+              },
+            });
+            if (
+              this.costing &&
+              typeof (this.costing as any).createLot === 'function'
+            ) {
+              await (this.costing as any).createLot(tx as any, {
+                productId: item.productId,
+                warehouseId: sourceWarehouseId,
+                sourceType: 'PURCHASE_RETURN',
+                sourceId: retur.id,
+                sourceNumber: retur.returnNumber,
+                unitCost: fifo?.unitCost ?? fallbackCost,
+                quantity: qty,
+                receivedAt: new Date(),
+              });
+            }
+          }
+        }
+
+        // Buyer-side Purchase Return GL
+        const total = Number(transaction.total ?? 0);
+        const taxAmount = Math.max(
+          0,
+          Math.min(Number(transaction.taxAmount ?? 0), total),
+        );
+        const netAmount = total - taxAmount;
+        const buyerBranchId = targetBranchId ?? null;
+        const description = `Retur Pembelian Transfer Outlet ${transaction.transactionNumber}`;
+        const lines: Array<{
+          accountId: string;
+          debitAmount: number;
+          creditAmount: number;
+          lineDescription?: string;
+          branchId?: string | null;
+        }> = [];
+        const apAccount = await this.coaResolver.resolve(tx as any, 'AP', {
+          branchId: buyerBranchId,
+        });
+        lines.push({
+          accountId: apAccount.id,
+          debitAmount: total,
+          creditAmount: 0,
+          lineDescription: description,
+          branchId: buyerBranchId,
+        });
+        if (netAmount > 0) {
+          const inventoryAccount = await this.coaResolver.resolve(
+            tx as any,
+            'INVENTORY',
+            { branchId: buyerBranchId },
+          );
+          lines.push({
+            accountId: inventoryAccount.id,
+            debitAmount: 0,
+            creditAmount: netAmount,
+            lineDescription: description,
+            branchId: buyerBranchId,
+          });
+        }
+        if (taxAmount > 0) {
+          const ppnInAccount = await this.coaResolver.resolve(
+            tx as any,
+            'PPN_IN',
+            { branchId: buyerBranchId },
+          );
+          lines.push({
+            accountId: ppnInAccount.id,
+            debitAmount: 0,
+            creditAmount: taxAmount,
+            lineDescription: description,
+            branchId: buyerBranchId,
+          });
+        }
+        if (lines.length >= 2) {
+          await this.journalEntriesService.postAutoEntry(tx as any, {
+            entryDate: new Date(),
+            description,
+            referenceType: 'purchase_return',
+            referenceId: transferPurchaseReturn?.id,
+            createdBy: userId,
+            lines,
+          });
+        }
+      } else {
       // 4. Stock: returned goods -> Central BAD warehouse (no manual transfer)
       const badWarehouse = await tx.warehouse.findUnique({
         where: { id: CENTRAL_BAD_WAREHOUSE_ID },
@@ -198,6 +511,7 @@ export class SalesReturnsService {
         } catch (rackErr) {
           console.warn('[rack] bad placement skipped (sales return continues stock-only):', (rackErr as Error)?.message);
         }
+      }
       }
 
       // CoA Wave 2: atomic sales-return journal inside the same Prisma tx.
@@ -321,10 +635,28 @@ export class SalesReturnsService {
         }
       }
 
-      return tx.salesReturn.findUniqueOrThrow({
+      const createdReturn: any = await (tx.salesReturn as any).findUniqueOrThrow({
         where: { id: retur.id },
-        include: { transaction: true, customer: true, coa: true },
+        include: {
+          transaction: true,
+          customer: true,
+          coa: true,
+          ...((transaction as any).isTransferOutlet === true
+            ? { transferPurchaseReturn: true }
+            : {}),
+        },
       });
+      if (
+        (transaction as any).isTransferOutlet === true &&
+        transferPurchaseReturn
+      ) {
+        return {
+          ...createdReturn,
+          transferPurchaseReturn:
+            createdReturn?.transferPurchaseReturn ?? transferPurchaseReturn,
+        };
+      }
+      return createdReturn;
     });
   }
 

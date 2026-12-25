@@ -15,11 +15,12 @@ import { cn } from '@/lib/utils';
  * IGDERP-329 — Mandatory Rules per-role setup (locked mock 2026-12-01).
  * Menu tabs (POS active, others Belum ada aturan), in-card search filter,
  * name + switch rows, every flip auto-saves (no save button).
- * IGDERP-334: the 6 dead keys are not wired anywhere yet — their switches
- * stay disabled until the underlying feature exists.
+ * IGDERP-334: 5 remaining dead keys are not wired anywhere yet — their
+ * switches stay disabled until the underlying feature exists.
+ * `transfer_outlet` is unlocked because its feature is gated by the
+ * company setting Opsi Perusahaan → Penjualan Transfer Antar Outlet.
  */
 const DEAD_FIELD_KEYS = new Set([
-  'transfer_outlet',
   'info_bahan',
   'simpan_cetak',
   'faktur_manual',
@@ -215,7 +216,7 @@ export default function MandatoryRulesSetup() {
 
       <p className="text-xs text-muted-foreground">
         Geser switch untuk menjadikan wajib. {requiredCount} wajib dari{' '}
-        {total} kolom untuk {role.name} ({role.code}). 6 baris Belum tersedia dikunci sampai fiturnya di-wire.
+        {total} kolom untuk {role.name} ({role.code}). 5 baris Belum tersedia dikunci sampai fiturnya di-wire.
       </p>
     </div>
   );
