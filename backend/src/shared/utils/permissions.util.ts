@@ -205,6 +205,7 @@ export const PERMISSION_CATALOG: string[] = [
   'master_data.*.view',
   // Sales / POS
   'sales.history.view',
+  // Canonical Sales Return keys; legacy `sales.returns.create` kept for compatibility.
   'sales.retur.view',
   'sales.retur.create',
   'sales.pos.view',
@@ -221,8 +222,10 @@ export const PERMISSION_CATALOG: string[] = [
   'service.checkpoint.create',
   'service.checkpoint.edit',
   'service.checkpoint.delete',
+  'service.return.view',
   'service.return.create',
   'service.return.edit',
+  'service.return.approve',
   'service.price.edit',
   'service.*.view',
   // Inventory

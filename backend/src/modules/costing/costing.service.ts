@@ -6,7 +6,9 @@ export type LotSourceType =
   | 'STOCK_IN'
   | 'TRANSFER'
   | 'OPNAME'
-  | 'PURCHASE_RETURN';
+  | 'PURCHASE_RETURN'
+  | 'SALES_RETURN'
+  | 'SERVICE_RETURN';
 
 export type ConsumptionRefType =
   | 'SALE'

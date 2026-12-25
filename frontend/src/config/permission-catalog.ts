@@ -161,8 +161,10 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
       {
         label: 'Retur & Komplain',
         children: [
+          { label: 'Lihat Retur', key: 'service.return.view' },
           { label: 'Buat Retur', key: 'service.return.create' },
           { label: 'Edit Retur', key: 'service.return.edit' },
+          { label: 'Setujui Retur', key: 'service.return.approve' },
         ],
       },
     ],
