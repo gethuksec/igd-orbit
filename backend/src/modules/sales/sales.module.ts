@@ -12,13 +12,20 @@ import { SalesReportDetailService } from './sales-report-detail.service';
 import { CustomersModule } from '../customers/customers.module';
 import { FinanceModule } from '../finance/finance.module';
 import { MandatoryRulesModule } from '../mandatory-rules/mandatory-rules.module';
+import { CostingModule } from '../costing/costing.module';
+import { StorageService } from '../../shared/services/storage.service';
 
 /**
  * Sales Module
  * Handles sales and POS transaction operations
  */
 @Module({
-  imports: [CustomersModule, FinanceModule, MandatoryRulesModule],
+  imports: [
+    CustomersModule,
+    FinanceModule,
+    MandatoryRulesModule,
+    CostingModule,
+  ],
   controllers: [
     SalesTransactionsController,
     SalesReturnsController,
@@ -32,6 +39,7 @@ import { MandatoryRulesModule } from '../mandatory-rules/mandatory-rules.module'
     CustomerDepositsService,
     SalesReportsService,
     SalesReportDetailService,
+    StorageService,
   ],
   exports: [
     SalesTransactionsService,
