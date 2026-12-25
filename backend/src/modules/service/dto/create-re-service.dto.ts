@@ -1,8 +1,8 @@
-import {
-  IsString,
-  IsOptional,
-  IsEnum,
-} from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsString, IsOptional, IsEnum } from 'class-validator';
+
+const trimString = ({ value }: { value: any }) =>
+  typeof value === 'string' ? value.trim() : value;
 
 export enum Priority {
   NORMAL = 'normal',
@@ -18,8 +18,8 @@ export class CreateReServiceDto {
   @IsOptional()
   priority?: Priority;
 
+  @Transform(trimString)
   @IsString()
   @IsOptional()
   notes?: string;
 }
-

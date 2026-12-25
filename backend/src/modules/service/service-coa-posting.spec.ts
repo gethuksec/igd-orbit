@@ -205,22 +205,39 @@ describe('Service CoA journal posting', () => {
     const setupReturns = (serviceReturn: any) => {
       const tx = {
         serviceReturn: {
-          update: jest.fn(async ({ data }: any) => ({
-            id: serviceReturn.id,
+          updateMany: jest.fn(async ({ data }: any) => ({
+            count: 1,
             ...data,
           })),
         },
+        warehouse: {
+          findFirst: jest.fn(async () => ({
+            id: 'wh-bad',
+            type: 'BAD',
+            scope: 'SYSTEM',
+            isActive: true,
+            deletedAt: null,
+          })),
+        },
+        stockOpname: {
+          findFirst: jest.fn(async () => null),
+          findMany: jest.fn(async () => []),
+        },
+        opnameMovement: { createMany: jest.fn() },
         productStock: {
           findUnique: jest.fn(async () => ({
             quantityAvailable: new Decimal(3),
           })),
-          update: jest.fn(),
+          upsert: jest.fn(),
         },
         stockMovement: { create: jest.fn() },
+        serviceStatusHistory: { create: jest.fn() },
+        serviceOrder: { update: jest.fn() },
       };
       const prisma = {
         serviceReturn: {
           findUnique: jest.fn(async () => serviceReturn),
+          findMany: jest.fn(async () => []),
         },
         $transaction: jest.fn(async (fn: any) => fn(tx)),
       };
@@ -240,6 +257,7 @@ describe('Service CoA journal posting', () => {
         status: 'approved',
         resolutionType: 'refund',
         refundAmount: new Decimal(100000),
+        restockParts: true,
         serviceOrder: {
           id: 'so-1',
           branchId: 'br-1',
@@ -247,6 +265,7 @@ describe('Service CoA journal posting', () => {
           warehouseId: 'wh-1',
           partsUsed: [
             {
+              id: 'part-1',
               productId: 'prod-1',
               purchaseType: 'internal',
               quantity: new Decimal(1),
@@ -261,9 +280,9 @@ describe('Service CoA journal posting', () => {
 
       await service.resolve('sr-1', 'user-1');
 
-      expect(tx.serviceReturn.update).toHaveBeenCalledWith(
+      expect(tx.serviceReturn.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: 'sr-1' },
+          where: { id: 'sr-1', status: 'approved' },
           data: expect.objectContaining({ status: 'resolved' }),
         }),
       );
@@ -277,7 +296,33 @@ describe('Service CoA journal posting', () => {
       expect(lineFor(input, accounts.INVENTORY.id, 'debit')?.debitAmount).toBe(30000);
       expect(lineFor(input, accounts.COGS.id, 'credit')?.creditAmount).toBe(30000);
       expect(input.lines.every((l: any) => l.branchId === 'br-1')).toBe(true);
-      expect(tx.productStock.update).toHaveBeenCalled();
+      expect(tx.warehouse.findFirst).toHaveBeenCalledWith({
+        where: {
+          type: 'BAD',
+          scope: 'SYSTEM',
+          isActive: true,
+          deletedAt: null,
+        },
+      });
+      expect(tx.productStock.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({
+            productId: 'prod-1',
+            warehouseId: 'wh-bad',
+            branchId: null,
+          }),
+        }),
+      );
+      expect(tx.stockMovement.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            warehouseId: 'wh-bad',
+            branchId: null,
+            movementType: 'IN',
+            referenceType: 'SERVICE_RETURN',
+          }),
+        }),
+      );
     });
 
     it('refunds to AR for a credit-term order', async () => {
@@ -287,6 +332,7 @@ describe('Service CoA journal posting', () => {
         status: 'approved',
         resolutionType: 'discount',
         refundAmount: new Decimal(40000),
+        restockParts: false,
         serviceOrder: {
           id: 'so-2',
           branchId: 'br-1',

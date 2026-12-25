@@ -33,7 +33,7 @@ const CHANNEL_MEDIA: Record<string, string> = {
   whatsapp: 'WhatsApp',
 };
 
-const KOMPLAIN_ACTIVE_STATUSES = ['pending', 'investigating', 'approved'];
+const KOMPLAIN_ACTIVE_STATUSES = ['pending', 'approved'];
 
 @Injectable()
 export class ServiceReportsService {
@@ -172,7 +172,7 @@ export class ServiceReportsService {
           select: { totalCost: true },
         },
         serviceReturns: {
-          select: { status: true },
+          select: { status: true, refundAmount: true },
         },
       },
     });
@@ -206,9 +206,16 @@ export class ServiceReportsService {
       row.counts[bucket] += 1;
 
       if (order.status === 'done') {
-        const omset = Number(
+        const grossOmset = Number(
           order.finalPrice ?? order.totalPrice ?? order.estimatedCost ?? 0,
         );
+        const resolvedRefund = (order.serviceReturns ?? [])
+          .filter((ret: any) => ret?.status === 'resolved')
+          .reduce(
+            (sum: number, ret: any) => sum + Number(ret?.refundAmount ?? 0),
+            0,
+          );
+        const omset = grossOmset - resolvedRefund;
         const spp = (order.partsUsed ?? []).reduce(
           (sum: number, part: any) => sum + Number(part.totalCost ?? 0),
           0,
@@ -373,7 +380,7 @@ export class ServiceReportsService {
             },
           },
           serviceReturns: {
-            select: { status: true },
+            select: { status: true, refundAmount: true },
           },
         },
         orderBy: { receivedDate: 'desc' },
@@ -397,7 +404,7 @@ export class ServiceReportsService {
         : undefined;
       const lastUserUpdate =
         latestHistory?.changedByUser?.fullName || csName || '—';
-      const outDateValue = order.deliveredAt ?? order.completedAt ?? null;
+      const outDateValue = order.completedAt ?? null;
       const row: ServiceReportNoteRow = {
         id: order.id,
         serviceNumber: order.serviceNumber,
@@ -725,7 +732,15 @@ export class ServiceReportsService {
       .filter(Boolean)
       .join(', ');
 
-    const outDateValue = order.deliveredAt ?? order.completedAt ?? null;
+    const outDateValue = order.completedAt ?? null;
+
+    const serviceReturns = (order.serviceReturns ?? []).map((ret: any) => ({
+      ...ret,
+      refundAmount:
+        ret?.refundAmount === null || ret?.refundAmount === undefined
+          ? null
+          : Number(ret.refundAmount),
+    }));
 
     const detailOrder = {
       id: order.id,
@@ -770,6 +785,7 @@ export class ServiceReportsService {
         serviceFee: this.roundMoney(serviceFee),
         laba: this.roundMoney(serviceFee - totalParts),
       },
+      serviceReturns,
     };
   }
 }
