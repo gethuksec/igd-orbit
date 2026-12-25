@@ -143,7 +143,10 @@ export class SalesReportDetailService {
 
     let salesTransactionId: string | null = null;
 
-    if (entry.referenceType === 'sales_transaction') {
+    if (
+      entry.referenceType === 'sales_transaction' ||
+      entry.referenceType === 'pos_sale'
+    ) {
       salesTransactionId = entry.referenceId;
     } else if (entry.referenceType === 'ar_payment') {
       const arPayment = await this.prisma.aRPayment.findUnique({
@@ -259,24 +262,29 @@ export class SalesReportDetailService {
       transaction.expedition ??
       (expeditionId ? await this.lookupExpedition(expeditionId) : null);
 
-    const [salesPerson, paymentTerm, arPayments] = await Promise.all([
-      transaction.salesPersonId
-        ? this.prisma.user.findUnique({
-            where: { id: transaction.salesPersonId },
-            select: { fullName: true },
-          })
-        : Promise.resolve(null),
-      transaction.paymentTermId
-        ? this.prisma.paymentTerm.findUnique({
-            where: { id: transaction.paymentTermId },
-            select: { name: true },
-          })
-        : Promise.resolve(null),
-      this.prisma.aRPayment.findMany({
-        where: { invoiceId: id },
-        orderBy: { paymentDate: 'asc' },
-      }),
-    ]);
+    const [salesPerson, paymentTerm, arPayments, salesReturns] =
+      await Promise.all([
+        transaction.salesPersonId
+          ? this.prisma.user.findUnique({
+              where: { id: transaction.salesPersonId },
+              select: { fullName: true },
+            })
+          : Promise.resolve(null),
+        transaction.paymentTermId
+          ? this.prisma.paymentTerm.findUnique({
+              where: { id: transaction.paymentTermId },
+              select: { name: true },
+            })
+          : Promise.resolve(null),
+        this.prisma.aRPayment.findMany({
+          where: { invoiceId: id },
+          orderBy: { paymentDate: 'asc' },
+        }),
+        this.prisma.salesReturn.findMany({
+          where: { transactionId: id },
+          orderBy: { createdAt: 'asc' },
+        }),
+      ]);
 
     const completedPayments = (transaction.payments ?? []).filter(
       (payment: any) =>
@@ -366,6 +374,19 @@ export class SalesReportDetailService {
       totalFaktur: this.num(transaction.total),
       payments,
       totalTerbayar,
+      returns: (salesReturns ?? []).map((retur: any) => {
+        const refundAmount = this.num(
+          retur.refundAmount ?? retur.totalReturned,
+        );
+        return {
+          id: retur.id,
+          returnNumber: retur.returnNumber,
+          createdAt: this.toISO(retur.createdAt ?? retur.returnDate),
+          totalReturned: refundAmount,
+          refundAmount,
+          settlementType: retur.settlementType,
+        };
+      }),
     };
   }
 
@@ -729,6 +750,7 @@ export class SalesReportDetailService {
 
     const referenceFilters: any[] = [
       { referenceType: 'sales_transaction', referenceId: id },
+      { referenceType: 'pos_sale', referenceId: id },
     ];
     if (arPaymentIds.length > 0) {
       referenceFilters.push({
@@ -774,7 +796,10 @@ export class SalesReportDetailService {
 
     for (const entry of journalEntries ?? []) {
       let paymentMethodLabel: string | null = null;
-      if (entry.referenceType === 'sales_transaction') {
+      if (
+        entry.referenceType === 'sales_transaction' ||
+        entry.referenceType === 'pos_sale'
+      ) {
         paymentMethodLabel = salePrimaryLabel;
       } else if (entry.referenceType === 'ar_payment') {
         const arPayment = arPaymentById.get(entry.referenceId);

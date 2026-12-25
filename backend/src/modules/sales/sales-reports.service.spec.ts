@@ -343,13 +343,18 @@ describe('SalesReportsService', () => {
       ).toBe('paid');
     });
 
-    it('resolves cashAccountId through sales_transaction journal entries', async () => {
-      prisma.journalEntry.findMany.mockResolvedValue([
-        { referenceId: 'tx-1' },
-        { referenceId: 'tx-1' },
-        { referenceId: 'tx-2' },
-        { referenceId: null },
-      ]);
+    it('resolves cashAccountId through sales_transaction and pos_sale journal entries', async () => {
+      prisma.journalEntry.findMany.mockImplementation(
+        async ({ where }: any) => {
+          const types = Array.isArray(where?.referenceType?.in)
+            ? where.referenceType.in
+            : [where?.referenceType];
+          return [
+            { referenceType: 'sales_transaction', referenceId: 'tx-1' },
+            { referenceType: 'pos_sale', referenceId: 'tx-pos' },
+          ].filter((entry) => types.includes(entry.referenceType));
+        },
+      );
 
       await service.getRecap(
         { all: true },
@@ -362,14 +367,52 @@ describe('SalesReportsService', () => {
 
       expect(prisma.journalEntry.findMany).toHaveBeenCalledWith({
         where: {
-          referenceType: 'sales_transaction',
+          referenceType: { in: ['sales_transaction', 'pos_sale'] },
           lines: { some: { accountId: 'coa-cash' } },
         },
         select: { referenceId: true },
       });
       expect(prisma.salesTransaction.findMany.mock.calls[0][0].where.id).toEqual(
-        { in: ['tx-1', 'tx-2'] },
+        { in: ['tx-1', 'tx-pos'] },
       );
+    });
+
+    it('defaults recap status to completed while honoring explicit status filter', async () => {
+      const rows = [
+        makeTx({ id: 'tx-completed', status: 'completed' }),
+        makeTx({ id: 'tx-retur', status: 'retur' }),
+        makeTx({ id: 'tx-void', status: 'void' }),
+        makeTx({ id: 'tx-cancelled', status: 'cancelled' }),
+        makeTx({ id: 'tx-held', status: 'held' }),
+      ];
+      prisma.salesTransaction.findMany.mockImplementation(
+        async ({ where }: any) =>
+          rows.filter((row) => !where.status || row.status === where.status),
+      );
+
+      const defaultRecap = await service.getRecap(
+        { all: true },
+        { dateFrom: '2026-12-01', dateTo: '2026-12-31' },
+      );
+      expect(
+        prisma.salesTransaction.findMany.mock.calls[0][0].where.status,
+      ).toBe('completed');
+      expect(defaultRecap.data.map((row: any) => row.id)).toEqual([
+        'tx-completed',
+      ]);
+
+      const returRecap = await service.getRecap(
+        { all: true },
+        {
+          dateFrom: '2026-12-01',
+          dateTo: '2026-12-31',
+          status: 'retur',
+        },
+      );
+      expect(
+        prisma.salesTransaction.findMany.mock.calls[1][0].where.status,
+      ).toBe('retur');
+      expect(returRecap.data.map((row: any) => row.id)).toEqual(['tx-retur']);
     });
 
     it('applies supplier and batch filters against transaction items', async () => {

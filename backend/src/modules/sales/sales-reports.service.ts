@@ -107,7 +107,7 @@ export class SalesReportsService {
   ): Promise<string[]> {
     const entries = await this.prisma.journalEntry.findMany({
       where: {
-        referenceType: 'sales_transaction',
+        referenceType: { in: ['sales_transaction', 'pos_sale'] },
         lines: { some: { accountId: cashAccountId } },
       },
       select: { referenceId: true },
@@ -165,7 +165,7 @@ export class SalesReportsService {
       where.status = 'completed';
     } else {
       const status = this.clean(query.status);
-      if (status) where.status = status;
+      where.status = status || 'completed';
     }
 
     const arStatus = this.clean(query.arStatus as string);

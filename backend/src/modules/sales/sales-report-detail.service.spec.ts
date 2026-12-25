@@ -276,6 +276,41 @@ describe('SalesReportDetailService', () => {
       });
     });
 
+    it('returns return-summary metadata when returns exist', async () => {
+      prisma.salesTransaction.findUnique.mockResolvedValue(
+        transactionFixture({ status: 'retur', paymentStatus: 'refunded' }),
+      );
+      prisma.salesReturn.findMany.mockResolvedValue([
+        {
+          id: 'ret-1',
+          returnNumber: 'RET-20260115-000001',
+          createdAt: new Date('2026-01-15T02:00:00.000Z'),
+          refundAmount: d(211000),
+          settlementType: 'cash',
+        },
+      ]);
+
+      const result = await service.getInvoiceDetail('tx-1', staffUser);
+
+      expect(prisma.salesReturn.findMany).toHaveBeenCalledWith({
+        where: { transactionId: 'tx-1' },
+        orderBy: { createdAt: 'asc' },
+      });
+      expect(result).toMatchObject({
+        status: 'retur',
+        returns: [
+          {
+            id: 'ret-1',
+            returnNumber: 'RET-20260115-000001',
+            createdAt: '2026-01-15T02:00:00.000Z',
+            totalReturned: 211000,
+            refundAmount: 211000,
+            settlementType: 'cash',
+          },
+        ],
+      });
+    });
+
     it('formats Indonesian payment method labels cleanly', async () => {
       const methods = [
         'cash',
@@ -930,6 +965,10 @@ describe('SalesReportDetailService', () => {
             referenceId: 'tx-1',
           },
           {
+            referenceType: 'pos_sale',
+            referenceId: 'tx-1',
+          },
+          {
             referenceType: 'ar_payment',
             referenceId: { in: ['arp-1'] },
           },
@@ -939,6 +978,60 @@ describe('SalesReportDetailService', () => {
           },
         ]),
       );
+    });
+    it('includes POS sale journals linked via pos_sale reference', async () => {
+      prisma.salesTransaction.findUnique.mockResolvedValue(
+        transactionFixture({
+          total: d(150000),
+          payments: [
+            {
+              id: 'pay-1',
+              paymentMethod: 'cash',
+              amount: d(150000),
+              status: 'completed',
+              createdAt: new Date('2026-01-20T00:00:00.000Z'),
+            },
+          ],
+        }),
+      );
+      prisma.journalEntry.findMany.mockResolvedValue([
+        {
+          id: 'je-pos',
+          entryNumber: 'JE-POS-001',
+          entryDate: new Date('2026-01-20T00:00:00.000Z'),
+          createdAt: new Date('2026-01-20T00:00:00.000Z'),
+          description: 'POS sale INV-001',
+          referenceType: 'pos_sale',
+          referenceId: 'tx-1',
+          lines: [
+            {
+              id: 'line-pos-1',
+              account: { code: '1101', name: 'Kas' },
+              debitAmount: d(150000),
+              creditAmount: d(0),
+              lineDescription: 'Kas POS',
+              createdAt: new Date('2026-01-20T00:00:01.000Z'),
+            },
+          ],
+        },
+      ]);
+
+      const result = await service.getInvoiceTransactions('tx-1', staffUser);
+
+      const findManyArg = prisma.journalEntry.findMany.mock.calls[0][0];
+      expect(findManyArg.where.OR).toContainEqual({
+        referenceType: 'pos_sale',
+        referenceId: 'tx-1',
+      });
+      expect(result.rows).toEqual([
+        expect.objectContaining({
+          journalEntryId: 'je-pos',
+          voucherNumber: 'JE-POS-001',
+          accountCode: '1101',
+          debit: 150000,
+          paymentMethodLabel: 'Bayar Tunai',
+        }),
+      ]);
     });
   });
 
@@ -1130,6 +1223,33 @@ describe('SalesReportDetailService', () => {
       expect(prisma.salesReturn.findUnique).toHaveBeenCalledWith({
         where: { id: 'ret-1' },
         select: { transactionId: true },
+      });
+    });
+
+    it('resolves linked invoice through POS sale journal reference', async () => {
+      prisma.journalEntry.findUnique.mockResolvedValue(
+        baseEntry({
+          id: 'je-pos',
+          entryNumber: 'JE-POS-001',
+          referenceType: 'pos_sale',
+          referenceId: 'tx-pos',
+        }),
+      );
+      prisma.salesTransaction.findUnique.mockResolvedValue({
+        id: 'tx-pos',
+        transactionNumber: 'INV-POS-001',
+        total: d(100000),
+        branchId: 'branch-1',
+        branch: { name: 'Cabang Jember' },
+      });
+      prisma.user.findUnique.mockResolvedValue({ fullName: 'Operator POS' });
+
+      const result = await service.getJournalDetail('je-pos', staffUser);
+
+      expect(result.linkedInvoice).toEqual({
+        id: 'tx-pos',
+        invoiceNumber: 'INV-POS-001',
+        totalFaktur: 100000,
       });
     });
 
