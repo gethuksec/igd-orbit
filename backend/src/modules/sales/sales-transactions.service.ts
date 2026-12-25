@@ -1164,6 +1164,7 @@ export class SalesTransactionsService {
         },
         customer: true,
         payments: true,
+        returns: { select: { id: true } },
       },
     });
 
@@ -1174,6 +1175,34 @@ export class SalesTransactionsService {
     // Check if can be voided
     if (transaction.status === 'void' || transaction.status === 'cancelled') {
       throw new BadRequestException('Transaction is already voided or cancelled');
+    }
+
+    // Void-after-retur guard: returns already moved stock + posted journals.
+    // Allowing void here would double-restore stock and corrupt accounting.
+    if (transaction.status === 'retur') {
+      throw new BadRequestException(
+        'Transaksi yang sudah diretur tidak dapat di-void',
+      );
+    }
+    let hasSalesReturns =
+      Array.isArray((transaction as any).returns) &&
+      (transaction as any).returns.length > 0;
+    if (!hasSalesReturns) {
+      const salesReturnDelegate = (this.prisma as any).salesReturn;
+      if (typeof salesReturnDelegate?.findFirst === 'function') {
+        hasSalesReturns = !!(await salesReturnDelegate.findFirst({
+          where: { transactionId },
+          select: { id: true },
+        }));
+      } else if (typeof salesReturnDelegate?.count === 'function') {
+        hasSalesReturns =
+          (await salesReturnDelegate.count({ where: { transactionId } })) > 0;
+      }
+    }
+    if (hasSalesReturns) {
+      throw new BadRequestException(
+        'Transaksi yang sudah memiliki retur tidak dapat di-void',
+      );
     }
 
     if (transaction.status === 'completed' && transaction.paymentStatus === 'paid') {
