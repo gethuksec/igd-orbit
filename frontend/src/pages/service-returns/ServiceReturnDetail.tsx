@@ -1,45 +1,118 @@
-import { useState } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useMemo, useState } from 'react';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import {
-  ArrowLeft,
-  Loader2,
-  CheckCircle2,
-  Clock,
-  X,
-} from 'lucide-react';
+import { ArrowLeft, Loader2 } from 'lucide-react';
 import { serviceReturnsService } from '../../services/service-returns.service';
+import { paymentMethodsService } from '@/services/payment-methods.service';
 import { toast } from 'sonner';
 import { api } from '@/services/api';
-import { BreadcrumbHeader } from '@/components/shared';
+import { usePermissions } from '@/hooks/usePermissions';
+import { BreadcrumbHeader, CoaSelect, StatusDot } from '@/components/shared';
+import type { StatusTone } from '@/components/shared';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { FormSelect } from '@/components/ui/form-select';
+import { Input } from '@/components/ui/input';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { Textarea } from '@/components/ui/textarea';
+import { formatCurrency, formatDate, formatDateTime } from '@/utils/format';
 
-const getCurrentUser = () => {
-  try {
-    const raw = localStorage.getItem('user');
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
+type ResolutionType = 're-service' | 'refund' | 'discount' | 'replacement';
+
+const STATUS_LABELS: Record<string, string> = {
+  pending: 'Pending',
+  approved: 'Disetujui',
+  rejected: 'Ditolak',
+  resolved: 'Selesai',
+};
+
+const RETURN_TYPE_LABELS: Record<string, string> = {
+  're-service': 'Service Ulang',
+  complaint: 'Komplain',
+  warranty: 'Garansi',
+  combination: 'Kombinasi',
+};
+
+const RESOLUTION_LABELS: Record<string, string> = {
+  're-service': 'Service Ulang',
+  refund: 'Refund',
+  discount: 'Diskon',
+  replacement: 'Penggantian',
+};
+
+const errMessage = (e: any, fallback: string) => {
+  const msg = e?.response?.data?.message;
+  if (Array.isArray(msg)) return msg.filter(Boolean).join(', ');
+  if (typeof msg === 'string' && msg.trim()) return msg;
+  return fallback;
+};
+
+const formatDateSafe = (value?: string | null) => {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return formatDate(date);
+};
+
+const formatDateTimeSafe = (value?: string | null) => {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return formatDateTime(date);
+};
+
+const getStatusTone = (status?: string): StatusTone => {
+  switch (status?.toLowerCase()) {
+    case 'approved':
+    case 'resolved':
+      return 'ok';
+    case 'rejected':
+      return 'bad';
+    case 'pending':
+      return 'warn';
+    default:
+      return 'off';
   }
 };
+
+const createEmptyApproveData = () => ({
+  resolutionType: 're-service' as ResolutionType,
+  resolution: '',
+  refundAmount: '',
+  refundMethod: '',
+  coaId: '',
+  restockParts: false,
+  restockedPartIds: [] as string[],
+});
 
 export default function ServiceReturnDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const currentUser = getCurrentUser();
-  const userRoles: string[] =
-    currentUser?.roles || (currentUser?.role?.code ? [currentUser.role.code] : []);
+  const { hasPermission } = usePermissions();
+  const canApprove = hasPermission('service.return.approve');
 
-  const [showApproveModal, setShowApproveModal] = useState(false);
-  const [showRejectModal, setShowRejectModal] = useState(false);
-  const [showReServiceModal, setShowReServiceModal] = useState(false);
-  const [approveData, setApproveData] = useState({
-    resolutionType: 're-service' as 're-service' | 'refund' | 'discount' | 'replacement',
-    resolution: '',
-    refundAmount: '',
-  });
+  const [showApproveDialog, setShowApproveDialog] = useState(false);
+  const [showRejectDialog, setShowRejectDialog] = useState(false);
+  const [showReServiceDialog, setShowReServiceDialog] = useState(false);
+  const [showResolveDialog, setShowResolveDialog] = useState(false);
+  const [approveData, setApproveData] = useState(createEmptyApproveData);
   const [rejectReason, setRejectReason] = useState('');
   const [reServiceData, setReServiceData] = useState({
     serviceTypeId: '',
@@ -58,38 +131,57 @@ export default function ServiceReturnDetail() {
       const res = await api.get('/service-types');
       return res.data.data || res.data;
     },
+    enabled: showReServiceDialog,
   });
 
+  const { data: refundMethods = [] } = useQuery({
+    queryKey: ['payment-methods', 'sr'],
+    queryFn: () => paymentMethodsService.getActive('sr'),
+    enabled: showApproveDialog,
+  });
+
+  const internalParts = useMemo(() => {
+    const parts = returnItem?.serviceOrder?.partsUsed;
+    if (!Array.isArray(parts)) return [];
+    return parts.filter(
+      (part) => String(part.purchaseType || 'internal').toLowerCase() !== 'external',
+    );
+  }, [returnItem]);
+
+  const invalidateRelated = (orderId?: string | null) => {
+    queryClient.invalidateQueries({ queryKey: ['service-return', id] });
+    queryClient.invalidateQueries({ queryKey: ['service-returns'] });
+    const relatedOrderId = orderId || returnItem?.serviceOrderId || returnItem?.serviceOrder?.id;
+    if (relatedOrderId) {
+      queryClient.invalidateQueries({ queryKey: ['service-order', relatedOrderId] });
+    }
+  };
+
   const approveMutation = useMutation({
-    mutationFn: () =>
-      serviceReturnsService.approve(id!, {
-        resolutionType: approveData.resolutionType,
-        resolution: approveData.resolution,
-        refundAmount: approveData.refundAmount ? parseFloat(approveData.refundAmount) : undefined,
-      }),
+    mutationFn: (payload: Parameters<typeof serviceReturnsService.approve>[1]) =>
+      serviceReturnsService.approve(id!, payload),
     onSuccess: () => {
       toast.success('Retur berhasil disetujui');
-      queryClient.invalidateQueries({ queryKey: ['service-return', id] });
-      queryClient.invalidateQueries({ queryKey: ['service-returns'] });
-      setShowApproveModal(false);
-      setApproveData({ resolutionType: 're-service', resolution: '', refundAmount: '' });
+      invalidateRelated();
+      setShowApproveDialog(false);
+      setApproveData(createEmptyApproveData());
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Gagal menyetujui retur');
+      toast.error(errMessage(error, 'Gagal menyetujui retur'));
     },
   });
 
   const rejectMutation = useMutation({
-    mutationFn: () => serviceReturnsService.reject(id!, { rejectionReason: rejectReason }),
+    mutationFn: (reason: string) =>
+      serviceReturnsService.reject(id!, { rejectionReason: reason }),
     onSuccess: () => {
       toast.success('Retur berhasil ditolak');
-      queryClient.invalidateQueries({ queryKey: ['service-return', id] });
-      queryClient.invalidateQueries({ queryKey: ['service-returns'] });
-      setShowRejectModal(false);
+      invalidateRelated();
+      setShowRejectDialog(false);
       setRejectReason('');
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Gagal menolak retur');
+      toast.error(errMessage(error, 'Gagal menolak retur'));
     },
   });
 
@@ -98,39 +190,40 @@ export default function ServiceReturnDetail() {
       serviceReturnsService.createReService(id!, {
         serviceTypeId: reServiceData.serviceTypeId || undefined,
         priority: 'urgent',
-        notes: reServiceData.notes || undefined,
+        notes: reServiceData.notes.trim() || undefined,
       }),
     onSuccess: () => {
-      toast.success('Re-service order berhasil dibuat');
-      queryClient.invalidateQueries({ queryKey: ['service-return', id] });
-      queryClient.invalidateQueries({ queryKey: ['service-returns'] });
-      setShowReServiceModal(false);
+      toast.success('Order service ulang berhasil dibuat');
+      invalidateRelated();
+      setShowReServiceDialog(false);
       setReServiceData({ serviceTypeId: '', notes: '' });
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Gagal membuat re-service order');
+      toast.error(errMessage(error, 'Gagal membuat order service ulang'));
     },
   });
 
   const resolveMutation = useMutation({
-    mutationFn: () => serviceReturnsService.resolve(id!),
+    mutationFn: () =>
+      serviceReturnsService.resolve(id!, {
+        restockParts: Boolean(returnItem?.restockParts),
+        restockedPartIds: Array.isArray(returnItem?.restockedPartIds)
+          ? returnItem.restockedPartIds
+          : undefined,
+      }),
     onSuccess: () => {
       toast.success('Retur berhasil diselesaikan');
-      queryClient.invalidateQueries({ queryKey: ['service-return', id] });
-      queryClient.invalidateQueries({ queryKey: ['service-returns'] });
+      invalidateRelated();
+      setShowResolveDialog(false);
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Gagal menyelesaikan retur');
+      toast.error(errMessage(error, 'Gagal menyelesaikan retur'));
     },
   });
 
-  const canApprove = userRoles.some((r) => ['HS', 'SPV', 'CMO', 'CSO'].includes(r));
-  const canReject = canApprove;
-  const canResolve = canApprove;
-
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-12">
+      <div className="flex items-center justify-center py-20">
         <Loader2 className="w-6 h-6 animate-spin text-gray-400 dark:text-gray-500" />
       </div>
     );
@@ -138,530 +231,697 @@ export default function ServiceReturnDetail() {
 
   if (!returnItem) {
     return (
-      <div className="p-6 text-center text-red-600 dark:text-red-400">
-        Retur service tidak ditemukan
+      <div className="space-y-6">
+        <BreadcrumbHeader title="Detail Retur Service" />
+        <Card>
+          <CardContent className="py-12 text-center text-muted-foreground">
+            Retur service tidak ditemukan.
+            <div className="mt-4">
+              <Button variant="outline" onClick={() => navigate('/service-returns')}>
+                Kembali ke daftar
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     );
   }
 
-  const getStatusColor = (status: string) => {
-    switch (status?.toLowerCase()) {
-      case 'pending':
-      case 'investigating':
-        return 'bg-yellow-100 dark:bg-yellow-950 text-yellow-800 dark:text-yellow-200 border-yellow-200 dark:border-yellow-800';
-      case 'approved':
-        return 'bg-green-100 dark:bg-green-950 text-green-800 dark:text-green-200 border-green-200 dark:border-green-800';
-      case 'rejected':
-        return 'bg-red-100 dark:bg-red-950 text-red-800 dark:text-red-200 border-red-200 dark:border-red-800';
-      case 'resolved':
-        return 'bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-200 border-blue-200 dark:border-blue-800';
-      default:
-        return 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 border-gray-200 dark:border-gray-700';
-    }
+  const status = returnItem.status;
+  const statusLabel = STATUS_LABELS[status] || status;
+  const returnTypeLabel = RETURN_TYPE_LABELS[returnItem.returnType] || returnItem.returnType;
+  const resolutionTypeLabel = returnItem.resolutionType
+    ? RESOLUTION_LABELS[returnItem.resolutionType] || returnItem.resolutionType
+    : '—';
+  const refundAmountValue = Number(returnItem.refundAmount ?? 0);
+  const hasRefundAmount = Number.isFinite(refundAmountValue) && refundAmountValue > 0;
+  const restockedPartIds = Array.isArray(returnItem.restockedPartIds)
+    ? returnItem.restockedPartIds
+    : [];
+
+  const isRefundLike =
+    approveData.resolutionType === 'refund' || approveData.resolutionType === 'discount';
+  const canRestock =
+    approveData.resolutionType === 'refund' || approveData.resolutionType === 'replacement';
+  const approveRefundAmount = Number(approveData.refundAmount);
+  const canSubmitApprove =
+    approveData.resolution.trim().length > 0 &&
+    (!isRefundLike ||
+      (Number.isFinite(approveRefundAmount) && approveRefundAmount > 0)) &&
+    !approveMutation.isPending;
+
+  const openApproveDialog = () => {
+    setApproveData(createEmptyApproveData());
+    setShowApproveDialog(true);
   };
 
-  const getReturnTypeLabel = (type: string) => {
-    switch (type) {
-      case 're-service':
-        return 'Re-Service';
-      case 'complaint':
-        return 'Complaint';
-      case 'warranty':
-        return 'Warranty';
-      case 'combination':
-        return 'Combination';
-      default:
-        return type;
-    }
+  const handleResolutionTypeChange = (value: string) => {
+    const nextType = value as ResolutionType;
+    setApproveData((prev) => {
+      const nextRefundLike = nextType === 'refund' || nextType === 'discount';
+      const nextCanRestock = nextType === 'refund' || nextType === 'replacement';
+      return {
+        ...prev,
+        resolutionType: nextType,
+        refundAmount: nextRefundLike ? prev.refundAmount : '',
+        refundMethod: nextRefundLike ? prev.refundMethod : '',
+        coaId: nextRefundLike ? prev.coaId : '',
+        restockParts: nextCanRestock ? prev.restockParts : false,
+        restockedPartIds: nextCanRestock ? prev.restockedPartIds : [],
+      };
+    });
   };
+
+  const handleRestockChange = (checked: boolean) => {
+    setApproveData((prev) => ({
+      ...prev,
+      restockParts: checked,
+      restockedPartIds: checked ? internalParts.map((part) => part.id) : [],
+    }));
+  };
+
+  const toggleRestockedPart = (partId: string, checked: boolean) => {
+    setApproveData((prev) => ({
+      ...prev,
+      restockedPartIds: checked
+        ? Array.from(new Set([...prev.restockedPartIds, partId]))
+        : prev.restockedPartIds.filter((pid) => pid !== partId),
+    }));
+  };
+
+  const submitApprove = () => {
+    if (!approveData.resolution.trim()) {
+      toast.error('Catatan penyelesaian wajib diisi');
+      return;
+    }
+    if (isRefundLike && (!Number.isFinite(approveRefundAmount) || approveRefundAmount <= 0)) {
+      toast.error('Nominal refund/diskon harus lebih dari 0');
+      return;
+    }
+    approveMutation.mutate({
+      resolutionType: approveData.resolutionType,
+      resolution: approveData.resolution.trim(),
+      ...(isRefundLike
+        ? {
+            refundAmount: approveRefundAmount,
+            refundMethod: approveData.refundMethod || undefined,
+            coaId: approveData.coaId || undefined,
+          }
+        : {}),
+      ...(canRestock
+        ? {
+            restockParts: approveData.restockParts,
+            restockedPartIds: approveData.restockParts ? approveData.restockedPartIds : [],
+          }
+        : { restockParts: false }),
+    });
+  };
+
+  const submitReject = () => {
+    if (!rejectReason.trim()) {
+      toast.error('Alasan penolakan wajib diisi');
+      return;
+    }
+    rejectMutation.mutate(rejectReason.trim());
+  };
+
+  const canCreateReService =
+    status === 'approved' &&
+    returnItem.resolutionType === 're-service' &&
+    !returnItem.newServiceOrderId &&
+    canApprove;
+  const showPendingActions = status === 'pending' && canApprove;
 
   return (
-    <div className="w-full space-y-3">
-      {/* Page Header - Enhanced */}
+    <div className="space-y-6">
       <BreadcrumbHeader
         title={returnItem.returnNumber}
         subtitle="Detail Retur & Komplain Service"
       >
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => navigate('/service-returns')}
-
-        >
-          <ArrowLeft className="w-4 h-4" />
-        </Button>
-        <span
-          className={`inline-flex px-4 py-2 text-sm font-bold rounded-full border-2 ${getStatusColor(
-            returnItem.status,
-          )} bg-white/10 backdrop-blur-sm`}
-        >
-          {returnItem.status.toUpperCase()}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusDot tone={getStatusTone(status)}>{statusLabel}</StatusDot>
+          {showPendingActions && (
+            <>
+              <Button size="sm" onClick={openApproveDialog}>
+                Setujui
+              </Button>
+              <Button
+                size="sm"
+                variant="destructive"
+                onClick={() => {
+                  setRejectReason('');
+                  setShowRejectDialog(true);
+                }}
+              >
+                Tolak
+              </Button>
+            </>
+          )}
+          {canCreateReService && (
+            <Button size="sm" onClick={() => setShowReServiceDialog(true)}>
+              Buat Re-Service
+            </Button>
+          )}
+          {status === 'approved' && canApprove && (
+            <Button size="sm" variant="outline" onClick={() => setShowResolveDialog(true)}>
+              Selesaikan
+            </Button>
+          )}
+          <Button variant="outline" size="sm" onClick={() => navigate('/service-returns')}>
+            <ArrowLeft className="w-4 h-4" />
+            Kembali
+          </Button>
+        </div>
       </BreadcrumbHeader>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Main Content */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* Return Information */}
-          <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6 space-y-4">
-            <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100 border-b-2 border-gray-100 dark:border-gray-800 pb-3">Informasi Retur</h2>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Return Number</label>
-                <p className="text-sm text-gray-900 dark:text-gray-100 mt-1">{returnItem.returnNumber}</p>
-              </div>
-              <div>
-                <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Return Type</label>
-                <p className="text-sm text-gray-900 dark:text-gray-100 mt-1">
-                  {getReturnTypeLabel(returnItem.returnType)}
-                </p>
-              </div>
-              <div>
-                <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Status</label>
-                <p className="text-sm text-gray-900 dark:text-gray-100 mt-1">{returnItem.status}</p>
-              </div>
-              <div>
-                <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Returned Date</label>
-                <p className="text-sm text-gray-900 dark:text-gray-100 mt-1">
-                  {new Date(returnItem.returnedAt).toLocaleDateString('id-ID', {
-                    year: 'numeric',
-                    month: 'long',
-                    day: 'numeric',
-                  })}
-                </p>
-              </div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card>
+          <CardContent className="pt-6">
+            <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
+              Service Order
             </div>
-            <div>
-              <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Return Reason</label>
-              <p className="text-sm text-gray-900 dark:text-gray-100 mt-1 whitespace-pre-wrap">
-                {returnItem.returnReason}
-              </p>
-            </div>
-            {returnItem.customerComplaint && (
-              <div>
-                <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Customer Complaint</label>
-                <p className="text-sm text-gray-900 dark:text-gray-100 mt-1 whitespace-pre-wrap">
-                  {returnItem.customerComplaint}
-                </p>
-              </div>
+            {returnItem.serviceOrder ? (
+              <Link
+                to={`/service-orders/${returnItem.serviceOrder.id}`}
+                className="font-semibold mt-1 text-primary-600 dark:text-primary-400 hover:underline block"
+              >
+                {returnItem.serviceOrder.serviceNumber}
+              </Link>
+            ) : (
+              <div className="font-semibold mt-1 text-muted-foreground">—</div>
             )}
-            <div className="flex flex-wrap gap-2">
-              {returnItem.isWithinReturnPeriod && (
-                <span className="inline-flex items-center gap-1 px-2 py-1 bg-green-100 dark:bg-green-950 text-green-800 dark:text-green-200 rounded text-xs">
-                  <CheckCircle2 className="w-3 h-3" />
-                  Dalam 30 hari
-                </span>
-              )}
-              {returnItem.isWithinWarranty && (
-                <span className="inline-flex items-center gap-1 px-2 py-1 bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-200 rounded text-xs">
-                  <Clock className="w-3 h-3" />
-                  Dalam warranty
-                </span>
-              )}
+            <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+              {returnItem.serviceOrder?.customerName || '—'}
             </div>
-          </div>
-
-          {/* Original Service Order */}
-          {returnItem.serviceOrder && (
-            <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6 space-y-4">
-              <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100 border-b-2 border-gray-100 dark:border-gray-800 pb-3">Service Order Asal</h2>
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-gray-500 dark:text-gray-400">Service Number:</span>
-                  <Link
-                    to={`/service-orders/${returnItem.serviceOrder.id}`}
-                    className="text-sm text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
-                  >
-                    {returnItem.serviceOrder.serviceNumber}
-                  </Link>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-gray-500 dark:text-gray-400">Customer:</span>
-                  <span className="text-sm text-gray-900 dark:text-gray-100">
-                    {returnItem.serviceOrder.customerName}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-gray-500 dark:text-gray-400">Device:</span>
-                  <span className="text-sm text-gray-900 dark:text-gray-100">
-                    {returnItem.serviceOrder.deviceType}{' '}
-                    {returnItem.serviceOrder.deviceUnit}
-                  </span>
-                </div>
-              </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-6">
+            <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
+              Tipe Retur
             </div>
-          )}
-
-          {/* Resolution */}
-          {returnItem.resolution && (
-            <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6 space-y-4">
-              <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100 border-b-2 border-gray-100 dark:border-gray-800 pb-3">Resolution</h2>
-              <div className="space-y-2">
-                <div>
-                  <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Resolution Type</label>
-                  <p className="text-sm text-gray-900 dark:text-gray-100 mt-1">{returnItem.resolutionType}</p>
-                </div>
-                <div>
-                  <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Resolution Notes</label>
-                  <p className="text-sm text-gray-900 dark:text-gray-100 mt-1 whitespace-pre-wrap">
-                    {returnItem.resolution}
-                  </p>
-                </div>
-                {returnItem.refundAmount && (
-                  <div>
-                    <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Refund Amount</label>
-                    <p className="text-sm text-gray-900 dark:text-gray-100 mt-1">
-                      Rp {returnItem.refundAmount.toLocaleString('id-ID')}
-                    </p>
-                  </div>
-                )}
-              </div>
+            <div className="font-semibold mt-1">{returnTypeLabel}</div>
+            <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+              {formatDateSafe(returnItem.returnedAt)}
             </div>
-          )}
-
-          {/* Rejection Reason */}
-          {returnItem.rejectionReason && (
-            <div className="bg-white dark:bg-gray-900 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950 p-6 space-y-4">
-              <h2 className="text-lg font-semibold text-red-900 dark:text-red-100">Rejection Reason</h2>
-              <p className="text-sm text-red-800 dark:text-red-200 whitespace-pre-wrap">
-                {returnItem.rejectionReason}
-              </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-6">
+            <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
+              Status
             </div>
-          )}
-
-          {/* New Service Order */}
-          {returnItem.newServiceOrder && (
-            <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6 space-y-4">
-              <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100 border-b-2 border-gray-100 dark:border-gray-800 pb-3">Re-Service Order</h2>
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-gray-500 dark:text-gray-400">Service Number:</span>
-                  <Link
-                    to={`/service-orders/${returnItem.newServiceOrder.id}`}
-                    className="text-sm text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
-                  >
-                    {returnItem.newServiceOrder.serviceNumber}
-                  </Link>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-gray-500 dark:text-gray-400">Status:</span>
-                  <span className="text-sm text-gray-900 dark:text-gray-100">{returnItem.newServiceOrder.status}</span>
-                </div>
-              </div>
+            <div className="mt-2">
+              <StatusDot tone={getStatusTone(status)}>{statusLabel}</StatusDot>
             </div>
-          )}
-        </div>
-
-        {/* Sidebar */}
-        <div className="space-y-6">
-          {/* Actions */}
-          {(returnItem.status === 'pending' || returnItem.status === 'investigating') && (
-            <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6 space-y-3">
-              <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100 mb-4">Actions</h3>
-              {canApprove && (
-                <button
-                  onClick={() => setShowApproveModal(true)}
-                  className="w-full px-4 py-3 bg-green-600 text-white rounded-xl hover:bg-green-700 transition-all shadow-md hover:shadow-lg font-semibold"
-                >
-                  Approve
-                </button>
-              )}
-              {canReject && (
-                <button
-                  onClick={() => setShowRejectModal(true)}
-                  className="w-full px-4 py-3 bg-red-600 text-white rounded-xl hover:bg-red-700 transition-all shadow-md hover:shadow-lg font-semibold"
-                >
-                  Reject
-                </button>
-              )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-6">
+            <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
+              Penyelesaian
             </div>
-          )}
-
-          {returnItem.status === 'approved' && !returnItem.newServiceOrderId && (
-            <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6 space-y-3">
-              <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100 mb-4">Actions</h3>
-              <button
-                onClick={() => setShowReServiceModal(true)}
-                className="w-full px-4 py-3 bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition-all shadow-md hover:shadow-lg font-semibold"
-              >
-                Create Re-Service
-              </button>
+            <div className="font-semibold mt-1">{resolutionTypeLabel}</div>
+            <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+              {hasRefundAmount ? formatCurrency(refundAmountValue) : '—'}
             </div>
-          )}
-
-          {/* Resolve - Only for approved returns (not rejected) */}
-          {returnItem.status === 'approved' && canResolve && (
-            <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6 space-y-3">
-              <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100 mb-4">Actions</h3>
-              <button
-                onClick={() => resolveMutation.mutate()}
-                disabled={resolveMutation.isPending}
-                className="w-full px-4 py-3 bg-gray-600 text-white rounded-xl hover:bg-gray-700 disabled:opacity-50 transition-all shadow-md hover:shadow-lg font-semibold"
-              >
-                {resolveMutation.isPending ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin inline mr-2" />
-                    Resolving...
-                  </>
-                ) : (
-                  'Resolve'
-                )}
-              </button>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
-                Resolve setelah re-service selesai atau refund sudah diproses
-              </p>
-            </div>
-          )}
-
-          {/* Timeline */}
-          <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6 space-y-4">
-            <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100 border-b-2 border-gray-100 dark:border-gray-800 pb-3">Timeline</h3>
-            <div className="space-y-3">
-              <div className="flex items-start gap-3">
-                <div className="w-2 h-2 bg-blue-500 rounded-full mt-1.5" />
-                <div>
-                  <p className="text-sm font-medium text-gray-900 dark:text-gray-100">Created</p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">
-                    {new Date(returnItem.createdAt).toLocaleString('id-ID')}
-                  </p>
-                </div>
-              </div>
-              {returnItem.approvedAt && (
-                <div className="flex items-start gap-3">
-                  <div className="w-2 h-2 bg-green-500 rounded-full mt-1.5" />
-                  <div>
-                    <p className="text-sm font-medium text-gray-900 dark:text-gray-100">Approved</p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      {new Date(returnItem.approvedAt).toLocaleString('id-ID')}
-                    </p>
-                  </div>
-                </div>
-              )}
-              {returnItem.rejectedAt && (
-                <div className="flex items-start gap-3">
-                  <div className="w-2 h-2 bg-red-500 rounded-full mt-1.5" />
-                  <div>
-                    <p className="text-sm font-medium text-gray-900 dark:text-gray-100">Rejected</p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      {new Date(returnItem.rejectedAt).toLocaleString('id-ID')}
-                    </p>
-                  </div>
-                </div>
-              )}
-              {returnItem.resolvedAt && (
-                <div className="flex items-start gap-3">
-                  <div className="w-2 h-2 bg-purple-500 rounded-full mt-1.5" />
-                  <div>
-                    <p className="text-sm font-medium text-gray-900 dark:text-gray-100">Resolved</p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      {new Date(returnItem.resolvedAt).toLocaleString('id-ID')}
-                    </p>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+          </CardContent>
+        </Card>
       </div>
 
-      {/* Approve Modal */}
-      {showApproveModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-900 rounded-xl shadow-2xl p-6 w-full max-w-md space-y-4">
-            <div className="flex items-center justify-between border-b-2 border-gray-100 dark:border-gray-800 pb-4">
-              <h3 className="text-xl font-bold text-gray-900 dark:text-gray-100">Approve Return</h3>
-              <button
-                onClick={() => setShowApproveModal(false)}
-                className="text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-400 transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
+      <Card>
+        <CardHeader>
+          <CardTitle>Informasi Retur</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          <div className="flex gap-4">
+            <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">No. Retur</div>
+            <div className="font-medium">{returnItem.returnNumber}</div>
+          </div>
+          <div className="flex gap-4">
+            <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">Tipe Retur</div>
+            <div>{returnTypeLabel}</div>
+          </div>
+          <div className="flex gap-4">
+            <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">Tanggal Retur</div>
+            <div>{formatDateSafe(returnItem.returnedAt)}</div>
+          </div>
+          <div className="flex gap-4">
+            <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">Alasan Retur</div>
+            <div className="whitespace-pre-wrap">{returnItem.returnReason}</div>
+          </div>
+          {returnItem.customerComplaint && (
+            <div className="flex gap-4">
+              <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">Komplain Customer</div>
+              <div className="whitespace-pre-wrap">{returnItem.customerComplaint}</div>
             </div>
-            <div className="space-y-4">
+          )}
+          <div className="flex flex-wrap gap-2 pt-1">
+            {returnItem.isWithinWarranty && (
+              <Badge variant="secondary">Dalam masa garansi</Badge>
+            )}
+            {returnItem.isWithinReturnPeriod && (
+              <Badge variant="secondary">Dalam periode retur</Badge>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      {returnItem.serviceOrder && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Service Order Asal</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <div className="flex gap-4">
+              <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">Service Number</div>
+              <Link
+                to={`/service-orders/${returnItem.serviceOrder.id}`}
+                className="font-medium text-primary-600 dark:text-primary-400 hover:underline"
+              >
+                {returnItem.serviceOrder.serviceNumber}
+              </Link>
+            </div>
+            <div className="flex gap-4">
+              <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">Customer</div>
+              <div>{returnItem.serviceOrder.customerName || '—'}</div>
+            </div>
+            <div className="flex gap-4">
+              <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">Perangkat</div>
               <div>
-                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
-                  Resolution Type <span className="text-red-500 dark:text-red-400">*</span>
-                </label>
-                <FormSelect
-                  value={approveData.resolutionType}
-                  onChange={(e) =>
-                    setApproveData((prev) => ({
-                      ...prev,
-                      resolutionType: e.target.value as any,
-                    }))
-                  }
-                >
-                  <option value="re-service">Re-Service</option>
-                  <option value="refund">Refund</option>
-                  <option value="discount">Discount</option>
-                  <option value="replacement">Replacement</option>
-                </FormSelect>
+                {returnItem.serviceOrder.deviceType}{' '}
+                {returnItem.serviceOrder.deviceUnit || ''}
               </div>
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
-                  Resolution Notes <span className="text-red-500 dark:text-red-400">*</span>
-                </label>
-                <textarea
-                  value={approveData.resolution}
-                  onChange={(e) =>
-                    setApproveData((prev) => ({ ...prev, resolution: e.target.value }))
-                  }
-                  rows={4}
-                  className="w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base"
-                  placeholder="Jelaskan resolution..."
-                  required
-                />
+            </div>
+            <div className="flex gap-4">
+              <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">Selesai</div>
+              <div>{formatDateSafe(returnItem.serviceOrder.completedAt)}</div>
+            </div>
+            <div className="flex gap-4">
+              <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">Garansi Sampai</div>
+              <div>{formatDateSafe(returnItem.serviceOrder.warrantyExpiryDate)}</div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {(returnItem.resolution || returnItem.resolutionType) && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Penyelesaian</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <div className="flex gap-4">
+              <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">Jenis Penyelesaian</div>
+              <div>{resolutionTypeLabel}</div>
+            </div>
+            {returnItem.resolution && (
+              <div className="flex gap-4">
+                <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">Catatan</div>
+                <div className="whitespace-pre-wrap">{returnItem.resolution}</div>
               </div>
-              {approveData.resolutionType === 'refund' && (
+            )}
+            {hasRefundAmount && (
+              <div className="flex gap-4">
+                <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">Nominal Refund</div>
+                <div className="font-medium">{formatCurrency(refundAmountValue)}</div>
+              </div>
+            )}
+            {returnItem.refundMethod && (
+              <div className="flex gap-4">
+                <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">Metode Refund</div>
+                <div>{returnItem.refundMethod}</div>
+              </div>
+            )}
+            {returnItem.coa && (
+              <div className="flex gap-4">
+                <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">Akun COA</div>
                 <div>
-                  <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
-                    Refund Amount
+                  {returnItem.coa.code} — {returnItem.coa.name}
+                </div>
+              </div>
+            )}
+            <div className="flex gap-4">
+              <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">Restok Sparepart</div>
+              <div>
+                {returnItem.restockParts ? 'Ya — Gudang Central BAD' : 'Tidak'}
+                {returnItem.restockParts && restockedPartIds.length > 0
+                  ? ` (${restockedPartIds.length} sparepart)`
+                  : ''}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {returnItem.rejectionReason && (
+        <Card className="border-red-200 dark:border-red-800">
+          <CardHeader>
+            <CardTitle className="text-red-700 dark:text-red-300">Alasan Penolakan</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-sm text-red-800 dark:text-red-200 whitespace-pre-wrap">
+              {returnItem.rejectionReason}
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {returnItem.newServiceOrder && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Order Service Ulang</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <div className="flex gap-4">
+              <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">Service Number</div>
+              <Link
+                to={`/service-orders/${returnItem.newServiceOrder.id}`}
+                className="font-medium text-primary-600 dark:text-primary-400 hover:underline"
+              >
+                {returnItem.newServiceOrder.serviceNumber}
+              </Link>
+            </div>
+            <div className="flex gap-4">
+              <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">Status</div>
+              <div>{returnItem.newServiceOrder.status}</div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Riwayat</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          <div className="flex justify-between gap-4">
+            <span className="text-gray-500 dark:text-gray-400">Dibuat</span>
+            <span>{formatDateTimeSafe(returnItem.createdAt)}</span>
+          </div>
+          {returnItem.approvedAt && (
+            <div className="flex justify-between gap-4">
+              <span className="text-gray-500 dark:text-gray-400">Disetujui</span>
+              <span>{formatDateTimeSafe(returnItem.approvedAt)}</span>
+            </div>
+          )}
+          {returnItem.rejectedAt && (
+            <div className="flex justify-between gap-4">
+              <span className="text-gray-500 dark:text-gray-400">Ditolak</span>
+              <span>{formatDateTimeSafe(returnItem.rejectedAt)}</span>
+            </div>
+          )}
+          {returnItem.resolvedAt && (
+            <div className="flex justify-between gap-4">
+              <span className="text-gray-500 dark:text-gray-400">Selesai</span>
+              <span>{formatDateTimeSafe(returnItem.resolvedAt)}</span>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Approve Dialog */}
+      <Dialog open={showApproveDialog} onOpenChange={setShowApproveDialog}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Setujui Retur</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                Jenis Penyelesaian <span className="text-red-500 dark:text-red-400">*</span>
+              </label>
+              <FormSelect
+                value={approveData.resolutionType}
+                onValueChange={handleResolutionTypeChange}
+              >
+                <option value="re-service">Service Ulang</option>
+                <option value="refund">Refund</option>
+                <option value="discount">Diskon</option>
+                <option value="replacement">Penggantian</option>
+              </FormSelect>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                Catatan Penyelesaian <span className="text-red-500 dark:text-red-400">*</span>
+              </label>
+              <Textarea
+                value={approveData.resolution}
+                onChange={(e) =>
+                  setApproveData((prev) => ({ ...prev, resolution: e.target.value }))
+                }
+                rows={3}
+                placeholder="Jelaskan penyelesaian..."
+              />
+            </div>
+
+            {isRefundLike && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                    Nominal Refund/Diskon <span className="text-red-500 dark:text-red-400">*</span>
                   </label>
-                  <input
+                  <Input
                     type="number"
+                    min={0}
+                    step="any"
                     value={approveData.refundAmount}
                     onChange={(e) =>
                       setApproveData((prev) => ({ ...prev, refundAmount: e.target.value }))
                     }
-                    className="w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base"
                     placeholder="0"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                    Metode Refund
+                  </label>
+                  <FormSelect
+                    value={approveData.refundMethod}
+                    onValueChange={(value) =>
+                      setApproveData((prev) => ({ ...prev, refundMethod: value }))
+                    }
+                    placeholder="— Pilih metode —"
+                  >
+                    {(refundMethods as any[]).map((method: any) => (
+                      <option key={method.code} value={method.code}>
+                        {method.name}
+                      </option>
+                    ))}
+                  </FormSelect>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                    Akun CoA
+                  </label>
+                  <CoaSelect
+                    value={approveData.coaId}
+                    onChange={(value) =>
+                      setApproveData((prev) => ({ ...prev, coaId: value }))
+                    }
+                    placeholder="— Pilih akun —"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <label className="flex items-start gap-3 cursor-pointer">
+                <Checkbox
+                  checked={approveData.restockParts}
+                  disabled={!canRestock}
+                  onCheckedChange={handleRestockChange}
+                  className="mt-0.5"
+                />
+                <span className="text-sm">
+                  Kembalikan sparepart ke Gudang Central BAD
+                </span>
+              </label>
+              {approveData.restockParts && (
+                <div className="rounded-md border overflow-hidden">
+                  {internalParts.length === 0 ? (
+                    <div className="px-3 py-2 text-xs text-muted-foreground">
+                      Tidak ada sparepart internal pada service order ini.
+                    </div>
+                  ) : (
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="w-8" />
+                          <TableHead>Sparepart</TableHead>
+                          <TableHead className="text-right">Qty</TableHead>
+                          <TableHead className="text-right">Harga Modal</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {internalParts.map((part: any) => (
+                          <TableRow key={part.id}>
+                            <TableCell>
+                              <Checkbox
+                                checked={approveData.restockedPartIds.includes(part.id)}
+                                onCheckedChange={(checked) =>
+                                  toggleRestockedPart(part.id, checked)
+                                }
+                              />
+                            </TableCell>
+                            <TableCell className="text-sm">
+                              {part.product?.name || part.name || part.productId}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {new Intl.NumberFormat('id-ID').format(Number(part.quantity || 0))}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {formatCurrency(Number(part.unitCost || 0))}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  )}
+                </div>
               )}
             </div>
-            <div className="flex items-center justify-end gap-3 pt-4 border-t-2 border-gray-100 dark:border-gray-800">
-              <button
-                onClick={() => setShowApproveModal(false)}
-                className="px-6 py-3 text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-900 border-2 border-gray-300 dark:border-gray-600 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800 font-semibold transition-all"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => approveMutation.mutate()}
-                disabled={!approveData.resolution || approveMutation.isPending}
-                className="px-6 py-3 bg-green-600 text-white rounded-xl hover:bg-green-700 disabled:opacity-50 font-semibold shadow-md hover:shadow-lg transition-all"
-              >
-                {approveMutation.isPending ? 'Approving...' : 'Approve'}
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowApproveDialog(false)}>
+              Batal
+            </Button>
+            <Button disabled={!canSubmitApprove} onClick={submitApprove}>
+              {approveMutation.isPending ? 'Menyimpan...' : 'Setujui'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-      {/* Reject Modal */}
-      {showRejectModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-900 rounded-xl shadow-2xl p-6 w-full max-w-md space-y-4">
-            <div className="flex items-center justify-between border-b-2 border-gray-100 dark:border-gray-800 pb-4">
-              <h3 className="text-xl font-bold text-gray-900 dark:text-gray-100">Reject Return</h3>
-              <button
-                onClick={() => setShowRejectModal(false)}
-                className="text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-400 transition"
+      {/* Reject Dialog */}
+      <Dialog open={showRejectDialog} onOpenChange={setShowRejectDialog}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Tolak Retur</DialogTitle>
+          </DialogHeader>
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+              Alasan Penolakan <span className="text-red-500 dark:text-red-400">*</span>
+            </label>
+            <Textarea
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              rows={3}
+              placeholder="Jelaskan alasan penolakan..."
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowRejectDialog(false)}>
+              Batal
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={!rejectReason.trim() || rejectMutation.isPending}
+              onClick={submitReject}
+            >
+              {rejectMutation.isPending ? 'Menolak...' : 'Tolak'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Re-Service Dialog */}
+      <Dialog open={showReServiceDialog} onOpenChange={setShowReServiceDialog}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Buat Order Service Ulang</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                Service Type
+              </label>
+              <FormSelect
+                value={reServiceData.serviceTypeId}
+                onChange={(e) =>
+                  setReServiceData((prev) => ({ ...prev, serviceTypeId: e.target.value }))
+                }
+                placeholder="— Pilih Service Type (opsional) —"
               >
-                <X className="w-5 h-5" />
-              </button>
+                {(serviceTypes as any[] | undefined)?.map((type: any) => (
+                  <option key={type.id} value={type.id}>
+                    {type.name}
+                  </option>
+                ))}
+              </FormSelect>
             </div>
             <div>
-              <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
-                Rejection Reason <span className="text-red-500 dark:text-red-400">*</span>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                Catatan
               </label>
-              <textarea
-                value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
-                rows={4}
-                className="w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base"
-                placeholder="Jelaskan alasan penolakan..."
-                required
+              <Textarea
+                value={reServiceData.notes}
+                onChange={(e) =>
+                  setReServiceData((prev) => ({ ...prev, notes: e.target.value }))
+                }
+                rows={3}
+                placeholder="Catatan tambahan..."
               />
             </div>
-            <div className="flex items-center justify-end gap-3 pt-4 border-t-2 border-gray-100 dark:border-gray-800">
-              <button
-                onClick={() => setShowRejectModal(false)}
-                className="px-6 py-3 text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-900 border-2 border-gray-300 dark:border-gray-600 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800 font-semibold transition-all"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => rejectMutation.mutate()}
-                disabled={!rejectReason || rejectMutation.isPending}
-                className="px-6 py-3 bg-red-600 text-white rounded-xl hover:bg-red-700 disabled:opacity-50 font-semibold shadow-md hover:shadow-lg transition-all"
-              >
-                {rejectMutation.isPending ? 'Rejecting...' : 'Reject'}
-              </button>
-            </div>
+            <p className="text-xs text-muted-foreground">
+              Priority akan otomatis di-set ke <strong>Urgent</strong>.
+            </p>
           </div>
-        </div>
-      )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowReServiceDialog(false)}>
+              Batal
+            </Button>
+            <Button disabled={reServiceMutation.isPending} onClick={() => reServiceMutation.mutate()}>
+              {reServiceMutation.isPending ? 'Membuat...' : 'Buat Re-Service'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-      {/* Re-Service Modal */}
-      {showReServiceModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-900 rounded-xl shadow-2xl p-6 w-full max-w-md space-y-4">
-            <div className="flex items-center justify-between border-b-2 border-gray-100 dark:border-gray-800 pb-4">
-              <h3 className="text-xl font-bold text-gray-900 dark:text-gray-100">Create Re-Service Order</h3>
-              <button
-                onClick={() => setShowReServiceModal(false)}
-                className="text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-400 transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
-                  Service Type
-                </label>
-                <FormSelect
-                  value={reServiceData.serviceTypeId}
-                  onChange={(e) =>
-                    setReServiceData((prev) => ({ ...prev, serviceTypeId: e.target.value }))
-                  }
-                >
-                  <option value="">Pilih Service Type (Optional)</option>
-                  {serviceTypes?.map((type: any) => (
-                    <option key={type.id} value={type.id}>
-                      {type.name}
-                    </option>
-                  ))}
-                </FormSelect>
+      {/* Resolve Confirmation Dialog */}
+      <Dialog open={showResolveDialog} onOpenChange={setShowResolveDialog}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Konfirmasi Selesaikan Retur</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 text-sm">
+            <p className="text-muted-foreground">
+              Retur {returnItem.returnNumber} akan ditandai Selesai.
+            </p>
+            <div className="rounded-md border bg-muted/30 p-3 space-y-2">
+              <div className="flex justify-between gap-4">
+                <span className="text-muted-foreground">Nominal Refund</span>
+                <span className="font-medium tabular-nums">
+                  {hasRefundAmount ? formatCurrency(refundAmountValue) : '—'}
+                </span>
               </div>
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Notes</label>
-                <textarea
-                  value={reServiceData.notes}
-                  onChange={(e) =>
-                    setReServiceData((prev) => ({ ...prev, notes: e.target.value }))
-                  }
-                  rows={3}
-                  className="w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base"
-                  placeholder="Catatan tambahan..."
-                />
+              <div className="flex justify-between gap-4">
+                <span className="text-muted-foreground">Restok Sparepart</span>
+                <span className="font-medium text-right">
+                  {returnItem.restockParts
+                    ? 'Ya — Gudang Central BAD'
+                    : 'Tidak — tidak dikembalikan ke Gudang Central BAD'}
+                </span>
               </div>
-              <div className="bg-primary-50 dark:bg-primary-950 border-2 border-primary-200 dark:border-primary-800 rounded-xl p-4">
-                <p className="text-sm text-primary-800 dark:text-primary-200 font-medium">
-                  Priority akan otomatis di-set ke <strong>Urgent</strong>
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center justify-end gap-3 pt-4 border-t-2 border-gray-100 dark:border-gray-800">
-              <button
-                onClick={() => setShowReServiceModal(false)}
-                className="px-6 py-3 text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-900 border-2 border-gray-300 dark:border-gray-600 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800 font-semibold transition-all"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => reServiceMutation.mutate()}
-                disabled={reServiceMutation.isPending}
-                className="px-6 py-3 bg-primary-600 text-white rounded-xl hover:bg-primary-700 disabled:opacity-50 font-semibold shadow-md hover:shadow-lg transition-all"
-              >
-                {reServiceMutation.isPending ? 'Creating...' : 'Create Re-Service'}
-              </button>
+              {returnItem.restockParts && restockedPartIds.length > 0 && (
+                <div className="flex justify-between gap-4">
+                  <span className="text-muted-foreground">Jumlah Sparepart</span>
+                  <span className="font-medium">{restockedPartIds.length} item</span>
+                </div>
+              )}
             </div>
           </div>
-        </div>
-      )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowResolveDialog(false)}>
+              Batal
+            </Button>
+            <Button disabled={resolveMutation.isPending} onClick={() => resolveMutation.mutate()}>
+              {resolveMutation.isPending ? 'Menyelesaikan...' : 'Ya, Selesaikan'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
-

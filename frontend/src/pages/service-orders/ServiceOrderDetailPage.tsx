@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -15,11 +15,14 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { serviceOrdersService } from '@/services/service-orders.service';
 import ServiceOrderReadOnlyView from '@/components/services/ServiceOrderReadOnlyView';
+import { usePermissions } from '@/hooks/usePermissions';
 
 export default function ServiceOrderDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { hasPermission } = usePermissions();
+  const canCreateReturn = hasPermission('service.return.create');
 
   const [openVoid, setOpenVoid] = useState(false);
   const [voidReason, setVoidReason] = useState('');
@@ -67,6 +70,7 @@ export default function ServiceOrderDetailPage() {
   const sisaBayar = Math.max(0, totalFee - paidSoFar);
   const isPaid = String(order.paymentStatus || '').toLowerCase() === 'paid' || (totalFee > 0 && sisaBayar <= 0);
   const canVoidFromHeader = status === 'done' && isPaid && !isCancelled;
+  const canReturnFromHeader = status === 'done' && !isCancelled && canCreateReturn;
 
   return (
     <>
@@ -76,18 +80,31 @@ export default function ServiceOrderDetailPage() {
         onBack={() => navigate('/service-orders')}
         subtitle="Detail Service Order"
         headerActions={
-          canVoidFromHeader ? (
-            <Button
-              variant="outline"
-              size="sm"
-              className="border-red-200 dark:border-red-800 text-red-600 dark:text-red-400"
-              onClick={() => {
-                setVoidReason('');
-                setOpenVoid(true);
-              }}
-            >
-              <RotateCcw className="w-4 h-4 mr-1" /> Void Pembayaran
-            </Button>
+          canVoidFromHeader || canReturnFromHeader ? (
+            <div className="flex items-center gap-2">
+              {canReturnFromHeader && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => navigate(`/service-returns/new?serviceOrderId=${order.id || id}`)}
+                >
+                  <Undo2 className="w-4 h-4 mr-1" /> Buat Retur / Komplain
+                </Button>
+              )}
+              {canVoidFromHeader && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="border-red-200 dark:border-red-800 text-red-600 dark:text-red-400"
+                  onClick={() => {
+                    setVoidReason('');
+                    setOpenVoid(true);
+                  }}
+                >
+                  <RotateCcw className="w-4 h-4 mr-1" /> Void Pembayaran
+                </Button>
+              )}
+            </div>
           ) : undefined
         }
       />

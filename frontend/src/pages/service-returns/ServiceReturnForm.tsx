@@ -1,20 +1,37 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Save, Loader2, ArrowLeft, AlertCircle, CheckCircle2, Clock } from 'lucide-react';
+import { Save, Loader2, ArrowLeft, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { serviceReturnsService, type CreateServiceReturnDto } from '../../services/service-returns.service';
 import { serviceOrdersService } from '../../services/service-orders.service';
 import { toast } from 'sonner';
 import { useBranchFilter, BranchFilterSelect } from '@/components/branch/BranchFilter';
 import { BreadcrumbHeader } from '@/components/shared';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { FormSelect } from '@/components/ui/form-select';
+import { Textarea } from '@/components/ui/textarea';
+
+const errMessage = (e: any, fallback: string) => {
+  const msg = e?.response?.data?.message;
+  if (Array.isArray(msg)) return msg.filter(Boolean).join(', ');
+  if (typeof msg === 'string' && msg.trim()) return msg;
+  return fallback;
+};
+
+const formatDateId = (value?: string | null) => {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+};
 
 export default function ServiceReturnForm() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { branchId, setBranchId } = useBranchFilter({ defaultAll: false, scope: 'sales' });
+  const { branchId, setBranchId } = useBranchFilter({ defaultAll: false });
   const serviceOrderIdFromUrl = searchParams.get('serviceOrderId');
 
   const [selectedServiceOrderId, setSelectedServiceOrderId] = useState<string>(
@@ -27,67 +44,44 @@ export default function ServiceReturnForm() {
     customerComplaint: '',
   });
 
-  // Fetch service order if ID provided
+  // Fetch service order if selected
   const { data: serviceOrder, isLoading: loadingServiceOrder } = useQuery({
     queryKey: ['service-order', selectedServiceOrderId],
     queryFn: () => serviceOrdersService.getById(selectedServiceOrderId),
     enabled: !!selectedServiceOrderId,
   });
 
-  // Check if selected service order already has active return
-  const { data: existingReturnsForOrder } = useQuery({
+  // Targeted query: check only returns for the selected service order
+  const { data: existingReturnsForOrder, isLoading: loadingExistingReturns } = useQuery({
     queryKey: ['service-returns', 'by-order', selectedServiceOrderId],
     queryFn: () =>
       serviceReturnsService.getAll({
+        serviceOrderId: selectedServiceOrderId,
         page: 1,
         limit: 100,
       }),
     enabled: !!selectedServiceOrderId,
-    select: (data) => {
-      // Filter returns for this specific service order
-      return data.data?.filter((ret: any) => ret.serviceOrderId === selectedServiceOrderId) || [];
-    },
   });
 
-  const hasActiveReturnForSelectedOrder = existingReturnsForOrder?.some(
-    (ret: any) => ret.status !== 'rejected',
+  const openReturnsForSelectedOrder = (existingReturnsForOrder?.data || []).filter(
+    (ret) => ret.status === 'pending' || ret.status === 'approved',
   );
+  const hasOpenReturnForSelectedOrder = openReturnsForSelectedOrder.length > 0;
 
-  // Fetch delivered service orders for dropdown
-  const { data: deliveredOrders } = useQuery({
-    queryKey: ['delivered-service-orders', branchId],
+  // Fetch completed (done) service orders for dropdown
+  const { data: doneOrders } = useQuery({
+    queryKey: ['done-service-orders', branchId],
     queryFn: () =>
       serviceOrdersService.getAll({
         page: 1,
         limit: 100,
-        status: 'delivered',
+        status: 'done',
         branchId: branchId || undefined,
       }),
     enabled: !serviceOrderIdFromUrl,
   });
 
-  // Fetch all service returns to check which service orders already have active returns
-  const { data: allServiceReturns } = useQuery({
-    queryKey: ['service-returns', 'all-for-filter'],
-    queryFn: () =>
-      serviceReturnsService.getAll({
-        page: 1,
-        limit: 1000, // Get all to check
-      }),
-    enabled: !serviceOrderIdFromUrl && !!deliveredOrders,
-  });
-
-  // Get service order IDs that already have active returns (not rejected)
-  const serviceOrdersWithActiveReturns = new Set(
-    allServiceReturns?.data
-      ?.filter((ret: any) => ret.status !== 'rejected')
-      .map((ret: any) => ret.serviceOrderId) || [],
-  );
-
-  // Filter delivered orders to exclude those with active returns
-  const availableOrders = deliveredOrders?.data?.filter(
-    (order: any) => !serviceOrdersWithActiveReturns.has(order.id),
-  ) || [];
+  const availableOrders = doneOrders?.data || [];
 
   useEffect(() => {
     if (serviceOrder) {
@@ -103,315 +97,326 @@ export default function ServiceReturnForm() {
     onSuccess: () => {
       toast.success('Retur service berhasil dibuat');
       queryClient.invalidateQueries({ queryKey: ['service-returns'] });
-      queryClient.invalidateQueries({ queryKey: ['service-order', serviceOrder?.id] });
+      if (selectedServiceOrderId) {
+        queryClient.invalidateQueries({ queryKey: ['service-order', selectedServiceOrderId] });
+      }
       navigate('/service-returns');
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Gagal membuat retur service');
+      toast.error(errMessage(error, 'Gagal membuat retur service'));
     },
   });
 
-  // Calculate 30-day period and warranty
-  const isWithin30Days = serviceOrder?.deliveredAt
-    ? (() => {
-        const delivered = new Date(serviceOrder.deliveredAt);
-        const now = new Date();
-        const diffTime = now.getTime() - delivered.getTime();
-        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-        return diffDays <= 30;
-      })()
-    : false;
+  // Dynamic warranty: warrantyExpiryDate, fallback to completedAt + warrantyDays
+  const warranty = useMemo(() => {
+    const order = serviceOrder as any;
+    if (!order) {
+      return { expiry: null as Date | null, days: 0, remainingDays: 0, active: false };
+    }
+    const days = Number(order.warrantyDays || 0);
+    let expiry: Date | null = null;
+    if (order.warrantyExpiryDate) {
+      const parsed = new Date(order.warrantyExpiryDate);
+      if (!Number.isNaN(parsed.getTime())) expiry = parsed;
+    } else if (order.completedAt && days > 0) {
+      const parsed = new Date(order.completedAt);
+      if (!Number.isNaN(parsed.getTime())) {
+        parsed.setDate(parsed.getDate() + days);
+        expiry = parsed;
+      }
+    }
+    const now = new Date();
+    const active = !!expiry && now <= expiry;
+    const remainingDays = expiry
+      ? Math.max(0, Math.ceil((expiry.getTime() - now.getTime()) / 86400000))
+      : 0;
+    return { expiry, days, remainingDays, active };
+  }, [serviceOrder]);
 
-  const isWithinWarranty = serviceOrder?.deliveredAt && serviceOrder?.warrantyDays
-    ? (() => {
-        const delivered = new Date(serviceOrder.deliveredAt);
-        const warrantyExpiry = new Date(delivered);
-        warrantyExpiry.setDate(warrantyExpiry.getDate() + serviceOrder.warrantyDays);
-        return new Date() <= warrantyExpiry;
-      })()
-    : false;
+  const isWithinWarranty = warranty.active;
 
   const requiresComplaint =
     formData.returnType === 'complaint' || formData.returnType === 'combination';
 
   const canSubmit =
-    formData.serviceOrderId &&
-    formData.returnType &&
-    formData.returnReason &&
-    (!requiresComplaint || formData.customerComplaint) &&
-    isWithin30Days &&
-    !hasActiveReturnForSelectedOrder;
+    !!formData.serviceOrderId &&
+    !!formData.returnType &&
+    formData.returnReason.trim().length > 0 &&
+    (!requiresComplaint || (formData.customerComplaint || '').trim().length > 0) &&
+    !!serviceOrder &&
+    !loadingExistingReturns &&
+    isWithinWarranty &&
+    !hasOpenReturnForSelectedOrder;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSubmit) {
-      toast.error('Mohon lengkapi semua field yang wajib');
+      if (hasOpenReturnForSelectedOrder) {
+        toast.error('Service order ini masih memiliki retur terbuka (Pending/Disetujui)');
+      } else if (serviceOrder && !isWithinWarranty) {
+        toast.error('Service order sudah berada di luar masa garansi');
+      } else {
+        toast.error('Mohon lengkapi semua field yang wajib');
+      }
       return;
     }
     createMutation.mutate({
-      ...formData,
+      serviceOrderId: formData.serviceOrderId,
+      returnType: formData.returnType,
+      returnReason: formData.returnReason.trim(),
+      customerComplaint: requiresComplaint
+        ? (formData.customerComplaint || '').trim()
+        : undefined,
       isWithinWarranty,
-      isWithinReturnPeriod: isWithin30Days,
+      isWithinReturnPeriod: isWithinWarranty,
     });
   };
 
   return (
     <div className="w-full space-y-3">
-      {/* Page Header - Enhanced */}
       <BreadcrumbHeader
         title="Buat Retur & Komplain Service"
         subtitle="Formulir untuk membuat retur atau komplain service"
       >
-        <BranchFilterSelect value={branchId} onChange={setBranchId} scope="sales" />
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => navigate('/service-returns')}
-
-        >
+        <BranchFilterSelect value={branchId} onChange={setBranchId} />
+        <Button variant="outline" size="sm" onClick={() => navigate('/service-returns')}>
           <ArrowLeft className="w-4 h-4" />
           Kembali
         </Button>
       </BreadcrumbHeader>
 
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form onSubmit={handleSubmit} className="space-y-4">
         {/* Service Order Selection */}
-        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6 space-y-4">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100 border-b-2 border-gray-100 dark:border-gray-800 pb-3">Pilih Service Order</h2>
-
-          {!serviceOrderIdFromUrl ? (
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Service Order <span className="text-red-500 dark:text-red-400">*</span>
-              </label>
-              <FormSelect
-                value={selectedServiceOrderId}
-                onChange={(e) => {
-                  setSelectedServiceOrderId(e.target.value);
-                  setFormData((prev) => ({ ...prev, serviceOrderId: e.target.value }));
-                }}
-                required
-              >
-                <option value="">Pilih Service Order</option>
-                {availableOrders.length > 0 ? (
-                  availableOrders.map((order: any) => {
-                    const deliveredDate = order.deliveredAt
-                      ? new Date(order.deliveredAt).toLocaleDateString('id-ID')
-                      : '';
-                    return (
-                      <option key={order.id} value={order.id}>
-                        {order.serviceNumber} - {order.customerName} - {order.deviceType} ({deliveredDate})
-                      </option>
-                    );
-                  })
-                ) : (
-                  <option value="" disabled>
-                    Tidak ada service order yang tersedia (semua sudah memiliki retur aktif)
-                  </option>
+        <Card>
+          <CardHeader>
+            <CardTitle>Pilih Service Order</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {!serviceOrderIdFromUrl && (
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                  Service Order <span className="text-red-500 dark:text-red-400">*</span>
+                </label>
+                <FormSelect
+                  value={selectedServiceOrderId}
+                  onChange={(e) => {
+                    setSelectedServiceOrderId(e.target.value);
+                    setFormData((prev) => ({ ...prev, serviceOrderId: e.target.value }));
+                  }}
+                  required
+                >
+                  <option value="">— Pilih Service Order (status Done) —</option>
+                  {availableOrders.map((order: any) => (
+                    <option key={order.id} value={order.id}>
+                      {order.serviceNumber} — {order.customerName || order.customer?.name || '-'} —{' '}
+                      {order.deviceType}
+                      {order.deviceUnit ? ` ${order.deviceUnit}` : ''}
+                      {order.completedAt ? ` (Selesai ${formatDateId(order.completedAt)})` : ''}
+                    </option>
+                  ))}
+                </FormSelect>
+                {doneOrders && availableOrders.length === 0 && (
+                  <p className="text-xs text-muted-foreground mt-1.5">
+                    Belum ada service order berstatus Done yang bisa diretur.
+                  </p>
                 )}
-              </FormSelect>
-              {availableOrders.length === 0 && deliveredOrders?.data && deliveredOrders.data.length > 0 && (
-                <p className="text-sm text-amber-600 dark:text-amber-400 mt-2">
-                  Semua service order yang delivered sudah memiliki retur aktif. Hanya service order dengan retur yang ditolak yang bisa di-retur ulang.
-                </p>
-              )}
-            </div>
-          ) : (
-            <div className="bg-gray-50 dark:bg-gray-950 p-4 rounded-lg">
-              {loadingServiceOrder ? (
-                <div className="flex items-center gap-2">
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span className="text-sm text-gray-600 dark:text-gray-400">Memuat data service order...</span>
-                </div>
-              ) : serviceOrder ? (
-                <>
-                  {hasActiveReturnForSelectedOrder && (
-                    <div className="mb-4 bg-red-50 dark:bg-red-950 border-l-4 border-red-500 rounded-lg p-4">
-                      <div className="flex items-start gap-3">
-                        <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 mt-0.5 flex-shrink-0" />
-                        <div>
-                          <h3 className="text-sm font-bold text-red-900 dark:text-red-100">Service Order Sudah Memiliki Retur Aktif</h3>
-                          <p className="text-sm text-red-700 dark:text-red-300 mt-1">
-                            Service order ini sudah memiliki retur yang aktif. Harap resolve atau reject retur yang ada terlebih dahulu sebelum membuat retur baru.
-                          </p>
-                        </div>
+              </div>
+            )}
+
+            {selectedServiceOrderId && (
+              <div className="rounded-lg border bg-muted/30 p-4">
+                {loadingServiceOrder ? (
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Memuat data service order...
+                  </div>
+                ) : serviceOrder ? (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm">
+                      <div className="flex justify-between gap-4">
+                        <span className="text-muted-foreground">Service Number</span>
+                        <span className="font-medium">{(serviceOrder as any).serviceNumber}</span>
+                      </div>
+                      <div className="flex justify-between gap-4">
+                        <span className="text-muted-foreground">Customer</span>
+                        <span className="font-medium">{(serviceOrder as any).customerName || '—'}</span>
+                      </div>
+                      <div className="flex justify-between gap-4">
+                        <span className="text-muted-foreground">Perangkat</span>
+                        <span className="font-medium">
+                          {(serviceOrder as any).deviceType}{' '}
+                          {(serviceOrder as any).deviceUnit || ''}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-4">
+                        <span className="text-muted-foreground">Selesai</span>
+                        <span className="font-medium">
+                          {formatDateId((serviceOrder as any).completedAt)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-4">
+                        <span className="text-muted-foreground">Masa Garansi</span>
+                        <span className="font-medium">
+                          {warranty.days > 0 ? `${warranty.days} hari` : '—'}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-4">
+                        <span className="text-muted-foreground">Garansi Sampai</span>
+                        <span className="font-medium">
+                          {warranty.expiry ? formatDateId(warranty.expiry.toISOString()) : '—'}
+                        </span>
                       </div>
                     </div>
-                  )}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Service Number:</span>
-                      <span className="text-sm text-gray-900 dark:text-gray-100">{serviceOrder.serviceNumber}</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isWithinWarranty ? (
+                        <Badge
+                          variant="outline"
+                          className="gap-1 border-green-300 dark:border-green-700 text-green-700 dark:text-green-300"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Masih dalam garansi · sisa {warranty.remainingDays} hari
+                        </Badge>
+                      ) : (
+                        <Badge variant="destructive" className="gap-1">
+                          <AlertCircle className="w-3.5 h-3.5" />
+                          Di luar masa garansi
+                        </Badge>
+                      )}
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Customer:</span>
-                      <span className="text-sm text-gray-900 dark:text-gray-100">{serviceOrder.customerName}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Device:</span>
-                      <span className="text-sm text-gray-900 dark:text-gray-100">
-                        {serviceOrder.deviceType} {serviceOrder.deviceUnit}
-                      </span>
-                    </div>
-                    {serviceOrder.deliveredAt && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Delivered:</span>
-                        <span className="text-sm text-gray-900 dark:text-gray-100">
-                          {new Date(serviceOrder.deliveredAt).toLocaleDateString('id-ID')}
-                        </span>
+                    {hasOpenReturnForSelectedOrder && (
+                      <div className="rounded-md border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950 px-3 py-2 text-sm text-red-800 dark:text-red-200">
+                        Service order ini masih memiliki retur terbuka (
+                        {openReturnsForSelectedOrder
+                          .map((r) => r.returnNumber)
+                          .join(', ')}
+                        ). Harap selesaikan atau tolak retur tersebut terlebih dahulu.
                       </div>
                     )}
                   </div>
-                </>
-              ) : (
-                <p className="text-sm text-red-600 dark:text-red-400">Service order tidak ditemukan</p>
-              )}
-            </div>
-          )}
-
-          {/* Status Indicators */}
-          {serviceOrder && (
-            <div className="flex flex-wrap gap-2 mt-4">
-              {isWithin30Days ? (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-green-100 dark:bg-green-950 text-green-800 dark:text-green-200 rounded-full text-xs font-semibold border border-green-200 dark:border-green-800">
-                  <CheckCircle2 className="w-4 h-4" />
-                  Masih dalam 30 hari
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-100 dark:bg-red-950 text-red-800 dark:text-red-200 rounded-full text-xs font-semibold border border-red-200 dark:border-red-800">
-                  <AlertCircle className="w-4 h-4" />
-                  Sudah melewati 30 hari
-                </span>
-              )}
-              {isWithinWarranty && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary-100 dark:bg-primary-950 text-primary-800 dark:text-primary-200 rounded-full text-xs font-semibold border border-primary-200 dark:border-primary-800">
-                  <Clock className="w-4 h-4" />
-                  Masih dalam warranty
-                </span>
-              )}
-            </div>
-          )}
-        </div>
+                ) : (
+                  <p className="text-sm text-red-600 dark:text-red-400">
+                    Service order tidak ditemukan
+                  </p>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
         {/* Return Type */}
-        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6 space-y-4">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100 border-b-2 border-gray-100 dark:border-gray-800 pb-3">Jenis Retur</h2>
-          <div className="grid grid-cols-2 gap-3">
-            {(['re-service', 'complaint', 'warranty', 'combination'] as const).map((type) => (
-              <label
-                key={type}
-                className="flex items-center gap-3 p-4 border-2 border-gray-200 dark:border-gray-700 rounded-xl cursor-pointer hover:bg-primary-50 dark:hover:bg-primary-950 hover:border-primary-300 dark:hover:border-primary-700 transition-all"
-              >
-                <input
-                  type="radio"
-                  name="returnType"
-                  value={type}
-                  checked={formData.returnType === type}
-                  onChange={(e) =>
-                    setFormData((prev) => ({
-                      ...prev,
-                      returnType: e.target.value as any,
-                      customerComplaint: type === 're-service' ? '' : prev.customerComplaint,
-                    }))
-                  }
-                  className="w-5 h-5 text-primary-600 dark:text-primary-400 focus:ring-primary-500"
-                />
-                <span className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                  {type === 're-service' && 'Re-Service'}
-                  {type === 'complaint' && 'Complaint'}
-                  {type === 'warranty' && 'Warranty'}
-                  {type === 'combination' && 'Combination'}
-                </span>
-              </label>
-            ))}
-          </div>
-        </div>
+        <Card>
+          <CardHeader>
+            <CardTitle>Jenis Retur</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+              Tipe Retur <span className="text-red-500 dark:text-red-400">*</span>
+            </label>
+            <FormSelect
+              value={formData.returnType}
+              onChange={(e) => {
+                const nextType = e.target.value as CreateServiceReturnDto['returnType'];
+                const nextRequiresComplaint = nextType === 'complaint' || nextType === 'combination';
+                setFormData((prev) => ({
+                  ...prev,
+                  returnType: nextType,
+                  customerComplaint: nextRequiresComplaint ? prev.customerComplaint : '',
+                }));
+              }}
+            >
+              <option value="re-service">Service Ulang</option>
+              <option value="complaint">Komplain</option>
+              <option value="warranty">Garansi</option>
+              <option value="combination">Kombinasi</option>
+            </FormSelect>
+          </CardContent>
+        </Card>
 
         {/* Return Reason */}
-        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6 space-y-4">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100 border-b-2 border-gray-100 dark:border-gray-800 pb-3">Alasan Retur</h2>
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
-              Return Reason <span className="text-red-500 dark:text-red-400">*</span>
+        <Card>
+          <CardHeader>
+            <CardTitle>Alasan Retur</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+              Alasan Retur <span className="text-red-500 dark:text-red-400">*</span>
             </label>
-            <textarea
+            <Textarea
               value={formData.returnReason}
               onChange={(e) => setFormData((prev) => ({ ...prev, returnReason: e.target.value }))}
-              rows={4}
-              className="w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
+              rows={3}
               placeholder="Jelaskan alasan retur..."
               required
             />
-          </div>
-        </div>
+          </CardContent>
+        </Card>
 
         {/* Customer Complaint */}
         {requiresComplaint && (
-          <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6 space-y-4">
-            <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100 border-b-2 border-gray-100 dark:border-gray-800 pb-3">Komplain Customer</h2>
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
-                Customer Complaint <span className="text-red-500 dark:text-red-400">*</span>
+          <Card>
+            <CardHeader>
+              <CardTitle>Komplain Customer</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                Detail Komplain <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <textarea
-                value={formData.customerComplaint}
+              <Textarea
+                value={formData.customerComplaint || ''}
                 onChange={(e) =>
                   setFormData((prev) => ({ ...prev, customerComplaint: e.target.value }))
                 }
-                rows={4}
-                className="w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
+                rows={3}
                 placeholder="Detail komplain customer..."
                 required
               />
-            </div>
-          </div>
+            </CardContent>
+          </Card>
         )}
 
-        {/* Warning if outside return period */}
-        {serviceOrder && !isWithin30Days && (
-          <div className="bg-red-50 dark:bg-red-950 border-l-4 border-red-500 rounded-lg p-4 shadow-sm">
-            <div className="flex items-start gap-3">
-              <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 mt-0.5 flex-shrink-0" />
+        {/* Warning if outside warranty */}
+        {serviceOrder && !isWithinWarranty && (
+          <div className="rounded-md border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950 px-4 py-3 text-sm text-red-800 dark:text-red-200">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
               <div>
-                <h3 className="text-sm font-bold text-red-900 dark:text-red-100">Periode Retur Telah Berakhir</h3>
-                <p className="text-sm text-red-700 dark:text-red-300 mt-1">
-                  Service order ini sudah melewati 30 hari dari tanggal delivery. Retur tidak dapat
-                  dibuat.
-                </p>
+                <div className="font-semibold">Masa Garansi Telah Berakhir</div>
+                <div>
+                  Service order ini sudah melewati masa garansi
+                  {warranty.days > 0 ? ` (${warranty.days} hari)` : ''}
+                  {warranty.expiry ? ` pada ${formatDateId(warranty.expiry.toISOString())}` : ''}.
+                  Retur tidak dapat dibuat.
+                </div>
               </div>
             </div>
           </div>
         )}
 
         {/* Actions */}
-        <div className="flex items-center justify-end gap-3 bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-6">
-          <button
+        <div className="flex justify-end gap-3">
+          <Button
             type="button"
+            variant="outline"
             onClick={() => navigate('/service-returns')}
-            className="px-6 py-3 text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-900 border-2 border-gray-300 dark:border-gray-600 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800 font-semibold transition-all"
+            disabled={createMutation.isPending}
           >
             Batal
-          </button>
-          <button
-            type="submit"
-            disabled={!canSubmit || createMutation.isPending}
-            className="px-6 py-3 bg-primary-600 text-white rounded-xl hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-lg hover:shadow-xl font-semibold flex items-center gap-2"
-          >
+          </Button>
+          <Button type="submit" disabled={!canSubmit || createMutation.isPending}>
             {createMutation.isPending ? (
               <>
-                <Loader2 className="w-5 h-5 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin" />
                 Menyimpan...
               </>
             ) : (
               <>
-                <Save className="w-5 h-5" />
+                <Save className="w-4 h-4" />
                 Simpan
               </>
             )}
-          </button>
+          </Button>
         </div>
       </form>
     </div>
   );
 }
-
