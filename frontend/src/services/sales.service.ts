@@ -18,6 +18,7 @@ export interface SalesTransaction {
   expeditionName?: string | null;
   expedition?: { id: string; code: string; name: string } | null;
   shippingCost?: number;
+  shippingBearer?: 'BUYER' | 'NONE' | null;
   trackingNumber?: string | null;
   shippingAddress?: string | null;
   itemCount?: number;
@@ -37,6 +38,7 @@ export interface CreateSalesTransactionDto {
   isShipped?: boolean;
   expeditionId?: string;
   shippingCost?: number;
+  shippingBearer?: 'BUYER' | 'NONE';
   trackingNumber?: string;
   shippingAddress?: string;
 }

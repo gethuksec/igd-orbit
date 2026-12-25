@@ -11,6 +11,7 @@ import {
   IsBoolean,
   MaxLength,
   IsDateString,
+  IsIn,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { TransactionItemDto } from './transaction-item.dto';
@@ -94,6 +95,10 @@ export class CreateSalesTransactionDto {
   @Min(0, { message: 'Shipping cost must be greater than or equal to 0' })
   @IsOptional()
   shippingCost?: number;
+
+  @IsOptional()
+  @IsIn(['BUYER', 'NONE'], { message: 'Shipping bearer must be BUYER or NONE' })
+  shippingBearer?: 'BUYER' | 'NONE';
 
   @IsString({ message: "Tracking number must be a string" })
   @MaxLength(100, { message: 'Tracking number must be at most 100 characters' })

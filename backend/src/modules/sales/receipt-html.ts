@@ -47,6 +47,7 @@ export interface ReceiptData {
   trackingNumber?: string | null;
   shippingCost?: number;
   shippingAddress?: string | null;
+  shippingBearer?: 'BUYER' | 'NONE' | string | null;
 }
 
 export function escapeHtml(s: string | number | null | undefined): string {
@@ -88,6 +89,12 @@ function titleCase(s: string): string {
   return s.replace(/^\w/, (c) => c.toUpperCase());
 }
 
+function formatShippingBearer(v?: string | null): string | null {
+  if (v === 'BUYER') return 'Ditanggung Pembeli';
+  if (v === 'NONE') return 'Tanpa Ongkir';
+  return null;
+}
+
 export function buildSalesReceiptHtml(d: ReceiptData): string {
   const itemBlocks = d.items
     .map((it) => {
@@ -115,11 +122,13 @@ export function buildSalesReceiptHtml(d: ReceiptData): string {
     .join('\n');
 
   const shippingCost = Number(d.shippingCost) || 0;
+  const bearerLabel = formatShippingBearer(d.shippingBearer);
   const showShipping =
     !!d.isShipped || !!d.expeditionName || shippingCost > 0;
   const shippingBlock = showShipping
     ? `<section class="ship">
     <div class="meta"><span>Ekspedisi</span><span>:</span><span>${escapeHtml(d.expeditionName || '--')}</span></div>
+    ${bearerLabel ? `<div class="meta"><span>Ongkir</span><span>:</span><span>${escapeHtml(bearerLabel)}</span></div>` : ''}
     ${d.trackingNumber ? `<div class="meta"><span>Resi</span><span>:</span><span>${escapeHtml(d.trackingNumber)}</span></div>` : ''}
     ${d.shippingAddress ? `<div class="meta"><span>Alamat Kirim</span><span>:</span><span>${escapeHtml(d.shippingAddress)}</span></div>` : ''}
   </section>`

@@ -77,6 +77,7 @@ export function NotaPenjualanPage() {
           isShipped: data.isShipped,
           expeditionId: data.expeditionId,
           shippingCost: data.shippingCost,
+          shippingBearer: data.shippingBearer,
           trackingNumber: data.trackingNumber,
           shippingAddress: data.shippingAddress,
           items: data.items.map((i) => ({
@@ -204,7 +205,8 @@ export function NotaPenjualanPage() {
 
   const signer = data.salesPersonName || data.cashierName || '';
   const shippingCost = Number(data.shippingCost ?? 0);
-  const showShipping = data.isShipped || data.expeditionName || shippingCost > 0;
+  const shippingBearerLabel = data.shippingBearer === 'BUYER' ? 'Ditanggung Pembeli' : data.shippingBearer === 'NONE' ? 'Tanpa Ongkir' : null;
+  const showShipping = data.isShipped || data.expeditionName || shippingCost > 0 || !!shippingBearerLabel;
 
   return (
     <div className="min-h-screen w-full bg-muted/40 px-3 py-4 dark:bg-background sm:px-6 print:min-h-0 print:bg-white print:p-0">
@@ -321,6 +323,12 @@ export function NotaPenjualanPage() {
                 <span className="text-foreground print:text-black">
                   {data.expeditionName || data.expeditionCode || '-'}
                 </span>
+                {shippingBearerLabel && (
+                  <>
+                    <span className="text-muted-foreground print:text-black">Ongkir</span>
+                    <span className="text-foreground print:text-black">{shippingBearerLabel}</span>
+                  </>
+                )}
                 {data.trackingNumber && (
                   <>
                     <span className="text-muted-foreground print:text-black">No. Resi</span>

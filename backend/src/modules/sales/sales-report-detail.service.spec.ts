@@ -221,6 +221,7 @@ describe('SalesReportDetailService', () => {
         salesPersonName: 'Andi Sales',
         cashierName: 'Rina Kasir',
         paymentTermName: 'Tempo 30',
+        shippingBearer: null,
         notes: 'catatan penting',
         totalQty: 2,
         subtotal: 200000,
@@ -317,6 +318,7 @@ describe('SalesReportDetailService', () => {
           shippingCost: d(15000),
           trackingNumber: 'RESI-123',
           shippingAddress: 'Jl. Kirim No. 1',
+          shippingBearer: 'BUYER',
         }),
       );
       prisma.expedition.findUnique.mockResolvedValue({
@@ -335,6 +337,7 @@ describe('SalesReportDetailService', () => {
         shippingCost: 15000,
         trackingNumber: 'RESI-123',
         shippingAddress: 'Jl. Kirim No. 1',
+        shippingBearer: 'BUYER',
       });
       expect(prisma.expedition.findUnique).toHaveBeenCalledWith({
         where: { id: 'exp-1' },
@@ -400,6 +403,7 @@ describe('SalesReportDetailService', () => {
           shippingCost: d(15000),
           trackingNumber: 'RESI-123',
           shippingAddress: 'Jl. Kirim No. 1',
+          shippingBearer: 'BUYER',
           total: d(226000),
         }),
       );
@@ -425,12 +429,51 @@ describe('SalesReportDetailService', () => {
         expect.arrayContaining([
           'Ekspedisi',
           'JNE Express',
+          'Ongkir',
+          'Ditanggung Pembeli',
           'No. Resi',
           'RESI-123',
           'Alamat Kirim',
           'Jl. Kirim No. 1',
-          'Ongkir',
           15000,
+        ]),
+      );
+    });
+
+    it('writes Tanpa Ongkir metadata row for shippingBearer NONE when cost is 0', async () => {
+      prisma.salesTransaction.findUnique.mockResolvedValue(
+        transactionFixture({
+          isShipped: true,
+          expeditionId: 'exp-1',
+          shippingCost: d(0),
+          shippingBearer: 'NONE',
+          total: d(211000),
+        }),
+      );
+      prisma.user.findUnique.mockResolvedValue({ fullName: 'Andi Sales' });
+      prisma.expedition.findUnique.mockResolvedValue({
+        id: 'exp-1',
+        code: 'JNE',
+        name: 'Ambil Sendiri',
+      });
+
+      const { buffer } = await service.exportInvoiceExcel('tx-1', staffUser);
+
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const ExcelJS = require('exceljs');
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(buffer);
+      const ws = wb.getWorksheet('Nota Penjualan');
+      const values: any[] = [];
+      ws.eachRow((row: any) => {
+        row.eachCell((cell: any) => values.push(cell.value));
+      });
+      expect(values).toEqual(
+        expect.arrayContaining([
+          'Ekspedisi',
+          'Ambil Sendiri',
+          'Ongkir',
+          'Tanpa Ongkir',
         ]),
       );
     });

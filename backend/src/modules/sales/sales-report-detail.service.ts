@@ -19,6 +19,12 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
   credit: 'Kredit',
 };
 
+function formatShippingBearer(value?: string | null): string | null {
+  if (value === 'BUYER') return 'Ditanggung Pembeli';
+  if (value === 'NONE') return 'Tanpa Ongkir';
+  return null;
+}
+
 interface LinkedInvoiceInfo {
   id: string;
   invoiceNumber: string;
@@ -350,6 +356,7 @@ export class SalesReportDetailService {
       shippingCost: this.num(transaction.shippingCost),
       trackingNumber: transaction.trackingNumber ?? null,
       shippingAddress: transaction.shippingAddress ?? null,
+      shippingBearer: transaction.shippingBearer ?? null,
       notes: transaction.receiptNotes ?? transaction.internalNotes ?? null,
       items,
       totalQty,
@@ -397,6 +404,10 @@ export class SalesReportDetailService {
     ws.addRow(['Termin', detail.paymentTermName ?? '']);
     if (detail.isShipped) {
       ws.addRow(['Ekspedisi', detail.expeditionName ?? '']);
+      const bearerLabel = formatShippingBearer(detail.shippingBearer);
+      if (bearerLabel) {
+        ws.addRow(['Ongkir', bearerLabel]);
+      }
       ws.addRow(['No. Resi', detail.trackingNumber ?? '']);
       ws.addRow(['Alamat Kirim', detail.shippingAddress ?? '']);
     }

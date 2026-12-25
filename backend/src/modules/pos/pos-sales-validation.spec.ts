@@ -188,6 +188,7 @@ describe('PosService.createTransaction staff/warehouse guards (IGDERP-393)', () 
 
   const shippingFieldCases: Array<[string, Record<string, any>]> = [
     ['expeditionId', { expeditionId }],
+    ['shippingBearer', { shippingBearer: 'BUYER' }],
     ['shippingCost', { shippingCost: 10000 }],
     ['trackingNumber', { trackingNumber: 'RESI-1' }],
     ['shippingAddress', { shippingAddress: 'Jl. Contoh' }],
@@ -219,7 +220,7 @@ describe('PosService.createTransaction staff/warehouse guards (IGDERP-393)', () 
 
     await expect(
       service.createTransaction(
-        dto({ isShipped: true, expeditionId }),
+        dto({ isShipped: true, expeditionId, shippingBearer: 'BUYER' }),
         'user-1',
       ),
     ).rejects.toThrow('Ekspedisi tidak ditemukan atau tidak aktif');
@@ -238,6 +239,7 @@ describe('PosService.createTransaction staff/warehouse guards (IGDERP-393)', () 
       dto({
         isShipped: true,
         expeditionId,
+        shippingBearer: 'BUYER',
         shippingCost: 12000,
         trackingNumber: '  RESI-123  ',
         shippingAddress: '  Jl. Contoh 1  ',
@@ -256,12 +258,98 @@ describe('PosService.createTransaction staff/warehouse guards (IGDERP-393)', () 
         data: expect.objectContaining({
           isShipped: true,
           expeditionId,
+          shippingBearer: 'BUYER',
           shippingCost: 12000,
           trackingNumber: 'RESI-123',
           shippingAddress: 'Jl. Contoh 1',
           subtotal: 100000,
           taxAmount: 11000,
           total: 123000,
+        }),
+      }),
+    );
+  });
+
+  it('rejects missing shippingBearer when isShipped is true', async () => {
+    readyTx();
+    prisma.expedition.findFirst.mockResolvedValue({ id: expeditionId });
+
+    await expect(
+      service.createTransaction(
+        dto({ isShipped: true, expeditionId }),
+        'user-1',
+      ),
+    ).rejects.toThrow('Ongkir wajib dipilih jika barang dikirim');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects shippingCost > 0 when shippingBearer is NONE', async () => {
+    readyTx();
+    prisma.expedition.findFirst.mockResolvedValue({ id: expeditionId });
+
+    await expect(
+      service.createTransaction(
+        dto({
+          isShipped: true,
+          expeditionId,
+          shippingBearer: 'NONE',
+          shippingCost: 12000,
+        }),
+        'user-1',
+      ),
+    ).rejects.toThrow('Nominal ongkir harus 0 jika Tanpa Ongkir');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('accepts shippingBearer NONE with shippingCost 0', async () => {
+    readyTx();
+    prisma.expedition.findFirst.mockResolvedValue({ id: expeditionId });
+
+    const out = await service.createTransaction(
+      dto({
+        isShipped: true,
+        expeditionId,
+        shippingBearer: 'NONE',
+        shippingCost: 0,
+      }),
+      'user-1',
+    );
+
+    expect(out).toEqual({ id: 'tx-new', transactionNumber: 'TRX-X' });
+    expect(tx.salesTransaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          isShipped: true,
+          expeditionId,
+          shippingBearer: 'NONE',
+          shippingCost: 0,
+        }),
+      }),
+    );
+  });
+
+  it('accepts shippingBearer BUYER with shippingCost 0 (COD to courier)', async () => {
+    readyTx();
+    prisma.expedition.findFirst.mockResolvedValue({ id: expeditionId });
+
+    const out = await service.createTransaction(
+      dto({
+        isShipped: true,
+        expeditionId,
+        shippingBearer: 'BUYER',
+        shippingCost: 0,
+      }),
+      'user-1',
+    );
+
+    expect(out).toEqual({ id: 'tx-new', transactionNumber: 'TRX-X' });
+    expect(tx.salesTransaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          isShipped: true,
+          expeditionId,
+          shippingBearer: 'BUYER',
+          shippingCost: 0,
         }),
       }),
     );

@@ -206,6 +206,7 @@ describe('SalesTransactionsService — CoA atomic posting (Wave 2)', () => {
         ...baseDto(),
         shippingCost: 15000,
         isShipped: true,
+        shippingBearer: 'BUYER',
         expeditionId: 'exp-1',
         trackingNumber: 'RESI-1',
         shippingAddress: 'Jl. Kirim',
@@ -240,6 +241,30 @@ describe('SalesTransactionsService — CoA atomic posting (Wave 2)', () => {
     const totalDebit = input.lines.reduce((s: number, l: any) => s + l.debitAmount, 0);
     const totalCredit = input.lines.reduce((s: number, l: any) => s + l.creditAmount, 0);
     expect(totalDebit).toBe(totalCredit);
+  });
+
+  it('succeeds with shippingBearer NONE and shippingCost 0 without resolving SALES_SHIPPING', async () => {
+    await service.create(
+      {
+        ...baseDto(),
+        shippingCost: 0,
+        isShipped: true,
+        shippingBearer: 'NONE',
+        expeditionId: 'exp-1',
+        trackingNumber: 'RESI-1',
+        shippingAddress: 'Jl. Kirim',
+        payment: { method: 'cash', amount: 209000 },
+      } as any,
+      'user-1',
+      'branch-1',
+    );
+
+    expect(coaResolver.resolve).not.toHaveBeenCalledWith(
+      tx,
+      'SALES_SHIPPING',
+      expect.anything(),
+    );
+    expect(journalEntriesService.postAutoEntry).toHaveBeenCalledTimes(1);
   });
 
   it('respects skipJournal and does not resolve/post CoA', async () => {

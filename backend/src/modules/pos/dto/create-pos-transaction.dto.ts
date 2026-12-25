@@ -148,6 +148,10 @@ export class CreatePosTransactionDto {
   shippingCost?: number;
 
   @IsOptional()
+  @IsIn(['BUYER', 'NONE'])
+  shippingBearer?: 'BUYER' | 'NONE';
+
+  @IsOptional()
   @IsString()
   @MaxLength(100)
   trackingNumber?: string;

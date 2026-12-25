@@ -104,6 +104,35 @@ describe('receipt-html (new thermal faktur)', () => {
     expect(html).not.toContain('<A&B>');
   });
 
+  it('shipped receipt renders Ditanggung Pembeli for shippingBearer BUYER', () => {
+    const html = buildSalesReceiptHtml({
+      ...base,
+      isShipped: true,
+      expeditionName: 'JNE',
+      shippingBearer: 'BUYER',
+      shippingCost: 15000,
+      total: 45000,
+      paidAmount: 45000,
+    });
+    expect(html).toContain(
+      '<div class="meta"><span>Ongkir</span><span>:</span><span>Ditanggung Pembeli</span></div>',
+    );
+  });
+
+  it('shipped receipt renders Tanpa Ongkir for shippingBearer NONE without numeric Ongkir row when cost is 0', () => {
+    const html = buildSalesReceiptHtml({
+      ...base,
+      isShipped: true,
+      expeditionName: 'Ambil Sendiri',
+      shippingBearer: 'NONE',
+      shippingCost: 0,
+    });
+    expect(html).toContain(
+      '<div class="meta"><span>Ongkir</span><span>:</span><span>Tanpa Ongkir</span></div>',
+    );
+    expect(html).not.toContain('<div class="row"><span>Ongkir</span>');
+  });
+
   it('escapeHtml handles nullish as placeholder', () => {
     expect(escapeHtml(null)).toBe('--');
     expect(escapeHtml(undefined)).toBe('--');

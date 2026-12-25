@@ -219,6 +219,7 @@ describe('PosService.createTransaction atomic CoA posting', () => {
       dto({
         isShipped: true,
         expeditionId,
+        shippingBearer: 'BUYER',
         shippingCost: 12000,
         payment: { method: 'cash', amount: 112000 },
       }),
@@ -242,6 +243,29 @@ describe('PosService.createTransaction atomic CoA posting', () => {
     expect(lineFor(data, 'coa-shipping')).toBeUndefined();
     expect(data.lines.create).toHaveLength(2);
     expect(prisma.expedition.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('does not resolve or credit SALES_SHIPPING for shippingBearer NONE', async () => {
+    await service.createTransaction(
+      dto({
+        isShipped: true,
+        expeditionId,
+        shippingBearer: 'NONE',
+        shippingCost: 0,
+      }),
+      'user-1',
+      ['SUPERADMIN'],
+    );
+
+    const data = journalData();
+    expectBalanced(data);
+    expect(lineFor(data, 'coa-shipping')).toBeUndefined();
+    expect(data.lines.create).toHaveLength(2);
+    expect(tx.coaMapping.findFirst).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ mappingKey: 'SALES_SHIPPING' }),
+      }),
+    );
   });
 
   it('routes transfer/e-wallet/card to BANK_SPP', async () => {

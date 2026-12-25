@@ -1278,6 +1278,7 @@ model SalesTransaction {
   isShipped          Boolean   @default(false) @map("is_shipped")
   expeditionId       String?   @map("expedition_id")
   shippingCost       Decimal   @default(0) @map("shipping_cost") @db.Decimal(15, 2)
+  shippingBearer     String?   @map("shipping_bearer")
   trackingNumber     String?   @map("tracking_number")
   shippingAddress    String?   @map("shipping_address")
   createdAt          DateTime  @default(now()) @map("created_at")

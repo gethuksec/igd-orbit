@@ -129,8 +129,9 @@ export default function SalesTransactionDetail() {
   const taxAmount = Number(tx.taxAmount || 0);
   const total = Number(tx.total || 0);
   const shippingCost = Number(tx.shippingCost ?? 0);
+  const shippingBearerLabel = tx.shippingBearer === 'BUYER' ? 'Ditanggung Pembeli' : tx.shippingBearer === 'NONE' ? 'Tanpa Ongkir' : null;
   const expeditionName = tx.expeditionName || tx.expedition?.name;
-  const hasShippingInfo = !!(tx.isShipped || tx.expeditionName || tx.expedition?.name || shippingCost > 0);
+  const hasShippingInfo = !!(tx.isShipped || tx.expeditionName || tx.expedition?.name || shippingCost > 0 || shippingBearerLabel);
 
   return (
     <div className="w-full space-y-4">
@@ -293,12 +294,19 @@ export default function SalesTransactionDetail() {
                         <p className="text-sm text-foreground whitespace-pre-line">{tx.shippingAddress}</p>
                       </div>
                     )}
-                    {shippingCost > 0 && (
+                    {shippingBearerLabel ? (
+                      <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
+                        <p className="text-xs text-muted-foreground mb-1">Ongkir</p>
+                        <p className="text-sm font-semibold text-foreground">
+                          {shippingBearerLabel}{shippingCost > 0 ? ` — ${formatCurrency(shippingCost)}` : ''}
+                        </p>
+                      </div>
+                    ) : shippingCost > 0 ? (
                       <div className="p-3 bg-gray-50 dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-700">
                         <p className="text-xs text-muted-foreground mb-1">Ongkir</p>
                         <p className="text-sm font-semibold text-foreground">{formatCurrency(shippingCost)}</p>
                       </div>
-                    )}
+                    ) : null}
                   </div>
                 </div>
               )}

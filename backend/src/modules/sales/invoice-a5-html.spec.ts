@@ -250,6 +250,39 @@ describe('invoice-a5-html', () => {
     expect(html).not.toContain('<A&B>');
   });
 
+  it('renders Ditanggung Pembeli for shippingBearer BUYER while keeping numeric Ongkir row', () => {
+    const html = buildInvoiceA5Html(
+      baseDetail({
+        isShipped: true,
+        expeditionName: 'JNE',
+        shippingBearer: 'BUYER',
+        shippingCost: 15000,
+        totalFaktur: 226000,
+      }),
+    );
+
+    expect(html).toContain(
+      '<span class="label">Ongkir</span><span>Ditanggung Pembeli</span>',
+    );
+    expect(html).toContain('Rp 15.000');
+  });
+
+  it('renders Tanpa Ongkir for shippingBearer NONE with no numeric Ongkir row when cost is 0', () => {
+    const html = buildInvoiceA5Html(
+      baseDetail({
+        isShipped: true,
+        expeditionName: 'Ambil Sendiri',
+        shippingBearer: 'NONE',
+        shippingCost: 0,
+      }),
+    );
+
+    expect(html).toContain(
+      '<span class="label">Ongkir</span><span>Tanpa Ongkir</span>',
+    );
+    expect(html).not.toContain('<span>Ongkir</span>');
+  });
+
   it('non-shipped invoice omits shipping info and Ongkir row', () => {
     const html = buildInvoiceA5Html(baseDetail());
     expect(html).not.toContain('Ekspedisi');

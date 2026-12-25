@@ -83,6 +83,7 @@ export interface SalesInvoiceDetail {
   shippingCost?: number;
   trackingNumber?: string | null;
   shippingAddress?: string | null;
+  shippingBearer?: 'BUYER' | 'NONE' | string | null;
 }
 
 function text(
@@ -93,6 +94,12 @@ function text(
     return escapeHtml(fallback);
   }
   return escapeHtml(value);
+}
+
+function formatShippingBearer(v?: string | null): string | null {
+  if (v === 'BUYER') return 'Ditanggung Pembeli';
+  if (v === 'NONE') return 'Tanpa Ongkir';
+  return null;
 }
 
 function formatPlainNumber(value: number): string {
@@ -195,9 +202,11 @@ export function buildInvoiceA5Html(detail: SalesInvoiceDetail): string {
         </div>`
       : '';
   const showShipping = !!detail.isShipped || !!detail.expeditionName;
+  const bearerLabel = formatShippingBearer(detail.shippingBearer);
   const shippingInfoRows = showShipping
     ? `
       <span class="label">Ekspedisi</span><span>${text(detail.expeditionName)}</span>
+      ${bearerLabel ? `<span class="label">Ongkir</span><span>${escapeHtml(bearerLabel)}</span>` : ''}
       <span class="label">No. Resi</span><span>${text(detail.trackingNumber)}</span>
       <span class="label">Alamat Kirim</span><span>${text(detail.shippingAddress)}</span>`
     : '';
