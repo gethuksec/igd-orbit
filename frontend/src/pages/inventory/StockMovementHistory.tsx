@@ -9,8 +9,9 @@ import {
   TrendingUp,
   TrendingDown,
 } from 'lucide-react';
-import { BreadcrumbHeader, FilterToolbar, DataTable, RowsPerPageSelect } from '@/components/shared';
+import { BreadcrumbHeader, FilterToolbar, DataTable, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from '@/components/shared';
 import type { Column } from '@/components/shared';
+import { formatDateTimeId } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { inventoryService } from '../../services/inventory.service';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
@@ -371,14 +372,87 @@ export default function StockMovementHistory() {
         }}
       />
 
-      <DataTable
-        columns={columns}
+      <div className="hidden lg:block">
+        <DataTable
+          columns={columns}
+          data={movements}
+          keyExtractor={(movement: any) => movement.id}
+          isLoading={isLoading}
+          emptyMessage="Tidak ada perpindahan ditemukan"
+          emptyIcon={<Package className="w-16 h-16" />}
+          scrollHeightClass="max-h-[68vh]"
+        />
+      </div>
+
+      <MobileRecordCards
         data={movements}
         keyExtractor={(movement: any) => movement.id}
         isLoading={isLoading}
         emptyMessage="Tidak ada perpindahan ditemukan"
-        emptyIcon={<Package className="w-16 h-16" />}
-        scrollHeightClass="max-h-[68vh]"
+        emptyIcon={<Package className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(movement: any) => {
+          const referenceLink = getReferenceLink(
+            movement.referenceType,
+            movement.referenceId,
+            movement.notes,
+          );
+          const displayNotes = getDisplayNotes(
+            movement.referenceType,
+            movement.notes,
+            movement.referenceId,
+          );
+          return (
+            <MobileRecordCard
+              icon={getMovementIcon(movement.movementType)}
+              title={movement.product?.name || '-'}
+              subtitle={`SKU: ${movement.product?.sku || '-'}`}
+              status={
+                <span className="text-xs font-medium text-muted-foreground">
+                  {movement.movementType}
+                </span>
+              }
+              meta={[
+                {
+                  label: 'Cabang / Gudang',
+                  value: `${movement.branch?.name || '-'} / ${movement.warehouse?.name || '-'}`,
+                },
+                {
+                  label: 'Perubahan',
+                  value: (
+                    <span
+                      className={
+                        movement.quantityChange > 0
+                          ? 'text-green-600 dark:text-green-400'
+                          : movement.quantityChange < 0
+                            ? 'text-red-600 dark:text-red-400'
+                            : undefined
+                      }
+                    >
+                      {movement.quantityChange > 0 ? '+' : ''}
+                      {movement.quantityChange}
+                    </span>
+                  ),
+                },
+                {
+                  label: 'Stok',
+                  value: `${movement.quantityBefore || 0} → ${movement.quantityAfter || 0}`,
+                },
+                { label: 'Catatan', value: displayNotes },
+              ]}
+              actions={
+                referenceLink ? (
+                  <Link
+                    to={referenceLink}
+                    className="inline-flex h-8 items-center rounded-lg border px-3 text-sm font-medium text-primary-600 transition-colors hover:bg-muted dark:text-primary-400"
+                  >
+                    Lihat {movement.referenceType}
+                  </Link>
+                ) : undefined
+              }
+              footer={formatDateTimeId(movement.createdAt)}
+            />
+          );
+        }}
       />
 
       {/* Pagination */}

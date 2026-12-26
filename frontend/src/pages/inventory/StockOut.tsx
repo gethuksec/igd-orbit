@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Upload } from 'lucide-react';
-import { BreadcrumbHeader, FilterToolbar, ExportButton, DataTable, RowsPerPageSelect } from '@/components/shared';
+import { Package, Plus, Upload } from 'lucide-react';
+import { BreadcrumbHeader, FilterToolbar, ExportButton, DataTable, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from '@/components/shared';
 import type { Column } from '@/components/shared';
+import { formatDateTimeId } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -68,7 +69,7 @@ export default function StockOut() {
     queryFn: () => inventoryService.getStockOutWarehouses(branchId || undefined),
   });
 
-  const { data: result = { data: [], meta: { total: 0, page: 1, totalPages: 0 } } } =
+  const { data: result = { data: [], meta: { total: 0, page: 1, totalPages: 0 } }, isLoading } =
     useQuery({
       queryKey: ['stock-out-docs', page, limit, branchId, warehouseId, operator, startDate, endDate],
       queryFn: () =>
@@ -193,6 +194,8 @@ export default function StockOut() {
     },
   ];
 
+  const emptyMessage = search.trim() || productText.trim() || operator.trim() || qty.trim() || startDate || endDate || warehouseId ? 'Tidak ada dokumen yang cocok dengan pencarian.' : 'Belum ada dokumen stok keluar.';
+
   return (
     <div className="w-full space-y-4">
       <BreadcrumbHeader
@@ -298,12 +301,36 @@ export default function StockOut() {
       />
 
       {/* ── Documents table ── */}
-      <DataTable
-        columns={columns}
+      <div className="hidden lg:block">
+        <DataTable
+          columns={columns}
+          data={docs}
+          keyExtractor={(doc: StockOut) => doc.id}
+          emptyMessage={emptyMessage}
+          scrollHeightClass="max-h-[68vh]"
+        />
+      </div>
+
+      <MobileRecordCards
         data={docs}
         keyExtractor={(doc: StockOut) => doc.id}
-        emptyMessage={search.trim() || productText.trim() || operator.trim() || qty.trim() || startDate || endDate || warehouseId ? 'Tidak ada dokumen yang cocok dengan pencarian.' : 'Belum ada dokumen stok keluar.'}
-        scrollHeightClass="max-h-[68vh]"
+        isLoading={isLoading}
+        emptyMessage={emptyMessage}
+        emptyIcon={<Package className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(doc) => (
+          <MobileRecordCard
+            icon={<Package className="h-5 w-5" />}
+            title={doc.documentNumber}
+            subtitle={doc.reason}
+            meta={[
+              { label: 'Outlet', value: doc.outlet?.name || 'Central Bad Stock' },
+              { label: 'Gudang', value: doc.warehouse?.name || '-' },
+              { label: 'Operator', value: doc.operatorName || '-' },
+              { label: 'Total nilai', value: formatCurrency(doc.totalValue) },
+            ]}
+            footer={formatDateTimeId(doc.createdAt)}
+          />
+        )}
       />
 
       {/* ── Pagination ── */}
