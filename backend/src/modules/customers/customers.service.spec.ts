@@ -20,7 +20,7 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
       create: jest.Mock;
       update: jest.Mock;
     };
-    customerTier: { findUnique: jest.Mock; findFirst: jest.Mock };
+    customerTier: { findUnique: jest.Mock; findFirst: jest.Mock; findMany: jest.Mock };
     supplier: { findMany: jest.Mock; findFirst: jest.Mock };
     branch: { findUnique: jest.Mock };
   };
@@ -35,7 +35,11 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
         create: jest.fn(),
         update: jest.fn(),
       },
-      customerTier: { findUnique: jest.fn(), findFirst: jest.fn() },
+      customerTier: {
+        findUnique: jest.fn(),
+        findFirst: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       // IGDERP-381: Pelanggan exclusion probes the suppliers table
       supplier: {
         findMany: jest.fn().mockResolvedValue([]),
@@ -116,6 +120,52 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
         'user-1',
       );
 
+      expect(result.tier).toBeNull();
+      expect(prisma.customer.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.not.objectContaining({ tierId: expect.anything() }),
+        }),
+      );
+    });
+
+    it('assigns the lowest active tier when both tierId and tierCode are omitted', async () => {
+      const activeTiers = [
+        { id: 'tier-gold-id', code: 'GOLD', name: 'Gold', level: 2 },
+        { id: 'tier-user-id', code: 'USER', name: 'User', level: 0 },
+        { id: 'tier-silver-id', code: 'SILVER', name: 'Silver', level: 1 },
+      ];
+      prisma.customerTier.findMany.mockResolvedValue(activeTiers);
+      prisma.customer.create.mockImplementation(async ({ data }: any) => ({
+        id: 'cust-1',
+        ...data,
+        tier: activeTiers.find((t) => t.id === data.tierId) ?? null,
+        preferredBranch: null,
+        creditLimit: { toNumber: () => data.creditLimit ?? 0 },
+        creditUsed: { toNumber: () => 0 },
+        createdAt: new Date(),
+      }));
+
+      const result = await service.create({ ...baseDto } as CreateCustomerDto, 'user-1');
+
+      expect(prisma.customerTier.findMany).toHaveBeenCalledWith({
+        where: { isActive: true, deletedAt: null },
+        select: { id: true, code: true, level: true },
+      });
+      expect(prisma.customer.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ tierId: 'tier-user-id' }),
+        }),
+      );
+      expect(result.tierId).toBe('tier-user-id');
+      expect(result.tier).toMatchObject({ id: 'tier-user-id', code: 'USER' });
+    });
+
+    it('creates customer with no tier when no active tiers exist', async () => {
+      prisma.customerTier.findMany.mockResolvedValue([]);
+
+      const result = await service.create({ ...baseDto } as CreateCustomerDto, 'user-1');
+
+      expect(result.tierId).toBeNull();
       expect(result.tier).toBeNull();
       expect(prisma.customer.create).toHaveBeenCalledWith(
         expect.objectContaining({

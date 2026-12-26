@@ -26,6 +26,7 @@ import {
   LAIN_LAIN,
   normalizeWilayahPart,
 } from '../../shared/utils/wilayah';
+import { findLowestActiveTierId } from '../../shared/utils/tier-pricing';
 
 /** Forward chain; REJECTED only from SUBMITTED, CANCELLED from any non-terminal. */
 const NEXT_STEP: Record<string, string> = {
@@ -322,6 +323,7 @@ export class StockRequestsService {
       subdistrict = normalizeWilayahPart(district.name, 'district');
     }
     const customerCode = await this.generateIntakeCustomerCode();
+    const tierId = await findLowestActiveTierId(this.prisma);
     return this.prisma.customer.create({
       data: {
         customerCode,
@@ -331,6 +333,7 @@ export class StockRequestsService {
         subdistrict,
         city,
         province,
+        ...(tierId ? { tierId } : {}),
       },
       select: {
         id: true,

@@ -29,6 +29,7 @@ import {
 } from '../../shared/utils/customer-import-template';
 import { ConfirmCustomerImportDto } from './dto/confirm-customer-import.dto';
 import { normalizeWilayahPart } from '../../shared/utils/wilayah';
+import { findLowestActiveTierId } from '../../shared/utils/tier-pricing';
 
 const CUSTOMER_PHONE_REGEX = /^(\+62|0)[0-9]{9,12}$/;
 
@@ -740,6 +741,8 @@ export class CustomersService {
       if (tier) {
         tierId = tier.id;
       }
+    } else {
+      tierId = await findLowestActiveTierId(this.prisma);
     }
 
     // Validate preferred branch if provided

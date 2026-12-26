@@ -64,7 +64,7 @@ describe('CustomersService customer XLSX import', () => {
       create: jest.Mock;
       update: jest.Mock;
     };
-    customerTier: { findUnique: jest.Mock; findFirst: jest.Mock };
+    customerTier: { findUnique: jest.Mock; findFirst: jest.Mock; findMany: jest.Mock };
     district: { findMany: jest.Mock; findFirst: jest.Mock };
   };
 
@@ -77,7 +77,14 @@ describe('CustomersService customer XLSX import', () => {
         create: jest.fn(),
         update: jest.fn(),
       },
-      customerTier: { findUnique: jest.fn(), findFirst: jest.fn() },
+      customerTier: {
+        findUnique: jest.fn(),
+        findFirst: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'tier-user', code: 'USER', level: 0 },
+          { id: 'tier-silver', code: 'SILVER', level: 1 },
+        ]),
+      },
       district: {
         findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue(null),
@@ -365,6 +372,60 @@ describe('CustomersService customer XLSX import', () => {
             idName: 'BUDI SANTOSO',
             creditLimit: 1500000,
           }),
+        }),
+      );
+    });
+
+    it('assigns lowest active tier to a new customer with blank level, keeps existing tier on update', async () => {
+      mockCreateOk();
+      const res = await service.confirmCustomerImport(
+        {
+          fileName: 'import.xlsx',
+          rows: [
+            {
+              rowNumbers: [2],
+              name: 'Budi Baru',
+              phone: '081234567890',
+            },
+          ],
+        },
+        'user-1',
+      );
+      expect(res).toMatchObject({ created: 1, updated: 0, skipped: 0, failed: 0 });
+      expect(prisma.customer.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ tierId: 'tier-user' }),
+        }),
+      );
+
+      prisma.customer.create.mockClear();
+      prisma.customer.findFirst.mockResolvedValue({
+        id: 'cust-1',
+        phone: '081234567891',
+      });
+      prisma.customer.findUnique.mockImplementation(async ({ where }: any) => {
+        if (where.id === 'cust-1') return { id: 'cust-1', phone: '081234567891' };
+        return null;
+      });
+      mockUpdateOk('cust-1', '081234567891');
+      const updatedRes = await service.confirmCustomerImport(
+        {
+          fileName: 'import.xlsx',
+          rows: [
+            {
+              rowNumbers: [3],
+              name: 'Budi Lama',
+              phone: '081234567891',
+            },
+          ],
+        },
+        'user-1',
+      );
+      expect(updatedRes).toMatchObject({ created: 0, updated: 1, skipped: 0, failed: 0 });
+      expect(prisma.customer.create).not.toHaveBeenCalled();
+      expect(prisma.customer.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.not.objectContaining({ tierId: expect.anything() }),
         }),
       );
     });
