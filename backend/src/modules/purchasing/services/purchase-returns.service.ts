@@ -13,6 +13,10 @@ import { assertNoFreezeOpname } from '../../inventory/opname-freeze.guard';
 import { placeIntoRacks, removeFromRacks, rackDefaultCapacity } from '../../warehouses/rack-codegen';
 import { JournalEntriesService } from '../../finance/services/journal-entries.service';
 import { CoaResolverService } from '../../finance/services/coa-resolver.service';
+import {
+  assertBranchAllowed,
+  resolveBranchFilter,
+} from '../../../common/branch-access.util';
 
 /**
  * IGDERP-84 (S4): Retur Pembelian — purchase returns per supplier invoice.
@@ -64,7 +68,7 @@ export class PurchaseReturnsService {
     return { goodWarehouse, badWarehouse };
   }
 
-  async create(dto: CreatePurchaseReturnDto, userId: string) {
+  async create(dto: CreatePurchaseReturnDto, userId: string, req?: any) {
     if (!dto.reason || !dto.reason.trim()) {
       throw new BadRequestException('Alasan retur wajib diisi');
     }
@@ -160,6 +164,10 @@ export class PurchaseReturnsService {
       }
       supplierId = po.supplierId;
       invoiceNumber = po.invoiceNumber || '';
+    }
+
+    if (req) {
+      assertBranchAllowed(req, po?.branchId ?? null);
     }
 
     const poItemByProduct = new Map<string, any>(
@@ -426,13 +434,23 @@ export class PurchaseReturnsService {
     search?: string;
     purchaseOrderId?: string;
     branchId?: string;
-  }) {
+    branchIds?: string[];
+  }, req?: any) {
+    if (req) {
+      const requestedBranchId =
+        params.branchId === 'all' ? undefined : params.branchId;
+      const filter = resolveBranchFilter(req, requestedBranchId);
+      params.branchId = filter.branchId;
+      params.branchIds = filter.all ? undefined : filter.branchIds;
+    }
     const page = params.page && params.page > 0 ? params.page : 1;
     const limit = Math.min(params.limit || 20, 100);
     const where: any = {};
     if (params.purchaseOrderId) where.purchaseOrderId = params.purchaseOrderId;
     if (params.branchId && params.branchId !== 'all') {
       where.branchId = params.branchId;
+    } else if (params.branchIds?.length) {
+      where.branchId = { in: params.branchIds };
     }
     if (params.search && params.search.trim()) {
       const q = params.search.trim();
@@ -470,12 +488,12 @@ export class PurchaseReturnsService {
     };
   }
 
-  async findById(id: string) {
+  async findById(id: string, req?: any) {
     const found = await this.prisma.purchaseReturn.findUnique({
       where: { id },
       include: {
         purchaseOrder: {
-          select: { id: true, poNumber: true, invoiceNumber: true, status: true },
+          select: { id: true, poNumber: true, invoiceNumber: true, status: true, branchId: true },
         },
         supplier: { select: { id: true, name: true, supplierCode: true } },
         branch: { select: { id: true, code: true, name: true } },
@@ -493,6 +511,9 @@ export class PurchaseReturnsService {
     if (!found) {
       throw new NotFoundException('Purchase return not found');
     }
+    if (req) {
+      assertBranchAllowed(req, found.branchId ?? found.purchaseOrder?.branchId ?? null);
+    }
     return this.mapReturn(found);
   }
 
@@ -505,6 +526,7 @@ export class PurchaseReturnsService {
     userId: string,
     notes?: string,
     refund?: { method?: string; coaId?: string },
+    req?: any,
   ) {
     const ret = await this.prisma.purchaseReturn.findUnique({
       where: { id },
@@ -512,6 +534,9 @@ export class PurchaseReturnsService {
     });
     if (!ret) {
       throw new NotFoundException('Purchase return not found');
+    }
+    if (req) {
+      assertBranchAllowed(req, ret.branchId ?? ret.purchaseOrder?.branchId ?? null);
     }
     if (ret.status === 'completed') {
       throw new BadRequestException('Retur ini sudah diselesaikan');

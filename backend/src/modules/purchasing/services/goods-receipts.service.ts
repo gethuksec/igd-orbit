@@ -19,6 +19,12 @@ import { placeIntoRacks, rackDefaultCapacity } from '../../warehouses/rack-codeg
 import { JournalEntriesService } from '../../finance/services/journal-entries.service';
 import { CoaResolverService } from '../../finance/services/coa-resolver.service';
 import { NotificationsService, RecipientResolverService } from '../../notifications';
+import {
+  assertBranchAllowed,
+  isGlobalBranchUser,
+  resolveBranchFilter,
+} from '../../../common/branch-access.util';
+import { hasUserPermission } from '../../../shared/utils/permissions.util';
 
 @Injectable()
 export class GoodsReceiptsService {
@@ -101,7 +107,7 @@ export class GoodsReceiptsService {
   /**
    * Create goods receipt (draft)
    */
-  async create(dto: CreateGoodsReceiptDto, userId: string) {
+  async create(dto: CreateGoodsReceiptDto, userId: string, req?: any) {
     // Validate branch
     const branch = await this.prisma.branch.findUnique({
       where: { id: dto.branch_id },
@@ -114,6 +120,9 @@ export class GoodsReceiptsService {
       throw new BadRequestException(
         'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk goods receipt',
       );
+    }
+    if (req) {
+      assertBranchAllowed(req, branch.id);
     }
 
     // Validate PO if provided
@@ -130,6 +139,9 @@ export class GoodsReceiptsService {
 
       if (purchaseOrder.status === 'cancelled') {
         throw new BadRequestException('Cannot receive goods from cancelled purchase order');
+      }
+      if (req) {
+        assertBranchAllowed(req, purchaseOrder.branchId);
       }
     }
 
@@ -262,7 +274,12 @@ export class GoodsReceiptsService {
     branchIds?: string[];
     startDate?: string;
     endDate?: string;
-  }) {
+  }, req?: any) {
+    if (req) {
+      const filter = resolveBranchFilter(req, params.branchId);
+      params.branchId = filter.branchId;
+      params.branchIds = filter.all ? undefined : filter.branchIds;
+    }
     const page = params.page || 1;
     const limit = Math.min(params.limit || 20, 100);
     const skip = (page - 1) * limit;
@@ -378,7 +395,7 @@ export class GoodsReceiptsService {
   /**
    * Get goods receipt by ID
    */
-  async findById(id: string) {
+  async findById(id: string, req?: any) {
     const gr = await this.prisma.goodsReceipt.findUnique({
       where: { id },
       include: {
@@ -429,6 +446,9 @@ export class GoodsReceiptsService {
     if (!gr) {
       throw new NotFoundException('Goods receipt not found');
     }
+    if (req) {
+      assertBranchAllowed(req, gr.branchId);
+    }
 
     return {
       ...gr,
@@ -451,6 +471,7 @@ export class GoodsReceiptsService {
     dto: ApproveGoodsReceiptDto,
     userId: string,
     userRoles: string[],
+    req?: any,
   ) {
     const gr = await this.prisma.goodsReceipt.findUnique({
       where: { id },
@@ -472,6 +493,9 @@ export class GoodsReceiptsService {
 
     if (!gr) {
       throw new NotFoundException('Goods receipt not found');
+    }
+    if (req) {
+      assertBranchAllowed(req, gr.branchId);
     }
 
     if (gr.status !== 'draft' && gr.status !== 'received' && gr.status !== 'inspected') {
@@ -938,13 +962,16 @@ export class GoodsReceiptsService {
   /**
    * Reject goods receipt
    */
-  async reject(id: string, userId: string, reason: string, userRoles: string[]) {
+  async reject(id: string, userId: string, reason: string, userRoles: string[], req?: any) {
     const gr = await this.prisma.goodsReceipt.findUnique({
       where: { id },
     });
 
     if (!gr) {
       throw new NotFoundException('Goods receipt not found');
+    }
+    if (req) {
+      assertBranchAllowed(req, gr.branchId);
     }
 
     if (gr.status === 'approved' || gr.status === 'rejected' || gr.status === 'cancelled') {
@@ -1003,13 +1030,16 @@ export class GoodsReceiptsService {
   /**
    * Cancel goods receipt
    */
-  async cancel(id: string, userId: string, reason?: string) {
+  async cancel(id: string, userId: string, reason?: string, req?: any) {
     const gr = await this.prisma.goodsReceipt.findUnique({
       where: { id },
     });
 
     if (!gr) {
       throw new NotFoundException('Goods receipt not found');
+    }
+    if (req) {
+      assertBranchAllowed(req, gr.branchId);
     }
 
     if (gr.status === 'approved' || gr.status === 'cancelled') {
@@ -1055,9 +1085,12 @@ export class GoodsReceiptsService {
    * IGDERP-80: approver returns the GR to the processor (SODO) for edits.
    * Audit-trailed, append-only; inspection records are preserved.
    */
-  async revisit(id: string, dto: RevisitGoodsReceiptDto, userId: string, userRoles: string[]) {
+  async revisit(id: string, dto: RevisitGoodsReceiptDto, userId: string, userRoles: string[], req?: any) {
     const gr = await this.prisma.goodsReceipt.findUnique({ where: { id } });
     if (!gr) throw new NotFoundException('Goods receipt not found');
+    if (req) {
+      assertBranchAllowed(req, gr.branchId);
+    }
     // Matches approve()'s allowed statuses — a draft can be returned to the processor too
     if (gr.status !== 'draft' && gr.status !== 'received' && gr.status !== 'inspected') {
       throw new BadRequestException(`Cannot revisit goods receipt with status: ${gr.status}`);
@@ -1089,20 +1122,29 @@ export class GoodsReceiptsService {
    * draft/received/revisit. Accepted = received - rejected, variance recomputed.
    * Re-submission from 'revisit' flips status back to 'received' (admission to approval).
    */
-  async updateReceiving(id: string, dto: UpdateReceivingDto, userId: string, userRoles: string[]) {
+  async updateReceiving(id: string, dto: UpdateReceivingDto, userId: string, userRoles: string[], req?: any) {
     const gr = await this.prisma.goodsReceipt.findUnique({
       where: { id },
       include: { items: true, purchaseOrder: { include: { items: true } } },
     });
     if (!gr) throw new NotFoundException('Goods receipt not found');
+    if (req) {
+      assertBranchAllowed(req, gr.branchId);
+    }
     if (!['draft', 'received', 'revisit'].includes(gr.status)) {
       throw new BadRequestException(`Cannot update receiving with status: ${gr.status}`);
     }
 
-    // Processor: the SODO/purchasing team who created/received it (or management override)
+    // Processor: the receiver/creator, a receive-permission holder, or a global user.
+    const actor = req?.user;
     const isProcessor =
       gr.receivedBy === userId ||
-      ['SODO', 'HS', 'SPV', 'SUPERADMIN', 'OWNER', 'CFO', 'MGR'].some((r) => userRoles.includes(r));
+      (actor
+        ? hasUserPermission(actor, 'purchasing.po.receive') ||
+          isGlobalBranchUser(actor)
+        : ['SODO', 'HS', 'SPV', 'SUPERADMIN', 'OWNER', 'CFO', 'MGR'].some((r) =>
+            userRoles.includes(r),
+          ));
     if (!isProcessor) {
       throw new ForbiddenException('Only the receiving team (SODO) can update receiving quantities');
     }

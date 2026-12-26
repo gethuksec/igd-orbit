@@ -14,8 +14,14 @@ import { ApprovePurchaseOrderDto } from '../dto/approve-purchase-order.dto';
 import { RejectPurchaseOrderDto } from '../dto/reject-purchase-order.dto';
 import {
   computeEffectivePermissions,
+  hasUserPermission,
   isPermissionWithinDefaults,
 } from '../../../shared/utils/permissions.util';
+import {
+  assertBranchAllowed,
+  isGlobalBranchUser,
+  resolveBranchFilter,
+} from '../../../common/branch-access.util';
 import { Decimal } from '@prisma/client/runtime/library';
 import { NotificationsService, RecipientResolverService } from '../../notifications';
 
@@ -183,7 +189,7 @@ export class PurchaseOrdersService {
   /**
    * Create purchase order (submitted = pending; no draft anymore)
    */
-  async create(dto: CreatePurchaseOrderDto, userId: string) {
+  async create(dto: CreatePurchaseOrderDto, userId: string, req?: any) {
     // Validate supplier (IGDERP-381: suppliers live in their own table)
     const supplier = await this.prisma.supplier.findUnique({
       where: { id: dto.supplier_id },
@@ -240,6 +246,10 @@ export class PurchaseOrdersService {
       if (!branchId) {
         throw new BadRequestException('Tidak ada cabang aktif — hubungi administrator');
       }
+    }
+
+    if (req) {
+      assertBranchAllowed(req, branchId);
     }
 
     // Validate products
@@ -357,7 +367,12 @@ export class PurchaseOrdersService {
     branchIds?: string[];
     startDate?: string;
     endDate?: string;
-  }) {
+  }, req?: any) {
+    if (req) {
+      const filter = resolveBranchFilter(req, params.branchId);
+      params.branchId = filter.branchId;
+      params.branchIds = filter.all ? undefined : filter.branchIds;
+    }
     const page = params.page || 1;
     const limit = Math.min(params.limit || 20, 100);
     const skip = (page - 1) * limit;
@@ -472,7 +487,7 @@ export class PurchaseOrdersService {
   /**
    * Get purchase order by ID
    */
-  async findById(id: string) {
+  async findById(id: string, req?: any) {
     const po = await this.prisma.purchaseOrder.findUnique({
       where: { id },
       include: {
@@ -516,6 +531,10 @@ export class PurchaseOrdersService {
       throw new NotFoundException('Purchase order not found');
     }
 
+    if (req) {
+      assertBranchAllowed(req, po.branchId);
+    }
+
     return {
       ...po,
       isOverdue: isPurchaseOrderOverdue(po.dueDate, po.status),
@@ -539,7 +558,7 @@ export class PurchaseOrdersService {
   /**
    * Update purchase order (only if draft)
    */
-  async update(id: string, dto: UpdatePurchaseOrderDto, userId: string) {
+  async update(id: string, dto: UpdatePurchaseOrderDto, userId: string, req?: any) {
     const po = await this.prisma.purchaseOrder.findUnique({
       where: { id },
       include: { items: true },
@@ -547,6 +566,10 @@ export class PurchaseOrdersService {
 
     if (!po) {
       throw new NotFoundException('Purchase order not found');
+    }
+
+    if (req) {
+      assertBranchAllowed(req, po.branchId);
     }
 
     // IGDERP-82 (S3) status guard matrix —
@@ -719,6 +742,8 @@ export class PurchaseOrdersService {
     dto: ApprovePurchaseOrderDto,
     userId: string,
     userRoles: string[],
+    user?: any,
+    req?: any,
   ) {
     const po = await this.prisma.purchaseOrder.findUnique({
       where: { id },
@@ -727,6 +752,10 @@ export class PurchaseOrdersService {
 
     if (!po) {
       throw new NotFoundException('Purchase order not found');
+    }
+
+    if (req) {
+      assertBranchAllowed(req, po.branchId);
     }
 
     if (po.status !== 'draft' && po.status !== 'pending') {
@@ -753,29 +782,36 @@ export class PurchaseOrdersService {
 
     const totalAmount = po.totalAmount.toNumber();
     const requiredApprovers = this.getRequiredApprovers(totalAmount);
+    const actor = user ?? { roles: userRoles };
+    const actorRoles = Array.isArray(userRoles) ? userRoles : actor.roles ?? [];
+    const isSuper = actorRoles.includes('SUPERADMIN') || isGlobalBranchUser(actor);
+    const hasApprovePermission = hasUserPermission(actor, 'purchasing.po.approve');
+    const canFullyApprove = isSuper || isGlobalBranchUser(actor) || hasApprovePermission;
     const hasAuthority =
-      requiredApprovers.some((role) => userRoles.includes(role)) ||
-      userRoles.includes('SUPERADMIN');
+      hasApprovePermission ||
+      isGlobalBranchUser(actor) ||
+      requiredApprovers.some((role) => actorRoles.includes(role)) ||
+      actorRoles.includes('SUPERADMIN');
 
     if (!hasAuthority) {
       throw new ForbiddenException('You do not have authority to approve this purchase order');
     }
 
     // Check approval level
-    const isCSO = userRoles.includes('CSO');
-    const isCFO = userRoles.includes('CFO');
+    const isCSO = actorRoles.includes('CSO');
+    const isCFO = actorRoles.includes('CFO');
 
-    // First approval (CSO) — SUPERADMIN bypasses tiers (single-step full approval)
-    const isSuper = userRoles.includes('SUPERADMIN');
-    if (!po.approvedBy && (isCSO || isSuper)) {
-      if (isSuper) {
+    // First approval (CSO) — SUPERADMIN/global/approve-permission bypasses tiers
+    if (!po.approvedBy && (isCSO || canFullyApprove)) {
+      if (canFullyApprove) {
+        const label = isSuper ? 'Admin Approval' : 'Approval';
         const updated = await this.prisma.purchaseOrder.update({
           where: { id },
           data: {
             status: 'approved',
             approvedBy: userId,
             approvedAt: new Date(),
-            notes: dto.notes ? `${po.notes || ''}\n[Admin Approval] ${dto.notes}`.trim() : po.notes,
+            notes: dto.notes ? `${po.notes || ''}\n[${label}] ${dto.notes}`.trim() : po.notes,
           },
           include: {
             supplier: true,
@@ -907,8 +943,8 @@ export class PurchaseOrdersService {
       }
     }
 
-    // Second approval (CFO)
-    if (po.approvedBy && !po.approvedBy2 && isCFO) {
+    // Second approval (CFO / permission holder)
+    if (po.approvedBy && !po.approvedBy2 && (isCFO || canFullyApprove)) {
       const updated = await this.prisma.purchaseOrder.update({
         where: { id },
         data: {
@@ -956,6 +992,8 @@ export class PurchaseOrdersService {
     dto: RejectPurchaseOrderDto,
     userId: string,
     userRoles: string[],
+    user?: any,
+    req?: any,
   ) {
     const po = await this.prisma.purchaseOrder.findUnique({
       where: { id },
@@ -965,15 +1003,23 @@ export class PurchaseOrdersService {
       throw new NotFoundException('Purchase order not found');
     }
 
+    if (req) {
+      assertBranchAllowed(req, po.branchId);
+    }
+
     if (po.status !== 'pending') {
       throw new BadRequestException(`Cannot reject purchase order with status: ${po.status}`);
     }
 
     const totalAmount = po.totalAmount.toNumber();
     const requiredApprovers = this.getRequiredApprovers(totalAmount);
+    const actor = user ?? { roles: userRoles };
+    const actorRoles = Array.isArray(userRoles) ? userRoles : actor.roles ?? [];
     const hasAuthority =
-      requiredApprovers.some((role) => userRoles.includes(role)) ||
-      userRoles.includes('SUPERADMIN');
+      hasUserPermission(actor, 'purchasing.po.approve') ||
+      isGlobalBranchUser(actor) ||
+      requiredApprovers.some((role) => actorRoles.includes(role)) ||
+      actorRoles.includes('SUPERADMIN');
 
     if (!hasAuthority) {
       throw new ForbiddenException('You do not have authority to reject this purchase order');
