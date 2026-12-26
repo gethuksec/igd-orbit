@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import wilayahJatim from '@/data/wilayah-jatim.json';
 import SearchableSelect, { type SearchOption } from '@/components/shared/SearchableSelect';
 import { wilayahService, type DistrictSearchHit } from '../services/wilayah.service';
+import { formatWilayahLabel } from '@/utils/uppercase-input';
 
 export interface WilayahRow {
   kode: string;
@@ -21,17 +22,20 @@ const shortKab = (kab: string) =>
 export const formatKecamatanLabel = (r: WilayahRow) =>
   `${r.kecamatan} (${shortKab(r.kabupaten)})`;
 
-interface KecamatanSearchProps {
+export interface KecamatanSearchProps {
   value: string;
   onChange: (v: string) => void;
   /**
    * jember = outlet territory (PoS / Smart Repair / intake); jatim = master
-   * full chain (bundled); nasional = DB-backed, all Indonesia, each hit shows
-   * `Kecamatan (Kabupaten)` — used by quick add/edit customer.
+   * full chain (bundled); nasional = DB-backed, all Indonesia, keyed by unique
+   * district code and rendered as `Kecamatan (Kabupaten - Provinsi)` — used by
+   * quick add/edit customer.
    */
   scope?: 'jember' | 'jatim' | 'nasional';
   /** nasional only: sync city/province from the picked hit. */
   onPick?: (hit: { kecamatan: string; kabupaten: string; provinsi: string }) => void;
+  /** Optional token-gated/custom national district fetcher (defaults to wilayahService). */
+  searchFn?: (q: string) => Promise<DistrictSearchHit[]>;
   placeholder?: string;
   required?: boolean;
   className?: string;
@@ -44,23 +48,25 @@ interface KecamatanSearchProps {
  * inside the popover instead of in a bespoke inline list.
  *
  * Static scopes (jember / jatim) filter the bundled Jawa Timur list; `nasional`
- * searches the DB-backed wilayah API through `onSearch`. The value always
- * comes from a picked row — free text never lands in the field. Luar-Jember
- * path is the Lain-lain sentinel.
+ * searches the DB-backed wilayah API through `onSearch` / `searchFn`. The value
+ * always comes from a picked row — free text never lands in the field.
+ * Luar-Jember path is the Lain-lain sentinel.
  */
 export default function KecamatanSearch({
   value,
   onChange,
-  scope = 'jatim',
+  scope = 'nasional',
   onPick,
+  searchFn,
   placeholder = 'Pilih kecamatan',
   required,
   className,
 }: KecamatanSearchProps) {
   const isNasional = scope === 'nasional';
 
-  // name -> original hit, so a picked national row can sync kabupaten/provinsi
-  const hitsByName = useRef(new Map<string, DistrictSearchHit>());
+  // unique district code -> hit (duplicate names across Indonesia must not collide)
+  const hitsByCode = useRef(new Map<string, DistrictSearchHit>());
+  const [selectedHit, setSelectedHit] = useState<DistrictSearchHit | null>(null);
 
   const staticOptions = useMemo<SearchOption[]>(() => {
     if (isNasional) return [];
@@ -81,27 +87,55 @@ export default function KecamatanSearch({
     return options;
   }, [isNasional, scope, value]);
 
-  const search = useCallback(async (q: string): Promise<SearchOption[]> => {
-    const hits = await wilayahService.searchDistricts(q);
-    const map = new Map<string, DistrictSearchHit>();
-    hits.forEach((h) => map.set(h.name, h));
-    hitsByName.current = map;
-    return hits.map((h) => ({
-      value: h.name,
-      label: h.name,
-      sub: shortKab(h.regencyName),
-    }));
-  }, []);
+  const nasionalOptions = useMemo<SearchOption[]>(() => {
+    if (!isNasional) return [];
+    const options: SearchOption[] = [{ value: LAIN_LAIN, label: LAIN_LAIN }];
+    const activeHit =
+      selectedHit && (selectedHit.name === value || selectedHit.code === value)
+        ? selectedHit
+        : null;
+    if (activeHit) {
+      options.unshift({
+        value,
+        label: formatWilayahLabel(activeHit.name, activeHit.regencyName, activeHit.provinceName),
+      });
+    } else if (value && value !== LAIN_LAIN) {
+      // preserve unknown legacy stored values (e.g. old subdistrict names)
+      options.unshift({ value, label: value });
+    }
+    return options;
+  }, [isNasional, value, selectedHit]);
+
+  const search = useCallback(
+    async (q: string): Promise<SearchOption[]> => {
+      const fetcher = searchFn ?? wilayahService.searchDistricts;
+      const hits = await fetcher(q);
+      const map = new Map<string, DistrictSearchHit>();
+      hits.forEach((h) => map.set(h.code, h));
+      hitsByCode.current = map;
+      return hits.map((h) => ({
+        value: h.code,
+        label: formatWilayahLabel(h.name, h.regencyName, h.provinceName),
+      }));
+    },
+    [searchFn],
+  );
 
   const handleChange = (v: string) => {
     if (isNasional) {
-      const hit = hitsByName.current.get(v);
+      const hit = hitsByCode.current.get(v);
       if (hit) {
+        setSelectedHit(hit);
         onPick?.({
           kecamatan: hit.name,
           kabupaten: hit.regencyName,
           provinsi: hit.provinceName,
         });
+        onChange(hit.name);
+        return;
+      }
+      if (v === LAIN_LAIN || !v) {
+        setSelectedHit(null);
       }
     }
     onChange(v);
@@ -112,7 +146,7 @@ export default function KecamatanSearch({
       <SearchableSelect
         value={value}
         onChange={handleChange}
-        options={isNasional ? [] : staticOptions}
+        options={isNasional ? nasionalOptions : staticOptions}
         onSearch={isNasional ? search : undefined}
         placeholder={placeholder}
         searchPlaceholder="Cari kecamatan…"
@@ -127,6 +161,7 @@ export default function KecamatanSearch({
           value={value}
           onChange={() => undefined}
           aria-hidden="true"
+          data-caps="off"
           className="pointer-events-none absolute bottom-0 left-3 h-px w-px opacity-0"
         />
       )}
