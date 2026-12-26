@@ -440,6 +440,7 @@ export default function StockTransferDetail({ backPath = '/inventory/transfer' }
                     <div className="col-span-2">
                       <Label className="text-xs">Foto bukti (link WA)</Label>
                       <Input
+                        data-caps="off"
                         value={dmgPhoto[i.id] ?? ''}
                         onChange={(e) => setDmgPhoto((s) => ({ ...s, [i.id]: e.target.value }))}
                         placeholder="https://… (wajib jika ada rusak)"

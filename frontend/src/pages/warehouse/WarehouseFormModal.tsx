@@ -6,6 +6,8 @@ import type { WarehouseInput } from "../../services/warehouses.service";
 import { branchesService } from "../../services/branches.service";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { FormSelect } from '@/components/ui/form-select';
 import WilayahCascade from '@/components/WilayahCascade';
@@ -212,7 +214,7 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
               <label className={labelCls}>
                 Nama Gudang <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <input
+              <Input
                 type="text"
                 required
                 value={form.name}
@@ -224,6 +226,7 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
             <div>
               <label className={labelCls}>Kode</label>
               <input
+                data-caps="off"
                 type="text"
                 value={form.code}
                 onChange={(e) => setForm({ ...form, code: e.target.value })}
@@ -319,6 +322,7 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
               <div>
                 <label className={labelCls}>Telepon</label>
                 <input
+                  data-caps="off"
                   type="text"
                   value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
@@ -329,7 +333,7 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
             </div>
             <div>
               <label className={labelCls}>Alamat</label>
-              <textarea
+              <Textarea
                 value={form.address}
                 onChange={(e) => setForm({ ...form, address: e.target.value })}
                 rows={2}
@@ -341,6 +345,7 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
               <div>
                 <label className={labelCls}>Email</label>
                 <input
+                  data-caps="off"
                   type="email"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
@@ -350,7 +355,7 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
               </div>
               <div>
                 <label className={labelCls}>Contact Person</label>
-                <input
+                <Input
                   type="text"
                   value={form.contactPerson}
                   onChange={(e) => setForm({ ...form, contactPerson: e.target.value })}
@@ -362,6 +367,7 @@ export default function WarehouseFormModal({ open, onClose, warehouseId }: Wareh
             <div>
               <label className={labelCls}>No. HP</label>
               <input
+                data-caps="off"
                 type="text"
                 value={form.mobilePhone}
                 onChange={(e) => setForm({ ...form, mobilePhone: e.target.value })}

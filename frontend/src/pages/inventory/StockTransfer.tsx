@@ -428,6 +428,7 @@ export default function StockTransfer() {
               <Search className="h-5 w-5 text-gray-400 dark:text-gray-500" />
             </div>
             <Input
+              data-caps="off"
               value={productSearch}
               onChange={(e) => setProductSearch(e.target.value)}
               disabled={!warehouseId}

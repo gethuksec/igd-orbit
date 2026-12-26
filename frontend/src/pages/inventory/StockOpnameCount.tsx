@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { BreadcrumbHeader, StatusDot } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { toNullableNumber } from '@/utils/numberInput';
 import {
@@ -666,6 +667,7 @@ export default function StockOpnameCount() {
         <div className="flex items-center gap-3 rounded-lg border-2 border-primary-600 bg-white dark:bg-gray-900 px-4 shadow-[0_0_0_4px_rgba(220,38,38,0.08)]">
           <ScanBarcode className="w-5 h-5 text-primary-600 dark:text-primary-400" />
           <input
+            data-caps="off"
             ref={scanInputRef}
             autoFocus
             value={scanQuery}
@@ -826,7 +828,7 @@ export default function StockOpnameCount() {
               <X className="h-4 w-4" />
             </button>
           </div>
-          <input
+          <Input
             value={cardNote}
             onChange={(e) => setCardNote(e.target.value)}
             placeholder="Catatan (opsional)"
@@ -912,7 +914,7 @@ export default function StockOpnameCount() {
             <DialogTitle>📝 Alasan koreksi</DialogTitle>
             <DialogDescription>{reasonDialog?.context}</DialogDescription>
           </DialogHeader>
-          <input
+          <Input
             value={reasonInput}
             onChange={(e) => setReasonInput(e.target.value)}
             placeholder="mis. salah baca label, hitung ulang…"
@@ -1108,6 +1110,7 @@ export default function StockOpnameCount() {
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 dark:text-gray-500" />
             <input
+              data-caps="off"
               autoFocus
               value={addSearch}
               onChange={(e) => setAddSearch(e.target.value)}
