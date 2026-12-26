@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, Edit, Trash2, Briefcase, AlertTriangle } from "lucide-react";
 import { positionsService, type Position } from "@/services/positions.service";
 import { api } from "@/services/api";
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -423,6 +423,7 @@ export default function PositionList() {
         }}
       />
 
+      <div className="hidden lg:block">
       <DataTable
         actionsPosition="left"
         scrollHeightClass="max-h-[68vh]"
@@ -451,9 +452,55 @@ export default function PositionList() {
           </div>
         )}
       />
+      </div>
+
+      <MobileRecordCards
+        data={rows}
+        keyExtractor={(t: Position) => t.id}
+        isLoading={isLoading}
+        emptyMessage="Tidak ada jabatan ditemukan"
+        emptyIcon={<Briefcase className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(row: Position) => (
+          <MobileRecordCard
+            icon={<Briefcase className="h-5 w-5" />}
+            title={row.name}
+            subtitle={row.code || undefined}
+            status={
+              <StatusDot tone={row.isActive ? "ok" : "off"}>
+                {row.isActive ? "Aktif" : "Tidak Aktif"}
+              </StatusDot>
+            }
+            meta={[
+              { label: "Level", value: `L${row.rank}` },
+              { label: "Divisi", value: row.division?.name || "-" },
+              { label: "Min. Gaji", value: formatRp(row.minSalary) },
+              { label: "Karyawan", value: row._count?.employees ?? "-" },
+            ]}
+            actions={
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => openEditModal(row)} title="Edit" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+                  <Edit className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  title="Nonaktifkan"
+                  onClick={() => {
+                    setToDelete({ id: row.id, name: row.name });
+                    setDeleteModalOpen(true);
+                  }}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            }
+            footer={formatDateTimeId(row.updatedAt)}
+          />
+        )}
+      />
 
       {!isLoading && rows.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <RowsPerPageSelect
             value={limit}
             options={[10, 20, 50, 100]}
@@ -462,14 +509,14 @@ export default function PositionList() {
               setPage(1);
             }}
           />
-          <div className="text-sm text-gray-700 dark:text-gray-300">
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
             Menampilkan {rows.length} dari{' '}
             <span className="font-medium tabular-nums">{pagination.total}</span> jabatan
             <span className="ml-2 text-gray-500 dark:text-gray-400">
               (Halaman {pagination.page} dari {pagination.totalPages})
             </span>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
             <Button
               variant="outline"
               size="sm"
@@ -478,6 +525,7 @@ export default function PositionList() {
             >
               Sebelumnya
             </Button>
+            <span className="hidden items-center gap-1 sm:flex">
             {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
               n === '...' ? (
                 <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
@@ -495,6 +543,7 @@ export default function PositionList() {
                 </Button>
               ),
             )}
+            </span>
             <Button
               variant="outline"
               size="sm"

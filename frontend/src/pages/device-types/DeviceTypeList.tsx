@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, Edit, Trash2, Loader2, Smartphone, AlertTriangle, ListOrdered } from "lucide-react";
 import { deviceTypesService } from "../../services/device-types.service";
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { toast } from "sonner";
 import { NumberInput } from "@/components/ui/number-input";
 import { toNullableNumber } from "@/utils/numberInput";
+import { formatDateTimeId } from "@/lib/utils";
 
 type StatusFilter = "all" | "active" | "inactive";
 
@@ -151,6 +152,29 @@ export default function DeviceTypeList() {
     );
   };
 
+  const renderDeviceTypeActions = (item: any) => (
+    <div className="flex items-center justify-end gap-2">
+      {hasPermission('service.checkpoint.edit') && (
+        <button type="button" onClick={() => openEditModal(item)} title="Edit" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+          <Edit className="h-4 w-4" />
+        </button>
+      )}
+      {hasPermission('service.checkpoint.delete') && (
+        <button
+          type="button"
+          title="Hapus"
+          onClick={() => {
+            setItemToDelete({ id: item.id, name: item.name });
+            setDeleteModalOpen(true);
+          }}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
+      )}
+    </div>
+  );
+
   const columns: Column<any>[] = [
     {
       key: "name",
@@ -245,6 +269,8 @@ export default function DeviceTypeList() {
         }}
       />
 
+      {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+      <div className="hidden lg:block">
       <DataTable
         actionsPosition="left"
         scrollHeightClass="max-h-[68vh]"
@@ -254,32 +280,39 @@ export default function DeviceTypeList() {
         isLoading={isLoading}
         emptyMessage="Tidak ada tipe perangkat ditemukan"
         emptyIcon={<Smartphone className="w-16 h-16" />}
-        actions={(item: any) => (
-          <div className="flex items-center justify-end gap-2">
-            {hasPermission('service.checkpoint.edit') && (
-              <button type="button" onClick={() => openEditModal(item)} title="Edit" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-                <Edit className="h-4 w-4" />
-              </button>
-            )}
-            {hasPermission('service.checkpoint.delete') && (
-              <button
-                type="button"
-                title="Hapus"
-                onClick={() => {
-                  setItemToDelete({ id: item.id, name: item.name });
-                  setDeleteModalOpen(true);
-                }}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            )}
-          </div>
+        actions={renderDeviceTypeActions}
+      />
+      </div>
+
+      {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+      <MobileRecordCards
+        data={items}
+        keyExtractor={(i: any) => i.id}
+        isLoading={isLoading}
+        emptyMessage="Tidak ada tipe perangkat ditemukan"
+        emptyIcon={<Smartphone className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(item: any) => (
+          <MobileRecordCard
+            icon={<Smartphone className="h-5 w-5" />}
+            title={item.name}
+            subtitle={item.code || undefined}
+            status={
+              <StatusDot tone={item.isActive ? "ok" : "off"}>
+                {item.isActive ? "Aktif" : "Tidak Aktif"}
+              </StatusDot>
+            }
+            meta={[
+              { label: "Urutan", value: item.sortOrder },
+              { label: "Dibuat", value: formatDateTimeId(item.createdAt) },
+            ]}
+            actions={renderDeviceTypeActions(item)}
+            footer={formatDateTimeId(item.updatedAt)}
+          />
         )}
       />
 
       {!isLoading && items.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <RowsPerPageSelect
             value={limit}
             options={[10, 20, 50, 100]}
@@ -288,14 +321,14 @@ export default function DeviceTypeList() {
               setPage(1);
             }}
           />
-          <div className="text-sm text-gray-700 dark:text-gray-300">
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
             Menampilkan {items.length} dari{' '}
             <span className="font-medium tabular-nums">{pagination.total}</span> tipe
             <span className="ml-2 text-gray-500 dark:text-gray-400">
               (Halaman {pagination.page} dari {pagination.totalPages})
             </span>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
             <Button
               variant="outline"
               size="sm"
@@ -304,6 +337,7 @@ export default function DeviceTypeList() {
             >
               Sebelumnya
             </Button>
+            <span className="hidden items-center gap-1 sm:flex">
             {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
               n === '...' ? (
                 <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
@@ -321,6 +355,7 @@ export default function DeviceTypeList() {
                 </Button>
               ),
             )}
+            </span>
             <Button
               variant="outline"
               size="sm"

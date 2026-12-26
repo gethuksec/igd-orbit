@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, ChevronLeft, ChevronRight, Loader2, Mail, Send } from 'lucide-react';
 import { toast } from 'sonner';
-import { BreadcrumbHeader } from '@/components/shared';
+import { BreadcrumbHeader, MobileRecordCard, MobileRecordCards, StatusDot } from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -341,41 +341,131 @@ export default function NotificationSettings() {
         <TabsContent value="rules" className="mt-0">
           <Card>
             <CardContent className="p-0">
-              {rulesLoading ? (
-                <div className="flex justify-center py-10">
-                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                </div>
-              ) : rules.length === 0 ? (
-                <div className="py-10 text-center text-sm text-muted-foreground">
-                  Belum ada aturan notifikasi
-                </div>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="h-9 px-3 text-xs">Event</TableHead>
-                      <TableHead className="h-9 w-20 px-3 text-center text-xs">Aktif</TableHead>
-                      <TableHead className="h-9 w-20 px-3 text-center text-xs">In-App</TableHead>
-                      <TableHead className="h-9 w-20 px-3 text-center text-xs">Web Push</TableHead>
-                      <TableHead className="h-9 w-20 px-3 text-center text-xs">Email</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {CATEGORIES.map((category) => {
-                      const categoryRules = rulesByCategory.get(category) ?? [];
-                      if (categoryRules.length === 0) return null;
-                      return (
-                        <FragmentRows
-                          key={category}
-                          category={category}
-                          rules={categoryRules}
-                          onToggle={handleRuleToggle}
-                        />
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              )}
+              <div className="hidden lg:block">
+                {rulesLoading ? (
+                  <div className="flex justify-center py-10">
+                    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                  </div>
+                ) : rules.length === 0 ? (
+                  <div className="py-10 text-center text-sm text-muted-foreground">
+                    Belum ada aturan notifikasi
+                  </div>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="h-9 px-3 text-xs">Event</TableHead>
+                        <TableHead className="h-9 w-20 px-3 text-center text-xs">Aktif</TableHead>
+                        <TableHead className="h-9 w-20 px-3 text-center text-xs">In-App</TableHead>
+                        <TableHead className="h-9 w-20 px-3 text-center text-xs">Web Push</TableHead>
+                        <TableHead className="h-9 w-20 px-3 text-center text-xs">Email</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {CATEGORIES.map((category) => {
+                        const categoryRules = rulesByCategory.get(category) ?? [];
+                        if (categoryRules.length === 0) return null;
+                        return (
+                          <FragmentRows
+                            key={category}
+                            category={category}
+                            rules={categoryRules}
+                            onToggle={handleRuleToggle}
+                          />
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                )}
+              </div>
+
+              <div className="p-3 lg:hidden">
+                <MobileRecordCards
+                  data={rules}
+                  keyExtractor={(rule) => rule.eventType}
+                  isLoading={rulesLoading}
+                  emptyMessage="Belum ada aturan notifikasi"
+                  renderCard={(rule) => {
+                    const r = rule as any;
+                    const enabled = Boolean(rule.isEnabled);
+                    const label = ruleLabel(rule);
+                    const description = ruleDescription(rule);
+                    return (
+                      <MobileRecordCard
+                        icon={<Bell className="h-5 w-5" />}
+                        title={label}
+                        subtitle={description || rule.eventType}
+                        status={
+                          <StatusDot tone={enabled ? 'ok' : 'off'}>
+                            {enabled ? 'Aktif' : 'Non-Aktif'}
+                          </StatusDot>
+                        }
+                        meta={[
+                          {
+                            label: 'Kategori',
+                            value: canonicalCategory(r.category ?? r.group),
+                          },
+                          {
+                            label: 'Event',
+                            value: <span className="font-mono text-xs">{rule.eventType}</span>,
+                          },
+                          {
+                            label: 'Aktif',
+                            value: (
+                              <Switch
+                                aria-label={`Aktifkan ${label}`}
+                                checked={enabled}
+                                onCheckedChange={(checked) =>
+                                  handleRuleToggle(rule, 'isEnabled', checked)
+                                }
+                              />
+                            ),
+                          },
+                          {
+                            label: 'In-App',
+                            value: (
+                              <Switch
+                                aria-label={`In-App ${label}`}
+                                checked={Boolean(r.inAppEnabled)}
+                                disabled={!enabled}
+                                onCheckedChange={(checked) =>
+                                  handleRuleToggle(rule, 'inAppEnabled', checked)
+                                }
+                              />
+                            ),
+                          },
+                          {
+                            label: 'Web Push',
+                            value: (
+                              <Switch
+                                aria-label={`Web Push ${label}`}
+                                checked={Boolean(r.pushEnabled)}
+                                disabled={!enabled}
+                                onCheckedChange={(checked) =>
+                                  handleRuleToggle(rule, 'pushEnabled', checked)
+                                }
+                              />
+                            ),
+                          },
+                          {
+                            label: 'Email',
+                            value: (
+                              <Switch
+                                aria-label={`Email ${label}`}
+                                checked={Boolean(r.emailEnabled)}
+                                disabled={!enabled}
+                                onCheckedChange={(checked) =>
+                                  handleRuleToggle(rule, 'emailEnabled', checked)
+                                }
+                              />
+                            ),
+                          },
+                        ]}
+                      />
+                    );
+                  }}
+                />
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
@@ -415,78 +505,122 @@ export default function NotificationSettings() {
                 </FormSelect>
               </div>
 
-              {logsLoading ? (
-                <div className="flex justify-center py-10">
-                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                </div>
-              ) : logs.length === 0 ? (
-                <div className="py-10 text-center text-sm text-muted-foreground">
-                  Belum ada log pengiriman
-                </div>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="h-9 px-3 text-xs">Timestamp</TableHead>
-                      <TableHead className="h-9 px-3 text-xs">User</TableHead>
-                      <TableHead className="h-9 px-3 text-xs">Event</TableHead>
-                      <TableHead className="h-9 px-3 text-xs">Channel</TableHead>
-                      <TableHead className="h-9 px-3 text-xs">Status</TableHead>
-                      <TableHead className="h-9 px-3 text-xs">Target</TableHead>
-                      <TableHead className="h-9 px-3 text-xs">Error</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {logs.map((log, index) => {
-                      const channelInfo = channelBadge(String((log as any).channel ?? ''));
-                      const statusInfo = statusBadge(String((log as any).status ?? ''));
-                      const error = logError(log);
-                      return (
-                        <TableRow key={(log as any).id ?? `${logTimestamp(log)}-${index}`}>
-                          <TableCell className="whitespace-nowrap px-3 py-2 text-xs tabular-nums text-muted-foreground">
-                            {formatDateTimeId(logTimestamp(log))}
-                          </TableCell>
-                          <TableCell className="px-3 py-2 text-xs">
-                            <span className="block max-w-[160px] truncate" title={String(logUser(log))}>
-                              {logUser(log)}
-                            </span>
-                          </TableCell>
-                          <TableCell className="px-3 py-2 text-xs">{logEvent(log)}</TableCell>
-                          <TableCell className="px-3 py-2">
-                            <Badge variant="outline" className={`text-[10px] ${channelInfo.className}`}>
-                              {channelInfo.label}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="px-3 py-2">
-                            <Badge variant="outline" className={`text-[10px] ${statusInfo.className}`}>
-                              {statusInfo.label}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="px-3 py-2 text-xs">
-                            <span
-                              className="block max-w-[180px] truncate"
-                              title={logTarget(log)}
-                            >
-                              {logTarget(log)}
-                            </span>
-                          </TableCell>
-                          <TableCell className="px-3 py-2 text-xs text-muted-foreground">
-                            <span className="block max-w-[180px] truncate" title={error}>
-                              {error || '-'}
-                            </span>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              )}
+              <div className="hidden lg:block">
+                {logsLoading ? (
+                  <div className="flex justify-center py-10">
+                    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                  </div>
+                ) : logs.length === 0 ? (
+                  <div className="py-10 text-center text-sm text-muted-foreground">
+                    Belum ada log pengiriman
+                  </div>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="h-9 px-3 text-xs">Timestamp</TableHead>
+                        <TableHead className="h-9 px-3 text-xs">User</TableHead>
+                        <TableHead className="h-9 px-3 text-xs">Event</TableHead>
+                        <TableHead className="h-9 px-3 text-xs">Channel</TableHead>
+                        <TableHead className="h-9 px-3 text-xs">Status</TableHead>
+                        <TableHead className="h-9 px-3 text-xs">Target</TableHead>
+                        <TableHead className="h-9 px-3 text-xs">Error</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {logs.map((log, index) => {
+                        const channelInfo = channelBadge(String((log as any).channel ?? ''));
+                        const statusInfo = statusBadge(String((log as any).status ?? ''));
+                        const error = logError(log);
+                        return (
+                          <TableRow key={(log as any).id ?? `${logTimestamp(log)}-${index}`}>
+                            <TableCell className="whitespace-nowrap px-3 py-2 text-xs tabular-nums text-muted-foreground">
+                              {formatDateTimeId(logTimestamp(log))}
+                            </TableCell>
+                            <TableCell className="px-3 py-2 text-xs">
+                              <span className="block max-w-[160px] truncate" title={String(logUser(log))}>
+                                {logUser(log)}
+                              </span>
+                            </TableCell>
+                            <TableCell className="px-3 py-2 text-xs">{logEvent(log)}</TableCell>
+                            <TableCell className="px-3 py-2">
+                              <Badge variant="outline" className={`text-[10px] ${channelInfo.className}`}>
+                                {channelInfo.label}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="px-3 py-2">
+                              <Badge variant="outline" className={`text-[10px] ${statusInfo.className}`}>
+                                {statusInfo.label}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="px-3 py-2 text-xs">
+                              <span
+                                className="block max-w-[180px] truncate"
+                                title={logTarget(log)}
+                              >
+                                {logTarget(log)}
+                              </span>
+                            </TableCell>
+                            <TableCell className="px-3 py-2 text-xs text-muted-foreground">
+                              <span className="block max-w-[180px] truncate" title={error}>
+                                {error || '-'}
+                              </span>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                )}
+              </div>
 
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <span className="text-xs text-muted-foreground">
+              <MobileRecordCards
+                data={logs}
+                keyExtractor={(log) =>
+                  String((log as any).id ?? `${logTimestamp(log)}-${logTarget(log)}`)
+                }
+                isLoading={logsLoading}
+                emptyMessage="Belum ada log pengiriman"
+                renderCard={(log) => {
+                  const channelInfo = channelBadge(String((log as any).channel ?? ''));
+                  const statusInfo = statusBadge(String((log as any).status ?? ''));
+                  const error = logError(log);
+                  return (
+                    <MobileRecordCard
+                      icon={<Mail className="h-5 w-5" />}
+                      title={logUser(log)}
+                      subtitle={logEvent(log)}
+                      status={
+                        <div className="flex flex-col items-end gap-1">
+                          <Badge
+                            variant="outline"
+                            className={`text-[10px] ${statusInfo.className}`}
+                          >
+                            {statusInfo.label}
+                          </Badge>
+                          <Badge
+                            variant="outline"
+                            className={`text-[10px] ${channelInfo.className}`}
+                          >
+                            {channelInfo.label}
+                          </Badge>
+                        </div>
+                      }
+                      meta={[
+                        { label: 'Target', value: logTarget(log) },
+                        { label: 'Error', value: error || '-' },
+                      ]}
+                      footer={formatDateTimeId(logTimestamp(log))}
+                    />
+                  );
+                }}
+              />
+
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-t border-gray-200 px-4 sm:px-6 py-4 dark:border-gray-700">
+                <span className="text-center text-xs text-muted-foreground sm:text-left">
                   Halaman {page} dari {totalPages}
                 </span>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center justify-between gap-1 sm:justify-end">
                   <Button
                     type="button"
                     size="sm"

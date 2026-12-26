@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { BreadcrumbHeader, FilterToolbar, RowsPerPageSelect, StatCard, StatusDot, DataTable } from '@/components/shared';
+import { BreadcrumbHeader, FilterToolbar, RowsPerPageSelect, StatCard, StatusDot, DataTable, MobileRecordCard, MobileRecordCards } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -389,24 +389,77 @@ export default function EmployeeList() {
         </div>
       ) : (
         <>
-          <DataTable
-            actionsPosition="left"
-            scrollHeightClass="max-h-[68vh]"
-            columns={columns}
+          {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+          <div className="hidden lg:block">
+            <DataTable
+              actionsPosition="left"
+              scrollHeightClass="max-h-[68vh]"
+              columns={columns}
+              data={filteredEmployees}
+              keyExtractor={(user: any) => user.id}
+              isLoading={isLoading}
+              emptyMessage="Tidak ada data karyawan"
+              emptyIcon={<Users className="w-16 h-16" />}
+              actions={(user: any) => (
+                <div className="flex items-center justify-end gap-2">
+                  <Link to={`/hr/employees/${user.id}`} title="Detail" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+                    <Eye className="h-4 w-4" />
+                  </Link>
+                  <button type="button" onClick={() => openEditModal(user)} title="Edit" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+                    <Edit className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+            />
+          </div>
+
+          {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+          <MobileRecordCards
             data={filteredEmployees}
             keyExtractor={(user: any) => user.id}
             isLoading={isLoading}
             emptyMessage="Tidak ada data karyawan"
-            emptyIcon={<Users className="w-16 h-16" />}
-            actions={(user: any) => (
-              <div className="flex items-center justify-end gap-2">
-                <Link to={`/hr/employees/${user.id}`} title="Detail" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-                  <Eye className="h-4 w-4" />
-                </Link>
-                <button type="button" onClick={() => openEditModal(user)} title="Edit" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-                  <Edit className="h-4 w-4" />
-                </button>
-              </div>
+            emptyIcon={<Users className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+            renderCard={(user: any) => (
+              <MobileRecordCard
+                icon={<User className="h-5 w-5" />}
+                title={user.fullName || user.email}
+                subtitle={user.email}
+                status={
+                  user.employee?.isActive ? (
+                    <StatusDot tone="ok">Aktif</StatusDot>
+                  ) : (
+                    <StatusDot tone="off">Tidak Aktif</StatusDot>
+                  )
+                }
+                meta={[
+                  { label: 'NIP', value: user.employee?.nip || 'belum diisi' },
+                  { label: 'Posisi', value: user.employee?.position || user.employee?.positionDetail?.name || '-' },
+                  {
+                    label: 'Cabang',
+                    value: user.employee?.branch
+                      ? `${user.employee.branch.name}${user.employee.branch.code ? ` (${user.employee.branch.code})` : ''}`
+                      : '-',
+                  },
+                  {
+                    label: 'Tipe',
+                    value: user.employee?.employmentType
+                      ? fromApiEmploymentType(user.employee.employmentType) || user.employee.employmentType
+                      : '-',
+                  },
+                ]}
+                footer={user.employee?.hireDate ? `Masuk ${formatDate(user.employee.hireDate)}` : undefined}
+                actions={
+                  <div className="flex items-center justify-end gap-2">
+                    <Link to={`/hr/employees/${user.id}`} title="Detail" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+                      <Eye className="h-4 w-4" />
+                    </Link>
+                    <button type="button" onClick={() => openEditModal(user)} title="Edit" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+                      <Edit className="h-4 w-4" />
+                    </button>
+                  </div>
+                }
+              />
             )}
           />
 

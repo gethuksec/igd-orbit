@@ -4,7 +4,7 @@ import { api } from "@/services/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { BreadcrumbHeader, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
+import { BreadcrumbHeader, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Building2, Plus, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -209,6 +209,22 @@ export default function DepartmentList() {
     },
   ];
 
+  const renderActions = (dept: Department) => (
+    <div className="flex items-center justify-end gap-2">
+      <button type="button" onClick={() => openEdit(dept)} title="Edit" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+        <Pencil className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        onClick={() => { if (confirm("Nonaktifkan departemen ini?")) deleteMutation.mutate(dept.id); }}
+        title="Nonaktifkan"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
+      >
+        <Trash2 className="h-4 w-4" />
+      </button>
+    </div>
+  );
+
   return (
     <div className="w-full space-y-3">
       <BreadcrumbHeader title="Departemen" subtitle="Kelola departemen organisasi">
@@ -231,6 +247,8 @@ export default function DepartmentList() {
         onReset={() => {}}
       />
 
+      {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+      <div className="hidden lg:block">
       <DataTable
         actionsPosition="left"
         scrollHeightClass="max-h-[68vh]"
@@ -240,20 +258,35 @@ export default function DepartmentList() {
         isLoading={isLoading}
         emptyMessage="Belum ada data departemen"
         emptyIcon={<Building2 className="w-16 h-16" />}
-        actions={(dept: Department) => (
-          <div className="flex items-center justify-end gap-2">
-            <button type="button" onClick={() => openEdit(dept)} title="Edit" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-              <Pencil className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => { if (confirm("Nonaktifkan departemen ini?")) deleteMutation.mutate(dept.id); }}
-              title="Nonaktifkan"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
-          </div>
+        actions={renderActions}
+      />
+      </div>
+
+      {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+      <MobileRecordCards
+        data={departments}
+        keyExtractor={(dept: Department) => dept.id}
+        isLoading={isLoading}
+        emptyMessage="Belum ada data departemen"
+        emptyIcon={<Building2 className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(dept: Department) => (
+          <MobileRecordCard
+            icon={<Building2 className="h-5 w-5" />}
+            title={dept.name}
+            subtitle={dept.code || undefined}
+            status={
+              <StatusDot tone={dept.isActive ? "ok" : "off"}>
+                {dept.isActive ? "Aktif" : "Nonaktif"}
+              </StatusDot>
+            }
+            meta={[
+              { label: "Level", value: `L${dept.level ?? 1}` },
+              { label: "Induk", value: dept.parentDepartment?.name || "—" },
+              { label: "Cabang", value: dept.branch?.name || "-" },
+              { label: "Jml Karyawan", value: dept._count?.employees || 0 },
+            ]}
+            actions={renderActions(dept)}
+          />
         )}
       />
 
