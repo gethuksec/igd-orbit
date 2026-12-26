@@ -9,6 +9,7 @@ import { useBranchStore } from '@/stores/branchStore';
 import { formatDateForInput } from '@/utils/format';
 import { FormSelect } from '@/components/ui/form-select';
 import { CurrencyInput } from '@/components/ui/currency-input';
+import { Input } from '@/components/ui/input';
 import { toNullableNumber } from '@/utils/numberInput';
 
 export default function EmployeeEditForm() {
@@ -208,7 +209,7 @@ export default function EmployeeEditForm() {
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
                 Nama Lengkap <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <input
+              <Input
                 type="text"
                 value={formData.fullName}
                 onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
@@ -232,6 +233,7 @@ export default function EmployeeEditForm() {
                   errors.email ? 'border-red-300 dark:border-red-700' : 'border-gray-300 dark:border-gray-600'
                 }`}
                 required
+                data-caps="off"
               />
               {errors.email && <p className="mt-1 text-sm text-red-600 dark:text-red-400">{errors.email}</p>}
             </div>
@@ -243,6 +245,7 @@ export default function EmployeeEditForm() {
                 value={formData.phone}
                 onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                 className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                data-caps="off"
               />
             </div>
 
@@ -274,6 +277,7 @@ export default function EmployeeEditForm() {
                 onChange={(e) => setFormData({ ...formData, nip: e.target.value })}
                 className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent font-mono"
                 placeholder="IGD.26-0001"
+                data-caps="off"
               />
             </div>
 
@@ -438,12 +442,13 @@ export default function EmployeeEditForm() {
                 onChange={(e) => setFormData({ ...formData, bankAccount: e.target.value })}
                 className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 placeholder="1234567890"
+                data-caps="off"
               />
             </div>
 
             <div>
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Nama Bank</label>
-              <input
+              <Input
                 type="text"
                 value={formData.bankName}
                 onChange={(e) => setFormData({ ...formData, bankName: e.target.value })}
@@ -463,6 +468,7 @@ export default function EmployeeEditForm() {
                 onChange={(e) => setFormData({ ...formData, taxId: e.target.value })}
                 className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 placeholder="12.345.678.9-012.345"
+                data-caps="off"
               />
             </div>
 
@@ -474,6 +480,7 @@ export default function EmployeeEditForm() {
                 onChange={(e) => setFormData({ ...formData, bpjsNumber: e.target.value })}
                 className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 placeholder="1234567890123456"
+                data-caps="off"
               />
             </div>
           </div>

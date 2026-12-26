@@ -5,6 +5,7 @@ import { Save, Loader2, Maximize } from 'lucide-react';
 import { api } from '../../services/api';
 import { toast } from 'sonner';
 import { BreadcrumbHeader } from '@/components/shared';
+import { Input } from '@/components/ui/input';
 import { FormSelect } from '@/components/ui/form-select';
 
 export default function SizeForm() {
@@ -92,7 +93,7 @@ export default function SizeForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Nama Ukuran <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <input
+              <Input
                 type="text"
                 required
                 value={formData.name}
@@ -112,6 +113,7 @@ export default function SizeForm() {
                   disabled
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-gray-50 dark:bg-gray-950 text-gray-500 dark:text-gray-400 cursor-not-allowed"
                   placeholder="Kode ukuran (auto-generated)"
+                  data-caps="off"
                 />
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Kode ukuran dibuat otomatis dan tidak dapat diubah</p>
               </div>

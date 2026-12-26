@@ -65,6 +65,7 @@ describe('CustomersService customer XLSX import', () => {
       update: jest.Mock;
     };
     customerTier: { findUnique: jest.Mock; findFirst: jest.Mock };
+    district: { findMany: jest.Mock; findFirst: jest.Mock };
   };
 
   beforeEach(async () => {
@@ -77,6 +78,10 @@ describe('CustomersService customer XLSX import', () => {
         update: jest.fn(),
       },
       customerTier: { findUnique: jest.fn(), findFirst: jest.fn() },
+      district: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -204,6 +209,24 @@ describe('CustomersService customer XLSX import', () => {
       expect(res.rows[3].errors.join(' ')).toMatch(/Kecamatan/);
       expect(res.rows[4].subdistrict).toBeUndefined();
       expect(res.rows[4].errors).toEqual([]);
+    });
+
+    it('accepts national districts from prisma.district outside Jatim', async () => {
+      prisma.customer.findMany.mockResolvedValue([]);
+      prisma.district.findMany.mockResolvedValue([{ name: 'Menteng' }]);
+      const buf = await toBuffer([
+        R({ name: 'Jakarta', phone: '081234567890', kecamatan: 'menteng', city: 'Jakarta Pusat', province: 'DKI Jakarta' }),
+      ]);
+      const res = await service.previewCustomerImport(buf);
+      expect(res.rows[0].subdistrict).toBe('Menteng');
+      expect(res.rows[0].errors).toEqual([]);
+      expect(prisma.district.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            OR: [{ name: { equals: 'menteng', mode: 'insensitive' } }],
+          },
+        }),
+      );
     });
 
     it('normalizes sapaan variants, rejects unknown (IGDERP-360)', async () => {
@@ -341,6 +364,37 @@ describe('CustomersService customer XLSX import', () => {
             idNumber: '3509010101900001',
             idName: 'BUDI SANTOSO',
             creditLimit: 1500000,
+          }),
+        }),
+      );
+    });
+
+    it('accepts national district during confirm/import', async () => {
+      mockCreateOk();
+      prisma.district.findMany.mockResolvedValue([{ name: 'Menteng' }]);
+      const res = await service.confirmCustomerImport(
+        {
+          fileName: 'import.xlsx',
+          rows: [
+            {
+              rowNumbers: [2],
+              name: 'Jakarta',
+              phone: '081234567890',
+              subdistrict: 'MENTENG',
+              city: 'Jakarta Pusat',
+              province: 'DKI Jakarta',
+            },
+          ],
+        },
+        'user-1',
+      );
+      expect(res).toMatchObject({ created: 1, updated: 0, skipped: 0, failed: 0 });
+      expect(prisma.customer.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            subdistrict: 'Menteng',
+            city: 'Jakarta Pusat',
+            province: 'DKI Jakarta',
           }),
         }),
       );

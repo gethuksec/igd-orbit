@@ -15,6 +15,8 @@ import {
 import { financeService, type JournalLine } from '../../../services/finance.service';
 import { toast } from 'sonner';
 import { CurrencyInput } from '@/components/ui/currency-input';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { FormSelect } from '@/components/ui/form-select';
 import CoaSelect from '@/components/shared/CoaSelect';
 import { toNullableNumber } from '@/utils/numberInput';
@@ -252,7 +254,7 @@ export default function JournalEntryForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Deskripsi <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <input
+              <Input
                 type="text"
                 value={formData.description}
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
@@ -263,7 +265,7 @@ export default function JournalEntryForm() {
             </div>
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Catatan</label>
-              <textarea
+              <Textarea
                 value={formData.notes}
                 onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
                 rows={3}
@@ -324,7 +326,7 @@ export default function JournalEntryForm() {
                         />
                       </td>
                       <td className="px-4 py-3">
-                        <input
+                        <Input
                           type="text"
                           value={line.line_description || ''}
                           onChange={(e) =>

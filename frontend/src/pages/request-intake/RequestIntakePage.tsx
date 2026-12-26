@@ -13,8 +13,9 @@ import {
   type IntakeCustomer,
   type IntakeProduct,
 } from '@/services/stock-requests.service';
-import KecamatanSearch from '@/components/KecamatanSearch';
+import KecamatanSearch, { LAIN_LAIN } from '@/components/KecamatanSearch';
 import { FormSelect } from '@/components/ui/form-select';
+import { formatWilayahLabel } from '@/utils/uppercase-input';
 
 interface RowState {
   key: string;
@@ -172,6 +173,7 @@ function ItemRow({
           ) : (
             <div className="relative">
               <Input
+                data-caps="off"
                 className={`${inputCls} mt-1`}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -261,6 +263,8 @@ export default function RequestIntakePage() {
   const [quickName, setQuickName] = useState('');
   const [quickPhone, setQuickPhone] = useState('');
   const [quickKec, setQuickKec] = useState('');
+  const [quickCity, setQuickCity] = useState('');
+  const [quickProvince, setQuickProvince] = useState('');
   const [quickSaving, setQuickSaving] = useState(false);
   const [quickErr, setQuickErr] = useState('');
   const [rows, setRows] = useState<RowState[]>([emptyRow()]);
@@ -314,6 +318,8 @@ export default function RequestIntakePage() {
         name: quickName.trim(),
         ...(quickPhone.trim() ? { phone: quickPhone.trim() } : {}),
         subdistrict: quickKec,
+        ...(quickCity ? { city: quickCity } : {}),
+        ...(quickProvince ? { province: quickProvince } : {}),
       });
       setCustomer(created);
       setCustSearch('');
@@ -323,6 +329,8 @@ export default function RequestIntakePage() {
       setQuickName('');
       setQuickPhone('');
       setQuickKec('');
+      setQuickCity('');
+      setQuickProvince('');
     } catch (e: any) {
       setQuickErr(e?.response?.data?.message || 'Gagal menyimpan pelanggan, coba lagi.');
     } finally {
@@ -524,7 +532,7 @@ export default function RequestIntakePage() {
                         ✓ {customer.name}
                       </span>
                       <span className="text-xs text-gray-500 dark:text-gray-400 truncate">
-                        {[customer.phone, customer.subdistrict].filter(Boolean).join(' • ') || '—'}
+                        {[customer.phone, formatWilayahLabel(customer.subdistrict, customer.city, customer.province)].filter(Boolean).join(' • ') || '—'}
                       </span>
                       <button
                         type="button"
@@ -540,6 +548,7 @@ export default function RequestIntakePage() {
                     </div>
                   ) : (
                     <Input
+                      data-caps="off"
                       className={`${inputCls} mt-1`}
                       value={custSearch}
                       onChange={(e) => {
@@ -578,7 +587,7 @@ export default function RequestIntakePage() {
                       >
                         <span className="font-semibold">{c.name}</span>
                         <span className="block text-xs text-gray-500 dark:text-gray-400">
-                          {[c.phone, c.subdistrict].filter(Boolean).join(' • ') || '—'}
+                          {[c.phone, formatWilayahLabel(c.subdistrict, c.city, c.province)].filter(Boolean).join(' • ') || '—'}
                         </span>
                       </button>
                     ))}
@@ -654,6 +663,7 @@ export default function RequestIntakePage() {
               <div>
                 <Label className="text-[13.5px] font-semibold">No. WA</Label>
                 <Input
+                  data-caps="off"
                   className={`${inputCls} mt-1`}
                   value={quickPhone}
                   onChange={(e) => setQuickPhone(e.target.value)}
@@ -663,8 +673,22 @@ export default function RequestIntakePage() {
                 <Label className="text-[13.5px] font-semibold">Kecamatan <span className="text-red-600 dark:text-red-400">*</span></Label>
                 <KecamatanSearch
                   value={quickKec}
-                  onChange={setQuickKec}
-                  scope="jember"
+                  onChange={(v) => {
+                    setQuickKec(v);
+                    if (v === LAIN_LAIN || !v) {
+                      setQuickCity('');
+                      setQuickProvince('');
+                    }
+                  }}
+                  onPick={({ kecamatan, kabupaten, provinsi }) => {
+                    setQuickKec(kecamatan);
+                    setQuickCity(kabupaten);
+                    setQuickProvince(provinsi);
+                  }}
+                  city={quickCity}
+                  province={quickProvince}
+                  scope="nasional"
+                  searchFn={(q) => stockRequestsService.searchIntakeDistricts(token, q)}
                   placeholder="Pilih kecamatan"
                   className={`${selectCls} mt-1`}
                 />

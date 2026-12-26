@@ -15,6 +15,8 @@ export interface CachedCustomer {
   email?: string | null;
   address?: string | null;
   subdistrict?: string | null;
+  city?: string | null;
+  province?: string | null;
   tierId?: string | null;
   tierName?: string | null;
   tier?: { id?: string; code?: string; name?: string } | null;
@@ -194,9 +196,31 @@ export function filterCustomers(
     c.email,
     c.customerCode,
     c.subdistrict,
+    c.city,
+    c.province,
     c.tierName,
     c.tier?.name,
   ];
   const matched = customers.filter((c) => matchesAllWords(getTexts(c), words));
   return rankByPhrase(matched, words, getTexts).slice(0, limit);
+}
+
+/**
+ * Keep the offline PoS catalog in sync after a quick-add customer creation.
+ * No-op when there is no cached catalog yet; the next fetch seeds it.
+ */
+export async function appendCustomerToCatalogCache(
+  warehouseId: string | null | undefined,
+  customer: CachedCustomer,
+): Promise<void> {
+  if (!customer?.id) return;
+  const key = catalogKey(warehouseId || undefined);
+  const cached = await posCatalogCache.get<PosCatalog>(key, CATALOG_TTL_MS);
+  if (!cached) return;
+  const customers = Array.isArray(cached.customers) ? cached.customers : [];
+  const nextCustomers = [customer, ...customers.filter((c) => c.id !== customer.id)];
+  await posCatalogCache.set(key, {
+    ...cached,
+    customers: nextCustomers,
+  });
 }

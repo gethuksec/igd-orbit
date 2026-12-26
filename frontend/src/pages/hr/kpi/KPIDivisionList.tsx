@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Eye, Pencil, UserPlus } from 'lucide-react';
-import { BreadcrumbHeader, DataTable, RowsPerPageSelect, type Column } from '@/components/shared';
+import { Building2, Eye, Pencil, UserPlus } from 'lucide-react';
+import { BreadcrumbHeader, DataTable, MobileRecordCard, MobileRecordCards, RowsPerPageSelect, type Column } from '@/components/shared';
 import { StatusDot } from '@/components/shared/StatusDot';
 import { Button } from '@/components/ui/button';
 import { hrService, type KpiDivisionRow } from '@/services/hr.service';
@@ -100,15 +100,43 @@ export default function KPIDivisionList() {
   return (
     <div className="w-full space-y-3">
       <BreadcrumbHeader title="KPI divisi" subtitle="Periode berjalan, satu baris per divisi" />
-      <DataTable
-        actionsPosition="left"
-        scrollHeightClass="max-h-[68vh]"
-        columns={columns}
+      {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+      <div className="hidden lg:block">
+        <DataTable
+          actionsPosition="left"
+          scrollHeightClass="max-h-[68vh]"
+          columns={columns}
+          data={pagedRows}
+          keyExtractor={(r) => r.division.id}
+          isLoading={isLoading}
+          emptyMessage="Tidak ada divisi dalam lingkup Anda"
+          actions={actions}
+        />
+      </div>
+
+      {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+      <MobileRecordCards
         data={pagedRows}
         keyExtractor={(r) => r.division.id}
         isLoading={isLoading}
         emptyMessage="Tidak ada divisi dalam lingkup Anda"
-        actions={actions}
+        emptyIcon={<Building2 className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(r) => (
+          <MobileRecordCard
+            icon={<Building2 className="h-5 w-5" />}
+            title={r.division?.name}
+            subtitle={r.division?.code}
+            status={statusOf(r.status)}
+            meta={[
+              {
+                label: 'Periode',
+                value: `${new Date(2000, r.periodMonth - 1).toLocaleString('id-ID', { month: 'long' })} ${r.periodYear}`,
+              },
+              { label: 'Karyawan', value: r.employeeCount > 0 ? String(r.employeeCount) : '—' },
+            ]}
+            actions={actions(r)}
+          />
+        )}
       />
 
       {/* Pagination */}

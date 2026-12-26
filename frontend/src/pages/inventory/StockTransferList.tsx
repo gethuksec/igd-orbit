@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRightLeft, Plus } from 'lucide-react';
-import { BreadcrumbHeader, FilterToolbar, StatusDot, DataTable, RowsPerPageSelect } from '@/components/shared';
+import { BreadcrumbHeader, FilterToolbar, StatusDot, DataTable, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from '@/components/shared';
 import type { Column } from '@/components/shared';
+import { formatDateTimeId } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { api } from '../../services/api';
 import { inventoryService } from '../../services/inventory.service';
@@ -39,7 +40,7 @@ export default function StockTransferList() {
     },
   });
 
-  const { data: result = { data: [], meta: { total: 0, page: 1, totalPages: 0 } } } =
+  const { data: result = { data: [], meta: { total: 0, page: 1, totalPages: 0 } }, isLoading } =
     useQuery({
       queryKey: ['transfer-docs', page, limit],
       queryFn: () => inventoryService.getTransfers({ page, limit }),
@@ -149,6 +150,8 @@ export default function StockTransferList() {
     },
   ];
 
+  const emptyMessage = search.trim() ? 'Tidak ada dokumen yang cocok dengan pencarian.' : 'Belum ada dokumen transfer.';
+
   return (
     <div className="w-full space-y-4">
       <BreadcrumbHeader
@@ -173,13 +176,46 @@ export default function StockTransferList() {
       />
 
       {/* ── Documents table ── */}
-      <DataTable
-        columns={columns}
+      <div className="hidden lg:block">
+        <DataTable
+          columns={columns}
+          data={docs}
+          keyExtractor={(doc: StockTransfer) => doc.id}
+          emptyMessage={emptyMessage}
+          scrollHeightClass="max-h-[68vh]"
+          onRowClick={(doc: StockTransfer) => navigate(`/inventory/transfer/${doc.id}`)}
+        />
+      </div>
+
+      <MobileRecordCards
         data={docs}
         keyExtractor={(doc: StockTransfer) => doc.id}
-        emptyMessage={search.trim() ? 'Tidak ada dokumen yang cocok dengan pencarian.' : 'Belum ada dokumen transfer.'}
-        scrollHeightClass="max-h-[68vh]"
-        onRowClick={(doc: StockTransfer) => navigate(`/inventory/transfer/${doc.id}`)}
+        isLoading={isLoading}
+        emptyMessage={emptyMessage}
+        emptyIcon={<ArrowRightLeft className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(doc) => (
+          <MobileRecordCard
+            icon={<ArrowRightLeft className="h-5 w-5" />}
+            title={doc.transferNumber}
+            subtitle={new Date(doc.createdAt).toLocaleDateString('id-ID')}
+            status={statusBadge(doc.status)}
+            meta={[
+              { label: 'Dari', value: `${doc.fromWarehouse?.name || '-'} (${branchName(doc.fromBranchId) || '—'})` },
+              { label: 'Ke', value: `${doc.toWarehouse?.name || '-'} (${branchName(doc.toBranchId) || 'Central Bad Stock'})` },
+              { label: 'Produk', value: doc.items.length },
+              { label: 'Petugas', value: doc.picName || '-' },
+            ]}
+            actions={
+              <Link
+                to={`/inventory/transfer/${doc.id}`}
+                className="inline-flex h-8 items-center rounded-lg border px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                Lihat Detail
+              </Link>
+            }
+            footer={formatDateTimeId(doc.createdAt)}
+          />
+        )}
       />
 
       {/* ── Pagination ── */}

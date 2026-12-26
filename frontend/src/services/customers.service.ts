@@ -25,6 +25,17 @@ export interface Customer {
   } | null;
   createdAt: string;
   updatedAt: string;
+  tierProgress?: CustomerTierProgress;
+}
+
+export interface CustomerTierProgress {
+  currentSpend: number;
+  currentTier: { id: string; code: string; name: string; level: number; minPurchaseAmount: number | null } | null;
+  nextTier: { id: string; code: string; name: string; level: number; minPurchaseAmount: number } | null;
+  remainingAmount: number;
+  progressPercent: number;
+  isMaxTier: boolean;
+  hasThresholds: boolean;
 }
 
 export interface CustomerListResponse {

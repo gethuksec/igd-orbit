@@ -6,7 +6,7 @@ import { serviceOrdersService } from '../../services/service-orders.service';
 import { usersService } from '../../services/users.service';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
 import { api } from '@/services/api';
-import { BreadcrumbHeader, DataTable, FilterToolbar, StatusDot, RowsPerPageSelect } from '@/components/shared';
+import { BreadcrumbHeader, DataTable, FilterToolbar, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 
@@ -341,33 +341,85 @@ export default function ServiceOrderList() {
         }}
       />
 
-      <DataTable
-        actionsPosition="left"
-        scrollHeightClass="max-h-[68vh]"
-        columns={columns}
+      <div className="hidden lg:block">
+        <DataTable
+          actionsPosition="left"
+          scrollHeightClass="max-h-[68vh]"
+          columns={columns}
+          data={orders}
+          keyExtractor={(order: any) => order.id}
+          isLoading={isLoading}
+          emptyMessage="Tidak ada service order ditemukan"
+          emptyIcon={<Wrench className="w-16 h-16" />}
+          actions={(order: any) => (
+            <div className="flex items-center justify-end gap-2">
+              <Link
+                to={`/service-orders/${order.id}`}
+                title="Lihat Detail"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <Eye className="h-4 w-4" />
+              </Link>
+              <Link
+                to={`/service-orders/${order.id}/edit`}
+                title="Edit"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <Edit className="h-4 w-4" />
+              </Link>
+            </div>
+          )}
+        />
+      </div>
+
+      <MobileRecordCards
         data={orders}
         keyExtractor={(order: any) => order.id}
         isLoading={isLoading}
         emptyMessage="Tidak ada service order ditemukan"
-        emptyIcon={<Wrench className="w-16 h-16" />}
-        actions={(order: any) => (
-          <div className="flex items-center justify-end gap-2">
-            <Link
-              to={`/service-orders/${order.id}`}
-              title="Lihat Detail"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Eye className="h-4 w-4" />
-            </Link>
-            <Link
-              to={`/service-orders/${order.id}/edit`}
-              title="Edit"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Edit className="h-4 w-4" />
-            </Link>
-          </div>
-        )}
+        emptyIcon={<Wrench className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(order: any) => {
+          const customerName = order.customerName || order.customer?.name || order.customer?.fullName || 'Walk-in Customer';
+          const customerPhone = order.customerPhone || order.customer?.phone;
+          return (
+            <MobileRecordCard
+              icon={<Wrench className="h-5 w-5" />}
+              title={
+                <Link
+                  to={`/service-orders/${order.id}`}
+                  className="text-primary-600 hover:underline dark:text-primary-400"
+                >
+                  {order.serviceNumber}
+                </Link>
+              }
+              subtitle={customerName}
+              status={getStatusBadge(order.status)}
+              meta={[
+                { label: 'Penerima', value: order.pickedUpBy || '-' },
+                { label: 'Tanggal', value: new Date(order.createdAt).toLocaleDateString('id-ID') },
+              ]}
+              actions={
+                <>
+                  <Link
+                    to={`/service-orders/${order.id}`}
+                    title="Lihat Detail"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <Eye className="h-4 w-4" />
+                  </Link>
+                  <Link
+                    to={`/service-orders/${order.id}/edit`}
+                    title="Edit"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <Edit className="h-4 w-4" />
+                  </Link>
+                </>
+              }
+              footer={customerPhone || undefined}
+            />
+          );
+        }}
       />
 
       {/* Pagination */}

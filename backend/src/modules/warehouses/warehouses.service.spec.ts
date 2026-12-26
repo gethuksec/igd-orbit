@@ -334,14 +334,73 @@ describe('WarehousesService warehouse identity invariants', () => {
     expect(prisma.warehouse.update).not.toHaveBeenCalled();
   });
 
-  it('excludes system warehouses from normal active selectors', async () => {
+  it('excludes system warehouses from normal active selectors and scopes outlets to active SALES branches', async () => {
     prisma.warehouse.findMany.mockResolvedValue([]);
 
     await service.findActive();
 
     expect(prisma.warehouse.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { isActive: true, scope: 'OUTLET' },
+        where: {
+          isActive: true,
+          scope: 'OUTLET',
+          OR: [
+            { outletId: null },
+            { outlet: { is: { type: 'SALES', isActive: true } } },
+          ],
+        },
+      }),
+    );
+  });
+
+  it('retains branchless system warehouses while excluding NON_SALES outlet warehouses in findAll', async () => {
+    prisma.warehouse.findMany.mockResolvedValue([]);
+    prisma.warehouse.count.mockResolvedValue(0);
+
+    await service.findAll({ page: 1, limit: 20, search: 'gudang' } as any);
+
+    expect(prisma.warehouse.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [
+            { outletId: null },
+            { outlet: { is: { type: 'SALES', isActive: true } } },
+          ],
+          AND: expect.anything(),
+        }),
+      }),
+    );
+  });
+
+  it('keeps the SALES-outlet guard when an outletId is explicitly requested', async () => {
+    prisma.warehouse.findMany.mockResolvedValue([]);
+    prisma.warehouse.count.mockResolvedValue(0);
+
+    await service.findAll({ page: 1, limit: 20, outletId: 'br-1' } as any);
+    expect(prisma.warehouse.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          outletId: 'br-1',
+          OR: [
+            { outletId: null },
+            { outlet: { is: { type: 'SALES', isActive: true } } },
+          ],
+        }),
+      }),
+    );
+
+    await service.findActive('br-1');
+    expect(prisma.warehouse.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          isActive: true,
+          outletId: 'br-1',
+          scope: 'OUTLET',
+          OR: [
+            { outletId: null },
+            { outlet: { is: { type: 'SALES', isActive: true } } },
+          ],
+        },
       }),
     );
   });

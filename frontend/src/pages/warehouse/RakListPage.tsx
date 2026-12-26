@@ -13,7 +13,10 @@ import {
   StatCard,
   FilterToolbar,
   DataTable,
+  StatusDot,
   RowsPerPageSelect,
+  MobileRecordCard,
+  MobileRecordCards,
   type Column,
 } from "@/components/shared";
 import { Button } from "@/components/ui/button";
@@ -165,6 +168,23 @@ export default function RakListPage() {
   const openAvalons = (row: PhysicalRackRow) =>
     navigate(`/racks/${activeWarehouseId}/${row.id}`);
 
+  const renderRackActions = (row: PhysicalRackRow) => (
+    <div className="flex items-center justify-end gap-2">
+      <button
+        type="button"
+        title="Lihat avalon"
+        aria-label="Lihat avalon"
+        onClick={(e) => {
+          e.stopPropagation();
+          openAvalons(row);
+        }}
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      >
+        <Eye className="h-4 w-4" />
+      </button>
+    </div>
+  );
+
   const columns: Column<PhysicalRackRow>[] = [
     {
       key: "code",
@@ -274,32 +294,51 @@ export default function RakListPage() {
           </FormSelect>
         </FilterToolbar>
 
-        <DataTable
-          actionsPosition="left"
-          scrollHeightClass="max-h-[68vh]"
-          columns={columns}
+        {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+        <div className="hidden lg:block">
+          <DataTable
+            actionsPosition="left"
+            scrollHeightClass="max-h-[68vh]"
+            columns={columns}
+            data={paginatedRacks}
+            keyExtractor={(r) => r.id}
+            isLoading={racksQuery.isLoading || warehousesQuery.isLoading}
+            emptyMessage="Tidak ada rak ditemukan"
+            emptyIcon={<Boxes className="w-16 h-16" />}
+            onRowClick={openAvalons}
+            actions={renderRackActions}
+          />
+        </div>
+
+        {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+        <MobileRecordCards
           data={paginatedRacks}
           keyExtractor={(r) => r.id}
           isLoading={racksQuery.isLoading || warehousesQuery.isLoading}
           emptyMessage="Tidak ada rak ditemukan"
-          emptyIcon={<Boxes className="w-16 h-16" />}
-          onRowClick={openAvalons}
-          actions={(row) => (
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                title="Lihat avalon"
-                aria-label="Lihat avalon"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openAvalons(row);
-                }}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <Eye className="h-4 w-4" />
-              </button>
-            </div>
-          )}
+          emptyIcon={<Boxes className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+          renderCard={(rack) => {
+            const cap = rackCapacity(rack);
+            return (
+              <div className="cursor-pointer" onClick={() => openAvalons(rack)}>
+                <MobileRecordCard
+                  icon={<Boxes className="h-5 w-5" />}
+                  title={rack.code}
+                  subtitle={rack.avalonCount ? `${rack.avalonCount} avalon` : undefined}
+                  status={
+                    rack.openSlots === 0 && rack.slotUsed > 0 ? (
+                      <StatusDot tone="off">PENUH</StatusDot>
+                    ) : undefined
+                  }
+                  meta={[
+                    { label: "Slot", value: `${rack.slotUsed}/${rack.slotCapacity} avalon` },
+                    { label: "Isi / Kapasitas", value: `${rack.filled}/${cap} pcs` },
+                  ]}
+                  actions={renderRackActions(rack)}
+                />
+              </div>
+            );
+          }}
         />
 
         {!racksQuery.isLoading && racks.length > 0 && (

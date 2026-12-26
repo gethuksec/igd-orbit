@@ -5,6 +5,7 @@ import { hrService } from '../../services/hr.service';
 import { usersService } from '../../services/users.service';
 import { formatWibDateTime } from '../../utils/format';
 import { useMe } from './MobileShell';
+import { Textarea } from '@/components/ui/textarea';
 
 function compressImage(file: File): Promise<Blob> {
   return new Promise((resolve, reject) => {
@@ -244,7 +245,7 @@ export default function MClockSheet({
               </div>
               <label className="block">
                 <span className="block text-xs font-semibold text-gray-600 mb-1">Catatan / Alasan</span>
-                <textarea
+                <Textarea
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   rows={2}

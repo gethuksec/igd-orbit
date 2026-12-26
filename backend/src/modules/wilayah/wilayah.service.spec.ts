@@ -62,7 +62,15 @@ describe('WilayahService', () => {
     const res = await service.searchDistricts('suko');
     expect(prisma.district.findMany).toHaveBeenCalledWith({
       where: {
-        OR: [{ name: { contains: 'suko', mode: 'insensitive' } }],
+        OR: [
+          { name: { contains: 'suko', mode: 'insensitive' } },
+          { regency: { name: { contains: 'suko', mode: 'insensitive' } } },
+          {
+            regency: {
+              province: { name: { contains: 'suko', mode: 'insensitive' } },
+            },
+          },
+        ],
       },
       include: { regency: { include: { province: true } } },
       orderBy: { name: 'asc' },
@@ -72,6 +80,43 @@ describe('WilayahService', () => {
       {
         code: '3509010',
         name: 'Sukorambi',
+        regencyCode: '3509',
+        regencyName: 'Kabupaten Jember',
+        provinceName: 'Jawa Timur',
+      },
+    ]);
+  });
+
+  it('matches per-word across district, regency, and province', async () => {
+    prisma.district.findMany.mockResolvedValue([
+      {
+        code: '3509040',
+        name: 'Patrang',
+        regency: { code: '3509', name: 'Kabupaten Jember', province: { name: 'Jawa Timur' } },
+      },
+    ]);
+    const res = await service.searchDistricts('jember patrang');
+    const wordFilter = (word: string) => ({
+      OR: [
+        { name: { contains: word, mode: 'insensitive' } },
+        { regency: { name: { contains: word, mode: 'insensitive' } } },
+        {
+          regency: {
+            province: { name: { contains: word, mode: 'insensitive' } },
+          },
+        },
+      ],
+    });
+    expect(prisma.district.findMany).toHaveBeenCalledWith({
+      where: { AND: [wordFilter('jember'), wordFilter('patrang')] },
+      include: { regency: { include: { province: true } } },
+      orderBy: { name: 'asc' },
+      take: 20,
+    });
+    expect(res).toEqual([
+      {
+        code: '3509040',
+        name: 'Patrang',
         regencyCode: '3509',
         regencyName: 'Kabupaten Jember',
         provinceName: 'Jawa Timur',

@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Shield, SlidersHorizontal } from 'lucide-react';
 import { rolesService } from '../../services/roles.service';
 import { toast } from 'sonner';
-import { BreadcrumbHeader, FilterToolbar, DataTable } from '@/components/shared';
+import { BreadcrumbHeader, FilterToolbar, DataTable, MobileRecordCard, MobileRecordCards } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { formatDateTimeId } from '@/lib/utils';
@@ -93,6 +93,8 @@ export default function MandatoryRulesList() {
         onReset={() => {}}
       />
 
+      {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+      <div className="hidden lg:block">
       <DataTable
         actionsPosition="left"
         columns={columns}
@@ -114,17 +116,48 @@ export default function MandatoryRulesList() {
           </div>
         )}
       />
+      </div>
+
+      {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+      <MobileRecordCards
+        data={roles}
+        keyExtractor={(role) => role.id}
+        isLoading={isLoading}
+        emptyMessage="Tidak ada role ditemukan"
+        emptyIcon={<Shield className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(role) => (
+          <MobileRecordCard
+            icon={<Shield className="h-5 w-5" />}
+            title={role.name}
+            subtitle={role.code}
+            actions={
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  title="Atur mandatory rules"
+                  aria-label={`Atur mandatory rules ${role.name}`}
+                  onClick={() => navigate(`/mandatory-rules/${role.id}`)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <SlidersHorizontal className="h-4 w-4" />
+                </button>
+              </div>
+            }
+            footer={formatDateTimeId(role.updatedAt)}
+          />
+        )}
+      />
 
       {!isLoading && roles.length > 0 && (
-        <div className="flex items-center justify-between">
-          <div className="text-sm text-muted-foreground">
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-center text-sm text-muted-foreground sm:text-left">
             Menampilkan <span className="font-medium tabular-nums text-foreground">{roles.length}</span> dari{' '}
             <span className="font-medium tabular-nums text-foreground">{pagination.total}</span> peran
             <span className="ml-2 text-muted-foreground/70">
               (Halaman {pagination.page} dari {pagination.totalPages})
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between gap-2 sm:justify-end">
             <FormSelect selectSize="sm" wrapperClassName="w-20"
               value={limit}
               onChange={(e) => {

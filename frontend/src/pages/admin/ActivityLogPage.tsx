@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { auditLogsService, type AuditLogEntry, type AuditLogListParams } from '@/services/audit-logs.service';
-import { BreadcrumbHeader, FilterToolbar, DataTable, RowsPerPageSelect } from '@/components/shared';
+import { BreadcrumbHeader, FilterToolbar, DataTable, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from '@/components/shared';
 import type { Column, FilterField } from '@/components/shared';
 import { saveBlob } from '@/components/shared/file';
 import { Badge } from '@/components/ui/badge';
@@ -342,6 +342,8 @@ export default function ActivityLogPage() {
         onReset={handleReset}
       />
 
+      {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+      <div className="hidden lg:block">
       <DataTable
         actionsPosition="left"
         columns={columns}
@@ -368,6 +370,68 @@ export default function ActivityLogPage() {
             </button>
           </div>
         )}
+      />
+      </div>
+
+      {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+      <MobileRecordCards
+        data={logs}
+        keyExtractor={(log) => log.id}
+        isLoading={isLoading}
+        emptyMessage="Tidak ada activity log ditemukan"
+        emptyIcon={<History className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(log) => {
+          const roles = Array.from(new Set((log.actorRoles || []).filter(Boolean)));
+          return (
+            <MobileRecordCard
+              icon={<History className="h-5 w-5" />}
+              title={log.actorName || log.actorEmail || 'Anonim'}
+              subtitle={log.actorEmail || undefined}
+              status={
+                <Badge variant="outline" className={statusCodeBadgeClass(log.statusCode)}>
+                  {log.statusCode}
+                </Badge>
+              }
+              meta={[
+                { label: 'Modul', value: log.module || '-' },
+                {
+                  label: 'Aksi',
+                  value: (
+                    <Badge variant="outline" className={actionBadgeClass(log.action)}>
+                      {log.action || '-'}
+                    </Badge>
+                  ),
+                },
+                {
+                  label: 'Endpoint',
+                  value: `${log.method} ${log.path}`,
+                },
+                { label: 'IP', value: log.ipAddress || '-' },
+                {
+                  label: 'Durasi',
+                  value: log.durationMs != null ? `${log.durationMs} ms` : '-',
+                },
+                ...(roles.length > 0
+                  ? [{ label: 'Roles', value: roles.join(', ') }]
+                  : []),
+              ]}
+              actions={
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    title="Lihat detail"
+                    aria-label="Lihat detail"
+                    onClick={() => openDetail(log)}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <Eye className="h-4 w-4" />
+                  </button>
+                </div>
+              }
+              footer={formatDateTimeId(log.createdAt)}
+            />
+          );
+        }}
       />
 
       {!isLoading && logs.length > 0 && (

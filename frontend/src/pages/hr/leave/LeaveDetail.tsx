@@ -5,6 +5,7 @@ import { CheckCircle, XCircle, Clock, AlertCircle } from 'lucide-react';
 import { hrService, type LeaveRequest } from '@/services/hr.service';
 import { formatDate } from '@/utils/format';
 import { toast } from 'sonner';
+import { Textarea } from '@/components/ui/textarea';
 import { useState } from 'react';
 
 const getCurrentUser = () => {
@@ -277,7 +278,7 @@ export default function LeaveDetail() {
             <div className="space-y-4">
               <div>
                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Catatan (Opsional)</label>
-                <textarea
+                <Textarea
                   value={approveNotes}
                   onChange={(e) => setApproveNotes(e.target.value)}
                   rows={3}
@@ -313,7 +314,7 @@ export default function LeaveDetail() {
             <div className="space-y-4">
               <div>
                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Alasan Penolakan *</label>
-                <textarea
+                <Textarea
                   value={rejectReason}
                   onChange={(e) => setRejectReason(e.target.value)}
                   rows={3}

@@ -43,7 +43,7 @@ export default function COADetail() {
   const [selectedRow, setSelectedRow] = useState<CoaMonthlyBalanceRow | null>(null);
 
   const { data: branches = [] } = useQuery({
-    queryKey: ['branches-active'],
+    queryKey: ['branches-active', { salesOnly: false }],
     queryFn: () => branchesService.getActive(),
   });
 

@@ -8,6 +8,7 @@ import { payrollComponentsService } from '@/services/payroll-components.service'
 import { toast } from 'sonner';
 import { FormSelect } from '@/components/ui/form-select';
 import { NumberInput } from '@/components/ui/number-input';
+import { Textarea } from '@/components/ui/textarea';
 
 interface SelectedComponent {
   masterId: string;
@@ -227,7 +228,7 @@ export default function PayrollCalculationForm() {
 
                     <div>
                       <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Catatan</label>
-                      <textarea
+                      <Textarea
                         value={component.notes || ''}
                         onChange={(e) => updateComponent(index, 'notes', e.target.value)}
                         rows={2}

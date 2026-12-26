@@ -412,7 +412,7 @@ export default function DetailNotaReportPage() {
       className: 'text-foreground/80',
     },
     {
-      label: 'Kondisi Unit',
+      label: 'Vonis',
       value: order.kondisiUnit || '—',
       className: 'text-foreground',
     },

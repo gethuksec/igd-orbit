@@ -1,4 +1,5 @@
 import { api } from './api';
+import type { DistrictSearchHit } from './wilayah.service';
 
 export interface IntakeStaff {
   id: string;
@@ -37,6 +38,8 @@ export interface IntakeCustomer {
   name: string;
   phone: string;
   subdistrict: string | null;
+  city?: string | null;
+  province?: string | null;
 }
 
 export interface IntakeLink {
@@ -144,9 +147,14 @@ export const stockRequestsService = {
       .get(`/stock-requests/intake/${token}/customers/search`, { params: { q, limit } })
       .then(unwrap);
   },
+  searchIntakeDistricts(token: string, q: string, limit = 20): Promise<DistrictSearchHit[]> {
+    return api
+      .get(`/stock-requests/intake/${token}/wilayah/districts`, { params: { q, limit } })
+      .then(unwrap);
+  },
   quickAddIntakeCustomer(
     token: string,
-    payload: { name: string; phone?: string; subdistrict: string },
+    payload: { name: string; phone?: string; subdistrict: string; city?: string; province?: string },
   ): Promise<IntakeCustomer> {
     return api.post(`/stock-requests/intake/${token}/customers/quick-add`, payload).then(unwrap);
   },

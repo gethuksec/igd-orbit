@@ -6,6 +6,7 @@ import { inventoryService } from '../../services/inventory.service';
 import { rolesService } from '@/services/roles.service';
 import { toast } from 'sonner';
 import { api } from '@/services/api';
+import { branchesService } from '@/services/branches.service';
 import { FormSelect } from '@/components/ui/form-select';
 
 /**
@@ -26,11 +27,8 @@ export default function OpnameApproverCard() {
   });
 
   const { data: branchesData } = useQuery({
-    queryKey: ['branches'],
-    queryFn: async () => {
-      const res = await api.get('/branches');
-      return res.data.data || res.data;
-    },
+    queryKey: ['branches-active', { salesOnly: true }],
+    queryFn: () => branchesService.getActive({ salesOnly: true }),
   });
   const branches: any[] = Array.isArray(branchesData) ? branchesData : [];
 

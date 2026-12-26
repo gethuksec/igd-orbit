@@ -75,6 +75,7 @@ export default function MySlips() {
               className="w-full px-4 py-3 border rounded-lg text-center text-2xl tracking-[0.5em]"
               placeholder="••••"
               autoFocus
+              data-caps="off"
             />
             <p className="text-xs text-gray-500 text-center">PIN awal: <span className="font-mono font-bold">123456</span> — ganti setelah masuk</p>
             <button
@@ -169,6 +170,7 @@ export default function MySlips() {
               onChange={(e) => setOldPin(e.target.value.replace(/\D/g, '').slice(0, 12))}
               className="w-full px-4 py-3 border rounded-lg text-center tracking-widest"
               placeholder="PIN lama (kosongkan jika masih 123456)"
+              data-caps="off"
             />
             <input
               type="password"
@@ -177,6 +179,7 @@ export default function MySlips() {
               onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 12))}
               className="w-full px-4 py-3 border rounded-lg text-center tracking-widest"
               placeholder="PIN baru (4–12 digit)"
+              data-caps="off"
             />
             <div className="flex gap-2">
               <button onClick={() => { setShowChange(false); setNewPin(''); setOldPin(''); }} className="flex-1 py-3 border rounded-lg font-semibold text-sm">

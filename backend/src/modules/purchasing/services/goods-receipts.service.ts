@@ -108,7 +108,12 @@ export class GoodsReceiptsService {
     });
 
     if (!branch) {
-      throw new NotFoundException('Branch not found');
+      throw new BadRequestException('Cabang tidak ditemukan');
+    }
+    if (branch.isActive === false || branch.type === 'NON_SALES') {
+      throw new BadRequestException(
+        'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk goods receipt',
+      );
     }
 
     // Validate PO if provided

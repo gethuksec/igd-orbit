@@ -20,6 +20,48 @@ export interface ColorListResponse {
   };
 }
 
+// ── XLSX import (3-step: template → preview → confirm) / export ──
+export type ColorDuplicateMode = 'overwrite' | 'skip';
+
+export interface ColorImportPreviewRow {
+  rowNumber: number;
+  rowNumbers: number[];
+  name: string;
+  code?: string;
+  notes?: string;
+  isActive?: boolean;
+  status?: 'Aktif' | 'Nonaktif';
+  action?: 'create' | 'update' | 'skip';
+  errors: string[];
+}
+
+export interface ColorImportPreview {
+  rows: ColorImportPreviewRow[];
+  validCount: number;
+  errorCount: number;
+  duplicateCount: number;
+}
+
+export interface ColorImportResult {
+  created: number;
+  updated: number;
+  skipped: number;
+  failed: number;
+  errors: Array<{ row: number | string; error: string }>;
+}
+
+export interface ConfirmColorImportPayload {
+  fileName: string;
+  duplicateMode: ColorDuplicateMode;
+  rows: Array<{
+    rowNumbers: number[];
+    name: string;
+    code?: string;
+    notes?: string;
+    isActive?: boolean;
+  }>;
+}
+
 export const colorsService = {
   async getAll(params?: {
     page?: number;
@@ -77,5 +119,34 @@ export const colorsService = {
     } catch (error: any) {
       throw error;
     }
+  },
+
+  // ── XLSX import: template → preview (read-only) → confirm (writes) ──
+  async downloadImportTemplate(): Promise<Blob> {
+    const response = await api.get('/colors/import/template', { responseType: 'blob' });
+    return response.data;
+  },
+
+  async exportColorsXlsx(): Promise<Blob> {
+    const response = await api.get('/colors/import/export', { responseType: 'blob' });
+    return response.data;
+  },
+
+  async previewImport(
+    file: File,
+    duplicateMode: ColorDuplicateMode = 'overwrite',
+  ): Promise<ColorImportPreview> {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('duplicateMode', duplicateMode);
+    const response = await api.post('/colors/import/preview', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return response.data;
+  },
+
+  async confirmImport(payload: ConfirmColorImportPayload): Promise<ColorImportResult> {
+    const response = await api.post('/colors/import/confirm', payload);
+    return response.data;
   },
 };

@@ -6,6 +6,7 @@ import SearchableSelect from "@/components/shared/SearchableSelect";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { FormSelect } from '@/components/ui/form-select';
 import { CurrencyInput } from '@/components/ui/currency-input';
@@ -340,19 +341,19 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
             <>
               <div>
                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Nama lengkap</label>
-                <input value={form.fullName} onChange={(e) => set("fullName", e.target.value)}
+                <Input value={form.fullName} onChange={(e) => set("fullName", e.target.value)}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm" />
               </div>
               <div>
                 {/* NIP optional — empty stays null until HR fills it; matched via email meanwhile. */}
                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">NIP (opsional)</label>
-                <input value={form.nip} onChange={(e) => set("nip", e.target.value)}
+                <input value={form.nip} onChange={(e) => set("nip", e.target.value)} data-caps="off"
                   placeholder="Boleh kosong — dilengkapi nanti"
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm font-mono" />
               </div>
               <div>
                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Email login</label>
-                <input value={form.email} onChange={(e) => set("email", e.target.value)}
+                <input type="email" value={form.email} onChange={(e) => set("email", e.target.value)} data-caps="off"
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm" />
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Karyawan membuat password sendiri saat login pertama.</p>
               </div>
@@ -378,7 +379,7 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
               {form.entryType === "new" ? (
                 <div>
                   <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Nomor kontrak</label>
-                  <input value={form.contractNumber} onChange={(e) => set("contractNumber", e.target.value)}
+                  <input value={form.contractNumber} onChange={(e) => set("contractNumber", e.target.value)} data-caps="off"
                     placeholder="Otomatis bila kosong"
                     className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm" />
                 </div>
@@ -395,7 +396,7 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
                   </div>
                   <div>
                     <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Alasan</label>
-                    <input value={form.changeReason} onChange={(e) => set("changeReason", e.target.value)}
+                    <Input value={form.changeReason} onChange={(e) => set("changeReason", e.target.value)}
                       className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm" />
                   </div>
                 </>

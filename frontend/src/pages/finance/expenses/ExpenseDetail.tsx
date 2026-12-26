@@ -983,6 +983,7 @@ export default function ExpenseDetail() {
                       setPayForm((prev) => ({ ...prev, paymentRef: e.target.value }))
                     }
                     placeholder="Contoh: TRX-123456"
+                    data-caps="off"
                   />
                 </div>
                 <div className="grid gap-1.5">

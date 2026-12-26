@@ -22,12 +22,34 @@ describe('PosService.listWarehouses (outlet BAD hidden)', () => {
     service = module.get<PosService>(PosService);
   });
 
+  const salesOrSystemOutlet = [
+    { outletId: null },
+    { outlet: { is: { type: 'SALES', isActive: true } } },
+  ];
+
   it('lists only active GOOD warehouses for the outlet', async () => {
     await service.listWarehouses('br-1');
 
     expect(prisma.warehouse.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { isActive: true, type: 'GOOD', outletId: 'br-1' },
+        where: { isActive: true, type: 'GOOD', outletId: 'br-1', OR: salesOrSystemOutlet },
+      }),
+    );
+  });
+
+  it('excludes NON_SALES outlet warehouses while keeping system warehouses', async () => {
+    await service.listWarehouses();
+
+    expect(prisma.warehouse.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          isActive: true,
+          type: 'GOOD',
+          OR: [
+            { outletId: null },
+            { outlet: { is: { type: 'SALES', isActive: true } } },
+          ],
+        },
       }),
     );
   });
@@ -37,7 +59,7 @@ describe('PosService.listWarehouses (outlet BAD hidden)', () => {
 
     expect(prisma.warehouse.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { isActive: true, type: 'GOOD' },
+        where: expect.objectContaining({ isActive: true, type: 'GOOD' }),
       }),
     );
   });
@@ -47,7 +69,13 @@ describe('PosService.listWarehouses (outlet BAD hidden)', () => {
 
     expect(prisma.warehouse.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { isActive: true, type: 'GOOD', showOnPos: true, outletId: 'br-1' },
+        where: {
+          isActive: true,
+          type: 'GOOD',
+          showOnPos: true,
+          outletId: 'br-1',
+          OR: salesOrSystemOutlet,
+        },
       }),
     );
   });
@@ -57,7 +85,13 @@ describe('PosService.listWarehouses (outlet BAD hidden)', () => {
 
     expect(prisma.warehouse.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { isActive: true, type: 'GOOD', showOnSr: true, outletId: 'br-1' },
+        where: {
+          isActive: true,
+          type: 'GOOD',
+          showOnSr: true,
+          outletId: 'br-1',
+          OR: salesOrSystemOutlet,
+        },
       }),
     );
   });

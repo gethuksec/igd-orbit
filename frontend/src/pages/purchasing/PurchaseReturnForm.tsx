@@ -342,6 +342,7 @@ export default function PurchaseReturnForm() {
                   No. Invoice Supplier *
                 </label>
                 <Input
+                  data-caps='off'
                   value={invoiceNumber}
                   onChange={(e) => setInvoiceNumber(e.target.value)}
                   placeholder="Contoh: INV-2026-0884"
@@ -386,6 +387,7 @@ export default function PurchaseReturnForm() {
             <>
               <div className="relative mb-4">
                 <Input
+                  data-caps='off'
                   value={productSearch}
                   onChange={(e) => setProductSearch(e.target.value)}
                   placeholder="Cari produk... klik hasil untuk menambah"

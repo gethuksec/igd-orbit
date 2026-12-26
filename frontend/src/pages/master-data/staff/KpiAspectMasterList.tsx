@@ -7,6 +7,8 @@ import {
   FilterToolbar,
   DataTable,
   RowsPerPageSelect,
+  MobileRecordCard,
+  MobileRecordCards,
   type Column,
 } from '@/components/shared';
 import { Award, AlertTriangle, Building2, ClipboardCheck, Eye } from 'lucide-react';
@@ -195,6 +197,7 @@ export default function KpiAspectMasterList() {
         }}
       />
 
+      <div className="hidden lg:block">
       <DataTable
         actionsPosition="left"
         scrollHeightClass="max-h-[68vh]"
@@ -214,6 +217,49 @@ export default function KpiAspectMasterList() {
               <Eye className="h-4 w-4" />
             </button>
           </div>
+        )}
+      />
+      </div>
+
+      <MobileRecordCards
+        data={paginated}
+        keyExtractor={(s) => s.division.id}
+        isLoading={isLoading || sumLoading}
+        emptyMessage="Tidak ada divisi dalam lingkup Anda"
+        emptyIcon={<Building2 className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(s) => (
+          <MobileRecordCard
+            icon={<Building2 className="h-5 w-5" />}
+            title={s.division?.name}
+            subtitle={s.deptName}
+            meta={[
+              { label: 'Aspek', value: s.active > 0 ? `${s.active} aktif` : '—' },
+              {
+                label: 'Bobot',
+                value: (
+                  <span style={{ color: Math.abs(s.sum - 1) > EPS ? '#b91c1c' : undefined }}>
+                    {s.sum.toFixed(2)}
+                  </span>
+                ),
+              },
+              {
+                label: 'Pengali',
+                value: s.amount !== null ? `Rp${s.amount.toLocaleString('id-ID')}` : '—',
+              },
+            ]}
+            actions={
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  title="Buka"
+                  onClick={() => navigate(`/hr/master-data/kpi/${s.division.id}`)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Eye className="h-4 w-4" />
+                </button>
+              </div>
+            }
+          />
         )}
       />
 

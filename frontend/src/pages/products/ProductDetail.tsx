@@ -24,6 +24,8 @@ import { formatCurrency } from '../../utils/format';
 import { FormSelect } from '@/components/ui/form-select';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { NumberInput } from '@/components/ui/number-input';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { toNullableNumber } from '@/utils/numberInput';
 
 // IGDERP-374: Stitch rework — /products/:id is the read-only detail page with
@@ -762,21 +764,21 @@ export default function ProductDetail({ mode = 'view' }: { mode?: 'view' | 'edit
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <label className="flex flex-col gap-1.5">
                 <span className={labelCls}>Nama Produk <span className="text-primary-500">*</span></span>
-                <input type="text" value={form.name} onChange={(e) => set({ name: e.target.value })} className={inputCls} />
+                <Input type="text" value={form.name} onChange={(e) => set({ name: e.target.value })} className={inputCls} />
               </label>
               <label className="flex flex-col gap-1.5">
                 <span className={labelCls}>Nama Tercetak</span>
-                <input type="text" value={form.printedName} onChange={(e) => set({ printedName: e.target.value })} className={inputCls} />
+                <Input type="text" value={form.printedName} onChange={(e) => set({ printedName: e.target.value })} className={inputCls} />
               </label>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <label className="flex flex-col gap-1.5">
                 <span className={labelCls}>SKU</span>
-                <input type="text" value={form.sku} onChange={(e) => set({ sku: e.target.value })} className={`${inputCls} font-mono tabular-nums`} />
+                <Input type="text" data-caps='off' value={form.sku} onChange={(e) => set({ sku: e.target.value })} className={`${inputCls} font-mono tabular-nums`} />
               </label>
               <label className="flex flex-col gap-1.5">
                 <span className={labelCls}>Barcode</span>
-                <input type="text" value={form.barcode} onChange={(e) => set({ barcode: e.target.value })} placeholder="Otomatis jika kosong" className={`${inputCls} font-mono tabular-nums`} />
+                <Input type="text" data-caps='off' value={form.barcode} onChange={(e) => set({ barcode: e.target.value })} placeholder="Otomatis jika kosong" className={`${inputCls} font-mono tabular-nums`} />
               </label>
               <label className="flex flex-col gap-1.5">
                 <span className={labelCls}>Satuan</span>
@@ -790,7 +792,7 @@ export default function ProductDetail({ mode = 'view' }: { mode?: 'view' | 'edit
             </div>
             <label className="flex flex-col gap-1.5">
               <span className={labelCls}>Deskripsi</span>
-              <textarea rows={3} value={form.description} onChange={(e) => set({ description: e.target.value })} className="rounded-md border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 px-3 py-2 text-sm text-gray-900 dark:text-gray-100" />
+              <Textarea rows={3} value={form.description} onChange={(e) => set({ description: e.target.value })} className="rounded-md border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 px-3 py-2 text-sm text-gray-900 dark:text-gray-100" />
             </label>
           </section>
 
@@ -1057,6 +1059,7 @@ export default function ProductDetail({ mode = 'view' }: { mode?: 'view' | 'edit
               </span>
               <input
                 type="search"
+                data-caps='off'
                 value={stockSearch}
                 onChange={(e) => setStockSearch(e.target.value)}
                 placeholder="Cari kode, jenis, keterangan, operator..."

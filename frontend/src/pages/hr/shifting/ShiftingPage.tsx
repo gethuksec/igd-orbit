@@ -5,7 +5,7 @@ import { ArrowRightLeft, Pencil, Settings2, UserPlus } from "lucide-react";
 import { rosterService, shiftsService, type RosterRow, type ShiftSetting } from "@/services/shifts.service";
 import { divisionsService } from "@/services/divisions.service";
 import { api } from "@/services/api";
-import { BreadcrumbHeader, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
+import { BreadcrumbHeader, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -359,38 +359,104 @@ export default function ShiftingPage() {
         </div>
       )}
 
-      <DataTable
-        actionsPosition="left"
-        scrollHeightClass="max-h-[68vh]"
-        columns={columns}
+      {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+      <div className="hidden lg:block">
+        <DataTable
+          actionsPosition="left"
+          scrollHeightClass="max-h-[68vh]"
+          columns={columns}
+          data={rows}
+          keyExtractor={(r: RosterRow) => r.employee.id}
+          isLoading={isLoading}
+          emptyMessage="Tidak ada karyawan pada cakupan ini"
+          emptyIcon={<ArrowRightLeft className="w-16 h-16" />}
+          actions={(row: RosterRow) => (
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                title={isNextMonth ? "Assign roster" : "Hanya untuk bulan depan"}
+                aria-label="Assign roster"
+                disabled={!isNextMonth}
+                onClick={() => goAssign(row)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+              >
+                <UserPlus className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                title={isNextMonth ? "Edit roster" : "Hanya untuk bulan depan"}
+                aria-label="Edit roster"
+                disabled={!isNextMonth}
+                onClick={() => goAssign(row)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+              >
+                <Pencil className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        />
+      </div>
+
+      {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+      <MobileRecordCards
         data={rows}
         keyExtractor={(r: RosterRow) => r.employee.id}
         isLoading={isLoading}
         emptyMessage="Tidak ada karyawan pada cakupan ini"
-        emptyIcon={<ArrowRightLeft className="w-16 h-16" />}
-        actions={(row: RosterRow) => (
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              title={isNextMonth ? "Assign roster" : "Hanya untuk bulan depan"}
-              aria-label="Assign roster"
-              disabled={!isNextMonth}
-              onClick={() => goAssign(row)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-            >
-              <UserPlus className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              title={isNextMonth ? "Edit roster" : "Hanya untuk bulan depan"}
-              aria-label="Edit roster"
-              disabled={!isNextMonth}
-              onClick={() => goAssign(row)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-            >
-              <Pencil className="h-4 w-4" />
-            </button>
-          </div>
+        emptyIcon={<ArrowRightLeft className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(row: RosterRow) => (
+          <MobileRecordCard
+            icon={<ArrowRightLeft className="h-5 w-5" />}
+            title={row.employee.fullName || row.employee.nip}
+            subtitle={row.employee.nip}
+            status={
+              row.status === "TERJADWAL" ? (
+                <StatusDot tone="ok">Terjadwal</StatusDot>
+              ) : (
+                <StatusDot tone="off">Belum terjadwal</StatusDot>
+              )
+            }
+            meta={[
+              {
+                label: "Department / Divisi",
+                value: `${row.employee.department?.name || "-"}${
+                  row.employee.division ? ` / ${row.employee.division.name}` : ""
+                }`,
+              },
+              {
+                label: "Roster",
+                value:
+                  row.status === "TERJADWAL"
+                    ? `${row.dominantShift || "-"} · ${row.plotted} hari · ${row.libur} libur`
+                    : "—",
+              },
+            ]}
+            footer={`${rangeFrom} – ${rangeTo}`}
+            actions={
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  title={isNextMonth ? "Assign roster" : "Hanya untuk bulan depan"}
+                  aria-label="Assign roster"
+                  disabled={!isNextMonth}
+                  onClick={() => goAssign(row)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                >
+                  <UserPlus className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  title={isNextMonth ? "Edit roster" : "Hanya untuk bulan depan"}
+                  aria-label="Edit roster"
+                  disabled={!isNextMonth}
+                  onClick={() => goAssign(row)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
+              </div>
+            }
+          />
         )}
       />
 

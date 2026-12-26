@@ -7,6 +7,7 @@ import { liburService } from '../../services/libur.service';
 import { purchasingService } from '../../services/purchasing.service';
 import { formatCurrency, formatDate, formatWibTime } from '../../utils/format';
 import { isManagerLike, useMe } from './MobileShell';
+import { Textarea } from '@/components/ui/textarea';
 
 type QItem =
   | { qkind: 'leave' | 'overtime' | 'shift_swap' | 'libur'; ref: PendingApproval }
@@ -272,6 +273,7 @@ export default function MApproval() {
         <div className="mt-2 relative">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
+            data-caps='off'
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Cari nama, aktivitas, atau divisi..."
@@ -347,7 +349,7 @@ export default function MApproval() {
                 {tab === 'pending' && canDecide ? (
                   rejectId === k ? (
                     <div className="mt-3 space-y-2">
-                      <textarea
+                      <Textarea
                         value={rejectReason}
                         onChange={(e) => setRejectReason(e.target.value)}
                         rows={2}

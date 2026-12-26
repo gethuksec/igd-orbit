@@ -25,6 +25,7 @@ import { Decimal } from '@prisma/client/runtime/library';
 import type { ImportPreviewRow } from '../stock-in/stock-in.service';
 import { removeFromRacks } from '../warehouses/rack-codegen';
 import { buildPerWordSearch, rankByPhrase } from '../../shared/services/search.utils';
+import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
 
 interface MergedLine {
   productId: string;
@@ -114,8 +115,10 @@ export class StockOutService {
       const outlet = await this.prisma.branch.findUnique({
         where: { id: dto.outletId },
       });
-      if (!outlet) {
-        throw new NotFoundException('Outlet not found');
+      if (!outlet || outlet.isActive === false || outlet.type === 'NON_SALES') {
+        throw new BadRequestException(
+          'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk transaksi stok keluar',
+        );
       }
       if (warehouse.outletId !== dto.outletId) {
         throw new BadRequestException(
@@ -484,6 +487,7 @@ export class StockOutService {
       type: 'GOOD',
       scope: 'OUTLET',
       isActive: true,
+      outlet: { is: outletOnlyWhere() },
     };
     if (outletId) goodsWhere.outletId = outletId;
 

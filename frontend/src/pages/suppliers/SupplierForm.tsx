@@ -266,6 +266,7 @@ export default function SupplierForm() {
                       required
                       placeholder="08xx-xxxx-xxxx"
                       className="pl-12"
+                      data-caps="off"
                     />
                   </div>
                 </div>
@@ -282,6 +283,7 @@ export default function SupplierForm() {
                       onChange={(e) => setFormData({ ...formData, alternatePhone: e.target.value })}
                       placeholder="08xx-xxxx-xxxx"
                       className="pl-12"
+                      data-caps="off"
                     />
                   </div>
                 </div>
@@ -298,6 +300,7 @@ export default function SupplierForm() {
                       onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                       placeholder="email@example.com"
                       className="pl-12"
+                      data-caps="off"
                     />
                   </div>
                 </div>
@@ -377,6 +380,7 @@ export default function SupplierForm() {
                     value={formData.idNumber}
                     onChange={(e) => setFormData({ ...formData, idNumber: e.target.value })}
                     placeholder="Masukkan nomor identitas"
+                    data-caps="off"
                   />
                 </div>
 
@@ -409,6 +413,7 @@ export default function SupplierForm() {
                     value={formData.taxId}
                     onChange={(e) => setFormData({ ...formData, taxId: e.target.value })}
                     placeholder="Masukkan nomor NPWP/KTP"
+                    data-caps="off"
                   />
                 </div>
 
@@ -419,6 +424,7 @@ export default function SupplierForm() {
                     value={formData.idTKU}
                     onChange={(e) => setFormData({ ...formData, idTKU: e.target.value })}
                     placeholder="Masukkan IDTKU"
+                    data-caps="off"
                   />
                 </div>
 
@@ -429,6 +435,7 @@ export default function SupplierForm() {
                     value={formData.taxTransactionDetail}
                     onChange={(e) => setFormData({ ...formData, taxTransactionDetail: e.target.value })}
                     placeholder="01/02/03..dst"
+                    data-caps="off"
                   />
                 </div>
 

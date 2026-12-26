@@ -219,6 +219,7 @@ export function TambahAkunDialog({
                       aria-label="Prefix kode akun"
                       placeholder="—"
                       className="w-full bg-muted pr-8 font-mono tabular-nums text-muted-foreground"
+                      data-caps="off"
                     />
                     {loadingCode && (
                       <Loader2
@@ -234,6 +235,7 @@ export function TambahAkunDialog({
                     aria-label="Kode akun"
                     disabled={submitting || loadingCode}
                     className="min-w-0 flex-1 font-mono tabular-nums"
+                    data-caps="off"
                   />
                 </div>
               </div>

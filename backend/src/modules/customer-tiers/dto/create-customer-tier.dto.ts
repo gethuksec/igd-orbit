@@ -6,7 +6,7 @@ import {
   IsBoolean,
   Min,
 } from "class-validator";
-import { Type } from "class-transformer";
+import { Transform, Type } from "class-transformer";
 
 /**
  * Create CustomerTier DTO
@@ -40,8 +40,12 @@ export class CreateCustomerTierDto {
   @IsNumber({}, { message: "Minimum purchase amount must be a number" })
   @Min(0, { message: "Minimum purchase amount must be at least 0" })
   @IsOptional()
-  @Type(() => Number)
-  minPurchaseAmount?: number;
+  @Transform(({ value }) => {
+    if (value === undefined) return undefined;
+    if (value === null || value === "") return null;
+    return Number(value);
+  })
+  minPurchaseAmount?: number | null;
 
   @IsBoolean({ message: "isActive must be a boolean" })
   @IsOptional()

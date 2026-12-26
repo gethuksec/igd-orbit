@@ -8,6 +8,7 @@ describe('StockRequestsController', () => {
     service = {
       getIntakeContext: jest.fn(),
       searchIntakeProducts: jest.fn(),
+      searchIntakeDistricts: jest.fn(),
       verifyIntakeMember: jest.fn(),
       createIntake: jest.fn(),
       rotateIntakeToken: jest.fn(),
@@ -33,6 +34,21 @@ describe('StockRequestsController', () => {
     expect(service.searchIntakeProducts).toHaveBeenCalledWith('tok-1', 'lcd', 10);
     await controller.verifyIntakeMember('tok-1', 'MBR-001');
     expect(service.verifyIntakeMember).toHaveBeenCalledWith('tok-1', 'MBR-001');
+  });
+
+  it('delegates public intake district search with token, q, and limit', async () => {
+    await controller.searchIntakeDistricts('tok-1', 'jember patrang', '10');
+    expect(service.searchIntakeDistricts).toHaveBeenCalledWith(
+      'tok-1',
+      'jember patrang',
+      10,
+    );
+    await controller.searchIntakeDistricts('tok-1', undefined, undefined);
+    expect(service.searchIntakeDistricts).toHaveBeenCalledWith(
+      'tok-1',
+      undefined,
+      20,
+    );
   });
 
   it('passes JWT user id as decidedBy on approve/status', async () => {

@@ -10,9 +10,11 @@ import {
   Info,
   Link2,
   Package,
+  Pencil,
   Printer,
   User as UserIcon,
   Wrench,
+  XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -49,6 +51,8 @@ export interface ServiceOrderReadOnlyViewProps {
   renderPhotoUpload?: (stage: string) => ReactNode;
   leftActionPanel?: ReactNode;
   renderTimelineTechAction?: () => ReactNode;
+  onEditOrderWarranty?: () => void;
+  onEditPartWarranty?: (part: any) => void;
 }
 
 export default function ServiceOrderReadOnlyView({
@@ -64,12 +68,27 @@ export default function ServiceOrderReadOnlyView({
   renderPhotoUpload,
   leftActionPanel,
   renderTimelineTechAction,
+  onEditOrderWarranty,
+  onEditPartWarranty,
 }: ServiceOrderReadOnlyViewProps) {
   const status = String(order.status || 'pending').toLowerCase();
   const history: any[] = Array.isArray(order.statusHistory) ? order.statusHistory : [];
   const historyByStage = buildHistoryByStage(history);
   const isCancelled = status === 'cancelled';
   const currentIndex = SR_FLOW.indexOf(status as any);
+  const canEditWarranty = !['done', 'cancelled', 'ready-cancel'].includes(status);
+
+  const completenessItems: any[] = Array.isArray((order as any).completenessItems)
+    ? (order as any).completenessItems
+    : [];
+  const compStatus = (item: any): 'ok' | 'issue' | 'unchecked' => {
+    if (item?.status === 'ok' || item?.status === 'issue' || item?.status === 'unchecked') {
+      return item.status;
+    }
+    return item?.checked === true ? 'ok' : 'unchecked';
+  };
+  const okCount = completenessItems.filter((x) => compStatus(x) === 'ok').length;
+  const issueCount = completenessItems.filter((x) => compStatus(x) === 'issue').length;
 
   const partRows: any[] = Array.isArray(order.partsUsed) ? order.partsUsed : [];
   const subtotalParts = partRows.reduce((sum, p) => sum + Number(p.totalPrice || 0), 0);
@@ -111,6 +130,15 @@ export default function ServiceOrderReadOnlyView({
             <span className="hidden md:inline">Salin link tracking</span>
           </Button>
         )}
+        {!isCancelled && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => window.open(`/service-orders/${order.id}/print?type=quotation`, '_blank')}
+          >
+            <Printer className="w-4 h-4 mr-1" /> Cetak Tanda Terima
+          </Button>
+        )}
         {headerActions}
       </BreadcrumbHeader>
 
@@ -132,7 +160,7 @@ export default function ServiceOrderReadOnlyView({
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="lg:col-span-4 mb-1">
-            <Label className="text-sm text-gray-500 dark:text-gray-400">Keluhan</Label>
+            <Label className="text-sm text-gray-500 dark:text-gray-400">Vonis</Label>
             <p className="text-sm">{order.complaint || '—'}</p>
           </div>
           <div>
@@ -166,7 +194,19 @@ export default function ServiceOrderReadOnlyView({
           </div>
           <div>
             <Label className="text-sm text-gray-500 dark:text-gray-400">Garansi</Label>
-            <p className="font-semibold">{warrantyInfo.label}</p>
+            <div className="flex items-center gap-1.5">
+              <p className="font-semibold">{warrantyInfo.label}</p>
+              {canEditWarranty && onEditOrderWarranty && (
+                <button
+                  type="button"
+                  title="Ubah masa garansi"
+                  onClick={onEditOrderWarranty}
+                  className="text-gray-400 hover:text-primary-600 dark:hover:text-primary-400"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
             {warrantyInfo.sub ? <p className="text-xs text-gray-500 dark:text-gray-400">{warrantyInfo.sub}</p> : null}
           </div>
           <div>
@@ -236,6 +276,12 @@ export default function ServiceOrderReadOnlyView({
               <Label className="text-sm text-gray-500 dark:text-gray-400">Serial</Label>
               <p className="font-semibold font-mono text-sm">{order.deviceSerial || '—'}</p>
             </div>
+            {order.deviceColor && (
+              <div>
+                <Label className="text-sm text-gray-500 dark:text-gray-400">Warna</Label>
+                <p className="font-semibold">{order.deviceColor}</p>
+              </div>
+            )}
             <div>
               <Label className="text-sm text-gray-500 dark:text-gray-400">Kunci layar</Label>
               {(order as any).deviceLockType && (order as any).deviceLockType !== 'none' ? (
@@ -254,23 +300,54 @@ export default function ServiceOrderReadOnlyView({
       </div>
 
       {/* ─── Section A2b: Kelengkapan ─── */}
-      {Array.isArray((order as any).completenessItems) && (order as any).completenessItems.length > 0 && (
+      {completenessItems.length > 0 && (
         <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-4">
           <div className="flex items-center gap-3 mb-4">
             <div className="p-2 bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-lg">
               <CheckCircle2 className="w-5 h-5 text-white" />
             </div>
             <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">Kelengkapan</h2>
-            <span className="text-sm text-gray-500 dark:text-gray-400">({(order as any).completenessItems.filter((x: any) => x.checked).length}/{(order as any).completenessItems.length} ada)</span>
+            <span className="text-sm text-gray-500 dark:text-gray-400">
+              ({okCount}/{completenessItems.length} baik{issueCount > 0 ? ` · ${issueCount} bermasalah` : ''})
+            </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {(order as any).completenessItems.map((item: any, i: number) => (
-              <div key={`${item.name}-${i}`} className="flex items-center gap-2 text-sm">
-                {item.checked ? <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" /> : <Circle className="w-4 h-4 text-gray-300 dark:text-gray-600 shrink-0" />}
-                <span className={item.checked ? 'font-medium' : 'text-gray-400 dark:text-gray-500'}>{item.name}</span>
-                {item.checked && item.conditionNote && <span className="text-xs text-gray-500 dark:text-gray-400">· {item.conditionNote}</span>}
-              </div>
-            ))}
+            {completenessItems.map((item: any, i: number) => {
+              const itemStatus = compStatus(item);
+              return (
+                <div key={`${item.name}-${i}`} className="flex items-center gap-2 text-sm">
+                  {itemStatus === 'ok' ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  ) : itemStatus === 'issue' ? (
+                    <XCircle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
+                  ) : (
+                    <Circle className="w-4 h-4 text-gray-300 dark:text-gray-600 shrink-0" />
+                  )}
+                  <span
+                    className={
+                      itemStatus === 'ok'
+                        ? 'font-medium'
+                        : itemStatus === 'issue'
+                          ? 'font-medium text-red-700 dark:text-red-300'
+                          : 'text-gray-400 dark:text-gray-500'
+                    }
+                  >
+                    {item.name}
+                  </span>
+                  {itemStatus !== 'unchecked' && item.conditionNote && (
+                    <span
+                      className={`text-xs ${
+                        itemStatus === 'issue'
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-gray-500 dark:text-gray-400'
+                      }`}
+                    >
+                      · {item.conditionNote}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -365,7 +442,19 @@ export default function ServiceOrderReadOnlyView({
                     <td className="text-center py-2">{Number(p.quantity)}</td>
                     <td className="text-right py-2">{compact(p.unitPrice)}</td>
                     <td className="text-center py-2 text-gray-600 dark:text-gray-400">
-                      {p.warrantyDays ? `${Number(p.warrantyDays)} hari` : '—'}
+                      <div className="inline-flex items-center justify-center gap-1">
+                        <span>{p.warrantyDays ? `${Number(p.warrantyDays)} hari` : '—'}</span>
+                        {canEditWarranty && onEditPartWarranty && (
+                          <button
+                            type="button"
+                            title="Ubah masa garansi barang"
+                            onClick={() => onEditPartWarranty(p)}
+                            className="text-gray-400 hover:text-primary-600 dark:hover:text-primary-400"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </td>
                     <td className="text-right py-2 font-semibold">{compact(p.totalPrice)}</td>
                     {showPartActions && (

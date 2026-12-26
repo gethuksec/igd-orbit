@@ -5,12 +5,15 @@ import { Plus, Medal, Eye, Edit, Trash2, Loader2 } from "lucide-react";
 import { customerTiersService } from "../../../services/customer-tiers.service";
 import type { CustomerTier } from "../../../services/customer-tiers.service";
 import { toast } from "sonner";
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatDateTimeId } from "@/lib/utils";
 import { NumberInput } from "@/components/ui/number-input";
+import { CurrencyInput } from "@/components/ui/currency-input";
 import { toNullableNumber } from "@/utils/numberInput";
 
 type StatusFilter = "all" | "active" | "inactive";
@@ -19,6 +22,7 @@ interface FormData {
   name: string;
   description: string;
   level: number | null;
+  minPurchaseAmount: number | null;
   isActive: boolean;
 }
 
@@ -26,6 +30,7 @@ interface TierPayload {
   name: string;
   description: string;
   level: string;
+  minPurchaseAmount: number | null;
   isActive: boolean;
 }
 
@@ -33,6 +38,7 @@ const defaultForm: FormData = {
   name: "",
   description: "",
   level: null,
+  minPurchaseAmount: null,
   isActive: true,
 };
 
@@ -109,11 +115,13 @@ export default function CustomerTierList() {
   };
 
   const openEdit = (tier: CustomerTier) => {
+    const minPurchaseAmount = toNullableNumber(tier.minPurchaseAmount);
     setEditing(tier);
     setForm({
       name: tier.name,
       description: tier.description || "",
       level: toNullableNumber(tier.level),
+      minPurchaseAmount: minPurchaseAmount && minPurchaseAmount > 0 ? minPurchaseAmount : null,
       isActive: tier.isActive,
     });
     setShowModal(true);
@@ -125,7 +133,15 @@ export default function CustomerTierList() {
       toast.error("Level wajib diisi dan minimal 0");
       return;
     }
-    const payload: TierPayload = { ...form, level: String(form.level) };
+    if (form.minPurchaseAmount !== null && form.minPurchaseAmount < 0) {
+      toast.error("Min. pembelian minimal 0");
+      return;
+    }
+    const payload: TierPayload = {
+      ...form,
+      level: String(form.level),
+      minPurchaseAmount: form.minPurchaseAmount && form.minPurchaseAmount > 0 ? form.minPurchaseAmount : null,
+    };
     if (editing) {
       updateMutation.mutate({ id: editing.id, data: payload });
     } else {
@@ -151,6 +167,38 @@ export default function CustomerTierList() {
     }
     return result;
   };
+
+  const renderTierActions = (tier: CustomerTier) => (
+    <div className="flex items-center justify-end gap-2">
+      <Link
+        to={`/master-data/customer-tiers/${tier.id}`}
+        title="Lihat Detail"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      >
+        <Eye className="h-4 w-4" />
+      </Link>
+      <button
+        type="button"
+        onClick={() => openEdit(tier)}
+        title="Edit"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      >
+        <Edit className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        title="Hapus"
+        onClick={(e) => {
+          e.stopPropagation();
+          setTierToDelete({ id: tier.id, name: tier.name });
+          setDeleteModalOpen(true);
+        }}
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
+      >
+        <Trash2 className="h-4 w-4" />
+      </button>
+    </div>
+  );
 
   const columns: Column<CustomerTier>[] = [
     {
@@ -179,6 +227,14 @@ export default function CustomerTierList() {
       cell: (tier) => (
         <div className="text-sm font-medium tabular-nums text-foreground">{tier.level}</div>
       ),
+    },
+    {
+      key: "minPurchaseAmount",
+      header: "Min. Pembelian",
+      cell: (tier) => {
+        const n = toNullableNumber(tier.minPurchaseAmount);
+        return <div className="text-sm font-mono tabular-nums text-foreground">{n && n > 0 ? `Rp ${n.toLocaleString('id-ID')}` : '-'}</div>;
+      },
     },
     {
       key: "isActive",
@@ -263,50 +319,47 @@ export default function CustomerTierList() {
         }}
       />
 
-      <DataTable
-        actionsPosition="left"
-        scrollHeightClass="max-h-[68vh]"
-        columns={columns}
+      {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+      <div className="hidden lg:block">
+        <DataTable
+          actionsPosition="left"
+          scrollHeightClass="max-h-[68vh]"
+          columns={columns}
+          data={tiers}
+          keyExtractor={(t: CustomerTier) => t.id}
+          isLoading={isLoading}
+          emptyMessage="Tidak ada tier pelanggan ditemukan"
+          emptyIcon={<Medal className="w-16 h-16" />}
+          actions={renderTierActions}
+        />
+      </div>
+
+      {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+      <MobileRecordCards
         data={tiers}
         keyExtractor={(t: CustomerTier) => t.id}
         isLoading={isLoading}
         emptyMessage="Tidak ada tier pelanggan ditemukan"
-        emptyIcon={<Medal className="w-16 h-16" />}
-        actions={(tier: CustomerTier) => (
-          <div className="flex items-center justify-end gap-2">
-            <Link
-              to={`/master-data/customer-tiers/${tier.id}`}
-              title="Lihat Detail"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Eye className="h-4 w-4" />
-            </Link>
-            <button
-              type="button"
-              onClick={() => openEdit(tier)}
-              title="Edit"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Edit className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              title="Hapus"
-              onClick={(e) => {
-                e.stopPropagation();
-                setTierToDelete({ id: tier.id, name: tier.name });
-                setDeleteModalOpen(true);
-              }}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
-          </div>
+        emptyIcon={<Medal className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(tier: CustomerTier) => (
+          <MobileRecordCard
+            icon={<Medal className="h-5 w-5" />}
+            title={tier.name}
+            subtitle={tier.code || undefined}
+            status={
+              <StatusDot tone={tier.isActive ? "ok" : "off"}>
+                {tier.isActive ? "Aktif" : "Tidak Aktif"}
+              </StatusDot>
+            }
+            meta={[{ label: "Level", value: tier.level }]}
+            actions={renderTierActions(tier)}
+            footer={formatDateTimeId(tier.updatedAt)}
+          />
         )}
       />
 
       {!isLoading && tiers.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <RowsPerPageSelect
             value={limit}
             options={[10, 20, 50, 100]}
@@ -315,14 +368,14 @@ export default function CustomerTierList() {
               setPage(1);
             }}
           />
-          <div className="text-sm text-gray-700 dark:text-gray-300">
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
             Menampilkan {tiers.length} dari{' '}
             <span className="font-medium tabular-nums">{pagination.total}</span> tier
             <span className="ml-2 text-gray-500 dark:text-gray-400">
               (Halaman {pagination.page} dari {pagination.totalPages})
             </span>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
             <Button
               variant="outline"
               size="sm"
@@ -331,23 +384,25 @@ export default function CustomerTierList() {
             >
               Sebelumnya
             </Button>
-            {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
-              n === '...' ? (
-                <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
-                  …
-                </span>
-              ) : (
-                <Button
-                  key={n}
-                  variant={n === pagination.page ? 'default' : 'outline'}
-                  size="sm"
-                  className={n === pagination.page ? 'bg-primary text-white' : ''}
-                  onClick={() => setPage(n)}
-                >
-                  {n}
-                </Button>
-              ),
-            )}
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === pagination.page ? 'default' : 'outline'}
+                    size="sm"
+                    className={n === pagination.page ? 'bg-primary text-white' : ''}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
             <Button
               variant="outline"
               size="sm"
@@ -374,7 +429,7 @@ export default function CustomerTierList() {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-sm font-medium mb-1">Nama Tier *</label>
-            <input
+            <Input
               type="text"
               required
               value={form.name}
@@ -385,7 +440,7 @@ export default function CustomerTierList() {
           </div>
           <div>
             <label className="block text-sm font-medium mb-1">Deskripsi</label>
-            <textarea
+            <Textarea
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500"
@@ -400,6 +455,16 @@ export default function CustomerTierList() {
                 value={form.level}
                 onValueChange={(v) => setForm({ ...form, level: v })}
                 placeholder="0"
+                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">Min. Pembelian (Rp)</label>
+              <CurrencyInput
+                value={form.minPurchaseAmount}
+                onValueChange={(v) => setForm({ ...form, minPurchaseAmount: v })}
+                placeholder="Opsional"
+                min={0}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500"
               />
             </div>

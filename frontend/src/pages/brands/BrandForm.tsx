@@ -5,6 +5,8 @@ import { Save, Loader2, Award } from 'lucide-react';
 import { api } from '../../services/api';
 import { toast } from 'sonner';
 import { BreadcrumbHeader } from '@/components/shared';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { FormSelect } from '@/components/ui/form-select';
 
 export default function BrandForm() {
@@ -95,7 +97,7 @@ export default function BrandForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Nama Brand <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <input
+              <Input
                 type="text"
                 required
                 value={formData.name}
@@ -115,6 +117,7 @@ export default function BrandForm() {
                   disabled
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-gray-50 dark:bg-gray-950 text-gray-500 dark:text-gray-400 cursor-not-allowed"
                   placeholder="Kode brand (auto-generated)"
+                  data-caps="off"
                 />
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Kode brand dibuat otomatis dan tidak dapat diubah</p>
               </div>
@@ -123,7 +126,7 @@ export default function BrandForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Deskripsi
               </label>
-              <textarea
+              <Textarea
                 value={formData.description}
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                 rows={4}

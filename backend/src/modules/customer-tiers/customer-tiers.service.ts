@@ -160,9 +160,10 @@ export class CustomerTiersService {
         ...rest,
         code,
         creditLimit: creditLimit !== undefined ? parseFloat(creditLimit.toString()) : 0,
-        minPurchaseAmount: minPurchaseAmount
-          ? parseFloat(minPurchaseAmount.toString())
-          : null,
+        minPurchaseAmount:
+          minPurchaseAmount !== undefined && minPurchaseAmount !== null
+            ? parseFloat(minPurchaseAmount.toString())
+            : null,
       },
       include: {
         _count: {

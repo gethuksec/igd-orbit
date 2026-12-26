@@ -128,10 +128,13 @@ const ServiceOrderPrint = () => {
 
   // Data Servis rows: layanan rows, fallback to single legacy row.
   const layananRows: any[] = Array.isArray(order.layanan) ? order.layanan : [];
+  const unitWithColor = order.deviceColor
+    ? `${order.deviceUnit || '--'} (${order.deviceColor})`
+    : order.deviceUnit || '--';
   const servisRows =
     layananRows.length > 0
       ? layananRows.map((r: any) => ({
-          unit: order.deviceUnit || '--',
+          unit: unitWithColor,
           sn: order.deviceSerial || order.deviceSerialNumber || '--',
           kerusakan: r.notes || order.complaint || '--',
           tindakan: r.name || '--',
@@ -140,7 +143,7 @@ const ServiceOrderPrint = () => {
         }))
       : [
           {
-            unit: order.deviceUnit || '--',
+            unit: unitWithColor,
             sn: order.deviceSerial || order.deviceSerialNumber || '--',
             kerusakan: order.complaint || order.issueDescription || '--',
             tindakan: order.serviceType?.name || '--',
@@ -150,7 +153,8 @@ const ServiceOrderPrint = () => {
         ];
   const servisTotal = servisRows.reduce((s, r) => s + Number(r.biaya || 0), 0);
 
-  // Kelengkapan: completenessItems JSONB [{checkpointId, name, checked}].
+  // Kelengkapan: completenessItems JSONB [{checkpointId, name, checked, status, conditionNote}].
+  // Legacy items without status fall back to checked boolean.
   const compItems: any[] = Array.isArray(order.completenessItems)
     ? order.completenessItems
     : Array.isArray(order.accessoriesIncluded)
@@ -159,7 +163,14 @@ const ServiceOrderPrint = () => {
           checked: true,
         }))
       : [];
-  const checkedCount = compItems.filter((c) => c.checked).length;
+  const compStatus = (item: any): 'ok' | 'issue' | 'unchecked' => {
+    if (item?.status === 'ok' || item?.status === 'issue' || item?.status === 'unchecked') {
+      return item.status;
+    }
+    return item?.checked === true ? 'ok' : 'unchecked';
+  };
+  const okCount = compItems.filter((c) => compStatus(c) === 'ok').length;
+  const issueCount = compItems.filter((c) => compStatus(c) === 'issue').length;
   const compTotal = compItems.length;
   const leftComp = compItems.slice(0, Math.ceil(compItems.length / 2));
   const rightComp = compItems.slice(Math.ceil(compItems.length / 2));
@@ -238,7 +249,7 @@ const ServiceOrderPrint = () => {
               <th style={{ padding: '7px 10px', textAlign: 'left', width: '36px' }}>No</th>
               <th style={{ padding: '7px 10px', textAlign: 'left' }}>Unit</th>
               <th style={{ padding: '7px 10px', textAlign: 'left' }}>SN</th>
-              <th style={{ padding: '7px 10px', textAlign: 'left' }}>Deskripsi Kerusakan</th>
+              <th style={{ padding: '7px 10px', textAlign: 'left' }}>Vonis</th>
               <th style={{ padding: '7px 10px', textAlign: 'left' }}>Tindakan</th>
               <th style={{ padding: '7px 10px', textAlign: 'left' }}>Garansi</th>
               <th style={{ padding: '7px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>Estimasi Biaya</th>
@@ -270,20 +281,39 @@ const ServiceOrderPrint = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
           <span style={{ width: '24px', height: '24px', borderRadius: '6px', background: '#0C875E', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: 700 }}>✓</span>
           <b style={{ fontSize: '13px' }}>Kelengkapan</b>
-          <span style={{ fontSize: '11px', color: '#64748B' }}>({checkedCount}/{compTotal} ada)</span>
+          <span style={{ fontSize: '11px', color: '#64748B' }}>
+            ({okCount}/{compTotal} baik{issueCount > 0 ? `, ${issueCount} bermasalah` : ''})
+          </span>
         </div>
         {compTotal > 0 ? (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 32px' }}>
             {[leftComp, rightComp].map((col, ci) => (
               <div key={ci}>
-                {col.map((c: any, i: number) => (
-                  <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11px', padding: '3px 0', color: c.checked ? '#111827' : '#64748B' }}>
-                    <span style={{ width: '14px', height: '14px', borderRadius: '50%', border: `1.5px solid ${c.checked ? '#0C875E' : '#CBD5E1'}`, color: '#0C875E', fontSize: '10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      {c.checked ? '✓' : ' '}
-                    </span>
-                    {c.name}
-                  </div>
-                ))}
+                {col.map((c: any, i: number) => {
+                  const status = compStatus(c);
+                  const itemColor = status === 'unchecked' ? '#64748B' : '#111827';
+                  const noteColor = status === 'issue' ? '#DC2626' : '#64748B';
+                  return (
+                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11px', padding: '3px 0', color: itemColor }}>
+                      <span style={{
+                        width: '14px',
+                        height: '14px',
+                        borderRadius: '50%',
+                        border: `1.5px solid ${status === 'ok' ? '#0C875E' : status === 'issue' ? '#DC2626' : '#CBD5E1'}`,
+                        background: status === 'issue' ? '#DC2626' : 'transparent',
+                        color: status === 'issue' ? '#fff' : '#0C875E',
+                        fontSize: '10px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}>
+                        {status === 'ok' ? '✓' : status === 'issue' ? '✗' : ' '}
+                      </span>
+                      <span>{c.name}{c.conditionNote ? <span style={{ color: noteColor }}> — {c.conditionNote}</span> : null}</span>
+                    </div>
+                  );
+                })}
               </div>
             ))}
           </div>

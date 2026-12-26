@@ -26,24 +26,26 @@ export interface ServiceOrderListResponse {
   };
 }
 
+export interface ServiceOrderQueryParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  status?: string;
+  branchId?: string;
+  technicianId?: string;
+  code?: string;
+  customerId?: string;
+  penerima?: string;
+  createdBy?: string;
+  deviceUnit?: string;
+  partSearch?: string;
+  serial?: string;
+  receivedFrom?: string;
+  receivedTo?: string;
+}
+
 export const serviceOrdersService = {
-  async getAll(params?: {
-    page?: number;
-    limit?: number;
-    search?: string;
-    status?: string;
-    branchId?: string;
-    technicianId?: string;
-    code?: string;
-    customerId?: string;
-    penerima?: string;
-    createdBy?: string;
-    deviceUnit?: string;
-    partSearch?: string;
-    serial?: string;
-    receivedFrom?: string;
-    receivedTo?: string;
-  }): Promise<ServiceOrderListResponse> {
+  async getAll(params?: ServiceOrderQueryParams): Promise<ServiceOrderListResponse> {
     const response = await api.get('/service-orders', { params });
     const raw = response.data;
 
@@ -79,6 +81,22 @@ export const serviceOrdersService = {
         totalPages: 1,
       },
     };
+  },
+
+  async exportOrders(params?: ServiceOrderQueryParams): Promise<Blob> {
+    const response = await api.get('/service-orders/export', {
+      params,
+      responseType: 'blob',
+    });
+    return response.data;
+  },
+
+  async suggestDeviceUnits(q?: string, take = 5): Promise<any[]> {
+    const response = await api.get('/service-orders/suggest/device-units', {
+      params: { q, take },
+    });
+    const raw = response.data?.data ?? response.data;
+    return Array.isArray(raw) ? raw : [];
   },
 
   async getById(id: string): Promise<any> {
@@ -163,6 +181,18 @@ export const serviceOrdersService = {
     return response.data.data || response.data;
   },
 
+  async updateWarranty(id: string, payload: { warrantyDays: number; reason?: string }) {
+    const response = await api.patch(`/service-orders/${id}/warranty`, payload);
+    return response.data.data || response.data;
+  },
+
+  async updatePartWarranty(id: string, partId: string, warrantyDays: number) {
+    const response = await api.patch(`/service-orders/${id}/parts/${partId}/warranty`, {
+      warrantyDays,
+    });
+    return response.data.data || response.data;
+  },
+
   async uploadPhotoFiles(id: string, files: File[], photoType: string) {
     const form = new FormData();
     files.forEach((f) => form.append('files', f));
@@ -197,4 +227,3 @@ export const serviceOrdersService = {
     return response.data?.data || response.data;
   },
 };
-

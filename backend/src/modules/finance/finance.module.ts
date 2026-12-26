@@ -21,8 +21,10 @@ import { CashTransfersController } from './cash-transfers.controller';
 import { StorageService } from '../../shared/services/storage.service';
 import { FileTokenService } from '../../shared/services/file-token.service';
 import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { CustomersModule } from '../customers/customers.module';
 
 @Module({
+  imports: [CustomersModule],
   providers: [
     ChartOfAccountsService,
     CoaBalancesService,

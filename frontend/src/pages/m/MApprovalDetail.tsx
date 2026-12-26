@@ -5,6 +5,7 @@ import { ArrowLeft, CheckCircle2, FileText, Loader2 } from 'lucide-react';
 import { hrService } from '../../services/hr.service';
 import { liburService } from '../../services/libur.service';
 import { purchasingService } from '../../services/purchasing.service';
+import { Textarea } from '@/components/ui/textarea';
 
 function pill(status: string) {
   const s = String(status || '').toLowerCase();
@@ -153,7 +154,7 @@ export default function MApprovalDetail() {
             {d.actions?.canApprove && (
               <label className="block">
                 <span className="block text-sm font-semibold text-ess-ink mb-1">Catatan Persetujuan (Opsional)</span>
-                <textarea
+                <Textarea
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   rows={3}

@@ -81,6 +81,7 @@ export default function MEmployee() {
         <div className="mt-2 relative">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
+            data-caps='off'
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Cari nama, jabatan, atau outlet..."

@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { Plus, FileText, CheckCircle, Clock, Award, Trash2, AlertTriangle, Loader2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { contractsService, type Contract } from "@/services/contracts.service";
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -257,53 +257,131 @@ export default function ContractList() {
         }}
       />
 
-      <DataTable
-        actionsPosition="left"
-        scrollHeightClass="max-h-[68vh]"
-        columns={columns}
+      {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+      <div className="hidden lg:block">
+        <DataTable
+          actionsPosition="left"
+          scrollHeightClass="max-h-[68vh]"
+          columns={columns}
+          data={rows}
+          keyExtractor={(t: Contract) => t.id}
+          isLoading={isLoading}
+          emptyMessage="Tidak ada kontrak ditemukan"
+          emptyIcon={<FileText className="w-16 h-16" />}
+          onRowClick={(row: Contract) => {
+            if (row.employee?.userId) navigate(`/hr/employees/${row.employee.userId}`);
+          }}
+          actions={(row: Contract) => {
+            if (row.status !== "draft") return null;
+            return (
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  title="Ubah draft"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEditContract(row);
+                  }}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  title="Hapus draft"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setContractToDelete({ id: row.id, contractNumber: row.contractNumber });
+                    setDeleteModalOpen(true);
+                  }}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            );
+          }}
+        />
+      </div>
+
+      {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+      <MobileRecordCards
         data={rows}
         keyExtractor={(t: Contract) => t.id}
         isLoading={isLoading}
         emptyMessage="Tidak ada kontrak ditemukan"
-        emptyIcon={<FileText className="w-16 h-16" />}
-        onRowClick={(row: Contract) => {
-          if (row.employee?.userId) navigate(`/hr/employees/${row.employee.userId}`);
-        }}
-        actions={(row: Contract) => {
-          if (row.status !== "draft") return null;
+        emptyIcon={<FileText className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(row: Contract) => {
+          const branchNames = (row.contractBranches ?? []).map((cb) =>
+            cb.isPrimary ? `${cb.branch.name} (utama)` : cb.branch.name,
+          );
+          const employeeName = row.employee?.user?.fullName ?? "-";
+          const employeeUserId = row.employee?.userId;
           return (
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                title="Ubah draft"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setEditContract(row);
-                }}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <Pencil className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                title="Hapus draft"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setContractToDelete({ id: row.id, contractNumber: row.contractNumber });
-                  setDeleteModalOpen(true);
-                }}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </div>
+            <MobileRecordCard
+              icon={<FileText className="h-5 w-5" />}
+              title={
+                employeeUserId ? (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/hr/employees/${employeeUserId}`)}
+                    className="text-left hover:underline"
+                  >
+                    {employeeName}
+                  </button>
+                ) : (
+                  employeeName
+                )
+              }
+              subtitle={`${row.employee?.nip ?? "-"} · ${STAGE_LABEL[row.type] ?? row.type}`}
+              status={
+                <StatusDot tone={STATUS_TONE[row.status] ?? "off"}>
+                  {STATUS_LABEL[row.status] ?? row.status}
+                </StatusDot>
+              }
+              meta={[
+                { label: "Posisi", value: row.position?.name ?? "-" },
+                {
+                  label: "Periode",
+                  value: `${fmtDate(row.startDate)} – ${row.endDate ? fmtDate(row.endDate) : "tetap"}`,
+                },
+                { label: "Gaji pokok", value: fmtRp(row.basicSalary) },
+                { label: "Cabang", value: branchNames.join(", ") || "-" },
+              ]}
+              footer={row.contractNumber}
+              actions={
+                row.status === "draft" ? (
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      title="Ubah draft"
+                      onClick={() => setEditContract(row)}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Hapus draft"
+                      onClick={() => {
+                        setContractToDelete({ id: row.id, contractNumber: row.contractNumber });
+                        setDeleteModalOpen(true);
+                      }}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ) : undefined
+              }
+            />
           );
         }}
       />
 
       {/* Pagination */}
       {!isLoading && rows.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <RowsPerPageSelect
             value={limit}
             options={[10, 20, 50, 100]}
@@ -312,14 +390,14 @@ export default function ContractList() {
               setPage(1);
             }}
           />
-          <div className="text-sm text-gray-700 dark:text-gray-300">
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
             Menampilkan {rows.length} dari{' '}
             <span className="font-medium tabular-nums">{pagination.total}</span> kontrak
             <span className="ml-2 text-gray-500 dark:text-gray-400">
               (Halaman {pagination.page} dari {pagination.totalPages})
             </span>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
             <Button
               variant="outline"
               size="sm"
@@ -328,23 +406,25 @@ export default function ContractList() {
             >
               Sebelumnya
             </Button>
-            {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
-              n === '...' ? (
-                <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
-                  …
-                </span>
-              ) : (
-                <Button
-                  key={n}
-                  variant={n === pagination.page ? 'default' : 'outline'}
-                  size="sm"
-                  className={n === pagination.page ? 'bg-primary text-white' : ''}
-                  onClick={() => setPage(n)}
-                >
-                  {n}
-                </Button>
-              ),
-            )}
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === pagination.page ? 'default' : 'outline'}
+                    size="sm"
+                    className={n === pagination.page ? 'bg-primary text-white' : ''}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
             <Button
               variant="outline"
               size="sm"

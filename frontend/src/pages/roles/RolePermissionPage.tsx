@@ -150,6 +150,7 @@ export default function RolePermissionPage() {
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Cari hak akses… (nama atau kode)"
           className="w-full pl-9 pr-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
+          data-caps="off"
         />
       </div>
 

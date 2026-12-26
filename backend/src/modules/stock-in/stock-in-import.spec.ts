@@ -128,6 +128,33 @@ describe('StockInService import (IGDERP-97)', () => {
       expect((res.doc as any).id).toBe('stockin-1');
     });
 
+    it('REPLACE rejects a NON_SALES outlet branch', async () => {
+      prisma.branch.findUnique.mockResolvedValue({ ...outlet, type: 'NON_SALES' });
+      await expect(
+        service.confirmImport(
+          { outletId: 'outlet-1', warehouseId: 'wh-1', mode: 'REPLACE', fileName: 'in.xlsx', rows } as any,
+          'user-1',
+        ),
+      ).rejects.toThrow(
+        'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk transaksi stok masuk',
+      );
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(prisma.stockImportLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ status: 'FAILED' }) }),
+      );
+    });
+
+    it('REPLACE rejects an inactive outlet branch', async () => {
+      prisma.branch.findUnique.mockResolvedValue({ ...outlet, isActive: false });
+      await expect(
+        service.confirmImport(
+          { outletId: 'outlet-1', warehouseId: 'wh-1', mode: 'REPLACE', fileName: 'in.xlsx', rows } as any,
+          'user-1',
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
     it('writes a FAILED audit log and rethrows on error', async () => {
       jest.spyOn(service, 'create').mockRejectedValue(new BadRequestException('boom'));
       await expect(

@@ -4,6 +4,7 @@ import { Decimal } from '@prisma/client/runtime/library';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { StockOutService } from './stock-out.service';
 import { CreateStockOutDto } from './dto/create-stock-out.dto';
+import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
 
 describe('StockOutService', () => {
   let service: StockOutService;
@@ -144,6 +145,30 @@ describe('StockOutService', () => {
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
+    it('rejects a NON_SALES outlet', async () => {
+      prisma.branch.findUnique.mockResolvedValue({ ...outlet, type: 'NON_SALES' });
+      await expect(service.create(baseDto, 'user-1')).rejects.toThrow(
+        'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk transaksi stok keluar',
+      );
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects an inactive outlet', async () => {
+      prisma.branch.findUnique.mockResolvedValue({ ...outlet, isActive: false });
+      await expect(service.create(baseDto, 'user-1')).rejects.toThrow(
+        'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk transaksi stok keluar',
+      );
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects a missing outlet branch', async () => {
+      prisma.branch.findUnique.mockResolvedValue(null);
+      await expect(service.create(baseDto, 'user-1')).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
     it('rejects a warehouse that does not belong to the outlet', async () => {
       prisma.warehouse.findUnique.mockResolvedValue({
         ...goodWarehouse,
@@ -215,6 +240,19 @@ describe('StockOutService', () => {
       const movement = tx.stockMovement.create.mock.calls[0][0].data;
       expect(movement.branchId).toBeNull();
       expect(movement.warehouseId).toBe(centralBad.id);
+    });
+
+    it('keeps system Central Bad Stock valid even if the supplied outlet is NON_SALES', async () => {
+      prisma.warehouse.findUnique.mockResolvedValue(centralBad);
+      prisma.branch.findUnique.mockResolvedValue({ ...outlet, type: 'NON_SALES' });
+      await service.create(
+        { ...baseDto, outletId: 'outlet-nonsales', warehouseId: centralBad.id },
+        'user-1',
+      );
+      const created = tx.stockOut.create.mock.calls[0][0].data;
+      expect(created.outletId).toBeNull();
+      expect(created.warehouseId).toBe(centralBad.id);
+      expect(prisma.branch.findUnique).not.toHaveBeenCalled();
     });
   });
 
@@ -502,6 +540,7 @@ describe('StockOutService', () => {
             scope: 'OUTLET',
             isActive: true,
             outletId: 'outlet-1',
+            outlet: { is: outletOnlyWhere() },
           }),
         }),
       );

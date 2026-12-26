@@ -4,6 +4,7 @@ import { Decimal } from '@prisma/client/runtime/library';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { StockInService, NO_SUPPLIER } from './stock-in.service';
 import { CreateStockInDto } from './dto/create-stock-in.dto';
+import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
 
 describe('StockInService', () => {
   let service: StockInService;
@@ -125,6 +126,30 @@ describe('StockInService', () => {
       await expect(
         service.create({ ...baseDto, items: [] }, 'user-1'),
       ).rejects.toThrow(BadRequestException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects a missing outlet', async () => {
+      prisma.branch.findUnique.mockResolvedValue(null);
+      await expect(service.create(baseDto, 'user-1')).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects a NON_SALES outlet', async () => {
+      prisma.branch.findUnique.mockResolvedValue({ ...outlet, type: 'NON_SALES' });
+      await expect(service.create(baseDto, 'user-1')).rejects.toThrow(
+        'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk transaksi stok masuk',
+      );
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects an inactive outlet', async () => {
+      prisma.branch.findUnique.mockResolvedValue({ ...outlet, isActive: false });
+      await expect(service.create(baseDto, 'user-1')).rejects.toThrow(
+        'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk transaksi stok masuk',
+      );
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
@@ -453,6 +478,7 @@ describe('StockInService', () => {
             scope: 'OUTLET',
             isActive: true,
             outletId: 'outlet-1',
+            outlet: { is: outletOnlyWhere() },
           }),
         }),
       );

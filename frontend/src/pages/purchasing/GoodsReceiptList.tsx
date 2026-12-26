@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Package, Eye, Plus, AlertCircle, Printer } from 'lucide-react';
-import { BreadcrumbHeader, FilterToolbar, StatusDot, DataTable, RowsPerPageSelect } from '@/components/shared';
+import { BreadcrumbHeader, FilterToolbar, StatusDot, DataTable, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -25,7 +25,7 @@ export default function GoodsReceiptList() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
-  const { branchId, setBranchId } = useBranchFilter();
+  const { branchId, setBranchId } = useBranchFilter({ scope: 'sales' });
   const navigate = useNavigate();
 
   // Queue-wide pending barcode labels (created on GR approve) — one-click print.
@@ -162,6 +162,7 @@ export default function GoodsReceiptList() {
         }}
         searchPlaceholder="Cari nomor GR, PO..."
         branchFilter={{ value: branchId, onChange: setBranchId, allowAll: true }}
+        branchScope="sales"
         fields={[
           {
             key: 'status',
@@ -199,25 +200,76 @@ export default function GoodsReceiptList() {
         </div>
       ) : (
         <>
-          <DataTable
-            actionsPosition="left"
-            columns={columns}
+          <div className="hidden lg:block">
+            <DataTable
+              actionsPosition="left"
+              columns={columns}
+              data={goodsReceipts}
+              keyExtractor={(gr) => gr.id}
+              isLoading={isLoading}
+              emptyMessage="Tidak ada data goods receipt"
+              emptyIcon={<Package className="w-16 h-16" />}
+              scrollHeightClass="max-h-[68vh]"
+              actions={(gr) => (
+                <div className="flex items-center gap-2">
+                  <Link
+                    to={`/purchasing/goods-receipt/${gr.id}`}
+                    title="Lihat Detail"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <Eye className="h-4 w-4" />
+                  </Link>
+                </div>
+              )}
+            />
+          </div>
+
+          <MobileRecordCards
             data={goodsReceipts}
             keyExtractor={(gr) => gr.id}
             isLoading={isLoading}
             emptyMessage="Tidak ada data goods receipt"
-            emptyIcon={<Package className="w-16 h-16" />}
-            scrollHeightClass="max-h-[68vh]"
-            actions={(gr) => (
-              <div className="flex items-center gap-2">
-                <Link
-                  to={`/purchasing/goods-receipt/${gr.id}`}
-                  title="Lihat Detail"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                >
-                  <Eye className="h-4 w-4" />
-                </Link>
-              </div>
+            emptyIcon={<Package className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+            renderCard={(gr) => (
+              <MobileRecordCard
+                icon={<Package className="h-5 w-5" />}
+                title={
+                  <Link
+                    to={`/purchasing/goods-receipt/${gr.id}`}
+                    className="font-mono text-primary hover:underline"
+                  >
+                    {gr.grNumber}
+                  </Link>
+                }
+                subtitle={gr.branch?.name || '-'}
+                status={getStatusBadge(gr.status)}
+                meta={[
+                  {
+                    label: 'PO Number',
+                    value: gr.purchaseOrder?.poNumber ? (
+                      <Link
+                        to={`/purchasing/po/${gr.purchaseOrderId}`}
+                        className="font-mono text-primary hover:underline"
+                      >
+                        {gr.purchaseOrder.poNumber}
+                      </Link>
+                    ) : (
+                      '-'
+                    ),
+                  },
+                  { label: 'Tanggal', value: formatDate(gr.receiptDate) },
+                ]}
+                actions={
+                  <Link
+                    to={`/purchasing/goods-receipt/${gr.id}`}
+                    title="Lihat Detail"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <Eye className="h-4 w-4" />
+                  </Link>
+                }
+                footer={gr.isTransferOutlet ? 'Transfer Outlet' : undefined}
+              />
             )}
           />
 

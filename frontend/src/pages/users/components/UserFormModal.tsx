@@ -6,6 +6,7 @@ import { rolesService } from '../../../services/roles.service';
 import { publicService } from '../../../services/public.service';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
+import { Input } from '../../../components/ui/input';
 import { labelForPermission } from '../../../utils/permissionLabels';
 import { FormSelect } from '@/components/ui/form-select';
 
@@ -223,7 +224,7 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">
                 Nama Lengkap <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <input
+              <Input
                 type="text"
                 value={basic.fullName}
                 onChange={(e) => setBasic({ ...basic, fullName: e.target.value })}
@@ -243,6 +244,7 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
                 required
                 placeholder="user@example.com"
                 className="w-full px-3 py-2 border-2 border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-sm"
+                data-caps="off"
               />
             </div>
             <div>
@@ -253,6 +255,7 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
                 onChange={(e) => setBasic({ ...basic, phone: e.target.value })}
                 placeholder="081234567890"
                 className="w-full px-3 py-2 border-2 border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-sm"
+                data-caps="off"
               />
             </div>
             <div>
@@ -264,6 +267,7 @@ export function UserFormModal({ open, user, onClose, onSaved }: UserFormModalPro
                 onChange={(e) => setBasic({ ...basic, nip: e.target.value })}
                 placeholder="Kosongkan untuk akun sistem"
                 className="w-full px-3 py-2 border-2 border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-sm font-mono"
+                data-caps="off"
               />
             </div>
             <div>

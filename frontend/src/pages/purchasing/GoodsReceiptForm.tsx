@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/table';
 import { purchasingService } from '@/services/purchasing.service';
 import { productsService } from '@/services/products.service';
-import { api } from '@/services/api';
+import { branchesService } from '@/services/branches.service';
 import { toast } from 'sonner';
 import { formatCurrency } from '@/utils/format';
 import { toNullableNumber } from '@/utils/numberInput';
@@ -34,7 +34,7 @@ export default function GoodsReceiptForm() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { branchId } = useBranchFilter({ defaultAll: false });
+  const { branchId } = useBranchFilter({ defaultAll: false, scope: 'sales' });
 
   const presetPoId = searchParams.get('po') || '';
   const isPoLocked = searchParams.has('po') || !!poId;
@@ -117,11 +117,8 @@ export default function GoodsReceiptForm() {
 
   // Fetch branches
   const { data: branches } = useQuery({
-    queryKey: ['branches'],
-    queryFn: async () => {
-      const res = await api.get('/branches');
-      return res.data.data || res.data;
-    },
+    queryKey: ['branches-active', { salesOnly: true }],
+    queryFn: () => branchesService.getActive({ salesOnly: true }),
   });
 
   // Fetch products for search
@@ -396,6 +393,7 @@ export default function GoodsReceiptForm() {
                 <div className="flex-1 relative">
                   <Input
                     type="text"
+                    data-caps='off'
                     value={selectedProduct ? `${selectedProduct.name} (${selectedProduct.sku})` : productSearch}
                     onChange={(e) => {
                       if (!selectedProduct) {

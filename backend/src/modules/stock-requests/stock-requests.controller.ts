@@ -84,6 +84,19 @@ export class StockRequestsController {
     );
   }
 
+  @Get('intake/:token/wilayah/districts')
+  async searchIntakeDistricts(
+    @Param('token') token: string,
+    @Query('q') q?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.stockRequestsService.searchIntakeDistricts(
+      token,
+      q,
+      limit ? parseInt(limit, 10) : 20,
+    );
+  }
+
   @Post('intake/:token/customers/quick-add')
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(new IntakeRateLimitGuard(15, 10 * 60 * 1000))

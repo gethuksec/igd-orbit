@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
   BadRequestException,
   ConflictException,
@@ -38,6 +39,50 @@ const IMPORT_DEFAULT_PROVINCE = 'Jawa Timur';
 function canonicalKecamatan(raw: string): string | null {
   const { canonicalKecamatanWilayah } = require('../../shared/utils/wilayah');
   return canonicalKecamatanWilayah(raw);
+}
+
+/**
+ * Resolve districts not present in the bundled Jatim list against the
+ * national `districts` master (case-insensitive, canonical DB spelling).
+ */
+async function resolveNationalDistricts(
+  prisma: PrismaService,
+  names: string[],
+): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  if (!names.length) return map;
+  const delegate = (prisma as any).district;
+  if (!delegate) return map;
+  const rows: Array<{ name: string }> = [];
+  if (typeof delegate.findMany === 'function') {
+    const found = await delegate.findMany({
+      where: {
+        OR: names.map((name) => ({
+          name: { equals: name, mode: 'insensitive' },
+        })),
+      },
+      select: { name: true },
+    });
+    if (Array.isArray(found)) rows.push(...found);
+  }
+  if (rows.length === 0 && typeof delegate.findFirst === 'function') {
+    for (const name of names) {
+      const row = await delegate.findFirst({
+        where: { name: { equals: name, mode: 'insensitive' } },
+        select: { name: true },
+      });
+      if (row?.name) rows.push(row);
+    }
+  }
+  const byLower = new Map<string, string>();
+  for (const row of rows) {
+    if (row?.name) byLower.set(row.name.toLowerCase(), row.name);
+  }
+  for (const name of names) {
+    const canon = byLower.get(name.toLowerCase());
+    if (canon) map.set(name.toLowerCase(), canon);
+  }
+  return map;
 }
 
 /**
@@ -134,6 +179,8 @@ export interface CustomerStatistics {
  */
 @Injectable()
 export class CustomersService {
+  private readonly logger = new Logger(CustomersService.name);
+
   constructor(private prisma: PrismaService) {}
 
   /**
@@ -198,49 +245,54 @@ export class CustomersService {
       include: { tier: true },
     });
 
-    if (!customer) {
+    if (!customer || customer.deletedAt) {
       return;
     }
 
-    // Get customer statistics
-    const stats = await this.getStatistics(customerId);
-
-    // Get all active tiers sorted by minPurchaseAmount (descending)
     // dev2-389: hidden forever — exclude soft-deleted tiers.
     const tiers = await this.prisma.customerTier.findMany({
       where: { isActive: true, deletedAt: null },
-      orderBy: { minPurchaseAmount: 'desc' },
     });
 
-    // Find the highest tier the customer qualifies for
-    let newTierId: string | null = null;
-    for (const tier of tiers) {
-      if (tier.minPurchaseAmount && tier.minPurchaseAmount.toNumber() && stats.totalPurchases >= tier.minPurchaseAmount.toNumber()) {
-        newTierId = tier.id;
-        break;
-      }
+    const stats = await this.getStatistics(customerId);
+
+    const qualifying = tiers
+      .filter(
+        (tier) =>
+          tier.minPurchaseAmount != null &&
+          Number(tier.minPurchaseAmount) > 0 &&
+          stats.totalPurchases >= Number(tier.minPurchaseAmount),
+      )
+      .sort(
+        (a, b) =>
+          b.level - a.level ||
+          Number(b.minPurchaseAmount) - Number(a.minPurchaseAmount),
+      );
+
+    const bestTier = qualifying[0] ?? null;
+
+    // Upgrade-only guard: never downgrade, never fall back to USER.
+    const currentLevel = customer.tier?.level ?? -1;
+    if (!bestTier || bestTier.level <= currentLevel) {
+      return;
     }
 
-    // If no tier found, assign USER tier
-    // dev2-389: never fall back to a soft-deleted tier.
-    if (!newTierId) {
-      const userTier = await this.prisma.customerTier.findFirst({
-        where: { code: 'USER', deletedAt: null },
-      });
-      if (userTier) {
-        newTierId = userTier.id;
-      }
-    }
+    const updated = await this.prisma.customer.updateMany({
+      where: {
+        id: customerId,
+        deletedAt: null,
+        OR: [
+          { tierId: null },
+          { tier: { level: { lt: bestTier.level } } },
+        ],
+      },
+      data: { tierId: bestTier.id },
+    });
 
-    // Update tier if changed
-    if (newTierId && customer.tierId !== newTierId) {
-      await this.prisma.customer.update({
-        where: { id: customerId },
-        data: { tierId: newTierId },
-      });
-
-      // TODO: Send notification to customer about tier upgrade
-      console.log(`Customer ${customer.customerCode} upgraded to new tier`);
+    if (updated.count > 0) {
+      this.logger.log(
+        `Customer ${customer.customerCode} upgraded to tier ${bestTier.code} (level ${bestTier.level})`,
+      );
     }
   }
 
@@ -508,6 +560,66 @@ export class CustomersService {
     // Get statistics
     const stats = await this.getStatistics(id);
 
+    const activeTiers = await this.prisma.customerTier.findMany({
+      where: { isActive: true, deletedAt: null },
+    });
+    const hasThresholds = activeTiers.some(
+      (t) => t.minPurchaseAmount != null && Number(t.minPurchaseAmount) > 0,
+    );
+    const currentLevel = customer.tier?.level ?? -1;
+    const nextTier =
+      activeTiers
+        .filter(
+          (t) =>
+            t.minPurchaseAmount != null &&
+            Number(t.minPurchaseAmount) > 0 &&
+            t.level > currentLevel,
+        )
+        .sort(
+          (a, b) =>
+            a.level - b.level ||
+            Number(a.minPurchaseAmount) - Number(b.minPurchaseAmount),
+        )[0] ?? null;
+    const nextTierMin = nextTier ? Number(nextTier.minPurchaseAmount) : 0;
+    const tierProgress = {
+      currentSpend: stats.totalPurchases,
+      currentTier: customer.tier
+        ? {
+            id: customer.tier.id,
+            code: customer.tier.code,
+            name: customer.tier.name,
+            level: customer.tier.level,
+            minPurchaseAmount:
+              customer.tier.minPurchaseAmount != null
+                ? Number(customer.tier.minPurchaseAmount)
+                : null,
+          }
+        : null,
+      nextTier: nextTier
+        ? {
+            id: nextTier.id,
+            code: nextTier.code,
+            name: nextTier.name,
+            level: nextTier.level,
+            minPurchaseAmount: nextTierMin,
+          }
+        : null,
+      remainingAmount: nextTier
+        ? Math.max(0, nextTierMin - stats.totalPurchases)
+        : 0,
+      progressPercent: nextTier
+        ? Math.min(
+            100,
+            Math.max(
+              0,
+              Math.round((stats.totalPurchases / nextTierMin) * 100),
+            ),
+          )
+        : 100,
+      isMaxTier: hasThresholds && !nextTier,
+      hasThresholds,
+    };
+
     return {
       id: customer.id,
       customerCode: customer.customerCode,
@@ -516,6 +628,10 @@ export class CustomersService {
             id: customer.tier.id,
             code: customer.tier.code,
             name: customer.tier.name,
+            level: customer.tier.level,
+            minPurchaseAmount: customer.tier.minPurchaseAmount != null
+              ? Number(customer.tier.minPurchaseAmount)
+              : null,
             creditLimit: customer.tier.creditLimit
               ? customer.tier.creditLimit.toNumber()
               : 0,
@@ -552,6 +668,7 @@ export class CustomersService {
       isActive: customer.isActive,
       notes: customer.notes,
       statistics: stats,
+      tierProgress,
       createdAt: customer.createdAt,
       updatedAt: customer.updatedAt,
     };
@@ -1135,21 +1252,50 @@ export class CustomersService {
 
   /**
    * Get customer statistics
-   * @param _customerId - Customer ID
+   * @param customerId - Customer ID
    * @returns Customer statistics
    */
-  async getStatistics(_customerId: string): Promise<CustomerStatistics> {
-    // TODO: Implement actual transaction aggregation
-    // For now, return placeholder data
-    // This will be implemented when sales_transactions table is created
+  async getStatistics(customerId: string): Promise<CustomerStatistics> {
+    const salesAgg = await this.prisma.salesTransaction.aggregate({
+      where: {
+        customerId,
+        transactionType: { not: 'service' },
+        isTransferOutlet: false,
+        status: { notIn: ['draft', 'cancelled', 'void', 'held', 'retur', 'written_off'] },
+        paymentStatus: 'paid',
+      },
+      _sum: { total: true },
+      _count: { _all: true },
+      _min: { createdAt: true },
+      _max: { createdAt: true },
+    });
+
+    const returnsAgg = await this.prisma.salesReturn.aggregate({
+      where: {
+        customerId,
+        transaction: {
+          transactionType: { not: 'service' },
+          isTransferOutlet: false,
+          status: { notIn: ['draft', 'cancelled', 'void', 'held', 'retur', 'written_off'] },
+          paymentStatus: 'paid',
+        },
+      },
+      _sum: { refundAmount: true },
+    });
+
+    const grossPurchases = Number(salesAgg._sum?.total ?? 0);
+    const returnedAmount = Number(returnsAgg._sum?.refundAmount ?? 0);
+    const totalPurchases = Math.max(0, grossPurchases - returnedAmount);
+    const totalOrders = salesAgg._count?._all ?? 0;
+    const averageOrderValue = totalOrders > 0 ? totalPurchases / totalOrders : 0;
 
     return {
-      totalPurchases: 0,
-      totalOrders: 0,
-      averageOrderValue: 0,
-      lastPurchaseDate: null,
-      firstPurchaseDate: null,
-      lifetimeValue: 0,
+      totalPurchases,
+      totalOrders,
+      averageOrderValue,
+      lastPurchaseDate: salesAgg._max?.createdAt ?? null,
+      firstPurchaseDate: salesAgg._min?.createdAt ?? null,
+      lifetimeValue: totalPurchases,
     };
   }
 
@@ -1405,9 +1551,6 @@ export class CustomersService {
         },
       },
     });
-
-    // Check and upgrade tier
-    await this.checkAndUpgradeTier(customerId);
   }
 
   /**
@@ -1905,6 +2048,18 @@ export class CustomersService {
       for (const c of found) byCode.set(c.customerCode, c);
     }
 
+    const unknownDistrictNames = [
+      ...new Set(
+        raw
+          .map((r) => r.subdistrictRaw?.trim())
+          .filter((v): v is string => !!v && canonicalKecamatan(v) === null),
+      ),
+    ];
+    const nationalDistricts = await resolveNationalDistricts(
+      this.prisma,
+      unknownDistrictNames,
+    );
+
     // Static enum validation for the whole file; the per-row loop is sync.
     const built: CustomerImportPreviewRow[] = raw.map((r) => {
       const errors: string[] = [];
@@ -1953,10 +2108,15 @@ export class CustomersService {
         }
       }
 
-      // Kecamatan: blank allowed (legacy files), filled must be Jember-scoped (strict).
+      // Kecamatan: blank allowed (legacy files), filled must be a known
+      // Jatim/national district or the Lain-lain sentinel.
       let subdistrict: string | undefined;
       if (r.subdistrictRaw) {
-        const canon = canonicalKecamatan(r.subdistrictRaw);
+        const trimmedDistrict = r.subdistrictRaw.trim();
+        const canon =
+          canonicalKecamatan(r.subdistrictRaw) ??
+          nationalDistricts.get(trimmedDistrict.toLowerCase()) ??
+          null;
         if (!canon) {
           errors.push(
             `Baris ${r.rowNumber}: Kecamatan "${r.subdistrictRaw.trim()}" tidak dikenal (gunakan Lain-lain untuk luar Jember)`,
@@ -2110,6 +2270,18 @@ export class CustomersService {
     const customerIds: string[] = [];
     const duplicateMode = dto.duplicateMode ?? 'overwrite';
 
+    const unknownDistrictNames = [
+      ...new Set(
+        dto.rows
+          .map((row) => row.subdistrict?.trim())
+          .filter((v): v is string => !!v && canonicalKecamatan(v) === null),
+      ),
+    ];
+    const nationalDistricts = await resolveNationalDistricts(
+      this.prisma,
+      unknownDistrictNames,
+    );
+
     for (const row of dto.rows) {
       try {
         const name = row.name?.trim();
@@ -2135,7 +2307,11 @@ export class CustomersService {
         }
         let subdistrict: string | undefined;
         if (row.subdistrict) {
-          const canon = canonicalKecamatan(row.subdistrict);
+          const trimmedDistrict = row.subdistrict.trim();
+          const canon =
+            canonicalKecamatan(row.subdistrict) ??
+            nationalDistricts.get(trimmedDistrict.toLowerCase()) ??
+            null;
           if (!canon) {
             throw new BadRequestException(
               `Kecamatan "${row.subdistrict.trim()}" tidak dikenal (gunakan Lain-lain untuk luar Jember)`,

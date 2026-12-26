@@ -7,6 +7,8 @@ import { serviceTypesService } from '../../services/service-types.service';
 import { api } from '../../services/api';
 import { toast } from 'sonner';
 import { FormSelect } from '@/components/ui/form-select';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { NumberInput } from '@/components/ui/number-input';
 import { toNullableNumber } from '@/utils/numberInput';
@@ -159,6 +161,7 @@ export default function ServiceTypeForm() {
                   disabled
                   className="w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-950 text-gray-500 dark:text-gray-400 cursor-not-allowed"
                   placeholder="Kode layanan (auto-generated)"
+                  data-caps="off"
                 />
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Kode layanan dibuat otomatis dan tidak dapat diubah</p>
               </div>
@@ -168,7 +171,7 @@ export default function ServiceTypeForm() {
               <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">
                 Nama Layanan <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <input
+              <Input
                 type="text"
                 required
                 value={formData.name}
@@ -180,7 +183,7 @@ export default function ServiceTypeForm() {
 
             <div className="md:col-span-2">
               <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Deskripsi</label>
-              <textarea
+              <Textarea
                 value={formData.description}
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                 rows={4}

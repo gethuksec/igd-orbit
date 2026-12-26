@@ -30,6 +30,10 @@ import { extname } from 'path';
 import { Decimal } from '@prisma/client/runtime/library';
 import { ProcessPaymentDto } from './dto/payment.dto';
 import { VoidPaymentDto } from './dto/void-payment.dto';
+import {
+  UpdateOrderWarrantyDto,
+  UpdatePartWarrantyDto,
+} from './dto/update-warranty.dto';
 import { JournalEntriesService } from '../finance/services/journal-entries.service';
 import { CoaResolverService } from '../finance/services/coa-resolver.service';
 import { buildPerWordSearch, buildPerWordOrSearch } from '../../shared/services/search.utils';
@@ -300,6 +304,40 @@ export class ServiceOrdersService {
       take: Math.min(Math.max(take || 5, 1), 20),
       select: { name: true, usageCount: true },
     });
+  }
+
+  async suggestDeviceUnits(q?: string, take = 20): Promise<string[]> {
+    const clean = (q || '').trim();
+    const parsedTake = Number(take);
+    const limit = Math.min(
+      Math.max(Number.isFinite(parsedTake) ? Math.trunc(parsedTake) : 20, 1),
+      50,
+    );
+    const where: any = {
+      AND: [
+        { deviceUnit: { not: null } },
+        { deviceUnit: { not: '' } },
+        ...(clean
+          ? [{ deviceUnit: { contains: clean, mode: 'insensitive' } }]
+          : []),
+      ],
+    };
+    const rows = await this.prisma.serviceOrder.groupBy({
+      by: ['deviceUnit'],
+      where,
+      _count: { deviceUnit: true },
+      orderBy: { _count: { deviceUnit: 'desc' } },
+      take: limit,
+    });
+    const out: string[] = [];
+    for (const row of rows) {
+      const value =
+        typeof (row as any).deviceUnit === 'string'
+          ? (row as any).deviceUnit.trim()
+          : '';
+      if (value && !out.includes(value)) out.push(value);
+    }
+    return out;
   }
 
   async create(dto: CreateServiceOrderDto, userId: string, branchId: string) {
@@ -717,13 +755,13 @@ export class ServiceOrdersService {
     });
   }
 
-  async findAll(
+  private buildListWhere(
     branchFilter?: BranchFilter,
     status?: string,
     technicianId?: string,
     search?: string,
     filters: ServiceOrderListFilters = {},
-  ) {
+  ): any {
     const where: any = {};
 
     if (branchFilter?.branchId) {
@@ -732,8 +770,14 @@ export class ServiceOrdersService {
       where.branchId = { in: branchFilter.branchIds };
     }
 
-    if (status) {
-      where.status = status;
+    if (status && status !== 'all') {
+      if (status === 'active') {
+        where.status = {
+          notIn: ['done', 'completed', 'delivered', 'cancelled'],
+        };
+      } else {
+        where.status = status;
+      }
     }
 
     if (technicianId) {
@@ -809,13 +853,26 @@ export class ServiceOrdersService {
     }
 
     if (search) {
-      const perWord = buildPerWordSearch(search, [
-        'serviceNumber',
-        'internalNumber',
-        'customerName',
-        'customerPhone',
-        'deviceUnit',
-        'deviceColor',
+      const perWord = buildPerWordOrSearch(search, (word) => [
+        { serviceNumber: { contains: word, mode: 'insensitive' } },
+        { internalNumber: { contains: word, mode: 'insensitive' } },
+        { customerName: { contains: word, mode: 'insensitive' } },
+        { customerPhone: { contains: word, mode: 'insensitive' } },
+        { deviceUnit: { contains: word, mode: 'insensitive' } },
+        { deviceColor: { contains: word, mode: 'insensitive' } },
+        { deviceSerial: { contains: word, mode: 'insensitive' } },
+        { deviceImei: { contains: word, mode: 'insensitive' } },
+        { complaint: { contains: word, mode: 'insensitive' } },
+        {
+          serviceType: {
+            name: { contains: word, mode: 'insensitive' },
+          },
+        },
+        {
+          layanan: {
+            some: { name: { contains: word, mode: 'insensitive' } },
+          },
+        },
       ]);
       if (perWord) {
         andClauses.push(perWord);
@@ -824,6 +881,24 @@ export class ServiceOrdersService {
     if (andClauses.length > 0) {
       where.AND = andClauses;
     }
+
+    return where;
+  }
+
+  async findAll(
+    branchFilter?: BranchFilter,
+    status?: string,
+    technicianId?: string,
+    search?: string,
+    filters: ServiceOrderListFilters = {},
+  ) {
+    const where = this.buildListWhere(
+      branchFilter,
+      status,
+      technicianId,
+      search,
+      filters,
+    );
 
     const orders = await this.prisma.serviceOrder.findMany({
       where,
@@ -861,6 +936,98 @@ export class ServiceOrdersService {
     });
 
     return this.attachCreators(orders);
+  }
+
+  async exportQueue(
+    branchFilter?: BranchFilter,
+    status?: string,
+    technicianId?: string,
+    search?: string,
+    filters: ServiceOrderListFilters = {},
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const ExcelJS = require('exceljs');
+    const where = this.buildListWhere(
+      branchFilter,
+      status,
+      technicianId,
+      search,
+      filters,
+    );
+    const orders = await this.prisma.serviceOrder.findMany({
+      where,
+      include: {
+        branch: { select: { id: true, name: true } },
+        customer: { select: { id: true, name: true, phone: true } },
+        serviceType: { select: { id: true, name: true } },
+        assignedTechnician: {
+          select: { id: true, fullName: true },
+        },
+        layanan: { select: { name: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'ORBIT';
+    const ws = wb.addWorksheet('Antrian Service');
+    ws.columns = [
+      { header: 'No. Service', key: 'serviceNumber', width: 22 },
+      { header: 'Tgl Terima', key: 'receivedDate', width: 22 },
+      { header: 'Outlet', key: 'branchName', width: 22 },
+      { header: 'Pelanggan', key: 'customerName', width: 24 },
+      { header: 'No. HP', key: 'customerPhone', width: 16 },
+      { header: 'Jenis Perangkat', key: 'deviceType', width: 16 },
+      { header: 'Nama Barang', key: 'deviceUnit', width: 22 },
+      { header: 'Warna', key: 'deviceColor', width: 14 },
+      { header: 'Serial Number', key: 'deviceSerial', width: 20 },
+      { header: 'Vonis', key: 'diagnosis', width: 28 },
+      { header: 'Teknisi', key: 'technicianName', width: 22 },
+      { header: 'Status', key: 'status', width: 18 },
+      { header: 'Estimasi Selesai', key: 'estimatedDoneAt', width: 22 },
+      { header: 'Garansi (Hari)', key: 'warrantyDays', width: 14 },
+      { header: 'Biaya', key: 'cost', width: 16 },
+      { header: 'Status Bayar', key: 'paymentStatus', width: 16 },
+    ];
+    ws.getRow(1).font = { bold: true };
+
+    const formatDate = (value: any): string => {
+      if (!value) return '';
+      const date = value instanceof Date ? value : new Date(value);
+      if (Number.isNaN(date.getTime())) return '';
+      return formatIdDateTime(date);
+    };
+
+    orders.forEach((order: any) => {
+      const due = order.promisedDate ?? order.slaDueDate ?? null;
+      const cost =
+        order.finalPrice ?? order.totalPrice ?? order.estimatedCost ?? 0;
+      ws.addRow({
+        serviceNumber: order.serviceNumber ?? '',
+        receivedDate: formatDate(order.receivedDate),
+        branchName: order.branch?.name ?? '',
+        customerName: order.customerName ?? order.customer?.name ?? '',
+        customerPhone: order.customerPhone ?? order.customer?.phone ?? '',
+        deviceType: order.deviceType ?? '',
+        deviceUnit: order.deviceUnit ?? '',
+        deviceColor: order.deviceColor ?? '',
+        deviceSerial: order.deviceSerial ?? order.deviceImei ?? '',
+        diagnosis:
+          order.diagnosis ?? order.initialDiagnosis ?? order.complaint ?? '',
+        technicianName: order.assignedTechnician?.fullName ?? '',
+        status: SERVICE_STATUS_LABELS[order.status] ?? order.status ?? '',
+        estimatedDoneAt: formatDate(due),
+        warrantyDays: Number(order.warrantyDays ?? 0),
+        cost: Number(cost ?? 0),
+        paymentStatus: order.paymentStatus ?? '',
+      });
+    });
+
+    const buffer = Buffer.from(await wb.xlsx.writeBuffer());
+    return {
+      buffer,
+      filename: `antrian-service-${new Date().toISOString().slice(0, 10)}.xlsx`,
+    };
   }
 
   /**
@@ -1031,8 +1198,19 @@ export class ServiceOrdersService {
       updateData.accessoriesIncluded = JSON.parse(JSON.stringify(dto.accessoriesIncluded));
     }
 
+    // Persist completeness checklist tri-state status inside JSONB
+    if (dto.completenessItems !== undefined) {
+      updateData.completenessItems = JSON.parse(JSON.stringify(dto.completenessItems));
+    }
+
     // Update other fields (exclude relation fields, special-handled fields, and non-model fields)
-    const excludedFields = ['customerId', 'serviceTypeId', 'assignedTechnicianId', 'parts'];
+    const excludedFields = [
+      'customerId',
+      'serviceTypeId',
+      'assignedTechnicianId',
+      'parts',
+      'completenessItems',
+    ];
     Object.keys(dto).forEach((key) => {
       if (
         key !== 'devicePassword' &&
@@ -2063,6 +2241,93 @@ export class ServiceOrdersService {
           },
         },
       });
+    });
+  }
+
+  async updateWarranty(
+    serviceOrderId: string,
+    dto: UpdateOrderWarrantyDto,
+    userId: string,
+  ) {
+    const serviceOrder = await this.prisma.serviceOrder.findUnique({
+      where: { id: serviceOrderId },
+    });
+    if (!serviceOrder) {
+      throw new NotFoundException('Service order not found');
+    }
+    if (['done', 'cancelled', 'ready-cancel'].includes(serviceOrder.status)) {
+      throw new BadRequestException(
+        `Cannot update warranty for service order with status: ${serviceOrder.status}`,
+      );
+    }
+    const oldWarrantyDays = Number(serviceOrder.warrantyDays ?? 0);
+    const newWarrantyDays = Number(dto.warrantyDays);
+    const reason = dto.reason?.trim();
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.serviceOrder.update({
+        where: { id: serviceOrderId },
+        data: { warrantyDays: newWarrantyDays },
+      });
+      await tx.serviceStatusHistory.create({
+        data: {
+          serviceOrderId,
+          status: serviceOrder.status,
+          previousStatus: serviceOrder.status,
+          notes: `Ubah Garansi: ${oldWarrantyDays} -> ${newWarrantyDays} hari${reason ? ` · Alasan: ${reason}` : ''}`,
+          changedBy: userId,
+        },
+      });
+      return updated;
+    });
+  }
+
+  async updatePartWarranty(
+    serviceOrderId: string,
+    partId: string,
+    dto: UpdatePartWarrantyDto,
+    userId: string,
+  ) {
+    const serviceOrder = await this.prisma.serviceOrder.findUnique({
+      where: { id: serviceOrderId },
+    });
+    if (!serviceOrder) {
+      throw new NotFoundException('Service order not found');
+    }
+    if (['done', 'cancelled', 'ready-cancel'].includes(serviceOrder.status)) {
+      throw new BadRequestException(
+        `Cannot update part warranty for service order with status: ${serviceOrder.status}`,
+      );
+    }
+    const part = await this.prisma.servicePartsUsed.findUnique({
+      where: { id: partId },
+      include: { product: { select: { name: true } } },
+    });
+    if (!part) {
+      throw new NotFoundException('Service part not found');
+    }
+    if (part.serviceOrderId !== serviceOrderId) {
+      throw new BadRequestException('Part does not belong to this service order');
+    }
+    const oldWarrantyDays = Number(part.warrantyDays ?? 0);
+    const newWarrantyDays = Number(dto.warrantyDays);
+    const productName = part.product?.name ? ` (${part.product.name})` : '';
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.servicePartsUsed.update({
+        where: { id: partId },
+        data: { warrantyDays: newWarrantyDays },
+      });
+      await tx.serviceStatusHistory.create({
+        data: {
+          serviceOrderId,
+          status: serviceOrder.status,
+          previousStatus: serviceOrder.status,
+          notes: `Ubah Garansi Part${productName}: ${oldWarrantyDays} -> ${newWarrantyDays} hari`,
+          changedBy: userId,
+        },
+      });
+      return updated;
     });
   }
 

@@ -41,11 +41,22 @@ describe('Intake customer DTOs', () => {
       expect(errors.some((e) => e.property === 'phone')).toBe(true);
     });
 
-    it('rejects unknown subdistrict', async () => {
+    it('accepts non-Jember districts with optional city/province', async () => {
       const dto = plainToInstance(QuickAddIntakeCustomerDto, {
         name: 'Budi',
         phone: '08123456789',
         subdistrict: 'Menteng',
+        city: 'Jakarta Pusat',
+        province: 'DKI Jakarta',
+      });
+      expect(await validate(dto)).toHaveLength(0);
+    });
+
+    it('rejects blank subdistrict', async () => {
+      const dto = plainToInstance(QuickAddIntakeCustomerDto, {
+        name: 'Budi',
+        phone: '08123456789',
+        subdistrict: '',
       });
       const errors = await validate(dto);
       expect(errors.some((e) => e.property === 'subdistrict')).toBe(true);

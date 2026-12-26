@@ -1,4 +1,4 @@
-import { IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, ValidateIf } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, IsUUID, Matches, ValidateIf } from 'class-validator';
 
 /**
  * Kecamatan list for Jember (outlet territory).
@@ -63,10 +63,15 @@ export class QuickAddIntakeCustomerDto {
 
   @IsString()
   @IsNotEmpty({ message: 'Kecamatan wajib diisi.' })
-  @IsIn(KECAMATAN_INTAKE as unknown as string[], {
-    message: 'Kecamatan tidak valid.',
-  })
   subdistrict!: string;
+
+  @IsString()
+  @IsOptional()
+  city?: string;
+
+  @IsString()
+  @IsOptional()
+  province?: string;
 }
 
 /** Backwards-compat intake payload: customerId preferred, customerType/memberRef still accepted. */

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from '@/components/shared';
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Eye,
   Image as ImageIcon,
   MapPin,
   Palmtree,
@@ -470,48 +471,132 @@ export default function AttendanceList() {
         }}
       />
 
-      <DataTable
-        actionsPosition="left"
-        scrollHeightClass="max-h-[68vh]"
-        columns={columns}
+      {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+      <div className="hidden lg:block">
+        <DataTable
+          actionsPosition="left"
+          scrollHeightClass="max-h-[68vh]"
+          columns={columns}
+          data={pagedRows}
+          keyExtractor={(r: RosterRow) => r.id}
+          isLoading={isLoading}
+          emptyMessage="Tidak ada data absensi"
+          emptyIcon={<Clock className="w-16 h-16" />}
+          onRowClick={(row: RosterRow) => openDetail(row)}
+          actions={(row: RosterRow) =>
+            row.needsApproval && !String(row.id).startsWith('missing-') ? (
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  title="Setujui"
+                  aria-label="Setujui"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    approve.mutate(row.id);
+                  }}
+                  disabled={approve.isPending || reject.isPending}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                >
+                  <Check className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  title="Tolak"
+                  aria-label="Tolak"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    reject.mutate(row.id);
+                  }}
+                  disabled={approve.isPending || reject.isPending}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400 disabled:pointer-events-none disabled:opacity-50"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            ) : undefined
+          }
+        />
+      </div>
+
+      {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+      <MobileRecordCards
         data={pagedRows}
         keyExtractor={(r: RosterRow) => r.id}
         isLoading={isLoading}
         emptyMessage="Tidak ada data absensi"
-        emptyIcon={<Clock className="w-16 h-16" />}
-        onRowClick={(row: RosterRow) => openDetail(row)}
-        actions={(row: RosterRow) =>
-          row.needsApproval && !String(row.id).startsWith('missing-') ? (
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                title="Setujui"
-                aria-label="Setujui"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  approve.mutate(row.id);
-                }}
-                disabled={approve.isPending || reject.isPending}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-              >
-                <Check className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                title="Tolak"
-                aria-label="Tolak"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  reject.mutate(row.id);
-                }}
-                disabled={approve.isPending || reject.isPending}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400 disabled:pointer-events-none disabled:opacity-50"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          ) : undefined
-        }
+        emptyIcon={<Clock className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(row: RosterRow) => {
+          const meta = STATUS_META[row.displayStatus] || STATUS_META.alpha;
+          const hide = row.displayStatus === 'cuti' || row.displayStatus === 'libur';
+          const inTime = hm(row.clockIn);
+          const outTime = hm(row.clockOut);
+          const canApprove = row.needsApproval && !String(row.id).startsWith('missing-');
+          return (
+            <MobileRecordCard
+              icon={<span className="text-sm font-medium">{initialsOf(row)}</span>}
+              title={displayNameOf(row)}
+              subtitle={`${row.employee?.nip ?? ''}${row.branch ? ` · ${row.branch.name}` : ''}`}
+              status={<StatusDot tone={meta.tone}>{meta.label}</StatusDot>}
+              meta={[
+                {
+                  label: 'Clock in',
+                  value: inTime
+                    ? `${inTime}${row.scheduleIn && !hide ? ` · jadwal ${row.scheduleIn}` : ''}`
+                    : row.scheduleIn && !hide
+                      ? `— · jadwal ${row.scheduleIn}`
+                      : '—',
+                },
+                {
+                  label: 'Clock out',
+                  value: outTime
+                    ? `${outTime}${row.scheduleOut && !hide ? ` · jadwal ${row.scheduleOut}` : ''}`
+                    : row.scheduleOut && !hide
+                      ? `— · jadwal ${row.scheduleOut}`
+                      : '—',
+                },
+                { label: 'Shift', value: row.shiftName || '—' },
+              ]}
+              footer={formatDate(row.date || date)}
+              actions={
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    title="Lihat detail"
+                    aria-label="Lihat detail"
+                    onClick={() => openDetail(row)}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <Eye className="h-4 w-4" />
+                  </button>
+                  {canApprove && (
+                    <>
+                      <button
+                        type="button"
+                        title="Setujui"
+                        aria-label="Setujui"
+                        onClick={() => approve.mutate(row.id)}
+                        disabled={approve.isPending || reject.isPending}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                      >
+                        <Check className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Tolak"
+                        aria-label="Tolak"
+                        onClick={() => reject.mutate(row.id)}
+                        disabled={approve.isPending || reject.isPending}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400 disabled:pointer-events-none disabled:opacity-50"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              }
+            />
+          );
+        }}
       />
 
       {/* Pagination */}

@@ -518,6 +518,7 @@ export default function PurchaseOrderForm() {
               <div>
                 <Label className="block mb-2">Nomor Invoice Supplier *</Label>
                 <Input
+                  data-caps='off'
                   value={formData.invoice_number}
                   onChange={(e) => setFormData({ ...formData, invoice_number: e.target.value })}
                   placeholder="Sesuai dokumen invoice supplier"
@@ -653,6 +654,7 @@ export default function PurchaseOrderForm() {
               <div className="flex-1 relative">
                 <Input
                   type="text"
+                  data-caps='off'
                   value={productSearch}
                   onChange={(e) => setProductSearch(e.target.value)}
                   placeholder="Cari produk... klik hasil untuk menambah (qty default 1)"
@@ -969,6 +971,7 @@ export default function PurchaseOrderForm() {
             <div>
               <Label className="block text-sm font-medium mb-2">Barcode</Label>
               <Input
+                data-caps='off'
                 value={qaForm.barcode}
                 onChange={(e) => setQaForm({ ...qaForm, barcode: e.target.value })}
                 placeholder="Opsional"

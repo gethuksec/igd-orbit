@@ -8,6 +8,8 @@ import {
   FilterToolbar,
   RowsPerPageSelect,
   StatusDot,
+  MobileRecordCard,
+  MobileRecordCards,
 } from '@/components/shared';
 import type { Column, FilterField } from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
@@ -282,27 +284,78 @@ export default function ReturnsList() {
         }}
       />
 
-      <DataTable
-        actionsPosition="left"
-        columns={columns}
+      <div className="hidden lg:block">
+        <DataTable
+          actionsPosition="left"
+          columns={columns}
+          data={returns}
+          keyExtractor={(r) => r.id}
+          isLoading={isLoading}
+          emptyMessage="Belum ada retur penjualan"
+          emptyIcon={<FileX2 className="h-16 w-16" />}
+          scrollHeightClass="max-h-[68vh]"
+          actions={(r) => (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                title="Lihat Detail"
+                onClick={() => navigate(`/sales/returns/${r.id}`)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <Eye className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        />
+      </div>
+
+      <MobileRecordCards
         data={returns}
         keyExtractor={(r) => r.id}
         isLoading={isLoading}
         emptyMessage="Belum ada retur penjualan"
-        emptyIcon={<FileX2 className="h-16 w-16" />}
-        scrollHeightClass="max-h-[68vh]"
-        actions={(r) => (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              title="Lihat Detail"
-              onClick={() => navigate(`/sales/returns/${r.id}`)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Eye className="h-4 w-4" />
-            </button>
-          </div>
-        )}
+        emptyIcon={<FileX2 className="h-16 w-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(r) => {
+          const date = r.returnDate || r.createdAt;
+          return (
+            <MobileRecordCard
+              icon={<FileX2 className="h-5 w-5" />}
+              title={
+                <Link
+                  to={`/sales/returns/${r.id}`}
+                  className="text-primary-600 hover:underline dark:text-primary-400"
+                >
+                  {r.returnNumber}
+                </Link>
+              }
+              subtitle={r.customer?.name || '-'}
+              status={settlementBadge(r.settlementType)}
+              meta={[
+                { label: 'Tanggal', value: date ? formatDate(date) : '-' },
+                { label: 'No. Faktur', value: r.transaction?.transactionNumber || '-' },
+                {
+                  label: 'Mode',
+                  value: r.mode === 'manual' ? 'Tanpa Faktur' : 'Dari Faktur',
+                },
+                {
+                  label: 'Total Retur',
+                  value: formatCurrency(Number(r.refundAmount ?? 0)),
+                },
+              ]}
+              actions={
+                <button
+                  type="button"
+                  title="Lihat Detail"
+                  onClick={() => navigate(`/sales/returns/${r.id}`)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Eye className="h-4 w-4" />
+                </button>
+              }
+              footer={r.warehouse?.name || undefined}
+            />
+          );
+        }}
       />
 
       {!isLoading && returns.length > 0 && (

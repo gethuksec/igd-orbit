@@ -28,7 +28,7 @@ import {
   CommandList,
 } from '@/components/ui/command';
 import { toast } from 'sonner';
-import { api } from '../../services/api';
+import { branchesService } from '../../services/branches.service';
 import { inventoryService } from '../../services/inventory.service';
 import type {
   StockTransfer,
@@ -75,11 +75,8 @@ export default function StockTransfer() {
 
   // ── Supporting lists ──
   const { data: branches = [] } = useQuery({
-    queryKey: ['branches'],
-    queryFn: async () => {
-      const res = await api.get('/branches');
-      return res.data.data || res.data;
-    },
+    queryKey: ['branches-active', { salesOnly: true }],
+    queryFn: () => branchesService.getActive({ salesOnly: true }),
   });
 
   // Source AND destination warehouses: GOOD OUTLET warehouses of the source outlet
@@ -428,6 +425,7 @@ export default function StockTransfer() {
               <Search className="h-5 w-5 text-gray-400 dark:text-gray-500" />
             </div>
             <Input
+              data-caps="off"
               value={productSearch}
               onChange={(e) => setProductSearch(e.target.value)}
               disabled={!warehouseId}

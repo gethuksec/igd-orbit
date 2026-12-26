@@ -8,13 +8,26 @@ import {
   Param,
   Query,
   UseGuards,
+  Request,
   HttpCode,
   HttpStatus,
+  UseInterceptors,
+  UploadedFile,
+  Res,
+  BadRequestException,
 } from '@nestjs/common';
+import type { Response } from 'express';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { Request as ExpressRequest } from 'express';
 import { ColorsService } from './colors.service';
 import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
 import { Roles } from '../../shared/decorators';
-import { CreateColorDto, UpdateColorDto, ListColorsDto } from './dto';
+import {
+  CreateColorDto,
+  UpdateColorDto,
+  ListColorsDto,
+  ConfirmColorImportDto,
+} from './dto';
 
 /**
  * Colors Controller
@@ -40,6 +53,83 @@ export class ColorsController {
       console.error('Error in colors.findAll:', error);
       throw error;
     }
+  }
+
+  /**
+   * Download the color XLSX import template
+   * GET /api/v1/colors/import/template
+   * Permissions: OWNER, CSO, CMO, SPV, HS, ASA
+   * NOTE: Must be before @Get(':id') to avoid route conflict
+   */
+  @Get('import/template')
+  @UseGuards(RolesGuard)
+  @Roles('OWNER', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  async downloadImportTemplate(@Res() res: Response): Promise<void> {
+    const buffer = await this.colorsService.buildColorImportTemplate();
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    res.setHeader('Content-Disposition', 'attachment; filename="template-warna.xlsx"');
+    res.send(buffer);
+  }
+
+  /**
+   * Preview a color XLSX import (read-only, no writes)
+   * POST /api/v1/colors/import/preview
+   * Permissions: CSO, CMO, SPV, ASA
+   */
+  @Post('import/preview')
+  @UseGuards(RolesGuard)
+  @Roles('CSO', 'CMO', 'SPV', 'ASA')
+  @UseInterceptors(FileInterceptor('file'))
+  @HttpCode(HttpStatus.OK)
+  async previewImport(
+    @UploadedFile() file: any,
+    @Body('duplicateMode') duplicateMode?: string,
+  ) {
+    if (!file?.buffer) {
+      throw new BadRequestException('File Excel wajib diunggah');
+    }
+    return this.colorsService.previewColorImport(
+      file.buffer,
+      duplicateMode === 'skip' ? 'skip' : 'overwrite',
+    );
+  }
+
+  /**
+   * Confirm a previewed color XLSX import
+   * POST /api/v1/colors/import/confirm
+   * Permissions: CSO, CMO, SPV, ASA
+   */
+  @Post('import/confirm')
+  @UseGuards(RolesGuard)
+  @Roles('CSO', 'CMO', 'SPV', 'ASA')
+  @HttpCode(HttpStatus.OK)
+  async confirmImport(
+    @Body() dto: ConfirmColorImportDto,
+    @Request() req: ExpressRequest & { user: any },
+  ) {
+    return this.colorsService.confirmColorImport(dto, req.user?.id);
+  }
+
+  /**
+   * Export all active non-deleted colors as XLSX (round-trip import format)
+   * GET /api/v1/colors/import/export
+   * Permissions: OWNER, CSO, CMO, SPV, HS, ASA
+   * NOTE: Must be before @Get(':id') to avoid route conflict
+   */
+  @Get('import/export')
+  @UseGuards(RolesGuard)
+  @Roles('OWNER', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  async exportImport(@Res() res: Response): Promise<void> {
+    const buffer = await this.colorsService.exportColorsToXlsx();
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    res.setHeader('Content-Disposition', 'attachment; filename="ekspor-warna.xlsx"');
+    res.send(buffer);
   }
 
   /**

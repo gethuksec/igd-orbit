@@ -5,10 +5,20 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services';
-import { CreateColorDto, UpdateColorDto, ListColorsDto } from './dto';
+import {
+  CreateColorDto,
+  UpdateColorDto,
+  ListColorsDto,
+  ConfirmColorImportDto,
+} from './dto';
 import { Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { buildPerWordSearch } from '../../shared/services/search.utils';
+import {
+  buildColorImportTemplate as buildColorImportTemplateWorkbook,
+  parseColorImportBuffer,
+  parseColorImportStatus,
+} from '../../shared/utils/color-import-template';
 
 /**
  * Colors Service
@@ -342,6 +352,257 @@ export class ColorsService {
       createdAt: updatedColor.createdAt,
       updatedAt: updatedColor.updatedAt,
     };
+  }
+
+  /**
+   * Build the color XLSX import template.
+   */
+  async buildColorImportTemplate(): Promise<Buffer> {
+    return buildColorImportTemplateWorkbook();
+  }
+
+  /**
+   * Export all active non-deleted colors as XLSX (round-trip import format).
+   */
+  async exportColorsToXlsx(): Promise<Buffer> {
+    const { buildColorExportWorkbook } = require('../../shared/utils/color-import-template');
+    const colors = await this.prisma.color.findMany({
+      where: { deletedAt: null, isActive: true },
+      orderBy: { name: 'asc' },
+    });
+    const rows = (colors as any[]).map((c) => [
+      c.name || '',
+      c.code || '',
+      c.notes || '',
+      c.isActive === false ? 'Nonaktif' : 'Aktif',
+    ]);
+    return buildColorExportWorkbook(rows);
+  }
+
+  /**
+   * Parse + validate an uploaded color workbook (READ-ONLY, no writes).
+   * Flags missing names, invalid status, duplicate name/code within the file,
+   * and marks existing DB matches as update/skip per duplicateMode.
+   */
+  async previewColorImport(
+    buffer: Buffer,
+    duplicateMode: 'overwrite' | 'skip' = 'overwrite',
+  ): Promise<{
+    rows: Array<{
+      rowNumber: number;
+      rowNumbers: number[];
+      name: string;
+      code?: string;
+      notes?: string;
+      isActive: boolean;
+      status: 'Aktif' | 'Nonaktif';
+      action: 'create' | 'update' | 'skip';
+      errors: string[];
+    }>;
+    validCount: number;
+    errorCount: number;
+    duplicateCount: number;
+  }> {
+    let rawRows: Awaited<ReturnType<typeof parseColorImportBuffer>>;
+    try {
+      rawRows = await parseColorImportBuffer(buffer);
+    } catch (e: any) {
+      throw new BadRequestException(e.message || 'File Excel tidak valid');
+    }
+
+    const existingColors = await this.prisma.color.findMany({
+      where: { deletedAt: null },
+      select: { id: true, code: true, name: true },
+    });
+    const byName = new Map<string, { id: string; code: string; name: string }>();
+    const byCode = new Map<string, { id: string; code: string; name: string }>();
+    for (const c of existingColors as any[]) {
+      const keyName = String(c.name ?? '').trim().toUpperCase();
+      if (keyName) byName.set(keyName, c);
+      if (c.code) byCode.set(String(c.code).trim().toLowerCase(), c);
+    }
+
+    const mode = duplicateMode === 'skip' ? 'skip' : 'overwrite';
+    const rows = rawRows.map((r) => {
+      const errors: string[] = [];
+      const name = (r.name ?? '').trim().toUpperCase();
+      if (!name) errors.push('Nama Warna wajib diisi');
+      const code = r.code?.trim() || undefined;
+      const notes = r.notes?.trim() || undefined;
+      const parsedStatus = parseColorImportStatus(r.statusRaw);
+      if (parsedStatus === null) {
+        errors.push('Status Aktif harus Aktif atau Nonaktif');
+      }
+      const isActive = parsedStatus === null ? true : parsedStatus;
+
+      const nameMatch = name ? byName.get(name) : undefined;
+      const codeMatch = code ? byCode.get(code.toLowerCase()) : undefined;
+      if (nameMatch && codeMatch && nameMatch.id !== codeMatch.id) {
+        errors.push(`Kode '${code}' sudah digunakan warna lain`);
+      }
+      const existing = nameMatch || codeMatch;
+      const action: 'create' | 'update' | 'skip' = existing
+        ? mode === 'skip'
+          ? 'skip'
+          : 'update'
+        : 'create';
+
+      return {
+        rowNumber: r.rowNumber,
+        rowNumbers: [r.rowNumber],
+        name,
+        code,
+        notes,
+        isActive,
+        status: (isActive ? 'Aktif' : 'Nonaktif') as 'Aktif' | 'Nonaktif',
+        action,
+        errors,
+      };
+    });
+
+    // Within-file duplicate names/codes (case-insensitive) block all rows in
+    // the duplicate group — the import cannot decide which row wins.
+    const nameGroups = new Map<string, number[]>();
+    const codeGroups = new Map<string, number[]>();
+    rows.forEach((row, idx) => {
+      if (row.name) {
+        const list = nameGroups.get(row.name) ?? [];
+        list.push(idx);
+        nameGroups.set(row.name, list);
+      }
+      if (row.code) {
+        const key = row.code.toLowerCase();
+        const list = codeGroups.get(key) ?? [];
+        list.push(idx);
+        codeGroups.set(key, list);
+      }
+    });
+    for (const [name, idxs] of nameGroups) {
+      if (idxs.length < 2) continue;
+      const rowList = idxs.map((i) => rows[i].rowNumber).join(', ');
+      for (const i of idxs) {
+        rows[i].errors.push(
+          `Nama Warna '${name}' duplikat dalam file (baris ${rowList})`,
+        );
+      }
+    }
+    for (const [code, idxs] of codeGroups) {
+      if (idxs.length < 2) continue;
+      const rowList = idxs.map((i) => rows[i].rowNumber).join(', ');
+      for (const i of idxs) {
+        rows[i].errors.push(
+          `Kode '${rows[i].code}' duplikat dalam file (baris ${rowList})`,
+        );
+      }
+      void code;
+    }
+
+    const duplicateCount = rows.filter(
+      (r) => r.action === 'update' || r.action === 'skip',
+    ).length;
+    return {
+      rows,
+      validCount: rows.filter((r) => r.errors.length === 0).length,
+      errorCount: rows.filter((r) => r.errors.length > 0).length,
+      duplicateCount,
+    };
+  }
+
+  /**
+   * Confirm a previewed color import. Names normalize to uppercase trim;
+   * blank codes auto-generate unique CLR-* codes. Existing matches update
+   * (overwrite) or are counted as skipped (skip). Per-row failures are
+   * reported, never thrown.
+   */
+  async confirmColorImport(
+    dto: ConfirmColorImportDto,
+    _userId?: string,
+  ): Promise<{
+    created: number;
+    updated: number;
+    skipped: number;
+    failed: number;
+    errors: Array<{ row: number; error: string }>;
+  }> {
+    const rows = dto.rows || [];
+    if (rows.length === 0) {
+      throw new BadRequestException('Tidak ada baris valid untuk diimport');
+    }
+
+    let created = 0;
+    let updated = 0;
+    let skipped = 0;
+    let failed = 0;
+    const errors: Array<{ row: number; error: string }> = [];
+    const duplicateMode = dto.duplicateMode ?? 'overwrite';
+
+    for (const row of rows) {
+      const rowNumber = row.rowNumbers?.[0] ?? 0;
+      try {
+        const name = String(row.name ?? '').trim().toUpperCase();
+        if (!name) throw new BadRequestException('Nama Warna wajib diisi');
+        const code = row.code?.trim() || undefined;
+        const rowNotes =
+          row.notes !== undefined ? String(row.notes).trim() || null : undefined;
+        const isActive = row.isActive !== undefined ? !!row.isActive : true;
+
+        const nameExisting: any = await this.prisma.color.findFirst({
+          where: {
+            name: { equals: name, mode: 'insensitive' },
+            deletedAt: null,
+          },
+        });
+        let codeExisting: any = null;
+        if (code) {
+          codeExisting = await this.prisma.color.findUnique({
+            where: { code },
+          });
+        }
+        if (codeExisting && codeExisting.deletedAt) {
+          throw new BadRequestException(`Kode '${code}' sudah digunakan`);
+        }
+        if (nameExisting && codeExisting && codeExisting.id !== nameExisting.id) {
+          throw new BadRequestException(
+            `Kode '${code}' sudah digunakan warna lain`,
+          );
+        }
+        const existing = nameExisting || codeExisting;
+
+        if (existing) {
+          if (duplicateMode === 'skip') {
+            skipped++;
+            continue;
+          }
+          const updateData: any = { name, isActive };
+          if (rowNotes !== undefined) updateData.notes = rowNotes;
+          if (code) updateData.code = code;
+          await this.prisma.color.update({
+            where: { id: existing.id },
+            data: updateData,
+          });
+          updated++;
+        } else {
+          const finalCode = code || (await this.generateCode());
+          await this.prisma.color.create({
+            data: {
+              code: finalCode,
+              name,
+              notes: rowNotes ?? null,
+              isActive,
+            },
+          });
+          created++;
+        }
+      } catch (e: any) {
+        failed++;
+        errors.push({
+          row: rowNumber,
+          error: e.message || 'Unknown error',
+        });
+      }
+    }
+
+    return { created, updated, skipped, failed, errors };
   }
 
   /**

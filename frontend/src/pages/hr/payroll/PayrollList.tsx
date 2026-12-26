@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { BreadcrumbHeader, FilterToolbar, StatusDot, StatCard, DataTable, RowsPerPageSelect } from '@/components/shared';
+import { BreadcrumbHeader, FilterToolbar, StatusDot, StatCard, DataTable, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -432,25 +432,83 @@ export default function PayrollList() {
               <span>Pilih semua payroll yang dapat di-approve ({getApprovablePayrolls().length})</span>
             </div>
           )}
-          <DataTable
-            actionsPosition="left"
-            scrollHeightClass="max-h-[68vh]"
-            columns={columns}
+          {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+          <div className="hidden lg:block">
+            <DataTable
+              actionsPosition="left"
+              scrollHeightClass="max-h-[68vh]"
+              columns={columns}
+              data={paginatedPayrolls}
+              keyExtractor={(payroll: Payroll) => payroll.id}
+              isLoading={isLoading}
+              emptyMessage="Tidak ada data payroll"
+              emptyIcon={<Banknote className="w-16 h-16" />}
+              actions={(payroll: Payroll) => (
+                <div className="flex items-center justify-end gap-2">
+                  <Link
+                    to={`/hr/payroll/${payroll.id}`}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    title="Detail"
+                  >
+                    <Eye className="w-4 h-4" />
+                  </Link>
+                </div>
+              )}
+            />
+          </div>
+
+          {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+          <MobileRecordCards
             data={paginatedPayrolls}
             keyExtractor={(payroll: Payroll) => payroll.id}
             isLoading={isLoading}
             emptyMessage="Tidak ada data payroll"
-            emptyIcon={<Banknote className="w-16 h-16" />}
-            actions={(payroll: Payroll) => (
-              <div className="flex items-center justify-end gap-2">
-                <Link
-                  to={`/hr/payroll/${payroll.id}`}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                  title="Detail"
-                >
-                  <Eye className="w-4 h-4" />
-                </Link>
-              </div>
+            emptyIcon={<Banknote className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+            renderCard={(payroll: Payroll) => (
+              <MobileRecordCard
+                icon={<Banknote className="h-5 w-5" />}
+                title={payroll.employee?.user?.fullName || payroll.employee?.nip || 'N/A'}
+                subtitle={
+                  <>
+                    <Link
+                      to={`/hr/payroll/${payroll.id}`}
+                      className="hover:underline"
+                    >
+                      {payroll.payrollNumber}
+                    </Link>
+                    {payroll.employee?.nip ? ` · ${payroll.employee.nip}` : ''}
+                  </>
+                }
+                status={getStatusBadge(payroll)}
+                meta={[
+                  {
+                    label: 'Periode',
+                    value: `${new Date(2000, payroll.periodMonth - 1).toLocaleString('id-ID', { month: 'long' })} ${payroll.periodYear}`,
+                  },
+                  { label: 'Total Earnings', value: formatCurrency(payroll.totalEarnings) },
+                  { label: 'Total Deductions', value: formatCurrency(payroll.totalDeductions) },
+                  { label: 'Nett Salary', value: formatCurrency(payroll.nettSalary) },
+                ]}
+                actions={
+                  <div className="flex items-center gap-2">
+                    {canBulkApprove && canApprovePayroll(payroll) && (
+                      <input
+                        type="checkbox"
+                        checked={selectedPayrolls.includes(payroll.id)}
+                        onChange={() => handleSelectPayroll(payroll.id)}
+                        className="w-4 h-4 text-primary-600 dark:text-primary-400 border-gray-300 dark:border-gray-600 rounded focus:ring-primary-500"
+                      />
+                    )}
+                    <Link
+                      to={`/hr/payroll/${payroll.id}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      title="Detail"
+                    >
+                      <Eye className="w-4 h-4" />
+                    </Link>
+                  </div>
+                }
+              />
             )}
           />
         </>

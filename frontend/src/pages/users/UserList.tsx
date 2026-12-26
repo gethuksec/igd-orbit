@@ -4,10 +4,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Eye, Edit, Trash2, Users, Mail, Phone, Shield, CheckCircle, XCircle, RefreshCw, Loader2 } from 'lucide-react';
 import { usersService, type User } from '../../services/users.service';
 import { toast } from 'sonner';
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from '@/components/shared';
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { formatDateTimeId } from '@/lib/utils';
 import RequirePermission from '../../components/guards/RequirePermission';
 import { UserFormModal } from './components/UserFormModal';
 type StatusFilter = 'all' | 'active' | 'banned';
@@ -296,7 +297,8 @@ export default function UserList() {
         }}
       />
 
-      {/* User Table */}
+      {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+      <div className="hidden lg:block">
       <DataTable
         actionsPosition="left"
         actionsWidth={168}
@@ -356,10 +358,95 @@ export default function UserList() {
           </div>
         )}
       />
+      </div>
+
+      {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+      <MobileRecordCards
+        data={filteredUsers}
+        keyExtractor={(user) => user.id}
+        isLoading={isLoading}
+        emptyMessage={filteredUsers.length === 0 && users.length > 0 ? 'Tidak ada pengguna dengan status ini' : 'Tidak ada pengguna ditemukan'}
+        emptyIcon={<Users className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(user) => (
+          <MobileRecordCard
+            icon={user.fullName?.charAt(0).toUpperCase() || '?'}
+            title={user.fullName}
+            subtitle={user.email}
+            status={
+              <StatusDot tone={user.isActive ? 'ok' : 'bad'}>
+                {user.isActive ? 'Aktif' : 'Dibanned'}
+              </StatusDot>
+            }
+            meta={[
+              { label: 'Telepon', value: user.phone || '-' },
+              {
+                label: 'Roles',
+                value:
+                  user.roles && user.roles.length > 0
+                    ? user.roles
+                        .map((role: any) => role.name || role.role?.name || 'Unknown Role')
+                        .join(', ')
+                    : 'Tidak ada role',
+              },
+              { label: 'Dibuat', value: formatDateTimeId(user.createdAt) },
+            ]}
+            actions={
+              <div className="flex items-center justify-end gap-2">
+                <Link
+                  to={`/users/${user.id}`}
+                  title="Lihat Detail"
+                  aria-label={`Lihat detail ${user.fullName}`}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Eye className="h-4 w-4" />
+                </Link>
+                {!user.isActive && (
+                  <button
+                    type="button"
+                    title="Reaktivasi"
+                    aria-label={`Reaktivasi ${user.fullName}`}
+                    disabled={reactivateMutation.isPending}
+                    onClick={() => reactivateMutation.mutate(user.id)}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <RefreshCw className={`h-4 w-4 ${reactivateMutation.isPending ? 'animate-spin' : ''}`} />
+                  </button>
+                )}
+                <RequirePermission permission="users.update" fallbackRoles={['SUPERADMIN', 'CHR']}>
+                  <button
+                    type="button"
+                    title="Edit"
+                    aria-label={`Edit ${user.fullName}`}
+                    onClick={() => setFormModal({ open: true, user })}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <Edit className="h-4 w-4" />
+                  </button>
+                </RequirePermission>
+                <RequirePermission permission="users.delete" fallbackRoles={['SUPERADMIN']}>
+                  <button
+                    type="button"
+                    title="Hapus"
+                    aria-label={`Hapus ${user.fullName}`}
+                    onClick={() => {
+                      setUserToDelete({ id: user.id, fullName: user.fullName });
+                      setDeleteModalOpen(true);
+                    }}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </RequirePermission>
+              </div>
+            }
+            footer={user.updatedAt ? `Diperbarui ${formatDateTimeId(user.updatedAt)}` : undefined}
+          />
+        )}
+      />
 
       {/* Pagination */}
       {!isLoading && users.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <RowsPerPageSelect
             value={limit}
             options={[10, 20, 50, 100]}
@@ -368,17 +455,18 @@ export default function UserList() {
               setPage(1);
             }}
           />
-          <div className="text-sm text-gray-700 dark:text-gray-300">
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
             Menampilkan <span className="font-medium tabular-nums">{filteredUsers.length}</span> dari{' '}
             <span className="font-medium tabular-nums">{pagination.total}</span> pengguna
             <span className="ml-2 text-gray-500 dark:text-gray-400">
               (Halaman {pagination.page} dari {pagination.totalPages})
             </span>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
             <Button variant="outline" size="sm" onClick={() => setPage(page - 1)} disabled={page === 1}>
               Sebelumnya
             </Button>
+            <span className="hidden items-center gap-1 sm:flex">
             {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
               n === '...' ? (
                 <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
@@ -396,6 +484,7 @@ export default function UserList() {
                 </Button>
               ),
             )}
+            </span>
             <Button variant="outline" size="sm" onClick={() => setPage(page + 1)} disabled={page >= pagination.totalPages}>
               Selanjutnya
             </Button>
