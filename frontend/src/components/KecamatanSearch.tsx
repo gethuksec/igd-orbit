@@ -25,6 +25,9 @@ export const formatKecamatanLabel = (r: WilayahRow) =>
 export interface KecamatanSearchProps {
   value: string;
   onChange: (v: string) => void;
+  /** City/province of a pre-populated value before a hit is picked in the popover. */
+  city?: string;
+  province?: string;
   /**
    * jember = outlet territory (PoS / Smart Repair / intake); jatim = master
    * full chain (bundled); nasional = DB-backed, all Indonesia, keyed by unique
@@ -55,6 +58,8 @@ export interface KecamatanSearchProps {
 export default function KecamatanSearch({
   value,
   onChange,
+  city,
+  province,
   scope = 'nasional',
   onPick,
   searchFn,
@@ -101,10 +106,10 @@ export default function KecamatanSearch({
       });
     } else if (value && value !== LAIN_LAIN) {
       // preserve unknown legacy stored values (e.g. old subdistrict names)
-      options.unshift({ value, label: value });
+      options.unshift({ value, label: formatWilayahLabel(value, city, province) });
     }
     return options;
-  }, [isNasional, value, selectedHit]);
+  }, [isNasional, value, selectedHit, city, province]);
 
   const search = useCallback(
     async (q: string): Promise<SearchOption[]> => {
