@@ -1,5 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../shared/services/prisma.service';
+import {
+  BranchFilter,
+  toPrismaBranchWhere,
+} from '../../../common/branch-access.util';
 import { Decimal } from '@prisma/client/runtime/library';
 import { AccountsReceivableService } from './accounts-receivable.service';
 
@@ -18,8 +22,11 @@ export class FinancialReportsService {
     private arService: AccountsReceivableService,
   ) {}
 
-  private branchLineFilter(branchId?: string) {
-    return branchId ? { branchId } : {};
+  private branchLineFilter(branchId?: string | BranchFilter) {
+    if (!branchId) return {};
+    if (typeof branchId === 'string') return { branchId };
+    const branchWhere = toPrismaBranchWhere(branchId);
+    return branchWhere !== undefined ? { branchId: branchWhere } : {};
   }
 
   private classifyRevenueAccount(
@@ -97,7 +104,7 @@ export class FinancialReportsService {
   async getTrialBalance(
     startDate: string,
     endDate: string,
-    branchId?: string,
+    branchId?: string | BranchFilter,
   ) {
     const start = new Date(startDate);
     const end = new Date(endDate);
@@ -217,7 +224,7 @@ export class FinancialReportsService {
   async getProfitLoss(
     startDate: string,
     endDate: string,
-    branchId?: string,
+    branchId?: string | BranchFilter,
   ) {
     const trialBalance = await this.getTrialBalance(
       startDate,
@@ -307,7 +314,10 @@ export class FinancialReportsService {
   /**
    * Get Balance Sheet
    */
-  async getBalanceSheet(asOfDate: string, branchId?: string) {
+  async getBalanceSheet(
+    asOfDate: string,
+    branchId?: string | BranchFilter,
+  ) {
     const date = new Date(asOfDate);
 
     // Get all posted/reversed entries up to date
@@ -478,7 +488,7 @@ export class FinancialReportsService {
   async getCashFlow(
     startDate: string,
     endDate: string,
-    branchId?: string,
+    branchId?: string | BranchFilter,
   ) {
     const start = new Date(startDate);
     const end = new Date(endDate);
@@ -624,10 +634,12 @@ export class FinancialReportsService {
     accountId: string,
     startDate: string,
     endDate: string,
-    branchId?: string,
+    branchId?: string | BranchFilter,
   ) {
     const start = new Date(startDate);
     const end = new Date(endDate);
+    const branchIdValue =
+      typeof branchId === 'string' ? branchId : branchId?.branchId ?? null;
 
     const account = await this.prisma.chartOfAccount.findUnique({
       where: { id: accountId },
@@ -721,7 +733,7 @@ export class FinancialReportsService {
       account,
       startDate: start.toISOString(),
       endDate: end.toISOString(),
-      branchId: branchId ?? null,
+      branchId: branchIdValue,
       openingBalance: openingBalance.toNumber(),
       closingBalance: runningBalance.toNumber(),
       totalDebit: totalDebit.toNumber(),
@@ -733,16 +745,31 @@ export class FinancialReportsService {
   /**
    * Get AR Aging Report (delegates to AR service)
    */
-  async getARAging(asOfDate?: string) {
-    return this.arService.getAgingReport(asOfDate);
+  async getARAging(
+    asOfDate?: string,
+    branchFilter?: string | BranchFilter,
+  ) {
+    return this.arService.getAgingReport(asOfDate, branchFilter);
   }
 
   /**
    * Get Expense Summary
    */
-  async getExpenseSummary(startDate: string, endDate: string) {
+  async getExpenseSummary(
+    startDate: string,
+    endDate: string,
+    branchFilter?: string | BranchFilter,
+  ) {
     const start = new Date(startDate);
     const end = new Date(endDate);
+    const branchWhere =
+      typeof branchFilter === 'string'
+        ? branchFilter && branchFilter !== 'all'
+          ? branchFilter
+          : undefined
+        : branchFilter
+          ? toPrismaBranchWhere(branchFilter)
+          : undefined;
 
     const expenses = await this.prisma.expense.findMany({
       where: {
@@ -751,6 +778,7 @@ export class FinancialReportsService {
           lte: end,
         },
         status: { in: ['approved', 'paid'] },
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
       include: {
         glAccount: true,

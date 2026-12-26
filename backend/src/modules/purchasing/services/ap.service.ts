@@ -1,10 +1,15 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../../shared/services/prisma.service';
+import {
+  BranchFilter,
+  toPrismaBranchWhere,
+} from '../../../common/branch-access.util';
 import { JournalEntriesService } from '../../finance/services/journal-entries.service';
 import { CoaResolverService } from '../../finance/services/coa-resolver.service';
 import { RecordApPaymentDto } from '../dto/record-ap-payment.dto';
@@ -68,10 +73,35 @@ export class ApService {
     );
   }
 
-  async list(params: { search?: string; status?: string; branchId?: string } = {}) {
+  private assertBranchAllowed(
+    branchId: string | null | undefined,
+    branchFilter?: BranchFilter,
+  ): void {
+    if (!branchFilter || branchFilter.all) return;
+    const allowed = branchFilter.branchId
+      ? [branchFilter.branchId]
+      : branchFilter.branchIds ?? [];
+    if (!branchId || !allowed.includes(branchId)) {
+      throw new ForbiddenException('Anda tidak memiliki akses ke cabang ini.');
+    }
+  }
+
+  async list(
+    params: {
+      search?: string;
+      status?: string;
+      branchId?: string;
+      branchFilter?: BranchFilter;
+    } = {},
+  ) {
     const where: any = { status: { in: ['received', 'partially_received'] } };
-    if (params.branchId && params.branchId !== 'all') {
-      where.branchId = params.branchId;
+    const branchWhere = params.branchFilter
+      ? toPrismaBranchWhere(params.branchFilter)
+      : params.branchId && params.branchId !== 'all'
+        ? params.branchId
+        : undefined;
+    if (branchWhere !== undefined) {
+      where.branchId = branchWhere;
     }
 
     const [purchaseOrders, payments] = await Promise.all([
@@ -158,7 +188,12 @@ export class ApService {
     return { data: rows, total: rows.length, summary };
   }
 
-  async recordPayment(poId: string, dto: RecordApPaymentDto, userId: string) {
+  async recordPayment(
+    poId: string,
+    dto: RecordApPaymentDto,
+    userId: string,
+    branchFilter?: BranchFilter,
+  ) {
     const amount = Number(dto.amount);
     if (!Number.isFinite(amount) || amount <= 0) {
       throw new BadRequestException('Jumlah pembayaran harus lebih dari 0');
@@ -174,6 +209,7 @@ export class ApService {
       if (!po) {
         throw new NotFoundException('Purchase order not found');
       }
+      this.assertBranchAllowed(po.branchId, branchFilter);
       if (!['received', 'partially_received'].includes(po.status)) {
         throw new BadRequestException(
           'Pembayaran hutang hanya untuk PO yang sudah diterima',

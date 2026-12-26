@@ -19,9 +19,13 @@ import {
 import { Request as ExpressRequest } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { SalesTransactionsService } from './sales-transactions.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
-import { resolveBranchFilter } from '../../common/branch-access.util';
+import { JwtAuthGuard } from '../../shared/guards';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators';
+import {
+  assertBranchAllowed,
+  resolveBranchFilter,
+} from '../../common/branch-access.util';
 import {
   CreateSalesTransactionDto,
   VoidTransactionDto,
@@ -33,9 +37,13 @@ import {
  * Handles POS transaction endpoints
  */
 @Controller('sales/transactions')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class SalesTransactionsController {
   constructor(private readonly salesTransactionsService: SalesTransactionsService) {}
+
+  private getTransactionBranchId(transaction: any): string | null | undefined {
+    return transaction?.branchId ?? transaction?.branch?.id ?? null;
+  }
 
   /**
    * Create POS transaction
@@ -43,8 +51,7 @@ export class SalesTransactionsController {
    * Permissions: CS, CR, HS, SPV
    */
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles('CS', 'CR', 'HS', 'SPV')
+  @Permissions('action.pos.create', 'sales.history.view')
   @HttpCode(HttpStatus.CREATED)
   async create(
     @Body() createDto: CreateSalesTransactionDto,
@@ -65,6 +72,13 @@ export class SalesTransactionsController {
    * Permissions: All authenticated users
    */
   @Get()
+  @Permissions(
+    'sales.history.view',
+    'sales.*.view',
+    'action.pos.create',
+    'action.pos.edit',
+    'report.sales.view',
+  )
   async findAll(
     @Query() query: any,
     @Request() req: ExpressRequest & { user: any },
@@ -86,6 +100,7 @@ export class SalesTransactionsController {
    * NOTE: must sit before ':id' routes (Express order pitfall).
    */
   @Get('import/template')
+  @Permissions('action.pos.create', 'sales.history.view')
   async downloadImportTemplate(@Res() res: any) {
     const buffer = await this.salesTransactionsService.buildTransactionImportTemplate();
     res.set({
@@ -101,8 +116,7 @@ export class SalesTransactionsController {
    * POST /api/v1/sales/transactions/import/preview
    */
   @Post('import/preview')
-  @UseGuards(RolesGuard)
-  @Roles('CS', 'CR', 'HS', 'SPV')
+  @Permissions('action.pos.create', 'sales.history.view')
   @UseInterceptors(FileInterceptor('file'))
   async previewImport(@UploadedFile() file: any) {
     if (!file?.buffer) throw new BadRequestException('File .xlsx wajib diunggah (field: file)');
@@ -118,8 +132,7 @@ export class SalesTransactionsController {
    * POST /api/v1/sales/transactions/import/confirm
    */
   @Post('import/confirm')
-  @UseGuards(RolesGuard)
-  @Roles('CS', 'CR', 'HS', 'SPV')
+  @Permissions('action.pos.create', 'sales.history.view')
   @HttpCode(HttpStatus.CREATED)
   async confirmImport(
     @Body() dto: { fileName: string; rows: any[]; duplicateMode?: 'skip' | 'overwrite'; bypassDepositBalance?: boolean },
@@ -134,8 +147,20 @@ export class SalesTransactionsController {
    * Permissions: All authenticated users
    */
   @Get(':id')
-  async findById(@Param('id') id: string) {
-    return this.salesTransactionsService.findById(id);
+  @Permissions(
+    'sales.history.view',
+    'sales.*.view',
+    'action.pos.create',
+    'action.pos.edit',
+    'report.sales.view',
+  )
+  async findById(
+    @Param('id') id: string,
+    @Request() req: ExpressRequest & { user: any },
+  ) {
+    const transaction = await this.salesTransactionsService.findById(id);
+    assertBranchAllowed(req, this.getTransactionBranchId(transaction));
+    return transaction;
   }
 
   /**
@@ -144,13 +169,14 @@ export class SalesTransactionsController {
    * Permissions: CS, CR, HS, SPV
    */
   @Put(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CS', 'CR', 'HS', 'SPV')
+  @Permissions('action.pos.edit', 'action.pos.create', 'sales.history.view')
   async update(
     @Param('id') id: string,
     @Body() updateDto: any,
     @Request() req: ExpressRequest & { user: any },
   ) {
+    const existing = await this.salesTransactionsService.findById(id);
+    assertBranchAllowed(req, this.getTransactionBranchId(existing));
     return this.salesTransactionsService.update(id, updateDto, req.user.id);
   }
 
@@ -160,14 +186,15 @@ export class SalesTransactionsController {
    * Permissions: HS (same day), SPV (past)
    */
   @Post(':id/void')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CS', 'HS', 'SPV', 'CMO')
+  @Permissions('action.pos.edit', 'action.pos.create', 'sales.history.view')
   @HttpCode(HttpStatus.OK)
   async void(
     @Param('id') id: string,
     @Body() voidDto: VoidTransactionDto,
     @Request() req: ExpressRequest & { user: any },
   ) {
+    const existing = await this.salesTransactionsService.findById(id);
+    assertBranchAllowed(req, this.getTransactionBranchId(existing));
     await this.salesTransactionsService.void(id, voidDto, req.user.id);
     return { message: 'Transaction voided successfully' };
   }
@@ -178,18 +205,23 @@ export class SalesTransactionsController {
    * Permissions: CS, CR, HS, SPV
    */
   @Post(':id/hold')
-  @UseGuards(RolesGuard)
-  @Roles('CS', 'CR', 'HS', 'SPV')
+  @Permissions('action.pos.create', 'sales.history.view')
   @HttpCode(HttpStatus.OK)
   async hold(
     @Param('id') id: string,
     @Body() holdDto: HoldTransactionDto,
     @Request() req: ExpressRequest & { user: any },
   ) {
-    const branchId = (req.user as any).branchId;
+    const dto = holdDto as HoldTransactionDto & { branchId?: string };
+    const branchFilter = resolveBranchFilter(req, dto.branchId);
+    const existing = await this.salesTransactionsService.findById(id);
+    const transactionBranchId = this.getTransactionBranchId(existing);
+    assertBranchAllowed(req, transactionBranchId);
+    const branchId = transactionBranchId ?? branchFilter.branchId;
     if (!branchId) {
-      throw new Error('Branch ID is required');
+      throw new BadRequestException('branchId is required for holding transactions.');
     }
+    assertBranchAllowed(req, branchId);
 
     const holdId = await this.salesTransactionsService.hold(id, holdDto, req.user.id, branchId);
     return { holdId, message: 'Transaction held successfully' };
@@ -201,10 +233,18 @@ export class SalesTransactionsController {
    * Permissions: CS, CR, HS, SPV
    */
   @Post(':id/resume')
-  @UseGuards(RolesGuard)
-  @Roles('CS', 'CR', 'HS', 'SPV')
+  @Permissions('action.pos.create', 'sales.history.view')
   @HttpCode(HttpStatus.OK)
-  async resume(@Param('id') id: string) {
+  async resume(
+    @Param('id') id: string,
+    @Request() req: ExpressRequest & { user: any },
+  ) {
+    const branchFilter = resolveBranchFilter(req);
+    const heldTransactions = await this.salesTransactionsService.listHeldTransactions(
+      branchFilter,
+    );
+    const held = (heldTransactions ?? []).find((item: any) => item?.id === id);
+    assertBranchAllowed(req, held?.branch?.id ?? held?.branchId);
     return this.salesTransactionsService.resume(id);
   }
 
@@ -214,8 +254,13 @@ export class SalesTransactionsController {
    * Permissions: CS, CR, HS, SPV
    */
   @Get('held/list')
-  @UseGuards(RolesGuard)
-  @Roles('CS', 'CR', 'HS', 'SPV')
+  @Permissions(
+    'sales.history.view',
+    'sales.*.view',
+    'action.pos.create',
+    'action.pos.edit',
+    'report.sales.view',
+  )
   async listHeldTransactions(
     @Query('branchId') branchId: string | undefined,
     @Request() req: ExpressRequest & { user: any },
@@ -230,8 +275,20 @@ export class SalesTransactionsController {
    * Permissions: All authenticated users
    */
   @Post(':id/receipt')
+  @Permissions(
+    'sales.history.view',
+    'sales.*.view',
+    'action.pos.create',
+    'action.pos.edit',
+    'report.sales.view',
+  )
   @HttpCode(HttpStatus.OK)
-  async generateReceipt(@Param('id') id: string) {
+  async generateReceipt(
+    @Param('id') id: string,
+    @Request() req: ExpressRequest & { user: any },
+  ) {
+    const existing = await this.salesTransactionsService.findById(id);
+    assertBranchAllowed(req, this.getTransactionBranchId(existing));
     const receiptUrl = await this.salesTransactionsService.generateReceipt(id);
     return { receiptUrl, message: 'Receipt generated successfully' };
   }
@@ -242,8 +299,21 @@ export class SalesTransactionsController {
    * POST /api/v1/sales/transactions/:id/receipt.pdf
    */
   @Post(':id/receipt.pdf')
+  @Permissions(
+    'sales.history.view',
+    'sales.*.view',
+    'action.pos.create',
+    'action.pos.edit',
+    'report.sales.view',
+  )
   @HttpCode(HttpStatus.OK)
-  async downloadReceiptPdf(@Param('id') id: string, @Res({ passthrough: true }) res: any) {
+  async downloadReceiptPdf(
+    @Param('id') id: string,
+    @Request() req: ExpressRequest & { user: any },
+    @Res({ passthrough: true }) res: any,
+  ) {
+    const existing = await this.salesTransactionsService.findById(id);
+    assertBranchAllowed(req, this.getTransactionBranchId(existing));
     const { pdf, filename } = await this.salesTransactionsService.generateReceiptPdf(id);
     res.set({
       'Content-Type': 'application/pdf',

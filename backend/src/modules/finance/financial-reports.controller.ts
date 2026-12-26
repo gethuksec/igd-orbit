@@ -2,16 +2,17 @@ import {
   Controller,
   Get,
   Query,
+  Request,
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators/permissions.decorator';
+import { resolveBranchFilter } from '../../common/branch-access.util';
 import { FinancialReportsService } from './services/financial-reports.service';
-import { FINANCE_ROLES } from './constants/coa-chart.constant';
 
 @Controller('financial-reports')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class FinancialReportsController {
   constructor(
     private readonly financialReportsService: FinancialReportsService,
@@ -23,16 +24,18 @@ export class FinancialReportsController {
    * Permissions: Finance roles
    */
   @Get('trial-balance')
-  @Roles(...FINANCE_ROLES.VIEW)
+  @Permissions('finance.report.view', 'finance.*.view', 'report.purchase.view')
   async getTrialBalance(
+    @Request() req: any,
     @Query('startDate') startDate: string,
     @Query('endDate') endDate: string,
     @Query('branch_id') branchId?: string,
   ) {
+    const branchFilter = resolveBranchFilter(req, branchId);
     return this.financialReportsService.getTrialBalance(
       startDate,
       endDate,
-      branchId,
+      branchFilter,
     );
   }
 
@@ -42,16 +45,18 @@ export class FinancialReportsController {
    * Permissions: Finance roles
    */
   @Get('profit-loss')
-  @Roles(...FINANCE_ROLES.VIEW)
+  @Permissions('finance.report.view', 'finance.*.view', 'report.purchase.view')
   async getProfitLoss(
+    @Request() req: any,
     @Query('startDate') startDate: string,
     @Query('endDate') endDate: string,
     @Query('branch_id') branchId?: string,
   ) {
+    const branchFilter = resolveBranchFilter(req, branchId);
     return this.financialReportsService.getProfitLoss(
       startDate,
       endDate,
-      branchId,
+      branchFilter,
     );
   }
 
@@ -61,12 +66,17 @@ export class FinancialReportsController {
    * Permissions: Finance roles
    */
   @Get('balance-sheet')
-  @Roles(...FINANCE_ROLES.VIEW)
+  @Permissions('finance.report.view', 'finance.*.view', 'report.purchase.view')
   async getBalanceSheet(
+    @Request() req: any,
     @Query('asOfDate') asOfDate: string,
     @Query('branch_id') branchId?: string,
   ) {
-    return this.financialReportsService.getBalanceSheet(asOfDate, branchId);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.financialReportsService.getBalanceSheet(
+      asOfDate,
+      branchFilter,
+    );
   }
 
   /**
@@ -75,16 +85,18 @@ export class FinancialReportsController {
    * Permissions: Finance roles
    */
   @Get('cash-flow')
-  @Roles(...FINANCE_ROLES.VIEW)
+  @Permissions('finance.report.view', 'finance.*.view', 'report.purchase.view')
   async getCashFlow(
+    @Request() req: any,
     @Query('startDate') startDate: string,
     @Query('endDate') endDate: string,
     @Query('branch_id') branchId?: string,
   ) {
+    const branchFilter = resolveBranchFilter(req, branchId);
     return this.financialReportsService.getCashFlow(
       startDate,
       endDate,
-      branchId,
+      branchFilter,
     );
   }
 
@@ -94,18 +106,20 @@ export class FinancialReportsController {
    * Permissions: Finance roles
    */
   @Get('general-ledger')
-  @Roles(...FINANCE_ROLES.VIEW)
+  @Permissions('finance.report.view', 'finance.*.view', 'report.purchase.view')
   async getGeneralLedger(
+    @Request() req: any,
     @Query('account_id') accountId: string,
     @Query('start_date') startDate: string,
     @Query('end_date') endDate: string,
     @Query('branch_id') branchId?: string,
   ) {
+    const branchFilter = resolveBranchFilter(req, branchId);
     return this.financialReportsService.getGeneralLedger(
       accountId,
       startDate,
       endDate,
-      branchId,
+      branchFilter,
     );
   }
 
@@ -115,9 +129,14 @@ export class FinancialReportsController {
    * Permissions: Finance roles
    */
   @Get('ar-aging')
-  @Roles(...FINANCE_ROLES.VIEW)
-  async getARAging(@Query('asOfDate') asOfDate?: string) {
-    return this.financialReportsService.getARAging(asOfDate);
+  @Permissions('finance.report.view', 'finance.*.view', 'report.purchase.view')
+  async getARAging(
+    @Request() req: any,
+    @Query('asOfDate') asOfDate?: string,
+    @Query('branch_id') branchId?: string,
+  ) {
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.financialReportsService.getARAging(asOfDate, branchFilter);
   }
 
   /**
@@ -126,11 +145,18 @@ export class FinancialReportsController {
    * Permissions: Finance roles
    */
   @Get('expense-summary')
-  @Roles(...FINANCE_ROLES.VIEW)
+  @Permissions('finance.report.view', 'finance.*.view', 'report.purchase.view')
   async getExpenseSummary(
+    @Request() req: any,
     @Query('startDate') startDate: string,
     @Query('endDate') endDate: string,
+    @Query('branch_id') branchId?: string,
   ) {
-    return this.financialReportsService.getExpenseSummary(startDate, endDate);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.financialReportsService.getExpenseSummary(
+      startDate,
+      endDate,
+      branchFilter,
+    );
   }
 }
