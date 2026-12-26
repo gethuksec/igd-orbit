@@ -1,17 +1,34 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
+import { toPrismaBranchWhere } from '../../common/branch-access.util';
+import type { BranchFilter } from '../../common/branch-access.util';
 
 @Injectable()
 export class DashboardService {
   constructor(private readonly prisma: PrismaService) {}
+
+  private normalizeBranchFilter(
+    branchFilter?: BranchFilter | string,
+  ): BranchFilter {
+    if (typeof branchFilter === 'string') {
+      return { branchId: branchFilter, all: false };
+    }
+    return branchFilter ?? { all: true };
+  }
 
   /**
    * Get Dashboard KPIs
    * If branchId is provided, all metrics are filtered to that branch.
    * Otherwise, metrics are calculated across all branches.
    */
-  async getKPIs(startDate?: string, endDate?: string, branchId?: string) {
+  async getKPIs(
+    startDate?: string,
+    endDate?: string,
+    branchFilter?: BranchFilter | string,
+  ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const yesterday = new Date(today);
@@ -22,9 +39,9 @@ export class DashboardService {
     end.setHours(23, 59, 59, 999);
 
     let branchWarehouseIds: string[] | undefined;
-    if (branchId) {
+    if (branchWhere !== undefined) {
       const branchWarehouses = await this.prisma.warehouse.findMany({
-        where: { outletId: branchId },
+        where: { outletId: branchWhere },
         select: { id: true },
       });
       branchWarehouseIds = branchWarehouses.map((warehouse) => warehouse.id);
@@ -35,6 +52,7 @@ export class DashboardService {
       createdAt: {
         gte: today,
       },
+      ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
     };
 
     const baseServiceWhere: any = {
@@ -42,12 +60,8 @@ export class DashboardService {
       createdAt: {
         gte: today,
       },
+      ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
     };
-
-    if (branchId) {
-      baseSalesWhere.branchId = branchId;
-      baseServiceWhere.branchId = branchId;
-    }
 
     // Today's revenue (sales + service) - filtered by branch if provided
     const todaySales = await this.prisma.salesTransaction.aggregate({
@@ -75,6 +89,7 @@ export class DashboardService {
         gte: yesterday,
         lt: today,
       },
+      ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
     };
 
     const yesterdayServiceWhere: any = {
@@ -83,12 +98,8 @@ export class DashboardService {
         gte: yesterday,
         lt: today,
       },
+      ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
     };
-
-    if (branchId) {
-      yesterdaySalesWhere.branchId = branchId;
-      yesterdayServiceWhere.branchId = branchId;
-    }
 
     const yesterdaySales = await this.prisma.salesTransaction.aggregate({
       where: yesterdaySalesWhere,
@@ -115,11 +126,8 @@ export class DashboardService {
         gte: start,
         lte: end,
       },
+      ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
     };
-
-    if (branchId) {
-      totalTransactionsWhere.branchId = branchId;
-    }
 
     const totalTransactions = await this.prisma.salesTransaction.count({
       where: totalTransactionsWhere,
@@ -131,11 +139,8 @@ export class DashboardService {
         gte: yesterday,
         lt: today,
       },
+      ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
     };
-
-    if (branchId) {
-      yesterdayTransactionsWhere.branchId = branchId;
-    }
 
     const yesterdayTransactions = await this.prisma.salesTransaction.count({
       where: yesterdayTransactionsWhere,
@@ -144,10 +149,12 @@ export class DashboardService {
     // Active services (optionally filtered by branch)
     const baseActiveServiceWhere: any = {
       status: { in: ['pending', 'in_progress', 'ready'] },
+      ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
     };
 
     const basePendingServiceWhere: any = {
       status: 'pending',
+      ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
     };
 
     const baseOverdueServiceWhere: any = {
@@ -155,13 +162,8 @@ export class DashboardService {
       slaDueDate: {
         lt: new Date(),
       },
+      ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
     };
-
-    if (branchId) {
-      baseActiveServiceWhere.branchId = branchId;
-      basePendingServiceWhere.branchId = branchId;
-      baseOverdueServiceWhere.branchId = branchId;
-    }
 
     const activeServices = await this.prisma.serviceOrder.count({
       where: baseActiveServiceWhere,
@@ -182,7 +184,7 @@ export class DashboardService {
       },
     };
 
-    if (branchId) {
+    if (branchWhere !== undefined) {
       stockWhere.warehouseId = { in: branchWarehouseIds || [] };
     }
 
@@ -210,7 +212,7 @@ export class DashboardService {
       },
     };
 
-    if (branchId) {
+    if (branchWhere !== undefined) {
       outOfStockWhere.warehouseId = { in: branchWarehouseIds || [] };
     }
 
@@ -218,12 +220,21 @@ export class DashboardService {
       where: outOfStockWhere,
     });
 
-    // Total customers (all active customers, not filtered by branch)
+    // Total customers (scoped to branch-relevant customers for branch users)
+    const totalCustomersWhere: any = {
+      deletedAt: null,
+      isActive: true,
+    };
+    if (branchWhere !== undefined) {
+      totalCustomersWhere.OR = [
+        { preferredBranchId: branchWhere },
+        { linkedBranchId: branchWhere },
+        { transactions: { some: { branchId: branchWhere } } },
+        { serviceOrders: { some: { branchId: branchWhere } } },
+      ];
+    }
     const totalCustomers = await this.prisma.customer.count({
-      where: {
-        deletedAt: null,
-        isActive: true,
-      },
+      where: totalCustomersWhere,
     });
 
     return {
@@ -243,7 +254,12 @@ export class DashboardService {
   /**
    * Get Revenue Trend
    */
-  async getRevenueTrend(days: number = 30, branchId?: string) {
+  async getRevenueTrend(
+    days: number = 30,
+    branchFilter?: BranchFilter | string,
+  ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const endDate = new Date();
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - days);
@@ -254,11 +270,8 @@ export class DashboardService {
         gte: startDate,
         lte: endDate,
       },
+      ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
     };
-
-    if (branchId) {
-      whereClause.branchId = branchId;
-    }
 
     // Get sales transactions grouped by date
     const salesTransactions = await this.prisma.salesTransaction.findMany({
@@ -276,11 +289,8 @@ export class DashboardService {
         gte: startDate,
         lte: endDate,
       },
+      ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
     };
-
-    if (branchId) {
-      serviceWhereClause.branchId = branchId;
-    }
 
     const serviceOrders = await this.prisma.serviceOrder.findMany({
       where: serviceWhereClause,
@@ -327,8 +337,10 @@ export class DashboardService {
     startDate?: string,
     endDate?: string,
     limit: number = 5,
-    branchId?: string,
+    branchFilter?: BranchFilter | string,
   ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const start = startDate ? new Date(startDate) : new Date();
     start.setDate(start.getDate() - 30);
     const end = endDate ? new Date(endDate) : new Date();
@@ -340,11 +352,8 @@ export class DashboardService {
         gte: start,
         lte: end,
       },
+      ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
     };
-
-    if (branchId) {
-      salesWhere.branchId = branchId;
-    }
 
     const transactions = await this.prisma.salesTransaction.findMany({
       where: salesWhere,
@@ -400,8 +409,10 @@ export class DashboardService {
   async getTopProducts(
     days: number = 30,
     limit: number = 10,
-    branchId?: string,
+    branchFilter?: BranchFilter | string,
   ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - days);
 
@@ -413,7 +424,7 @@ export class DashboardService {
           createdAt: {
             gte: startDate,
           },
-          ...(branchId ? { branchId } : {}),
+          ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
         },
       },
       _sum: {
@@ -469,14 +480,23 @@ export class DashboardService {
   /**
    * Get Branch Performance
    */
-  async getBranchPerformance(startDate?: string, endDate?: string) {
+  async getBranchPerformance(
+    startDate?: string,
+    endDate?: string,
+    branchFilter?: BranchFilter | string,
+  ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const start = startDate ? new Date(startDate) : new Date();
     start.setDate(start.getDate() - 30);
     const end = endDate ? new Date(endDate) : new Date();
     end.setHours(23, 59, 59, 999);
 
     const branches = await this.prisma.branch.findMany({
-      where: outletOnlyWhere(),
+      where:
+        branchWhere !== undefined
+          ? outletOnlyWhere({ id: branchWhere })
+          : outletOnlyWhere(),
       include: {
         salesTransactions: {
           where: {
@@ -514,10 +534,16 @@ export class DashboardService {
   /**
    * Get Recent Transactions
    */
-  async getRecentTransactions(limit: number = 10) {
+  async getRecentTransactions(
+    limit: number = 10,
+    branchFilter?: BranchFilter | string,
+  ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const transactions = await this.prisma.salesTransaction.findMany({
       where: {
         status: 'completed',
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
       include: {
         customer: {
@@ -544,10 +570,13 @@ export class DashboardService {
   /**
    * Get Pending Approvals
    */
-  async getPendingApprovals() {
+  async getPendingApprovals(branchFilter?: BranchFilter | string) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const expenses = await this.prisma.expense.findMany({
       where: {
         status: 'pending',
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
       select: {
         id: true,
@@ -560,6 +589,14 @@ export class DashboardService {
     const transfers = await this.prisma.stockTransfer.findMany({
       where: {
         status: 'pending',
+        ...(branchWhere !== undefined
+          ? {
+              OR: [
+                { fromWarehouse: { outletId: branchWhere } },
+                { toWarehouse: { outletId: branchWhere } },
+              ],
+            }
+          : {}),
       },
       select: {
         id: true,
@@ -629,7 +666,13 @@ export class DashboardService {
   /**
    * Get Sales Dashboard KPIs
    */
-  async getSalesKPIs(startDate?: string, endDate?: string) {
+  async getSalesKPIs(
+    startDate?: string,
+    endDate?: string,
+    branchFilter?: BranchFilter | string,
+  ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const start = startDate ? new Date(startDate) : new Date();
     start.setDate(start.getDate() - 30);
     const end = endDate ? new Date(endDate) : new Date();
@@ -642,6 +685,7 @@ export class DashboardService {
           gte: start,
           lte: end,
         },
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
       include: {
         payments: true,
@@ -670,7 +714,12 @@ export class DashboardService {
   /**
    * Get Hourly Sales Pattern
    */
-  async getHourlySales(date?: string) {
+  async getHourlySales(
+    date?: string,
+    branchFilter?: BranchFilter | string,
+  ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const targetDate = date ? new Date(date) : new Date();
     const start = new Date(targetDate);
     start.setHours(0, 0, 0, 0);
@@ -684,6 +733,7 @@ export class DashboardService {
           gte: start,
           lte: end,
         },
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
       select: {
         createdAt: true,
@@ -713,7 +763,12 @@ export class DashboardService {
   /**
    * Get Daily Sales Comparison
    */
-  async getDailySales(days: number = 30) {
+  async getDailySales(
+    days: number = 30,
+    branchFilter?: BranchFilter | string,
+  ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const endDate = new Date();
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - days);
@@ -729,6 +784,7 @@ export class DashboardService {
           gte: startDate,
           lte: endDate,
         },
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
       select: {
         createdAt: true,
@@ -743,6 +799,7 @@ export class DashboardService {
           gte: lastMonthStart,
           lt: lastMonthEnd,
         },
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
       select: {
         createdAt: true,
@@ -788,7 +845,13 @@ export class DashboardService {
   /**
    * Get Sales by Payment Method
    */
-  async getSalesByPaymentMethod(startDate?: string, endDate?: string) {
+  async getSalesByPaymentMethod(
+    startDate?: string,
+    endDate?: string,
+    branchFilter?: BranchFilter | string,
+  ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const start = startDate ? new Date(startDate) : new Date();
     start.setDate(start.getDate() - 30);
     const end = endDate ? new Date(endDate) : new Date();
@@ -802,6 +865,7 @@ export class DashboardService {
             gte: start,
             lte: end,
           },
+          ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
         },
       },
       select: {
@@ -844,7 +908,13 @@ export class DashboardService {
   /**
    * Get Sales by Customer Type
    */
-  async getSalesByCustomerType(startDate?: string, endDate?: string) {
+  async getSalesByCustomerType(
+    startDate?: string,
+    endDate?: string,
+    branchFilter?: BranchFilter | string,
+  ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const start = startDate ? new Date(startDate) : new Date();
     start.setDate(start.getDate() - 30);
     const end = endDate ? new Date(endDate) : new Date();
@@ -857,6 +927,7 @@ export class DashboardService {
           gte: start,
           lte: end,
         },
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
       include: {
         customer: {
@@ -886,12 +957,18 @@ export class DashboardService {
   /**
    * Get Top Customers
    */
-  async getTopCustomers(limit: number = 10) {
+  async getTopCustomers(
+    limit: number = 10,
+    branchFilter?: BranchFilter | string,
+  ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const transactions = await this.prisma.salesTransaction.groupBy({
       by: ['customerId'],
       where: {
         status: 'completed',
         customerId: { not: null },
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
       _sum: {
         total: true,
@@ -939,7 +1016,13 @@ export class DashboardService {
   /**
    * Get Sales by Cashier
    */
-  async getSalesByCashier(startDate?: string, endDate?: string) {
+  async getSalesByCashier(
+    startDate?: string,
+    endDate?: string,
+    branchFilter?: BranchFilter | string,
+  ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const start = startDate ? new Date(startDate) : new Date();
     start.setDate(start.getDate() - 30);
     const end = endDate ? new Date(endDate) : new Date();
@@ -953,6 +1036,7 @@ export class DashboardService {
           gte: start,
           lte: end,
         },
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
       _sum: {
         total: true,
@@ -998,15 +1082,28 @@ export class DashboardService {
   /**
    * Get Inventory KPIs
    */
-  async getInventoryKPIs() {
+  async getInventoryKPIs(branchFilter?: BranchFilter | string) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
+    const totalSKUsWhere: any = {
+      isActive: true,
+      deletedAt: null,
+    };
+    if (branchWhere !== undefined) {
+      totalSKUsWhere.productStocks = {
+        some: { warehouse: { outletId: branchWhere } },
+      };
+    }
     const totalSKUs = await this.prisma.product.count({
-      where: {
-        isActive: true,
-        deletedAt: null,
-      },
+      where: totalSKUsWhere,
     });
 
+    const stocksWhere: any = {};
+    if (branchWhere !== undefined) {
+      stocksWhere.warehouse = { outletId: branchWhere };
+    }
     const stocks = await this.prisma.productStock.findMany({
+      where: stocksWhere,
       include: {
         product: true,
       },
@@ -1039,8 +1136,14 @@ export class DashboardService {
   /**
    * Get Stock Status by Branch
    */
-  async getStockStatusByBranch() {
+  async getStockStatusByBranch(branchFilter?: BranchFilter | string) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const stocks = await this.prisma.productStock.findMany({
+      where:
+        branchWhere !== undefined
+          ? { warehouse: { outletId: branchWhere } }
+          : undefined,
       include: {
         warehouse: {
           include: {
@@ -1080,7 +1183,12 @@ export class DashboardService {
   /**
    * Get Stock Movement
    */
-  async getStockMovement(days: number = 30) {
+  async getStockMovement(
+    days: number = 30,
+    branchFilter?: BranchFilter | string,
+  ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - days);
 
@@ -1089,6 +1197,9 @@ export class DashboardService {
         createdAt: {
           gte: startDate,
         },
+        ...(branchWhere !== undefined
+          ? { warehouse: { outletId: branchWhere } }
+          : {}),
       },
       select: {
         createdAt: true,
@@ -1130,7 +1241,13 @@ export class DashboardService {
   /**
    * Get Top Moving Products
    */
-  async getTopMovingProducts(days: number = 30, limit: number = 10) {
+  async getTopMovingProducts(
+    days: number = 30,
+    limit: number = 10,
+    branchFilter?: BranchFilter | string,
+  ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - days);
 
@@ -1140,6 +1257,9 @@ export class DashboardService {
         createdAt: {
           gte: startDate,
         },
+        ...(branchWhere !== undefined
+          ? { warehouse: { outletId: branchWhere } }
+          : {}),
       },
       _sum: {
         quantityChange: true,
@@ -1201,12 +1321,17 @@ export class DashboardService {
   /**
    * Get Low Stock Alerts
    */
-  async getLowStockAlerts() {
+  async getLowStockAlerts(branchFilter?: BranchFilter | string) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const stocks = await this.prisma.productStock.findMany({
       where: {
         quantityAvailable: {
           gt: 0,
         },
+        ...(branchWhere !== undefined
+          ? { warehouse: { outletId: branchWhere } }
+          : {}),
       },
       include: {
         product: true,
@@ -1233,10 +1358,20 @@ export class DashboardService {
   /**
    * Get Pending Transfers
    */
-  async getPendingTransfers() {
+  async getPendingTransfers(branchFilter?: BranchFilter | string) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const transfers = await this.prisma.stockTransfer.findMany({
       where: {
         status: { in: ['pending', 'approved'] },
+        ...(branchWhere !== undefined
+          ? {
+              OR: [
+                { fromWarehouse: { outletId: branchWhere } },
+                { toWarehouse: { outletId: branchWhere } },
+              ],
+            }
+          : {}),
       },
       include: {
         fromWarehouse: {
@@ -1272,7 +1407,12 @@ export class DashboardService {
   /**
    * Get Slow Moving Items
    */
-  async getSlowMovingItems(daysThreshold: number = 90) {
+  async getSlowMovingItems(
+    daysThreshold: number = 90,
+    branchFilter?: BranchFilter | string,
+  ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const thresholdDate = new Date();
     thresholdDate.setDate(thresholdDate.getDate() - daysThreshold);
 
@@ -1281,6 +1421,9 @@ export class DashboardService {
         quantityAvailable: {
           gt: 0,
         },
+        ...(branchWhere !== undefined
+          ? { warehouse: { outletId: branchWhere } }
+          : {}),
       },
       include: {
         product: true,
@@ -1294,6 +1437,9 @@ export class DashboardService {
         createdAt: {
           gte: thresholdDate,
         },
+        ...(branchWhere !== undefined
+          ? { warehouse: { outletId: branchWhere } }
+          : {}),
       },
       select: {
         productId: true,
@@ -1321,10 +1467,13 @@ export class DashboardService {
   /**
    * Get Service KPIs
    */
-  async getServiceKPIs() {
+  async getServiceKPIs(branchFilter?: BranchFilter | string) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const activeServices = await this.prisma.serviceOrder.count({
       where: {
         status: { in: ['pending', 'in_progress', 'ready'] },
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
     });
 
@@ -1336,6 +1485,7 @@ export class DashboardService {
         completedAt: {
           gte: today,
         },
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
     });
 
@@ -1344,6 +1494,7 @@ export class DashboardService {
       where: {
         status: { in: ['completed', 'delivered'] },
         completedAt: { not: null },
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
       select: {
         createdAt: true,
@@ -1379,9 +1530,13 @@ export class DashboardService {
   /**
    * Get Service Pipeline
    */
-  async getServicePipeline() {
+  async getServicePipeline(branchFilter?: BranchFilter | string) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const statusCounts = await this.prisma.serviceOrder.groupBy({
       by: ['status'],
+      where:
+        branchWhere !== undefined ? { branchId: branchWhere } : undefined,
       _count: {
         id: true,
       },
@@ -1405,7 +1560,13 @@ export class DashboardService {
   /**
    * Get Service Types Distribution
    */
-  async getServiceTypesDistribution(startDate?: string, endDate?: string) {
+  async getServiceTypesDistribution(
+    startDate?: string,
+    endDate?: string,
+    branchFilter?: BranchFilter | string,
+  ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const start = startDate ? new Date(startDate) : new Date();
     start.setDate(start.getDate() - 30);
     const end = endDate ? new Date(endDate) : new Date();
@@ -1418,6 +1579,7 @@ export class DashboardService {
           gte: start,
           lte: end,
         },
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
       include: {
         serviceType: true,
@@ -1443,11 +1605,14 @@ export class DashboardService {
   /**
    * Get Workload by Technician
    */
-  async getWorkloadByTechnician() {
+  async getWorkloadByTechnician(branchFilter?: BranchFilter | string) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const services = await this.prisma.serviceOrder.groupBy({
       by: ['assignedTechnicianId'],
       where: {
         status: { in: ['pending', 'in_progress', 'ready'] },
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
       _count: {
         id: true,
@@ -1487,6 +1652,7 @@ export class DashboardService {
             completedAt: {
               gte: today,
             },
+            ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
           },
         });
         const completedWeek = await this.prisma.serviceOrder.count({
@@ -1496,6 +1662,7 @@ export class DashboardService {
             completedAt: {
               gte: weekStart,
             },
+            ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
           },
         });
         const capacity = Math.min(100, (active / 10) * 100); // Simplified
@@ -1516,7 +1683,12 @@ export class DashboardService {
   /**
    * Get Performance Metrics
    */
-  async getPerformanceMetrics(days: number = 30) {
+  async getPerformanceMetrics(
+    days: number = 30,
+    branchFilter?: BranchFilter | string,
+  ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - days);
 
@@ -1527,6 +1699,7 @@ export class DashboardService {
         completedAt: {
           gte: startDate,
         },
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
       _count: {
         id: true,
@@ -1562,6 +1735,7 @@ export class DashboardService {
             completedAt: {
               gte: startDate,
             },
+            ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
           },
           select: {
             createdAt: true,
@@ -1604,13 +1778,16 @@ export class DashboardService {
   /**
    * Get Overdue Services
    */
-  async getOverdueServices() {
+  async getOverdueServices(branchFilter?: BranchFilter | string) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const services = await this.prisma.serviceOrder.findMany({
       where: {
         status: { in: ['pending', 'in_progress'] },
         slaDueDate: {
           lt: new Date(),
         },
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
       include: {
         assignedTechnician: {
@@ -1644,7 +1821,13 @@ export class DashboardService {
   /**
    * Get Most Used Parts
    */
-  async getMostUsedParts(days: number = 30, limit: number = 10) {
+  async getMostUsedParts(
+    days: number = 30,
+    limit: number = 10,
+    branchFilter?: BranchFilter | string,
+  ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - days);
 
@@ -1654,6 +1837,9 @@ export class DashboardService {
         createdAt: {
           gte: startDate,
         },
+        ...(branchWhere !== undefined
+          ? { serviceOrder: { branchId: branchWhere } }
+          : {}),
       },
       _sum: {
         quantity: true,
@@ -1672,6 +1858,9 @@ export class DashboardService {
     const stocks = await this.prisma.productStock.findMany({
       where: {
         productId: { in: productIds },
+        ...(branchWhere !== undefined
+          ? { warehouse: { outletId: branchWhere } }
+          : {}),
       },
       select: {
         productId: true,
@@ -1720,11 +1909,14 @@ export class DashboardService {
   /**
    * Get SLA Compliance
    */
-  async getSLACompliance() {
+  async getSLACompliance(branchFilter?: BranchFilter | string) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const totalServices = await this.prisma.serviceOrder.count({
       where: {
         status: { in: ['completed', 'delivered'] },
         slaDueDate: { not: null },
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
     });
 
@@ -1734,6 +1926,7 @@ export class DashboardService {
         status: { in: ['completed', 'delivered'] },
         slaDueDate: { not: null },
         completedAt: { not: null },
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
       select: {
         completedAt: true,
@@ -1779,8 +1972,10 @@ export class DashboardService {
     tableName: string,
     dataFields: string,
     groupBy?: string,
-    branchId?: string,
+    branchFilter?: BranchFilter | string,
   ) {
+    const bf = this.normalizeBranchFilter(branchFilter);
+    const branchWhere = toPrismaBranchWhere(bf);
     const fields = dataFields.split(',').filter((f) => f.trim());
     if (fields.length === 0) {
       throw new Error('At least one data field is required');
@@ -1800,11 +1995,26 @@ export class DashboardService {
 
     // Build where clause
     const where: any = {};
-    if (branchId && tableName === 'sales_transactions') {
-      where.branchId = branchId;
+    if (
+      branchWhere !== undefined &&
+      (tableName === 'sales_transactions' || tableName === 'service_orders')
+    ) {
+      where.branchId = branchWhere;
     }
-    if (branchId && tableName === 'service_orders') {
-      where.branchId = branchId;
+    if (!bf.all) {
+      if (tableName === 'products') {
+        where.productStocks = {
+          some: { warehouse: { outletId: branchWhere } },
+        };
+      }
+      if (tableName === 'customers') {
+        where.OR = [
+          { preferredBranchId: branchWhere },
+          { linkedBranchId: branchWhere },
+          { transactions: { some: { branchId: branchWhere } } },
+          { serviceOrders: { some: { branchId: branchWhere } } },
+        ];
+      }
     }
 
     // Get raw data
