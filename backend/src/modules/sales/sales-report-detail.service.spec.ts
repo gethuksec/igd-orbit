@@ -144,7 +144,7 @@ describe('SalesReportDetailService', () => {
       ).rejects.toThrow(ForbiddenException);
     });
 
-    it('assertInvoiceAccess allows global roles and users without branchIds scope', async () => {
+    it('assertInvoiceAccess allows global roles and fails closed for users without branchIds scope', async () => {
       prisma.salesTransaction.findUnique.mockResolvedValue({
         id: 'tx-1',
         branchId: 'branch-2',
@@ -156,7 +156,7 @@ describe('SalesReportDetailService', () => {
 
       await expect(
         service.assertInvoiceAccess('tx-1', { roles: ['CS'] }),
-      ).resolves.toBeUndefined();
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('assertJournalAccess throws Forbidden when linked invoice branch is outside scope', async () => {

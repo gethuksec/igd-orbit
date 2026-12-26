@@ -244,7 +244,7 @@ export class SalesTransactionsController {
       branchFilter,
     );
     const held = (heldTransactions ?? []).find((item: any) => item?.id === id);
-    assertBranchAllowed(req, held?.branch?.id ?? held?.branchId);
+    assertBranchAllowed(req, held?.branch?.id);
     return this.salesTransactionsService.resume(id);
   }
 

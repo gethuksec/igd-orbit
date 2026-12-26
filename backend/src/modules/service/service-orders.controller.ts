@@ -388,9 +388,10 @@ export class ServiceOrdersController {
     });
     const user = req.user as any;
     const roles: string[] = Array.isArray(user?.roles) ? user.roles : [];
-    // Include password only for HS/SPV/SUPERADMIN or the assigned TC
+    // Include password only for operational HS/SPV/SUPERADMIN or the assigned TC
     const includePassword =
-      roles.some((r) => ['HS', 'SPV', 'SUPERADMIN'].includes(r)) ||
+      (this.hasAnyPermission(user, SMART_REPAIR_MUTATION_PERMS) &&
+        roles.some((r) => ['HS', 'SPV', 'SUPERADMIN'].includes(r))) ||
       (roles.includes('TC') && scope.technicianId === user?.id);
 
     return this.serviceOrdersService.findById(id, includePassword);
