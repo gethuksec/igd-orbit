@@ -17,7 +17,11 @@ describe('BranchesService intake identity', () => {
       user: { findUnique: jest.fn() },
       salesTransaction: { count: jest.fn() },
       serviceOrder: { count: jest.fn() },
-      warehouse: { count: jest.fn() },
+      warehouse: { findMany: jest.fn(), count: jest.fn() },
+      productStock: { count: jest.fn(), groupBy: jest.fn() },
+      stockMovement: { count: jest.fn() },
+      stockTransfer: { count: jest.fn() },
+      stockOpname: { count: jest.fn() },
     };
     const module: TestingModule = await Test.createTestingModule({
       providers: [BranchesService, { provide: PrismaService, useValue: prisma }],
@@ -115,6 +119,195 @@ describe('BranchesService intake identity', () => {
       await service.findAll(1, 20, undefined, undefined, undefined, '');
       const emptyWhere = prisma.branch.findMany.mock.calls[prisma.branch.findMany.mock.calls.length - 1][0].where;
       expect(emptyWhere).not.toHaveProperty('type');
+    });
+
+    it('counts productStocks via warehouse.outletId instead of branch._count.productStocks', async () => {
+      prisma.branch.findMany.mockResolvedValue([
+        {
+          id: 'b1',
+          code: 'BR-1',
+          name: 'Outlet 1',
+          isActive: true,
+          type: 'SALES',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          _count: { userBranches: 1, salesTransactions: 2, serviceOrders: 3, productStocks: 99 },
+        },
+        {
+          id: 'b2',
+          code: 'BR-2',
+          name: 'Outlet 2',
+          isActive: true,
+          type: 'SALES',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          _count: { userBranches: 4, salesTransactions: 5, serviceOrders: 6, productStocks: 88 },
+        },
+      ]);
+      prisma.branch.count.mockResolvedValue(2);
+      prisma.warehouse.findMany.mockResolvedValue([
+        { id: 'w1', outletId: 'b1' },
+        { id: 'w2', outletId: 'b1' },
+        { id: 'w3', outletId: 'b2' },
+      ]);
+      prisma.productStock.groupBy.mockResolvedValue([
+        { warehouseId: 'w1', _count: { _all: 2 } },
+        { warehouseId: 'w2', _count: { _all: 3 } },
+        { warehouseId: 'w3', _count: { _all: 1 } },
+      ]);
+
+      const res: any = await service.findAll(1, 20);
+
+      const findManyArgs = prisma.branch.findMany.mock.calls[0][0];
+      expect(findManyArgs.include._count.select).not.toHaveProperty('productStocks');
+      expect(prisma.warehouse.findMany).toHaveBeenCalledWith({
+        where: { outletId: { in: ['b1', 'b2'] } },
+        select: { id: true, outletId: true },
+      });
+      expect(prisma.productStock.groupBy).toHaveBeenCalledWith({
+        by: ['warehouseId'],
+        where: { warehouseId: { in: ['w1', 'w2', 'w3'] } },
+        _count: { _all: true },
+      });
+      expect(res.data.map((b: any) => [b.id, b.productStockCount])).toEqual([
+        ['b1', 5],
+        ['b2', 1],
+      ]);
+    });
+  });
+
+  describe('findById', () => {
+    const branchRow = (counts: any = {}) => ({
+      id: 'b1',
+      code: 'BR-1',
+      name: 'Outlet 1',
+      isActive: true,
+      type: 'SALES',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      _count: {
+        userBranches: 1,
+        salesTransactions: 2,
+        serviceOrders: 3,
+        employees: 4,
+        productStocks: 99,
+        stockMovements: 99,
+        stockTransfersFrom: 99,
+        stockTransfersTo: 99,
+        stockOpnames: 99,
+        ...counts,
+      },
+    });
+
+    it('counts stock and inventory relations via outlet warehouses instead of branch._count', async () => {
+      prisma.branch.findUnique.mockResolvedValue(branchRow());
+      prisma.warehouse.findMany.mockResolvedValue([{ id: 'w1' }, { id: 'w2' }]);
+      prisma.productStock.count.mockResolvedValue(4);
+      prisma.stockMovement.count.mockResolvedValue(5);
+      prisma.stockTransfer.count.mockImplementation(async ({ where }: any) =>
+        where.fromWarehouseId ? 6 : 7,
+      );
+      prisma.stockOpname.count.mockResolvedValue(8);
+
+      const res: any = await service.findById('b1');
+
+      const findUniqueArgs = prisma.branch.findUnique.mock.calls[0][0];
+      expect(findUniqueArgs.include._count.select).not.toHaveProperty('productStocks');
+      expect(findUniqueArgs.include._count.select).not.toHaveProperty('stockMovements');
+      expect(findUniqueArgs.include._count.select).not.toHaveProperty('stockTransfersFrom');
+      expect(findUniqueArgs.include._count.select).not.toHaveProperty('stockTransfersTo');
+      expect(findUniqueArgs.include._count.select).not.toHaveProperty('stockOpnames');
+      expect(prisma.warehouse.findMany).toHaveBeenCalledWith({
+        where: { outletId: 'b1' },
+        select: { id: true },
+      });
+      expect(prisma.productStock.count).toHaveBeenCalledWith({
+        where: { warehouseId: { in: ['w1', 'w2'] } },
+      });
+      expect(prisma.stockMovement.count).toHaveBeenCalledWith({
+        where: { warehouseId: { in: ['w1', 'w2'] } },
+      });
+      expect(prisma.stockTransfer.count).toHaveBeenCalledWith({
+        where: { fromWarehouseId: { in: ['w1', 'w2'] } },
+      });
+      expect(prisma.stockTransfer.count).toHaveBeenCalledWith({
+        where: { toWarehouseId: { in: ['w1', 'w2'] } },
+      });
+      expect(prisma.stockOpname.count).toHaveBeenCalledWith({
+        where: { warehouseId: { in: ['w1', 'w2'] } },
+      });
+      expect(res).toEqual(
+        expect.objectContaining({
+          userCount: 1,
+          productStockCount: 4,
+          salesTransactionCount: 2,
+          serviceOrderCount: 3,
+          stockMovementCount: 5,
+          stockTransferFromCount: 6,
+          stockTransferToCount: 7,
+          stockOpnameCount: 8,
+          employeeCount: 4,
+        }),
+      );
+    });
+
+    it('returns zero inventory counts when the outlet has no warehouses', async () => {
+      prisma.branch.findUnique.mockResolvedValue(branchRow());
+      prisma.warehouse.findMany.mockResolvedValue([]);
+
+      const res: any = await service.findById('b1');
+
+      expect(res).toEqual(
+        expect.objectContaining({
+          productStockCount: 0,
+          stockMovementCount: 0,
+          stockTransferFromCount: 0,
+          stockTransferToCount: 0,
+          stockOpnameCount: 0,
+        }),
+      );
+      expect(prisma.productStock.count).not.toHaveBeenCalled();
+      expect(prisma.stockMovement.count).not.toHaveBeenCalled();
+      expect(prisma.stockTransfer.count).not.toHaveBeenCalled();
+      expect(prisma.stockOpname.count).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('delete', () => {
+    it('blocks delete when outlet warehouse stock exists despite branch._count.productStocks', async () => {
+      prisma.branch.findUnique.mockResolvedValue({
+        id: 'b1',
+        _count: { userBranches: 0, salesTransactions: 0, serviceOrders: 0, productStocks: 0 },
+      });
+      prisma.productStock.count.mockResolvedValue(1);
+
+      await expect(service.delete('b1')).rejects.toThrow(/Cannot delete branch/);
+
+      const findUniqueArgs = prisma.branch.findUnique.mock.calls[0][0];
+      expect(findUniqueArgs.include._count.select).not.toHaveProperty('productStocks');
+      expect(prisma.productStock.count).toHaveBeenCalledWith({
+        where: { warehouse: { outletId: 'b1' } },
+      });
+      expect(prisma.branch.update).not.toHaveBeenCalled();
+    });
+
+    it('soft deletes when no related data and no outlet warehouse stock', async () => {
+      prisma.branch.findUnique.mockResolvedValue({
+        id: 'b1',
+        _count: { userBranches: 0, salesTransactions: 0, serviceOrders: 0, productStocks: 99 },
+      });
+      prisma.productStock.count.mockResolvedValue(0);
+      prisma.branch.update.mockResolvedValue({ id: 'b1', isActive: false });
+
+      await service.delete('b1');
+
+      expect(prisma.productStock.count).toHaveBeenCalledWith({
+        where: { warehouse: { outletId: 'b1' } },
+      });
+      expect(prisma.branch.update).toHaveBeenCalledWith({
+        where: { id: 'b1' },
+        data: { isActive: false },
+      });
     });
   });
 

@@ -242,7 +242,6 @@ export class BranchesService {
           _count: {
             select: {
               userBranches: true,
-              productStocks: true,
               salesTransactions: true,
               serviceOrders: true,
             },
@@ -254,6 +253,35 @@ export class BranchesService {
       }),
       this.prisma.branch.count({ where }),
     ]);
+
+    // ProductStock.branchId is dead (NULL); resolve outlet stock via warehouse.outletId.
+    const branchIds = branches.map((branch) => branch.id);
+    const outletWarehouses = branchIds.length
+      ? await this.prisma.warehouse.findMany({
+          where: { outletId: { in: branchIds } },
+          select: { id: true, outletId: true },
+        })
+      : [];
+    const warehouseOutlet = new Map(
+      outletWarehouses.map((warehouse) => [warehouse.id, warehouse.outletId]),
+    );
+    const warehouseIds = outletWarehouses.map((warehouse) => warehouse.id);
+    const stockGroups = warehouseIds.length
+      ? await this.prisma.productStock.groupBy({
+          by: ['warehouseId'],
+          where: { warehouseId: { in: warehouseIds } },
+          _count: { _all: true },
+        })
+      : [];
+    const productStockCountByOutlet = new Map<string, number>();
+    for (const group of stockGroups) {
+      const outletId = warehouseOutlet.get(group.warehouseId);
+      if (!outletId) continue;
+      productStockCountByOutlet.set(
+        outletId,
+        (productStockCountByOutlet.get(outletId) ?? 0) + (group._count._all ?? 0),
+      );
+    }
 
     return {
       data: branches.map((branch) => ({
@@ -286,7 +314,7 @@ export class BranchesService {
         longitude: branch.longitude ?? null,
         attendanceRadiusM: branch.attendanceRadiusM,
         userCount: branch._count.userBranches,
-        productStockCount: branch._count.productStocks,
+        productStockCount: productStockCountByOutlet.get(branch.id) ?? 0,
         salesTransactionCount: branch._count.salesTransactions,
         serviceOrderCount: branch._count.serviceOrders,
         createdAt: branch.createdAt,
@@ -327,13 +355,8 @@ export class BranchesService {
         _count: {
           select: {
             userBranches: true,
-            productStocks: true,
             salesTransactions: true,
             serviceOrders: true,
-            stockMovements: true,
-            stockTransfersFrom: true,
-            stockTransfersTo: true,
-            stockOpnames: true,
             employees: true,
           },
         },
@@ -343,6 +366,30 @@ export class BranchesService {
     if (!branch) {
       throw new NotFoundException('Branch not found');
     }
+
+    // ProductStock.branchId and the branch stock relations are dead; use outlet warehouses.
+    const outletWarehouses = await this.prisma.warehouse.findMany({
+      where: { outletId: id },
+      select: { id: true },
+    });
+    const warehouseIds = outletWarehouses.map((warehouse) => warehouse.id);
+    const [
+      productStockCount,
+      stockMovementCount,
+      stockTransferFromCount,
+      stockTransferToCount,
+      stockOpnameCount,
+    ] = warehouseIds.length
+      ? await Promise.all([
+          this.prisma.productStock.count({ where: { warehouseId: { in: warehouseIds } } }),
+          this.prisma.stockMovement.count({ where: { warehouseId: { in: warehouseIds } } }),
+          this.prisma.stockTransfer.count({
+            where: { fromWarehouseId: { in: warehouseIds } },
+          }),
+          this.prisma.stockTransfer.count({ where: { toWarehouseId: { in: warehouseIds } } }),
+          this.prisma.stockOpname.count({ where: { warehouseId: { in: warehouseIds } } }),
+        ])
+      : [0, 0, 0, 0, 0];
 
     return {
       id: branch.id,
@@ -380,13 +427,13 @@ export class BranchesService {
       linkedCustomer: branch.linkedCustomers?.[0] ?? null,
       linkedSupplier: branch.linkedSuppliers?.[0] ?? null,
       userCount: branch._count.userBranches,
-      productStockCount: branch._count.productStocks,
+      productStockCount,
       salesTransactionCount: branch._count.salesTransactions,
       serviceOrderCount: branch._count.serviceOrders,
-      stockMovementCount: branch._count.stockMovements,
-      stockTransferFromCount: branch._count.stockTransfersFrom,
-      stockTransferToCount: branch._count.stockTransfersTo,
-      stockOpnameCount: branch._count.stockOpnames,
+      stockMovementCount,
+      stockTransferFromCount,
+      stockTransferToCount,
+      stockOpnameCount,
       employeeCount: branch._count.employees,
       createdAt: branch.createdAt,
       updatedAt: branch.updatedAt,
@@ -1176,7 +1223,6 @@ export class BranchesService {
         _count: {
           select: {
             userBranches: true,
-            productStocks: true,
             salesTransactions: true,
             serviceOrders: true,
           },
@@ -1188,10 +1234,17 @@ export class BranchesService {
       throw new NotFoundException('Branch not found');
     }
 
+    // ProductStock.branchId is dead (NULL); resolve outlet stock via warehouse.outletId.
+    const productStockDelegate = (this.prisma as any).productStock;
+    const productStockCount =
+      typeof productStockDelegate?.count === 'function'
+        ? await productStockDelegate.count({ where: { warehouse: { outletId: id } } })
+        : 0;
+
     // Check if has related data
     const hasRelatedData =
       branch._count.userBranches > 0 ||
-      branch._count.productStocks > 0 ||
+      productStockCount > 0 ||
       branch._count.salesTransactions > 0 ||
       branch._count.serviceOrders > 0;
 

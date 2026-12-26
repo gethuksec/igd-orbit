@@ -61,7 +61,6 @@ const EXPORT_COLUMNS: { key: string; label: string }[] = [
   { key: 'warehouse', label: 'Gudang' },
   { key: 'available', label: 'Stok Tersedia' },
   { key: 'minStock', label: 'Min Stock' },
-  { key: 'reorderPoint', label: 'Reorder Point' },
   { key: 'regularPrice', label: 'Harga Reguler' },
   { key: 'memberPrice', label: 'Harga Member' },
   { key: 'ageDays', label: 'Umur Stok (hari)' },
@@ -154,22 +153,32 @@ function WarehouseBreakdown({ productId }: { productId: string }) {
   return (
     <div className="space-y-1 min-w-[220px]">
       <div className="text-xs font-semibold mb-1">Stok per gudang</div>
-      {stocks.map((s: any) => (
-        <div key={s.id} className="flex items-center justify-between gap-4 text-xs">
-          <span className="text-muted-foreground">
-            {s.warehouse?.name || '-'}
-            <span className="ml-1 opacity-70">({s.branch?.name || '-'})</span>
-          </span>
-          <span className="font-bold">{s.quantityAvailable ?? 0}</span>
-        </div>
-      ))}
+      {stocks.map((s: any) => {
+        const warehouseName = s.warehouse?.name || '-';
+        const branchLabel = s.branch?.name || s.warehouse?.outlet?.name || 'Pusat';
+        return (
+          <div key={s.id} className="flex items-center justify-between gap-4 text-xs">
+            <span className="text-muted-foreground">
+              {warehouseName}
+              {branchLabel !== warehouseName && (
+                <span className="ml-1 opacity-70">({branchLabel})</span>
+              )}
+            </span>
+            <span className="font-bold">{s.quantityAvailable ?? 0}</span>
+          </div>
+        );
+      })}
     </div>
   );
 }
 
 function StockQtyCell({ stock }: { stock: any }) {
   const [open, setOpen] = useState(false);
-  const isLow = (stock.quantityAvailable || 0) < (stock.minStock || 0);
+  const qty = Number(stock.quantityAvailable || 0);
+  const minStock = Number(stock.minStock || 0);
+  const isLow = stock.stockStatus
+    ? stock.stockStatus === 'low'
+    : minStock > 0 && qty > 0 && qty <= minStock;
   return (
     // IGDERP-194 (QA R2 23 Sep): delayDuration=0 — default 700ms made hover
     // checks miss the popover; tooltip opens instantly on hover AND click
@@ -259,7 +268,7 @@ export default function StockList() {
           : 'semua periode';
   const tiers: Tier[] = (data?.meta?.tiers || []).filter((t: Tier) => t.isActive !== false);
 
-  const lowStockCount = stocks.filter((s: any) => (s.quantityAvailable || 0) < (s.minStock || 0)).length;
+  const lowStockCount = stocks.filter((s: any) => s.stockStatus === 'low').length;
 
   const toggleExportCol = (key: string) =>
     setExportCols((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
@@ -336,7 +345,11 @@ export default function StockList() {
     {
       key: 'branch',
       header: 'Cabang',
-      cell: (stock) => <div className="text-sm text-foreground">{stock.branch?.name || '-'}</div>,
+      cell: (stock) => (
+        <div className="text-sm text-foreground">
+          {stock.branch?.name || stock.warehouse?.outlet?.name || stock.warehouse?.name || '-'}
+        </div>
+      ),
     },
     {
       key: 'available',
@@ -437,7 +450,7 @@ export default function StockList() {
             icon={<AlertTriangle className="w-6 h-6 text-white" />}
             iconBg="from-yellow-500 to-yellow-600"
             label="Stok Rendah"
-            value={isLoading ? '-' : lowStockCount}
+            value={isLoading ? '-' : data?.meta?.summary?.lowStockCount ?? lowStockCount}
             subtitle="Perlu restock — klik untuk filter"
             badge={{ text: 'Alert', className: 'bg-yellow-100 dark:bg-yellow-950 text-yellow-800 dark:text-yellow-200' }}
           />

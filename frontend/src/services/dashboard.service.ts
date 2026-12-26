@@ -362,7 +362,7 @@ export const dashboardService = {
     Array<{
       product: string;
       currentQty: number;
-      reorderPoint: number;
+      minStock: number;
       lastOrderDate: string;
       suggestedQty: number;
     }>

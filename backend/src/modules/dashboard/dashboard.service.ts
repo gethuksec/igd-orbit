@@ -190,14 +190,14 @@ export class DashboardService {
       where: stockWhere,
       select: {
         quantityAvailable: true,
-        reorderPoint: true,
+        minStock: true,
       },
     });
 
     const lowStockItems = allStocks.filter((stock) => {
       const qty = stock.quantityAvailable.toNumber();
-      const reorder = stock.reorderPoint?.toNumber() || 0;
-      return qty > 0 && qty <= reorder;
+      const minStock = stock.minStock?.toNumber() || 0;
+      return qty > 0 && minStock > 0 && qty <= minStock;
     }).length;
 
     const outOfStockWhere: any = {
@@ -1016,8 +1016,8 @@ export class DashboardService {
 
     const lowStockItems = stocks.filter((stock) => {
       const qty = stock.quantityAvailable.toNumber();
-      const reorder = stock.reorderPoint?.toNumber() || 0;
-      return qty > 0 && qty <= reorder;
+      const minStock = stock.minStock?.toNumber() || 0;
+      return qty > 0 && minStock > 0 && qty <= minStock;
     }).length;
 
     const outOfStockItems = stocks.filter(
@@ -1038,6 +1038,11 @@ export class DashboardService {
   async getStockStatusByBranch() {
     const stocks = await this.prisma.productStock.findMany({
       include: {
+        warehouse: {
+          include: {
+            outlet: true,
+          },
+        },
         branch: true,
       },
     });
@@ -1048,13 +1053,14 @@ export class DashboardService {
     >();
 
     stocks.forEach((stock) => {
-      if (!stock.branchId || !stock.branch) {
+      const branchId = stock.warehouse?.outletId ?? stock.branchId;
+      const branchObj = stock.warehouse?.outlet ?? stock.branch;
+      if (!branchId || !branchObj) {
         return;
       }
 
-      const branchId = stock.branchId;
       const existing = branchMap.get(branchId) || {
-        name: stock.branch.name,
+        name: branchObj.name,
         available: 0,
         reserved: 0,
         damaged: 0,
@@ -1207,15 +1213,15 @@ export class DashboardService {
     const alerts = stocks
       .filter((stock) => {
         const qty = stock.quantityAvailable.toNumber();
-        const reorder = stock.reorderPoint?.toNumber() || 0;
-        return qty > 0 && qty <= reorder;
+        const minStock = stock.minStock?.toNumber() || 0;
+        return qty > 0 && minStock > 0 && qty <= minStock;
       })
       .map((stock) => ({
         product: stock.product.name,
         currentQty: stock.quantityAvailable.toNumber(),
-        reorderPoint: stock.reorderPoint?.toNumber() || 0,
+        minStock: stock.minStock?.toNumber() || 0,
         lastOrderDate: stock.updatedAt.toISOString().split('T')[0],
-        suggestedQty: (stock.reorderPoint?.toNumber() || 0) * 4, // 4x reorder point
+        suggestedQty: (stock.minStock?.toNumber() || 0) * 4, // 4x minStock
       }));
 
     return alerts;
@@ -1232,6 +1238,16 @@ export class DashboardService {
       include: {
         fromBranch: true,
         toBranch: true,
+        fromWarehouse: {
+          include: {
+            outlet: true,
+          },
+        },
+        toWarehouse: {
+          include: {
+            outlet: true,
+          },
+        },
         items: true,
       },
       take: 10,
@@ -1239,8 +1255,16 @@ export class DashboardService {
 
     return transfers.map((transfer) => ({
       id: transfer.transferNumber,
-      from: transfer.fromBranch?.name ?? transfer.fromWarehouseId,
-      to: transfer.toBranch?.name ?? transfer.toWarehouseId,
+      from:
+        transfer.fromWarehouse?.outlet?.name ??
+        transfer.fromBranch?.name ??
+        transfer.fromWarehouse?.name ??
+        transfer.fromWarehouseId,
+      to:
+        transfer.toWarehouse?.outlet?.name ??
+        transfer.toBranch?.name ??
+        transfer.toWarehouse?.name ??
+        transfer.toWarehouseId,
       items: transfer.items.length,
       status: transfer.status,
     }));
@@ -1653,7 +1677,7 @@ export class DashboardService {
       select: {
         productId: true,
         quantityAvailable: true,
-        reorderPoint: true,
+        minStock: true,
       },
     });
 
@@ -1662,7 +1686,7 @@ export class DashboardService {
         s.productId,
         {
           qty: s.quantityAvailable.toNumber(),
-          reorder: s.reorderPoint?.toNumber() || 0,
+          minStock: s.minStock?.toNumber() || 0,
         },
       ]),
     );
@@ -1675,7 +1699,7 @@ export class DashboardService {
         if (stock) {
           if (stock.qty <= 0) {
             stockStatus = 'out-of-stock';
-          } else if (stock.qty <= stock.reorder) {
+          } else if (stock.minStock > 0 && stock.qty <= stock.minStock) {
             stockStatus = 'low';
           }
         }

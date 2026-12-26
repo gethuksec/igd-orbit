@@ -530,6 +530,12 @@ describe('StockRequestsService', () => {
       expect(prisma.product.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { isActive: true, deletedAt: null } }),
       );
+      expect(prisma.productStock.aggregate).toHaveBeenCalledWith({
+        _sum: { quantityAvailable: true },
+        where: { productId: 'prod-1', warehouse: { outletId: 'branch-1' } },
+      });
+      const stockWhere = prisma.productStock.aggregate.mock.calls[0][0].where;
+      expect(stockWhere).not.toHaveProperty('branchId');
       expect(res).toEqual([
         { id: 'prod-1', name: 'LCD + TS iPhone 11', sku: 'SKU-1', barcode: 'BC-1', category: row.category, available: 3 },
       ]);
