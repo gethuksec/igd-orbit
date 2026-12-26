@@ -9,6 +9,7 @@ import { authService, usersService } from '../../services/users.service';
 import { todayWib } from '../../utils/format';
 import { useMe } from './MobileShell';
 import { FormSelect } from '@/components/ui/form-select';
+import { Textarea } from '@/components/ui/textarea';
 
 export type SheetActivity = 'shift' | 'lembur' | 'cuti' | 'libur' | 'presensi' | 'password';
 
@@ -288,20 +289,20 @@ export default function MRequestSheet({
               {act === 'password' && (
                 <>
                   <Field label="Password Lama" required>
-                    <input type="password" value={curPwd} onChange={(e) => setCurPwd(e.target.value)} className={inputCls} autoComplete="current-password" />
+                    <input type="password" data-caps='off' value={curPwd} onChange={(e) => setCurPwd(e.target.value)} className={inputCls} autoComplete="current-password" />
                   </Field>
                   <Field label="Password Baru" required>
-                    <input type="password" value={newPwd} onChange={(e) => setNewPwd(e.target.value)} className={inputCls} autoComplete="new-password" />
+                    <input type="password" data-caps='off' value={newPwd} onChange={(e) => setNewPwd(e.target.value)} className={inputCls} autoComplete="new-password" />
                   </Field>
                   <Field label="Konfirmasi Password Baru" required>
-                    <input type="password" value={newPwd2} onChange={(e) => setNewPwd2(e.target.value)} className={inputCls} autoComplete="new-password" />
+                    <input type="password" data-caps='off' value={newPwd2} onChange={(e) => setNewPwd2(e.target.value)} className={inputCls} autoComplete="new-password" />
                   </Field>
                 </>
               )}
 
               {act !== 'password' && (
                 <Field label="Keterangan" required={act !== 'libur'}>
-                  <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} placeholder="Alasan singkat..." className={`${inputCls} resize-none`} />
+                  <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} placeholder="Alasan singkat..." className={`${inputCls} resize-none`} />
                 </Field>
               )}
 

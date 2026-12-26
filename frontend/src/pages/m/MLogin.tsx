@@ -125,6 +125,7 @@ export default function MLogin() {
             </label>
             <input
               type="email"
+              data-caps='off'
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="w-full px-4 py-3 bg-white border border-gray-200 rounded-[10px] text-base text-gray-900"
@@ -162,6 +163,7 @@ export default function MLogin() {
             </label>
             <input
               type="password"
+              data-caps='off'
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full px-4 py-3 bg-white border border-gray-200 rounded-[10px] text-base text-gray-900"
@@ -204,6 +206,7 @@ export default function MLogin() {
             </label>
             <input
               type="password"
+              data-caps='off'
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               className="w-full px-4 py-3 bg-white border border-gray-200 rounded-[10px] text-base text-gray-900"
@@ -221,6 +224,7 @@ export default function MLogin() {
             </label>
             <input
               type="password"
+              data-caps='off'
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               className="w-full px-4 py-3 bg-white border border-gray-200 rounded-[10px] text-base text-gray-900"

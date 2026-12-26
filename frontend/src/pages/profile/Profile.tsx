@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { User, Mail, Phone, Calendar, Edit, Save, Loader2, Shield, Lock, CheckCircle } from 'lucide-react';
 import { usersService, authService } from '../../services/users.service';
 import { toast } from 'sonner';
+import { Input } from '@/components/ui/input';
 
 export default function Profile() {
   const queryClient = useQueryClient();
@@ -127,6 +128,7 @@ export default function Profile() {
             </label>
             <input
               type="email"
+              data-caps='off'
               value={formData.email}
               disabled
               className="w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-950 text-gray-600 dark:text-gray-400 cursor-not-allowed"
@@ -140,7 +142,7 @@ export default function Profile() {
               Nama Lengkap <span className="text-red-500 dark:text-red-400">*</span>
             </label>
             {isEditing ? (
-              <input
+              <Input
                 type="text"
                 value={formData.fullName}
                 onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
@@ -164,6 +166,7 @@ export default function Profile() {
             {isEditing ? (
               <input
                 type="tel"
+                data-caps='off'
                 value={formData.phone}
                 onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                 className="w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-red-500 transition-all"
@@ -338,6 +341,7 @@ function PasswordChangeSection({ user, onPasswordChanged }: { user: any; onPassw
           <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Password Saat Ini</label>
           <input
             type="password"
+            data-caps='off'
             value={currentPassword}
             onChange={(e) => setCurrentPassword(e.target.value)}
             required
@@ -350,6 +354,7 @@ function PasswordChangeSection({ user, onPasswordChanged }: { user: any; onPassw
             <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Password Baru</label>
             <input
               type="password"
+              data-caps='off'
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               required
@@ -362,6 +367,7 @@ function PasswordChangeSection({ user, onPasswordChanged }: { user: any; onPassw
             <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Konfirmasi Password Baru</label>
             <input
               type="password"
+              data-caps='off'
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               required

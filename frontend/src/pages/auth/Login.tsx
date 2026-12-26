@@ -223,6 +223,7 @@ export default function Login() {
                   </div>
                   <input
                     type="email"
+                    data-caps='off'
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     className="block w-full pl-10 pr-3 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-colors"
@@ -274,6 +275,7 @@ export default function Login() {
                   </div>
                   <input
                     type="password"
+                    data-caps='off'
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className="block w-full pl-10 pr-3 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-colors"
@@ -345,6 +347,7 @@ export default function Login() {
                   </div>
                   <input
                     type="password"
+                    data-caps='off'
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     className="block w-full pl-10 pr-3 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-colors"
@@ -368,6 +371,7 @@ export default function Login() {
                   </div>
                   <input
                     type="password"
+                    data-caps='off'
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     className="block w-full pl-10 pr-3 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-colors"

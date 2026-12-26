@@ -389,6 +389,7 @@ export default function ProductForm() {
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">SKU</Label>
                   <Input
                     type="text"
+                    data-caps='off'
                     value={formData.sku}
                     onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
                     placeholder="Auto-generate jika kosong"
@@ -399,6 +400,7 @@ export default function ProductForm() {
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Barcode</Label>
                   <Input
                     type="text"
+                    data-caps='off'
                     value={formData.barcode}
                     onChange={(e) => setFormData({ ...formData, barcode: e.target.value })}
                     placeholder="Kosongkan untuk generate otomatis (12 digit)"

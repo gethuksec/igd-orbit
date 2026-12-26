@@ -145,6 +145,7 @@ export default function MProfile() {
           {editing && (
             <div className="pt-2 flex gap-2">
               <input
+                data-caps='off'
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="Nomor telepon baru"
@@ -175,6 +176,7 @@ export default function MProfile() {
             <div className="pt-3 space-y-2">
               <input
                 type="password"
+                data-caps='off'
                 value={pw.cur}
                 onChange={(e) => setPw({ ...pw, cur: e.target.value })}
                 placeholder="Password lama"
@@ -182,6 +184,7 @@ export default function MProfile() {
               />
               <input
                 type="password"
+                data-caps='off'
                 value={pw.next}
                 onChange={(e) => setPw({ ...pw, next: e.target.value })}
                 placeholder="Password baru (min. 6 karakter)"
