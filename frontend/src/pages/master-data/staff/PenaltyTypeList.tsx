@@ -11,6 +11,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
 import { FormSelect } from '@/components/ui/form-select';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 
 type StatusFilter = "all" | "active" | "inactive";
 
@@ -18,8 +21,8 @@ interface FormData {
   name: string;
   description: string;
   calculation: string;
-  defaultAmount: string;
-  priority: string;
+  defaultAmount: number | null;
+  priority: number | null;
   approverRole: string;
   isActive: boolean;
 }
@@ -28,8 +31,8 @@ const defaultForm: FormData = {
   name: "",
   description: "",
   calculation: "fixed",
-  defaultAmount: "",
-  priority: "",
+  defaultAmount: null,
+  priority: null,
   approverRole: "HS",
   isActive: true,
 };
@@ -97,7 +100,7 @@ export default function PenaltyTypeList() {
         name: f.name,
         description: f.description || undefined,
         calculation: "flexible",
-        defaultAmount: f.defaultAmount === "" ? undefined : Number(f.defaultAmount),
+        defaultAmount: f.defaultAmount === null ? undefined : f.defaultAmount,
         priority: 0,
         approverRole: f.approverRole || undefined,
       };
@@ -106,8 +109,8 @@ export default function PenaltyTypeList() {
       name: f.name,
       description: f.description || undefined,
       calculation: f.calculation,
-      defaultAmount: f.defaultAmount === "" ? undefined : Number(f.defaultAmount),
-      priority: f.priority === "" ? undefined : Number(f.priority),
+      defaultAmount: f.defaultAmount === null ? undefined : f.defaultAmount,
+      priority: f.priority === null ? undefined : f.priority,
       approverRole: f.approverRole || undefined,
       isActive: f.isActive,
     };
@@ -143,8 +146,8 @@ export default function PenaltyTypeList() {
       name: row.name || "",
       description: row.description || "",
       calculation: row.calculation || "fixed",
-      defaultAmount: row.defaultAmount?.toString() ?? "",
-      priority: row.priority?.toString() ?? "",
+      defaultAmount: toNullableNumber(row.defaultAmount),
+      priority: toNullableNumber(row.priority),
       approverRole: row.approverRole || "HS",
       isActive: row.isActive ?? true,
     });
@@ -441,11 +444,9 @@ export default function PenaltyTypeList() {
             )}
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Nominal Default (Rp)</label>
-              <input
-                type="number"
-                min={0}
+              <CurrencyInput
                 value={formData.defaultAmount}
-                onChange={(e) => setFormData({ ...formData, defaultAmount: e.target.value })}
+                onValueChange={(v) => setFormData({ ...formData, defaultAmount: v })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 placeholder="0"
               />
@@ -454,10 +455,10 @@ export default function PenaltyTypeList() {
             {editing && (
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Prioritas</label>
-              <input
-                type="number"
+              <NumberInput
+                integer={true}
                 value={formData.priority}
-                onChange={(e) => setFormData({ ...formData, priority: e.target.value })}
+                onValueChange={(v) => setFormData({ ...formData, priority: v })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 placeholder="0"
               />

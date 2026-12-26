@@ -21,7 +21,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { FormSelect } from '@/components/ui/form-select';
-import { Input } from '@/components/ui/input';
+import { CurrencyInput } from '@/components/ui/currency-input';
 import {
   Table,
   TableBody,
@@ -94,7 +94,7 @@ const getStatusTone = (status?: string): StatusTone => {
 const createEmptyApproveData = () => ({
   resolutionType: 're-service' as ResolutionType,
   resolution: '',
-  refundAmount: '',
+  refundAmount: null as number | null,
   refundMethod: '',
   coaId: '',
   restockParts: false,
@@ -263,11 +263,14 @@ export default function ServiceReturnDetail() {
     approveData.resolutionType === 'refund' || approveData.resolutionType === 'discount';
   const canRestock =
     approveData.resolutionType === 'refund' || approveData.resolutionType === 'replacement';
-  const approveRefundAmount = Number(approveData.refundAmount);
+  const approveRefundAmount = approveData.refundAmount;
+  const hasValidApproveRefund =
+    approveRefundAmount !== null &&
+    Number.isFinite(approveRefundAmount) &&
+    approveRefundAmount > 0;
   const canSubmitApprove =
     approveData.resolution.trim().length > 0 &&
-    (!isRefundLike ||
-      (Number.isFinite(approveRefundAmount) && approveRefundAmount > 0)) &&
+    (!isRefundLike || hasValidApproveRefund) &&
     !approveMutation.isPending;
 
   const openApproveDialog = () => {
@@ -283,7 +286,7 @@ export default function ServiceReturnDetail() {
       return {
         ...prev,
         resolutionType: nextType,
-        refundAmount: nextRefundLike ? prev.refundAmount : '',
+        refundAmount: nextRefundLike ? prev.refundAmount : null,
         refundMethod: nextRefundLike ? prev.refundMethod : '',
         coaId: nextRefundLike ? prev.coaId : '',
         restockParts: nextCanRestock ? prev.restockParts : false,
@@ -314,14 +317,14 @@ export default function ServiceReturnDetail() {
       toast.error('Catatan penyelesaian wajib diisi');
       return;
     }
-    if (isRefundLike && (!Number.isFinite(approveRefundAmount) || approveRefundAmount <= 0)) {
+    if (isRefundLike && !hasValidApproveRefund) {
       toast.error('Nominal refund/diskon harus lebih dari 0');
       return;
     }
     approveMutation.mutate({
       resolutionType: approveData.resolutionType,
       resolution: approveData.resolution.trim(),
-      ...(isRefundLike
+      ...(isRefundLike && approveRefundAmount !== null
         ? {
             refundAmount: approveRefundAmount,
             refundMethod: approveData.refundMethod || undefined,
@@ -682,13 +685,10 @@ export default function ServiceReturnDetail() {
                   <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
                     Nominal Refund/Diskon <span className="text-red-500 dark:text-red-400">*</span>
                   </label>
-                  <Input
-                    type="number"
-                    min={0}
-                    step="any"
+                  <CurrencyInput
                     value={approveData.refundAmount}
-                    onChange={(e) =>
-                      setApproveData((prev) => ({ ...prev, refundAmount: e.target.value }))
+                    onValueChange={(value) =>
+                      setApproveData((prev) => ({ ...prev, refundAmount: value }))
                     }
                     placeholder="0"
                   />

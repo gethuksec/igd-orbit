@@ -9,6 +9,7 @@ import { CreateShiftDto, UpdateShiftDto, ListShiftsDto, HH_MM_REGEX, UpsertShift
 import { Prisma } from '@prisma/client';
 import { buildPerWordSearch } from '../../shared/services/search.utils';
 import { randomBytes } from 'crypto';
+import { wibDateOnly } from '../hr/utils/wib-time.util';
 
 /** Fallback when no ShiftSetting row exists (matches migration + DTO defaults). */
 export const DEFAULT_SHIFT_SETTING = {
@@ -298,7 +299,9 @@ export class ShiftsService {
   async resolveShiftForDate(employeeId: string, date: Date | string) {
     const db = this.prisma as any;
     const day = date instanceof Date ? date : new Date(date);
-    const weekday = ((day.getDay() + 6) % 7) + 1; // 1=Mon..7=Sun
+    const startOfDay = wibDateOnly(day);
+    const weekday = ((startOfDay.getUTCDay() + 6) % 7) + 1; // 1=Mon..7=Sun
+    const dayKey = startOfDay.toISOString().slice(0, 10);
     const employee = await db.employee.findUnique({
       where: { id: employeeId },
       include: {
@@ -310,8 +313,6 @@ export class ShiftsService {
     if (employee.position && employee.position.rank <= 2) {
       return { shift: null, source: 'exempt' as const, offDate: false };
     }
-    const startOfDay = new Date(day);
-    startOfDay.setHours(0, 0, 0, 0);
 
     // Roster-first: a plotted entry for the exact date wins.
     const rosterEntry = await db.shiftRosterEntry?.findFirst?.({
@@ -339,7 +340,7 @@ export class ShiftsService {
     const hit = (candidates as any[]).find((a) => (a.weekdays ?? []).includes(weekday));
     if (hit?.shift && hit.shift.deletedAt === null) {
       const off = (hit.offDates ?? []).some(
-        (d: Date | string) => new Date(d).toDateString() === startOfDay.toDateString(),
+        (d: Date | string) => new Date(d).toISOString().slice(0, 10) === dayKey,
       );
       return { shift: hit.shift, source: 'assignment' as const, offDate: off };
     }

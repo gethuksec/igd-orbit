@@ -5,6 +5,8 @@ import { Save, Loader2, ArrowLeft } from "lucide-react";
 import { paymentTermsService } from "../../services/payment-terms.service";
 import { BreadcrumbHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
+import { NumberInput } from "@/components/ui/number-input";
+import { toNullableNumber } from "@/utils/numberInput";
 import { toast } from "sonner";
 
 export default function PaymentTermForm() {
@@ -13,9 +15,13 @@ export default function PaymentTermForm() {
   const queryClient = useQueryClient();
   const isEdit = Boolean(id);
 
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<{
+    name: string;
+    days: number | null;
+    isActive: boolean;
+  }>({
     name: "",
-    days: 0,
+    days: null,
     isActive: true,
   });
 
@@ -29,7 +35,7 @@ export default function PaymentTermForm() {
     if (existingData) {
       setFormData({
         name: existingData.name || "",
-        days: existingData.days ?? 0,
+        days: toNullableNumber(existingData.days),
         isActive: existingData.isActive ?? true,
       });
     }
@@ -54,6 +60,10 @@ export default function PaymentTermForm() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (formData.days === null || formData.days < 0) {
+      toast.error("Jangka waktu wajib diisi (minimal 0)");
+      return;
+    }
     saveMutation.mutate(formData);
   };
 
@@ -101,12 +111,12 @@ export default function PaymentTermForm() {
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
               Jangka Waktu (hari) <span className="text-red-500 dark:text-red-400">*</span>
             </label>
-            <input
-              type="number"
+            <NumberInput
               required
+              integer={true}
               min={0}
               value={formData.days}
-              onChange={(e) => setFormData(prev => ({ ...prev, days: parseInt(e.target.value) || 0 }))}
+              onValueChange={(days) => setFormData(prev => ({ ...prev, days }))}
               className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               placeholder="0 = Cash / COD"
             />

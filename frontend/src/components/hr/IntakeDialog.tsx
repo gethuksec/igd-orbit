@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { FormSelect } from '@/components/ui/form-select';
+import { CurrencyInput } from '@/components/ui/currency-input';
 
 export type IntakeMode = "kontrak" | "karyawan";
 export type EntryType = "new" | "update";
@@ -47,7 +48,7 @@ const emptyForm = {
   type: "trial" as ContractType,
   startDate: "",
   endDate: "",
-  basicSalary: "",
+  basicSalary: null as number | null,
   branchIds: [] as string[],
   primaryBranchId: "",
   extraAccessBranchIds: [] as string[],
@@ -232,7 +233,7 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
           type: form.type,
           startDate: form.startDate,
           endDate: norm(form.endDate),
-          basicSalary: form.basicSalary === "" ? undefined : Number(form.basicSalary),
+          basicSalary: form.basicSalary ?? undefined,
           positionId: norm(form.positionId),
           gradeId: norm(form.gradeId),
           branchIds: form.branchIds,
@@ -262,7 +263,7 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
           type: form.type,
           startDate: form.startDate,
           endDate: norm(form.endDate),
-          basicSalary: form.basicSalary === "" ? undefined : Number(form.basicSalary),
+          basicSalary: form.basicSalary ?? undefined,
           positionId: norm(form.positionId),
           gradeId: norm(form.gradeId),
           status: autoStatus as any,
@@ -454,7 +455,8 @@ export default function IntakeDialog({ open, mode, onClose, onSuccess, defaultEm
           </div>
           <div>
             <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Gaji pokok</label>
-            <input value={form.basicSalary} onChange={(e) => set("basicSalary", e.target.value)}
+            <CurrencyInput value={form.basicSalary} onValueChange={(v) => set("basicSalary", v)}
+              placeholder="0"
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm" />
           </div>
           <div>

@@ -16,6 +16,7 @@ import { ApproveLeaveDto } from '../dto/approve-leave.dto';
 import { RejectLeaveDto } from '../dto/reject-leave.dto';
 import { CancelLeaveDto } from '../dto/cancel-leave.dto';
 import { assertN1Approver } from './n1-approver';
+import { wibDateOnly } from '../utils/wib-time.util';
 
 @Injectable()
 export class LeaveService {
@@ -471,17 +472,20 @@ export class LeaveService {
       },
     });
 
-    // Create attendance placeholders for leave days
-    const current = new Date(leaveRequest.startDate);
-    while (current <= leaveRequest.endDate) {
-      const dayOfWeek = current.getDay();
+    // Create attendance placeholders for leave days (WIB date-only days)
+    const startDay = wibDateOnly(new Date(leaveRequest.startDate));
+    const endDay = wibDateOnly(new Date(leaveRequest.endDate));
+    const current = new Date(startDay);
+    while (current <= endDay) {
+      const dayOfWeek = current.getUTCDay();
       // Only create for weekdays
       if (dayOfWeek !== 0 && dayOfWeek !== 6) {
+        const day = new Date(current);
         await this.prisma.attendance.upsert({
           where: {
             employeeId_date: {
               employeeId: leaveRequest.employeeId,
-              date: new Date(current),
+              date: day,
             },
           },
           update: {
@@ -489,13 +493,13 @@ export class LeaveService {
           },
           create: {
             employeeId: leaveRequest.employeeId,
-            date: new Date(current),
+            date: day,
             branchId: leaveRequest.employee.branchId || '',
             status: 'leave',
           },
         });
       }
-      current.setDate(current.getDate() + 1);
+      current.setUTCDate(current.getUTCDate() + 1);
     }
 
     const requesterUserId = leaveRequest.requestedBy;
@@ -621,10 +625,12 @@ export class LeaveService {
       },
     });
 
-    // Remove attendance placeholders
-    const current = new Date(leaveRequest.startDate);
-    while (current <= leaveRequest.endDate) {
-      const dayOfWeek = current.getDay();
+    // Remove attendance placeholders (WIB date-only days)
+    const startDay = wibDateOnly(new Date(leaveRequest.startDate));
+    const endDay = wibDateOnly(new Date(leaveRequest.endDate));
+    const current = new Date(startDay);
+    while (current <= endDay) {
+      const dayOfWeek = current.getUTCDay();
       if (dayOfWeek !== 0 && dayOfWeek !== 6) {
         await this.prisma.attendance.deleteMany({
           where: {
@@ -634,7 +640,7 @@ export class LeaveService {
           },
         });
       }
-      current.setDate(current.getDate() + 1);
+      current.setUTCDate(current.getUTCDate() + 1);
     }
 
     const requesterName = cancelled.employee?.user?.fullName ?? 'Karyawan';

@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
 import {
   Calendar,
   Check,
@@ -23,14 +22,11 @@ import { toast } from 'sonner';
 import { hrService, type RosterRow, type RosterDisplayStatus } from '@/services/hr.service';
 import { reverseGeocodeStreet } from '@/utils/reverse-geocode';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
-import { formatDate } from '@/utils/format';
+import { formatDate, formatWibTime, todayWib } from '@/utils/format';
 
-// Default date filter: today (local) — Presensi opens on today's roster.
+// Default date filter: today (WIB) — Presensi opens on today's roster.
 function todayLocal(): string {
-  const d = new Date();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${d.getFullYear()}-${m}-${day}`;
+  return todayWib();
 }
 
 const DAYS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -54,12 +50,12 @@ function shiftDay(iso: string, delta: number): string {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
-/** HH:MM (local) from ISO datetime, '' when empty. */
+/** HH:MM (WIB) from ISO datetime, '' when empty/invalid. */
 function hm(iso: string | null | undefined): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return formatWibTime(iso);
 }
 
 const STATUS_META: Record<RosterDisplayStatus, { label: string; tone: 'ok' | 'warn' | 'off' | 'bad' }> = {
@@ -105,7 +101,7 @@ function ClockInCell({ row, onOpen }: { row: RosterRow; onOpen: (row: RosterRow)
       return (
         <div>
           <div className="text-sm text-muted-foreground">—</div>
-          <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">{row.scheduleIn}</div>
+          <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">Jadwal {row.scheduleIn}</div>
         </div>
       );
     }
@@ -128,7 +124,7 @@ function ClockInCell({ row, onOpen }: { row: RosterRow; onOpen: (row: RosterRow)
         {hasGps && <MapPin className="h-3 w-3 text-blue-600 dark:text-blue-400" />}
       </div>
       {row.scheduleIn && !hide && (
-        <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">{row.scheduleIn}</div>
+        <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">Jadwal {row.scheduleIn}</div>
       )}
     </button>
   );
@@ -142,7 +138,7 @@ function ClockOutCell({ row, onOpen }: { row: RosterRow; onOpen: (row: RosterRow
       return (
         <div>
           <div className="text-sm text-muted-foreground">—</div>
-          <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">{row.scheduleOut}</div>
+          <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">Jadwal {row.scheduleOut}</div>
         </div>
       );
     }
@@ -165,7 +161,7 @@ function ClockOutCell({ row, onOpen }: { row: RosterRow; onOpen: (row: RosterRow
         {hasGps && <MapPin className="h-3 w-3 text-blue-600 dark:text-blue-400" />}
       </div>
       {row.scheduleOut && !hide && (
-        <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">{row.scheduleOut}</div>
+        <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">Jadwal {row.scheduleOut}</div>
       )}
     </button>
   );
@@ -387,14 +383,7 @@ export default function AttendanceList() {
 
   return (
     <div className="w-full space-y-3">
-      <BreadcrumbHeader title="Absensi" subtitle="Kehadiran seluruh karyawan hari ini">
-        <Link to="/hr/attendance/clock">
-          <Button className="flex items-center gap-2">
-            <Clock className="h-4 w-4" />
-            <span>Clock In/Out</span>
-          </Button>
-        </Link>
-      </BreadcrumbHeader>
+      <BreadcrumbHeader title="Absensi" subtitle="Kehadiran seluruh karyawan hari ini" />
 
       {error && (
         <div className="bg-red-50 dark:bg-red-950 border-l-4 border-red-500 rounded-lg p-4 shadow-sm">
@@ -415,9 +404,6 @@ export default function AttendanceList() {
         </Button>
         <div className="text-sm font-medium tabular-nums">
           {dayLabel(date)}
-          <span className="block text-xs font-normal text-muted-foreground">
-            Shift berlaku: Pagi 08:00–17:00 · Siang 13:00–21:00
-          </span>
         </div>
         <Button
           type="button"

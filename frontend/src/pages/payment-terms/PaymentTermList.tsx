@@ -7,8 +7,10 @@ import { api } from "../../services/api";
 import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
+import { NumberInput } from "@/components/ui/number-input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import SearchableSelect from "@/components/shared/SearchableSelect";
+import { toNullableNumber } from "@/utils/numberInput";
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
 
@@ -24,7 +26,12 @@ export default function PaymentTermList() {
   // Modal state
   const [formModalOpen, setFormModalOpen] = useState(false);
   const [editingPaymentTerm, setEditingPaymentTerm] = useState<any>(null);
-  const [formData, setFormData] = useState({ name: "", days: 0, isActive: true, allowedRoleIds: [] as string[] });
+  const [formData, setFormData] = useState<{
+    name: string;
+    days: number | null;
+    isActive: boolean;
+    allowedRoleIds: string[];
+  }>({ name: "", days: null, isActive: true, allowedRoleIds: [] });
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [paymentTermToDelete, setPaymentTermToDelete] = useState<{ id: string; name: string } | null>(null);
 
@@ -87,7 +94,7 @@ export default function PaymentTermList() {
       toast.success(editingPaymentTerm ? "Termin berhasil diupdate" : "Termin berhasil ditambahkan");
       setFormModalOpen(false);
       setEditingPaymentTerm(null);
-      setFormData({ name: "", days: 0, isActive: true, allowedRoleIds: [] });
+      setFormData({ name: "", days: null, isActive: true, allowedRoleIds: [] });
     },
     onError: (error: any) => {
       toast.error(error.response?.data?.message || "Terjadi kesalahan");
@@ -96,7 +103,7 @@ export default function PaymentTermList() {
 
   const openCreateModal = () => {
     setEditingPaymentTerm(null);
-    setFormData({ name: "", days: 0, isActive: true, allowedRoleIds: [] });
+    setFormData({ name: "", days: null, isActive: true, allowedRoleIds: [] });
     setFormModalOpen(true);
   };
 
@@ -104,7 +111,7 @@ export default function PaymentTermList() {
     setEditingPaymentTerm(paymentTerm);
     setFormData({
       name: paymentTerm.name || "",
-      days: paymentTerm.days ?? 0,
+      days: toNullableNumber(paymentTerm.days),
       isActive: paymentTerm.isActive ?? true,
       allowedRoleIds: (paymentTerm.allowedRoles ?? []).map((r: any) => r.id),
     });
@@ -113,6 +120,10 @@ export default function PaymentTermList() {
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (formData.days === null || formData.days < 0) {
+      toast.error("Jangka waktu wajib diisi (minimal 0)");
+      return;
+    }
     saveMutation.mutate(formData);
   };
 
@@ -409,7 +420,7 @@ export default function PaymentTermList() {
       <Dialog
         open={formModalOpen}
         onOpenChange={(open) => {
-          if (!open) { setFormModalOpen(false); setEditingPaymentTerm(null); setFormData({ name: "", days: 0, isActive: true, allowedRoleIds: [] }); }
+          if (!open) { setFormModalOpen(false); setEditingPaymentTerm(null); setFormData({ name: "", days: null, isActive: true, allowedRoleIds: [] }); }
         }}
       >
         <DialogContent className="sm:max-w-md">
@@ -440,10 +451,10 @@ export default function PaymentTermList() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Jangka Waktu (hari) <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <input
-                type="number" required min={0}
+              <NumberInput
+                required integer={true} min={0}
                 value={formData.days}
-                onChange={(e) => setFormData(prev => ({ ...prev, days: parseInt(e.target.value) || 0 }))}
+                onValueChange={(days) => setFormData(prev => ({ ...prev, days }))}
                 disabled={!!editingPaymentTerm?.isSystem}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent disabled:bg-muted disabled:text-muted-foreground"
                 placeholder="0 = Cash / COD"
@@ -494,7 +505,7 @@ export default function PaymentTermList() {
             <div className="flex gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => { setFormModalOpen(false); setEditingPaymentTerm(null); setFormData({ name: "", days: 0, isActive: true, allowedRoleIds: [] }); }}
+                onClick={() => { setFormModalOpen(false); setEditingPaymentTerm(null); setFormData({ name: "", days: null, isActive: true, allowedRoleIds: [] }); }}
                 className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 font-medium transition-colors"
                 disabled={saveMutation.isPending}
               >Batal</button>

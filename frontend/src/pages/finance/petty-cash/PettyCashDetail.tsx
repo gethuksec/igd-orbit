@@ -29,7 +29,9 @@ import {
 } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { CurrencyInput } from '@/components/ui/currency-input';
 import { cn } from '@/lib/utils';
+import { toNullableNumber } from '@/utils/numberInput';
 
 function getPageNumbers(current: number, totalPages: number): (number | '...')[] {
   if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
@@ -53,17 +55,27 @@ export default function PettyCashDetail() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
 
-  const [transactionForm, setTransactionForm] = useState({
+  const [transactionForm, setTransactionForm] = useState<{
+    transaction_date: string;
+    transaction_type: 'disbursement' | 'replenishment';
+    amount: number | null;
+    description: string;
+    category: string;
+    receipt_url: string;
+  }>({
     transaction_date: new Date().toISOString().split('T')[0],
-    transaction_type: 'disbursement' as 'disbursement' | 'replenishment',
-    amount: 0,
+    transaction_type: 'disbursement',
+    amount: null,
     description: '',
     category: '',
     receipt_url: '',
   });
 
-  const [reconcileForm, setReconcileForm] = useState({
-    physical_count: 0,
+  const [reconcileForm, setReconcileForm] = useState<{
+    physical_count: number | null;
+    variance_explanation: string;
+  }>({
+    physical_count: null,
     variance_explanation: '',
   });
 
@@ -89,7 +101,7 @@ export default function PettyCashDetail() {
       setTransactionForm({
         transaction_date: new Date().toISOString().split('T')[0],
         transaction_type: 'disbursement',
-        amount: 0,
+        amount: null,
         description: '',
         category: '',
         receipt_url: '',
@@ -107,7 +119,7 @@ export default function PettyCashDetail() {
       queryClient.invalidateQueries({ queryKey: ['petty-cash-fund', id] });
       setShowReconcileForm(false);
       setReconcileForm({
-        physical_count: 0,
+        physical_count: null,
         variance_explanation: '',
       });
     },
@@ -255,7 +267,7 @@ export default function PettyCashDetail() {
               <button
                 onClick={() => {
                   setReconcileForm({
-                    physical_count: fund.currentBalance,
+                    physical_count: toNullableNumber(fund.currentBalance),
                     variance_explanation: '',
                   });
                   setShowReconcileForm(true);
@@ -526,7 +538,15 @@ export default function PettyCashDetail() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                transactionMutation.mutate(transactionForm);
+                const amount = transactionForm.amount;
+                if (amount === null || amount <= 0) {
+                  toast.error('Jumlah harus lebih dari 0');
+                  return;
+                }
+                transactionMutation.mutate({
+                  ...transactionForm,
+                  amount,
+                });
               }}
               className="space-y-4"
             >
@@ -566,18 +586,16 @@ export default function PettyCashDetail() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                   Jumlah <span className="text-red-500 dark:text-red-400">*</span>
                 </label>
-                <input
-                  type="number"
-                  value={transactionForm.amount || ''}
-                  onChange={(e) =>
+                <CurrencyInput
+                  value={transactionForm.amount}
+                  onValueChange={(value) =>
                     setTransactionForm({
                       ...transactionForm,
-                      amount: parseFloat(e.target.value) || 0,
+                      amount: value,
                     })
                   }
                   required
-                  min="0"
-                  step="0.01"
+                  placeholder="0"
                   className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 />
               </div>
@@ -666,8 +684,13 @@ export default function PettyCashDetail() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                const physicalCount = reconcileForm.physical_count;
+                if (physicalCount === null || physicalCount < 0) {
+                  toast.error('Physical count wajib diisi');
+                  return;
+                }
                 reconcileMutation.mutate({
-                  physical_count: reconcileForm.physical_count,
+                  physical_count: physicalCount,
                   variance_explanation: reconcileForm.variance_explanation.trim(),
                 });
               }}
@@ -677,28 +700,30 @@ export default function PettyCashDetail() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                   Physical Count <span className="text-red-500 dark:text-red-400">*</span>
                 </label>
-                <input
-                  type="number"
-                  value={reconcileForm.physical_count || ''}
-                  onChange={(e) =>
+                <CurrencyInput
+                  value={reconcileForm.physical_count}
+                  onValueChange={(value) =>
                     setReconcileForm({
                       ...reconcileForm,
-                      physical_count: parseFloat(e.target.value) || 0,
+                      physical_count: value,
                     })
                   }
                   required
-                  min="0"
-                  step="0.01"
+                  placeholder="0"
                   className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 />
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                   Current Balance: {formatCurrency(fund.currentBalance)}
                 </p>
-                {reconcileForm.physical_count !== fund.currentBalance && (
-                  <p className="text-xs text-red-600 dark:text-red-400 mt-1">
-                    Selisih: {formatCurrency(Math.abs(reconcileForm.physical_count - fund.currentBalance))}
-                  </p>
-                )}
+                {reconcileForm.physical_count !== null &&
+                  reconcileForm.physical_count !== fund.currentBalance && (
+                    <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+                      Selisih:{' '}
+                      {formatCurrency(
+                        Math.abs(reconcileForm.physical_count - fund.currentBalance),
+                      )}
+                    </p>
+                  )}
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Variance Explanation</label>

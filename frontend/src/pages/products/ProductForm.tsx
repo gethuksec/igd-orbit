@@ -13,6 +13,9 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { FormSelect } from '@/components/ui/form-select';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 import { BreadcrumbHeader } from '@/components/shared';
 
 // IGDERP-309: barcode 12-digit (DDMMYYYY + lifetime sequence) dibuat di backend.
@@ -34,25 +37,25 @@ export default function ProductForm() {
     brandId: '',
     supplierId: '',
     gradeId: '',
-    costPrice: 0,
+    costPrice: null as number | null,
     unit: 'pcs',
     size: '',
     color: '',
-    lengthCm: 0,
-    widthCm: 0,
-    heightCm: 0,
-    weightGrams: 0,
-    packageWeightGrams: 0,
-    minStock: 0,
+    lengthCm: null as number | null,
+    widthCm: null as number | null,
+    heightCm: null as number | null,
+    weightGrams: null as number | null,
+    packageWeightGrams: null as number | null,
+    minStock: null as number | null,
     description: '',
     isActive: true,
     isService: false,
     trackSerial: false,
     trackBatch: false,
     trackExpiry: false,
-    expiryReturnLimitDays: 0,
-    memberPricing: {} as Record<string, number>,
-    warrantyByTier: {} as Record<string, number>, // IGDERP-359: garansi hari per tier code (lowercase)
+    expiryReturnLimitDays: null as number | null,
+    memberPricing: {} as Record<string, number | null>,
+    warrantyByTier: {} as Record<string, number | null>, // IGDERP-359: garansi hari per tier code (lowercase)
   });
   const [printedNameEdited, setPrintedNameEdited] = useState(false);
   const [userTypedName, setUserTypedName] = useState('');
@@ -190,31 +193,35 @@ export default function ProductForm() {
         brandId: product.brandId || '',
         supplierId: (product as any).supplierId || '',
         gradeId: (product as any).gradeId || '',
-        costPrice: product.costPrice || 0,
+        costPrice: toNullableNumber(product.costPrice),
         unit: typeof (product as any).unit === 'object' ? (product as any).unit?.name || '' : (product as any).unit || product.unit || 'pcs',
         size: typeof (product as any).size === 'object' ? (product as any).size?.name || '' : (product as any).size || '',
         color: typeof (product as any).color === 'object' ? (product as any).color?.name || '' : (product as any).color || '',
-        lengthCm: (product as any).lengthCm || 0,
-        widthCm: (product as any).widthCm || 0,
-        heightCm: (product as any).heightCm || 0,
-        weightGrams: (product as any).weightGrams || 0,
-        packageWeightGrams: (product as any).packageWeightGrams || 0,
-        minStock: product.minStock || 0,
+        lengthCm: toNullableNumber((product as any).lengthCm),
+        widthCm: toNullableNumber((product as any).widthCm),
+        heightCm: toNullableNumber((product as any).heightCm),
+        weightGrams: toNullableNumber((product as any).weightGrams),
+        packageWeightGrams: toNullableNumber((product as any).packageWeightGrams),
+        minStock: toNullableNumber(product.minStock),
         description: (product as any).description || '',
         isActive: (product as any).isActive !== undefined ? (product as any).isActive : (product.status === 'ACTIVE' || product.status === 'active'),
         isService: (product as any).isService || false,
         trackSerial: (product as any).trackSerial || product.trackSerial || false,
         trackBatch: (product as any).trackBatch || product.trackBatch || false,
         trackExpiry: (product as any).trackExpiry || false,
-        expiryReturnLimitDays: (product as any).expiryReturnLimitDays || 0,
-        memberPricing: (product as any).memberPricing || {},
-        warrantyByTier: (product as any).warrantyByTier || {}, // IGDERP-359
+        expiryReturnLimitDays: toNullableNumber((product as any).expiryReturnLimitDays),
+        memberPricing: Object.fromEntries(
+          Object.entries((product as any).memberPricing || {}).map(([k, v]) => [k, toNullableNumber(v)]),
+        ) as Record<string, number | null>,
+        warrantyByTier: Object.fromEntries(
+          Object.entries((product as any).warrantyByTier || {}).map(([k, v]) => [k, toNullableNumber(v)]),
+        ) as Record<string, number | null>, // IGDERP-359
       });
       // IGDERP-311: stored tier prices count as manual overrides — the
       // auto-cascade below only fills tiers without a stored value.
       touchedTiers.current = new Set(
         Object.entries(storedPricing)
-          .filter(([, v]) => (typeof v === 'number' ? v > 0 : v != null))
+          .filter(([, v]) => toNullableNumber(v) !== null)
           .map(([k]) => k),
       );
       // IGDERP-65: remember exactly what was loaded so the auto-format
@@ -246,18 +253,19 @@ export default function ProductForm() {
   useEffect(() => {
     if (!sortedTiers.length) return;
     const ordered = [rank0Tier, rank1Tier, ...sortedTiers.filter((t: any) => t.id !== rank0Tier?.id && t.id !== rank1Tier?.id)].filter(Boolean);
-    const expected: Record<string, number> = {};
+    const expected: Record<string, number | null> = {};
     ordered.forEach((tier: any, i: number) => {
       if (i < 2) return; // rank0/rank1 are typed directly
-      const prevPrice = expected[ordered[i - 1].id] ?? Number(formData.memberPricing?.[ordered[i - 1].id]) ?? 0;
-      expected[tier.id] = prevPrice > 1000 ? prevPrice - 1000 : 0;
+      const prevId = ordered[i - 1].id;
+      const prevPrice = prevId in expected ? expected[prevId] : toNullableNumber(formData.memberPricing?.[prevId]);
+      expected[tier.id] = prevPrice !== null && prevPrice > 1000 ? prevPrice - 1000 : null;
     });
     setFormData((prev) => {
       const nextPricing = { ...prev.memberPricing };
       let changed = false;
       for (const tier of ordered.slice(2)) {
-        const exp = expected[tier.id] || 0;
-        if (exp <= 0) continue;
+        const exp = expected[tier.id];
+        if (exp === null || exp === undefined || exp <= 0) continue;
         if (!touchedTiers.current.has(tier.id) && nextPricing[tier.id] !== exp) {
           nextPricing[tier.id] = exp;
           changed = true;
@@ -286,24 +294,31 @@ export default function ProductForm() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (formData.costPrice === null) return;
     // IGDERP-309: barcode kosong = backend generate 12 digit (DDMMYYYY + no urut lifetime)
     const barcode = formData.barcode.trim() || undefined;
     // Tier table is the single price input (pivot rework); mirrors are
     // derived live by the effect above and by the backend on save.
-    const memberPricing: Record<string, any> = { ...formData.memberPricing };
-    const cleanedPricing: Record<string, any> = {};
+    const memberPricing: Record<string, number | null> = { ...formData.memberPricing };
+    const cleanedPricing: Record<string, number> = {};
     for (const [k, v] of Object.entries(memberPricing)) {
-      if (typeof v === 'number' ? v > 0 : v != null) cleanedPricing[k] = v;
+      if (v !== null && v >= 0) cleanedPricing[k] = v;
     }
     // IGDERP-359: warranty days per tier code (lowercase); empty = fallback 30d at transaction.
     const cleanedWarranty: Record<string, number> = {};
-    for (const [k, v] of Object.entries((formData as any).warrantyByTier || {})) {
-      const n = typeof v === 'number' ? v : parseInt(String(v ?? ''), 10);
-      if (Number.isInteger(n) && (n as number) >= 0 && (n as number) > 0) cleanedWarranty[String(k).toLowerCase()] = n as number;
+    for (const [k, v] of Object.entries(formData.warrantyByTier || {})) {
+      if (v !== null && Number.isInteger(v) && v >= 0) cleanedWarranty[String(k).toLowerCase()] = v;
     }
     const submitData = {
       ...formData,
       barcode,
+      lengthCm: formData.lengthCm ?? undefined,
+      widthCm: formData.widthCm ?? undefined,
+      heightCm: formData.heightCm ?? undefined,
+      weightGrams: formData.weightGrams ?? undefined,
+      packageWeightGrams: formData.packageWeightGrams ?? undefined,
+      minStock: formData.minStock ?? undefined,
+      expiryReturnLimitDays: formData.expiryReturnLimitDays ?? undefined,
       memberPricing: Object.keys(cleanedPricing).length > 0 ? cleanedPricing : null,
       warrantyByTier: Object.keys(cleanedWarranty).length > 0 ? cleanedWarranty : null,
       subCategoryId: formData.subCategoryId || undefined,
@@ -562,14 +577,12 @@ export default function ProductForm() {
                   <Label htmlFor="costPrice" className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">
                     Harga Beli <span className="text-red-500 dark:text-red-400">*</span>
                   </Label>
-                  <Input
+                  <CurrencyInput
                     id="costPrice"
-                    type="number"
                     value={formData.costPrice}
-                    onChange={(e) => setFormData({ ...formData, costPrice: parseFloat(e.target.value) || 0 })}
+                    onValueChange={(v) => setFormData({ ...formData, costPrice: v })}
                     required
-                    min="0"
-                    step="1000"
+                    placeholder="0"
                   />
                 </div>
               </div>
@@ -577,37 +590,34 @@ export default function ProductForm() {
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
                 <div>
                   <Label htmlFor="lengthCm" className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Panjang (cm)</Label>
-                  <Input
+                  <NumberInput
                     id="lengthCm"
-                    type="number"
                     value={formData.lengthCm}
-                    onChange={(e) => setFormData({ ...formData, lengthCm: parseFloat(e.target.value) || 0 })}
-                    min="0"
-                    step="0.1"
+                    onValueChange={(v) => setFormData({ ...formData, lengthCm: v })}
+                    integer={false}
+                    placeholder="0"
                   />
                 </div>
 
                 <div>
                   <Label htmlFor="widthCm" className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Lebar (cm)</Label>
-                  <Input
+                  <NumberInput
                     id="widthCm"
-                    type="number"
                     value={formData.widthCm}
-                    onChange={(e) => setFormData({ ...formData, widthCm: parseFloat(e.target.value) || 0 })}
-                    min="0"
-                    step="0.1"
+                    onValueChange={(v) => setFormData({ ...formData, widthCm: v })}
+                    integer={false}
+                    placeholder="0"
                   />
                 </div>
 
                 <div>
                   <Label htmlFor="heightCm" className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Tinggi (cm)</Label>
-                  <Input
+                  <NumberInput
                     id="heightCm"
-                    type="number"
                     value={formData.heightCm}
-                    onChange={(e) => setFormData({ ...formData, heightCm: parseFloat(e.target.value) || 0 })}
-                    min="0"
-                    step="0.1"
+                    onValueChange={(v) => setFormData({ ...formData, heightCm: v })}
+                    integer={false}
+                    placeholder="0"
                   />
                 </div>
               </div>
@@ -615,36 +625,34 @@ export default function ProductForm() {
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
                 <div>
                   <Label htmlFor="weightGrams" className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Berat Barang (gram)</Label>
-                  <Input
+                  <NumberInput
                     id="weightGrams"
-                    type="number"
                     value={formData.weightGrams}
-                    onChange={(e) => setFormData({ ...formData, weightGrams: parseFloat(e.target.value) || 0 })}
-                    min="0"
-                    step="0.1"
+                    onValueChange={(v) => setFormData({ ...formData, weightGrams: v })}
+                    integer={false}
+                    placeholder="0"
                   />
                 </div>
 
                 <div>
                   <Label htmlFor="packageWeightGrams" className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Berat Paket (gram)</Label>
-                  <Input
+                  <NumberInput
                     id="packageWeightGrams"
-                    type="number"
                     value={formData.packageWeightGrams}
-                    onChange={(e) => setFormData({ ...formData, packageWeightGrams: parseFloat(e.target.value) || 0 })}
-                    min="0"
-                    step="0.1"
+                    onValueChange={(v) => setFormData({ ...formData, packageWeightGrams: v })}
+                    integer={false}
+                    placeholder="0"
                   />
                 </div>
 
                 <div>
                   <Label htmlFor="minStock" className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Min Stock</Label>
-                  <Input
+                  <NumberInput
                     id="minStock"
-                    type="number"
                     value={formData.minStock}
-                    onChange={(e) => setFormData({ ...formData, minStock: parseInt(e.target.value) || 0 })}
-                    min="0"
+                    onValueChange={(v) => setFormData({ ...formData, minStock: v })}
+                    integer={true}
+                    placeholder="0"
                   />
                 </div>
               </div>
@@ -671,19 +679,15 @@ export default function ProductForm() {
                               </span>
                             )}
                           </Label>
-                          <Input
-                            type="number"
-                            value={formData.memberPricing?.[tier.id] ?? ''}
-                            onChange={(e) => {
+                          <CurrencyInput
+                            value={formData.memberPricing?.[tier.id] ?? null}
+                            onValueChange={(v) => {
                               touchedTiers.current.add(tier.id);
-                              const v = parseFloat(e.target.value) || 0;
                               setFormData((prev) => ({
                                 ...prev,
                                 memberPricing: { ...prev.memberPricing, [tier.id]: v },
                               }));
                             }}
-                            min="0"
-                            step="1000"
                             placeholder="0"
                           />
                           <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">Auto dari {autoFrom}</p>
@@ -712,18 +716,15 @@ export default function ProductForm() {
                         <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">
                           {tier.name || tier.code}
                         </Label>
-                        <Input
-                          type="number"
-                          value={(formData as any).warrantyByTier?.[key] ?? ''}
-                          onChange={(e) => {
-                            const v = parseInt(e.target.value, 10);
-                            setFormData((prev: any) => ({
+                        <NumberInput
+                          value={formData.warrantyByTier?.[key] ?? null}
+                          onValueChange={(v) =>
+                            setFormData((prev) => ({
                               ...prev,
-                              warrantyByTier: { ...(prev.warrantyByTier || {}), [key]: Number.isNaN(v) ? '' : v },
-                            }));
-                          }}
-                          min="0"
-                          step="1"
+                              warrantyByTier: { ...prev.warrantyByTier, [key]: v },
+                            }))
+                          }
+                          integer={true}
                           placeholder="30"
                         />
                         <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">hari</p>
@@ -830,11 +831,11 @@ export default function ProductForm() {
                   {formData.trackExpiry && (
                     <div>
                       <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Batas Retur Kadaluarsa (hari)</Label>
-                      <Input
-                        type="number"
+                      <NumberInput
                         value={formData.expiryReturnLimitDays}
-                        onChange={(e) => setFormData({ ...formData, expiryReturnLimitDays: parseInt(e.target.value) || 0 })}
-                        min="0"
+                        onValueChange={(v) => setFormData({ ...formData, expiryReturnLimitDays: v })}
+                        integer={true}
+                        placeholder="0"
                       />
                     </div>
                   )}

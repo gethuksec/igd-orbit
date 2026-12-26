@@ -1,6 +1,8 @@
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 
 export interface AspectFormValue {
   name: string;
@@ -47,22 +49,21 @@ export function KpiAspectFields({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="space-y-2">
           <Label>Bobot (0–1)</Label>
-          <Input
-            type="number"
-            step="0.01"
-            min="0"
-            max="1"
-            value={value.weight}
-            onChange={(e) => set('weight', e.target.value)}
+          <NumberInput
+            integer={false}
+            min={0}
+            max={1}
+            value={toNullableNumber(value.weight)}
+            onValueChange={(v) => set('weight', v === null ? '' : String(v))}
             className="font-mono tabular-nums"
           />
         </div>
         <div className="space-y-2">
           <Label>Target</Label>
-          <Input
-            type="number"
-            value={value.fixed_target}
-            onChange={(e) => set('fixed_target', e.target.value)}
+          <NumberInput
+            integer={false}
+            value={toNullableNumber(value.fixed_target)}
+            onValueChange={(v) => set('fixed_target', v === null ? '' : String(v))}
             className="font-mono tabular-nums"
           />
         </div>

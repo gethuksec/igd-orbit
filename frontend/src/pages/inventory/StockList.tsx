@@ -44,7 +44,8 @@ const EXPORT_COLUMNS: { key: string; label: string }[] = [
   { key: 'regularPrice', label: 'Harga Reguler' },
   { key: 'memberPrice', label: 'Harga Member' },
   { key: 'ageDays', label: 'Umur Stok (hari)' },
-  { key: 'stockValue', label: 'Nilai Stok' },
+  { key: 'soldQty', label: 'Total Terjual (Unit)' },
+  { key: 'soldAmount', label: 'Total Terjual (Rp)' },
 ];
 
 // IGDERP-88: tier prices rendered INLINE (QA R2 23 Sep: hover-only tooltip was
@@ -196,6 +197,8 @@ export default function StockList() {
   const [popupBranchId, setPopupBranchId] = useState(defaultBranchId);
   const [hideZero, setHideZero] = useState(false);
   const [stockStatus, setStockStatus] = useState<string | undefined>(undefined);
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   // IGDERP-90: per-product movement modal
   const [movementProduct, setMovementProduct] = useState<any | null>(null);
   // IGDERP-106 export column popup
@@ -206,10 +209,10 @@ export default function StockList() {
 
   useEffect(() => {
     setPage(1);
-  }, [searchTerm, popupBranchId, hideZero, stockStatus]);
+  }, [searchTerm, popupBranchId, hideZero, stockStatus, startDate, endDate]);
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ['product-stocks', page, limit, searchTerm, popupBranchId, hideZero, stockStatus],
+    queryKey: ['product-stocks', page, limit, searchTerm, popupBranchId, hideZero, stockStatus, startDate, endDate],
     queryFn: async () => {
       const response = await api.get('/inventory/stock', {
         params: {
@@ -219,6 +222,8 @@ export default function StockList() {
           branchId: popupBranchId || undefined,
           hideZero: hideZero || undefined,
           stockStatus: stockStatus || undefined,
+          dateFrom: startDate || undefined,
+          dateTo: endDate || undefined,
         },
       });
       return response.data;
@@ -227,13 +232,18 @@ export default function StockList() {
 
   const stocks = data?.data || [];
   const pagination = data?.meta || { page: 1, limit: 20, total: 0, totalPages: 1 };
+  const summary = data?.meta?.summary || { totalSoldQty: 0, totalSoldAmount: 0 };
+  const periodHint =
+    startDate && endDate
+      ? `${startDate} s/d ${endDate}`
+      : startDate
+        ? `mulai ${startDate}`
+        : endDate
+          ? `s/d ${endDate}`
+          : 'semua periode';
   const tiers: Tier[] = (data?.meta?.tiers || []).filter((t: Tier) => t.isActive !== false);
 
   const lowStockCount = stocks.filter((s: any) => (s.quantityAvailable || 0) < (s.minStock || 0)).length;
-  const totalValue = stocks.reduce(
-    (acc: number, s: any) => acc + ((s.product?.costPrice || 0) * (s.quantityAvailable || 0)),
-    0,
-  );
 
   const toggleExportCol = (key: string) =>
     setExportCols((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
@@ -248,6 +258,8 @@ export default function StockList() {
           branchId: popupBranchId || undefined,
           hideZero: hideZero || undefined,
           stockStatus: stockStatus || undefined,
+          dateFrom: startDate || undefined,
+          dateTo: endDate || undefined,
           columns: exportCols.join(','),
         },
         responseType: 'blob',
@@ -284,11 +296,24 @@ export default function StockList() {
       key: 'product',
       header: 'Produk',
       stickyLeft: true,
+      frozenWidth: 280,
       // IGDERP-90: the whole row opens the per-product movement modal
       cell: (stock) => (
-        <div>
-          <div className="text-sm font-semibold text-foreground">{stock.product?.name || '-'}</div>
-          <div className="text-xs text-muted-foreground">{stock.product?.sku || '-'}</div>
+        <div className="min-w-0 max-w-[200px]">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <div className="truncate text-sm font-semibold text-foreground">{stock.product?.name || '-'}</div>
+            </TooltipTrigger>
+            <TooltipContent
+              side="bottom"
+              align="start"
+              sideOffset={8}
+              className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-lg rounded-lg p-3 text-gray-900 dark:text-gray-100 text-xs whitespace-normal break-words max-w-[280px] pointer-events-none"
+            >
+              <p className="font-semibold text-sm">{stock.product?.name || '-'}</p>
+            </TooltipContent>
+          </Tooltip>
+          <div className="truncate font-mono text-xs text-muted-foreground">{stock.product?.sku || '-'}</div>
         </div>
       ),
     },
@@ -334,13 +359,18 @@ export default function StockList() {
       ),
     },
     {
-      key: 'value',
-      header: 'Nilai',
+      key: 'totalSold',
+      header: 'Total Terjual',
       headerClassName: 'text-right',
       className: 'text-right',
       cell: (stock) => (
-        <div className="text-sm font-semibold text-foreground">
-          {formatCurrency((stock.product?.costPrice || 0) * (stock.quantityAvailable || 0))}
+        <div className="ml-auto text-right">
+          <div className="text-sm font-semibold text-foreground tabular-nums">
+            {formatCurrency(Number(stock.soldAmount || 0))}
+          </div>
+          <div className="text-xs text-muted-foreground tabular-nums">
+            {Number(stock.soldQty || 0).toLocaleString('id-ID')} unit
+          </div>
         </div>
       ),
     },
@@ -374,9 +404,13 @@ export default function StockList() {
         <StatCard
           icon={<Package className="w-6 h-6 text-white" />}
           iconBg="from-green-500 to-green-600"
-          label="Nilai Stok"
-          value={isLoading ? '-' : formatCurrency(totalValue)}
-          subtitle="Total nilai inventori"
+          label="Total Terjual"
+          value={isLoading ? '-' : formatCurrency(Number(summary.totalSoldAmount || 0))}
+          subtitle={
+            isLoading
+              ? 'Total penjualan sesuai filter'
+              : `${Number(summary.totalSoldQty || 0).toLocaleString('id-ID')} unit terjual · ${periodHint}`
+          }
         />
         <div
           className={`cursor-pointer rounded-xl ${stockStatus === 'low' ? 'ring-2 ring-yellow-500' : ''}`}
@@ -428,21 +462,28 @@ export default function StockList() {
             ],
           },
           { key: 'hideZero', label: 'Sembunyikan stok kosong', type: 'toggle' },
+          { key: 'date', label: 'Periode Penjualan', type: 'date-range' },
         ]}
         values={{
           branchId: popupBranchId,
           stockStatus: stockStatus || '',
           hideZero: hideZero ? 'true' : '',
+          dateFrom: startDate,
+          dateTo: endDate,
         }}
         onFieldChange={(key, v) => {
           if (key === 'branchId') setPopupBranchId(v);
           else if (key === 'stockStatus') setStockStatus(v || undefined);
           else if (key === 'hideZero') setHideZero(v === 'true');
+          else if (key === 'dateFrom') setStartDate(v);
+          else if (key === 'dateTo') setEndDate(v);
         }}
         onReset={() => {
           setPopupBranchId('');
           setStockStatus(undefined);
           setHideZero(false);
+          setStartDate('');
+          setEndDate('');
         }}
       >
         <Button variant="outline" size="sm" onClick={() => setExportOpen(true)}>
@@ -451,16 +492,18 @@ export default function StockList() {
         </Button>
       </FilterToolbar>
 
-      <DataTable
-        columns={columns}
-        data={stocks}
-        keyExtractor={(stock: any) => stock.id}
-        isLoading={isLoading}
-        emptyMessage="Tidak ada stok ditemukan"
-        emptyIcon={<Package className="w-16 h-16" />}
-        scrollHeightClass="max-h-[68vh]"
-        onRowClick={(stock: any) => setMovementProduct(stock.product || { id: stock.productId })}
-      />
+      <TooltipProvider delayDuration={0}>
+        <DataTable
+          columns={columns}
+          data={stocks}
+          keyExtractor={(stock: any) => stock.id}
+          isLoading={isLoading}
+          emptyMessage="Tidak ada stok ditemukan"
+          emptyIcon={<Package className="w-16 h-16" />}
+          scrollHeightClass="max-h-[68vh]"
+          onRowClick={(stock: any) => setMovementProduct(stock.product || { id: stock.productId })}
+        />
+      </TooltipProvider>
 
       {/* Pagination */}
       {!isLoading && stocks.length > 0 && (
@@ -525,7 +568,7 @@ export default function StockList() {
             <DialogTitle>Export Stok (CSV)</DialogTitle>
           </DialogHeader>
           <p className="text-xs text-muted-foreground">
-            Filter aktif (cabang, pencarian, status, threshold) ikut diterapkan.
+            Filter aktif (cabang, pencarian, status, threshold, periode) ikut diterapkan.
           </p>
           <div className="grid grid-cols-2 gap-2 py-2">
             {EXPORT_COLUMNS.map((c) => (

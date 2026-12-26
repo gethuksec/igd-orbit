@@ -9,6 +9,8 @@ import { BreadcrumbHeader, FilterToolbar, DataTable, StatusDot, RowsPerPageSelec
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { NumberInput } from "@/components/ui/number-input";
+import { toNullableNumber } from "@/utils/numberInput";
 import { usePermissions } from "@/hooks/usePermissions";
 import { toast } from "sonner";
 
@@ -107,10 +109,14 @@ export default function ShiftingPage() {
   const canManage = canScopeAll || userRoles.includes("HR") || userRoles.includes("SPV-HRD") || userRoles.includes("CHR");
 
   const [settingOpen, setSettingOpen] = useState(false);
-  const [settingForm, setSettingForm] = useState({
-    rosterOpenDay: "25",
-    rosterCloseDay: "",
-    employeeInputStartDay: "25",
+  const [settingForm, setSettingForm] = useState<{
+    rosterOpenDay: number | null;
+    rosterCloseDay: number | null;
+    employeeInputStartDay: number | null;
+  }>({
+    rosterOpenDay: 25,
+    rosterCloseDay: null,
+    employeeInputStartDay: 25,
   });
 
   const { data: setting } = useQuery({
@@ -243,9 +249,9 @@ export default function ShiftingPage() {
             onClick={() => {
               const d = setting as ShiftSetting | undefined;
               setSettingForm({
-                rosterOpenDay: String(d?.rosterOpenDay ?? 25),
-                rosterCloseDay: d?.rosterCloseDay ? String(d.rosterCloseDay) : "",
-                employeeInputStartDay: String(d?.employeeInputStartDay ?? 25),
+                rosterOpenDay: toNullableNumber(d?.rosterOpenDay ?? 25),
+                rosterCloseDay: toNullableNumber(d?.rosterCloseDay),
+                employeeInputStartDay: toNullableNumber(d?.employeeInputStartDay ?? 25),
               });
               setSettingOpen(true);
             }}
@@ -455,35 +461,48 @@ export default function ShiftingPage() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              settingMutation.mutate({
-                rosterOpenDay: Number(settingForm.rosterOpenDay) || 25,
-                rosterCloseDay: settingForm.rosterCloseDay ? Number(settingForm.rosterCloseDay) : null,
-                employeeInputStartDay: Number(settingForm.employeeInputStartDay) || 25,
-              });
+              const { rosterOpenDay, rosterCloseDay, employeeInputStartDay } = settingForm;
+              if (rosterOpenDay === null || rosterOpenDay < 1 || rosterOpenDay > 28) {
+                toast.error("Tanggal roster dibuka harus antara 1 dan 28");
+                return;
+              }
+              if (rosterCloseDay !== null && (rosterCloseDay < 1 || rosterCloseDay > 31)) {
+                toast.error("Tanggal roster ditutup harus antara 1 dan 31");
+                return;
+              }
+              if (
+                employeeInputStartDay === null ||
+                employeeInputStartDay < 1 ||
+                employeeInputStartDay > 28
+              ) {
+                toast.error("Tanggal input karyawan harus antara 1 dan 28");
+                return;
+              }
+              settingMutation.mutate({ rosterOpenDay, rosterCloseDay, employeeInputStartDay });
             }}
             className="space-y-4"
           >
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-sm font-medium mb-1">Roster dibuka (tgl)</label>
-                <input
-                  type="number"
+                <NumberInput
+                  integer={true}
                   min={1}
                   max={28}
                   value={settingForm.rosterOpenDay}
-                  onChange={(e) => setSettingForm({ ...settingForm, rosterOpenDay: e.target.value })}
+                  onValueChange={(v) => setSettingForm({ ...settingForm, rosterOpenDay: v })}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm"
                 />
                 <p className="text-xs text-muted-foreground mt-1">Default 25 — bulan sebelumnya.</p>
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">Roster ditutup (tgl, kosong = akhir bulan)</label>
-                <input
-                  type="number"
+                <NumberInput
+                  integer={true}
                   min={1}
                   max={31}
                   value={settingForm.rosterCloseDay}
-                  onChange={(e) => setSettingForm({ ...settingForm, rosterCloseDay: e.target.value })}
+                  onValueChange={(v) => setSettingForm({ ...settingForm, rosterCloseDay: v })}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm"
                   placeholder="Akhir bulan"
                 />
@@ -491,12 +510,12 @@ export default function ShiftingPage() {
             </div>
             <div>
               <label className="block text-sm font-medium mb-1">Input karyawan mulai (tgl)</label>
-              <input
-                type="number"
+              <NumberInput
+                integer={true}
                 min={1}
                 max={28}
                 value={settingForm.employeeInputStartDay}
-                onChange={(e) => setSettingForm({ ...settingForm, employeeInputStartDay: e.target.value })}
+                onValueChange={(v) => setSettingForm({ ...settingForm, employeeInputStartDay: v })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm"
               />
             </div>

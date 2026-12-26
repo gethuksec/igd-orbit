@@ -18,6 +18,8 @@ import {
 } from '@/components/ui/dialog';
 import { FormSelect } from '@/components/ui/form-select';
 import { Input } from '@/components/ui/input';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { NumberInput } from '@/components/ui/number-input';
 import {
   Table,
   TableBody,
@@ -39,6 +41,7 @@ import {
 } from '@/services/sales.service';
 import { warehousesService } from '@/services/warehouses.service';
 import { formatCurrency, formatDateForInput } from '@/utils/format';
+import { toNullableNumber } from '@/utils/numberInput';
 
 const CENTRAL_BAD_ID = '00000000-0000-4000-8000-000000000001';
 const REASON_CATEGORIES = ['Rusak / Cacat', 'Salah Tipe', 'Tidak Sesuai Pesanan', 'Lainnya'];
@@ -72,9 +75,9 @@ interface ReturnLine {
   quantitySold?: number;
   quantityReturned?: number;
   quantityRemaining?: number;
-  quantity: number;
-  unitPrice: number;
-  discount: number;
+  quantity: number | null;
+  unitPrice: number | null;
+  discount: number | null;
   unitDiscount: number;
 }
 
@@ -205,9 +208,9 @@ function normalizeReturnable(raw: any, fallbackTxId: string): NormalizedReturnab
       quantitySold,
       quantityReturned,
       quantityRemaining: Math.max(0, quantityRemaining),
-      quantity: 0,
-      unitPrice,
-      discount: 0,
+      quantity: null,
+      unitPrice: toNullableNumber(unitPrice),
+      discount: null,
       unitDiscount: quantitySold > 0 ? lineDiscount / quantitySold : 0,
     } as ReturnLine;
   });
@@ -234,7 +237,7 @@ function normalizeReturnable(raw: any, fallbackTxId: string): NormalizedReturnab
 }
 
 const lineSubtotal = (line: ReturnLine) =>
-  Math.max(0, Number(line.quantity || 0) * Number(line.unitPrice || 0) - Number(line.discount || 0));
+  Math.max(0, (line.quantity ?? 0) * (line.unitPrice ?? 0) - (line.discount ?? 0));
 
 export default function SalesReturnForm() {
   const navigate = useNavigate();
@@ -258,9 +261,9 @@ export default function SalesReturnForm() {
   const [isConsignment, setIsConsignment] = useState(false);
   const [lines, setLines] = useState<ReturnLine[]>([]);
   const [productSearch, setProductSearch] = useState('');
-  const [shippingRefund, setShippingRefund] = useState('0');
-  const [discountAdjustment, setDiscountAdjustment] = useState('0');
-  const [roundingAdjustment, setRoundingAdjustment] = useState('0');
+  const [shippingRefund, setShippingRefund] = useState<number | null>(null);
+  const [discountAdjustment, setDiscountAdjustment] = useState<number | null>(null);
+  const [roundingAdjustment, setRoundingAdjustment] = useState<number | null>(null);
   const [settlementType, setSettlementType] = useState<SalesReturnSettlementType>('cash');
   const [coaId, setCoaId] = useState('');
   const [refundMethod, setRefundMethod] = useState('');
@@ -410,13 +413,16 @@ export default function SalesReturnForm() {
     }
   }, [settlementType, customerId]);
 
-  const activeLines = useMemo(() => lines.filter((line) => num(line.quantity) > 0), [lines]);
+  const activeLines = useMemo(
+    () => lines.filter((line) => (line.quantity ?? 0) > 0),
+    [lines],
+  );
   const subtotal = activeLines.reduce((sum, line) => sum + lineSubtotal(line), 0);
-  const shipping = num(shippingRefund);
-  const discountAdj = num(discountAdjustment);
-  const roundingAdj = num(roundingAdjustment);
+  const shipping = shippingRefund ?? 0;
+  const discountAdj = discountAdjustment ?? 0;
+  const roundingAdj = roundingAdjustment ?? 0;
   const totalReturn = Math.max(0, subtotal + shipping - discountAdj + roundingAdj);
-  const totalQty = activeLines.reduce((sum, line) => sum + num(line.quantity), 0);
+  const totalQty = activeLines.reduce((sum, line) => sum + (line.quantity ?? 0), 0);
 
   const arCapacity = returnable?.meta.arCapacity ?? 0;
   const creditReturnAmount =
@@ -510,7 +516,7 @@ export default function SalesReturnForm() {
       const index = prev.findIndex((line) => line.productId === product.id);
       if (index >= 0) {
         const copy = [...prev];
-        copy[index] = { ...copy[index], quantity: copy[index].quantity + 1 };
+        copy[index] = { ...copy[index], quantity: (copy[index].quantity ?? 0) + 1 };
         return copy;
       }
       return [
@@ -521,36 +527,44 @@ export default function SalesReturnForm() {
           productName: product.name,
           productSku: product.sku || '',
           quantity: 1,
-          unitPrice: price,
-          discount: 0,
+          unitPrice: toNullableNumber(price),
+          discount: null,
           unitDiscount: 0,
         },
       ];
     });
   };
 
-  const updateQuantity = (key: string, raw: string) => {
-    const parsed = Number(raw);
+  const updateQuantity = (key: string, value: number | null) => {
     setLines((prev) =>
       prev.map((line) => {
         if (line.key !== key) return line;
-        let quantity = Number.isFinite(parsed) ? parsed : 0;
-        if (quantity < 0) quantity = 0;
-        if (line.quantityRemaining !== undefined && quantity > line.quantityRemaining) {
-          quantity = line.quantityRemaining;
+        let quantity = value;
+        if (quantity !== null) {
+          if (!Number.isFinite(quantity)) {
+            quantity = null;
+          } else {
+            if (quantity < 0) quantity = 0;
+            if (line.quantityRemaining !== undefined && quantity > line.quantityRemaining) {
+              quantity = line.quantityRemaining;
+            }
+          }
         }
         const discount =
-          mode === 'invoice' ? quantity * Number(line.unitDiscount || 0) : line.discount;
+          mode === 'invoice'
+            ? quantity === null
+              ? null
+              : quantity * Number(line.unitDiscount || 0)
+            : line.discount;
         return { ...line, quantity, discount };
       }),
     );
   };
 
-  const updateManualLine = (key: string, field: 'unitPrice' | 'discount', raw: string) => {
-    const parsed = Number(raw);
-    const value = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+  const updateManualLine = (key: string, field: 'unitPrice' | 'discount', value: number | null) => {
+    const nextValue = value === null ? null : Math.max(0, value);
     setLines((prev) =>
-      prev.map((line) => (line.key === key ? { ...line, [field]: value } : line)),
+      prev.map((line) => (line.key === key ? { ...line, [field]: nextValue } : line)),
     );
   };
 
@@ -615,14 +629,14 @@ export default function SalesReturnForm() {
       const over = activeLines.find(
         (line) =>
           line.quantityRemaining !== undefined &&
-          line.quantity > line.quantityRemaining + 1e-9,
+          (line.quantity ?? 0) > line.quantityRemaining + 1e-9,
       );
       if (over) {
         toast.error(`Qty retur ${over.productName} melebihi sisa yang bisa diretur`);
         return;
       }
     } else {
-      const missingPrice = activeLines.find((line) => Number(line.unitPrice) <= 0);
+      const missingPrice = activeLines.find((line) => (line.unitPrice ?? 0) <= 0);
       if (missingPrice) {
         toast.error(`Harga ${missingPrice.productName} wajib diisi`);
         return;
@@ -672,9 +686,9 @@ export default function SalesReturnForm() {
       ...(line.transactionItemId ? { transactionItemId: line.transactionItemId } : {}),
       productId: line.productId,
       productName: line.productName,
-      quantity: Number(line.quantity),
-      unitPrice: Number(line.unitPrice),
-      discount: Number(line.discount || 0),
+      quantity: line.quantity ?? 0,
+      unitPrice: line.unitPrice ?? 0,
+      discount: line.discount ?? 0,
       subtotal: lineSubtotal(line),
     }));
     const payload: CreateSalesReturnPayload = {
@@ -985,14 +999,14 @@ export default function SalesReturnForm() {
                           </span>
                         </TableCell>
                         <TableCell className="text-right">
-                          <Input
-                            type="number"
+                          <NumberInput
+                            integer={false}
                             min={0}
                             max={line.quantityRemaining}
-                            step="any"
                             className="ml-auto h-8 w-24 text-right"
                             value={line.quantity}
-                            onChange={(e) => updateQuantity(line.key, e.target.value)}
+                            onValueChange={(v) => updateQuantity(line.key, v)}
+                            placeholder="0"
                           />
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
@@ -1068,35 +1082,33 @@ export default function SalesReturnForm() {
                           )}
                         </TableCell>
                         <TableCell className="text-right">
-                          <Input
-                            type="number"
+                          <NumberInput
+                            integer={false}
                             min={0}
-                            step="any"
                             className="ml-auto h-8 w-24 text-right"
                             value={line.quantity}
-                            onChange={(e) => updateQuantity(line.key, e.target.value)}
+                            onValueChange={(v) => updateQuantity(line.key, v)}
+                            placeholder="0"
                           />
                         </TableCell>
                         <TableCell className="text-right">
-                          <Input
-                            type="number"
-                            min={0}
+                          <CurrencyInput
                             className="ml-auto h-8 w-28 text-right"
                             value={line.unitPrice}
-                            onChange={(e) =>
-                              updateManualLine(line.key, 'unitPrice', e.target.value)
+                            onValueChange={(v) =>
+                              updateManualLine(line.key, 'unitPrice', v)
                             }
+                            placeholder="0"
                           />
                         </TableCell>
                         <TableCell className="text-right">
-                          <Input
-                            type="number"
-                            min={0}
+                          <CurrencyInput
                             className="ml-auto h-8 w-28 text-right"
                             value={line.discount}
-                            onChange={(e) =>
-                              updateManualLine(line.key, 'discount', e.target.value)
+                            onValueChange={(v) =>
+                              updateManualLine(line.key, 'discount', v)
                             }
+                            placeholder="0"
                           />
                         </TableCell>
                         <TableCell className="text-right font-medium tabular-nums">
@@ -1134,31 +1146,30 @@ export default function SalesReturnForm() {
               </div>
               <div className="flex items-center justify-between gap-3">
                 <span className="text-muted-foreground">Beban Angkut</span>
-                <Input
-                  type="number"
-                  min={0}
+                <CurrencyInput
                   className="h-8 w-36 text-right"
                   value={shippingRefund}
-                  onChange={(e) => setShippingRefund(e.target.value)}
+                  onValueChange={(v) => setShippingRefund(v)}
+                  placeholder="0"
                 />
               </div>
               <div className="flex items-center justify-between gap-3">
                 <span className="text-muted-foreground">Potongan Penjualan</span>
-                <Input
-                  type="number"
-                  min={0}
+                <CurrencyInput
                   className="h-8 w-36 text-right"
                   value={discountAdjustment}
-                  onChange={(e) => setDiscountAdjustment(e.target.value)}
+                  onValueChange={(v) => setDiscountAdjustment(v)}
+                  placeholder="0"
                 />
               </div>
               <div className="flex items-center justify-between gap-3">
                 <span className="text-muted-foreground">Pembulatan</span>
-                <Input
-                  type="number"
+                <CurrencyInput
                   className="h-8 w-36 text-right"
                   value={roundingAdjustment}
-                  onChange={(e) => setRoundingAdjustment(e.target.value)}
+                  onValueChange={(v) => setRoundingAdjustment(v)}
+                  allowNegative={true}
+                  placeholder="0"
                 />
               </div>
               <div className="flex items-center justify-between border-t pt-2 text-base font-bold">

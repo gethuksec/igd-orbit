@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Camera, CheckCircle2, Loader2, MapPin, RefreshCw, X } from 'lucide-react';
 import { hrService } from '../../services/hr.service';
 import { usersService } from '../../services/users.service';
+import { formatWibDateTime } from '../../utils/format';
 import { useMe } from './MobileShell';
 
 function compressImage(file: File): Promise<Blob> {
@@ -48,7 +49,7 @@ export default function MClockSheet({
   onClose,
 }: {
   mode: 'in' | 'out';
-  schedule: string;
+  schedule: string | null;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -96,7 +97,7 @@ export default function MClockSheet({
   }, [lockGps]);
 
   const title = mode === 'in' ? 'Clock In' : 'Clock Out';
-  const dateLine = `${new Date().toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} • Jadwal ${schedule}`;
+  const dateLine = `${new Date().toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' })} • ${schedule ? `Jadwal ${schedule}` : 'Belum ada jadwal'}`;
 
   const submit = useMutation({
     mutationFn: async () => {
@@ -128,7 +129,7 @@ export default function MClockSheet({
     },
     onSuccess: () => {
       setErr('');
-      setDoneAt(new Date().toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }));
+      setDoneAt(new Date().toISOString());
       queryClient.invalidateQueries({ queryKey: ['m-today'] });
       queryClient.invalidateQueries({ queryKey: ['m-month-att'] });
     },
@@ -154,7 +155,7 @@ export default function MClockSheet({
           <div className="px-5 py-10 flex flex-col items-center text-center">
             <CheckCircle2 className="w-16 h-16 text-ess-success" />
             <p className="mt-3 text-lg font-bold text-ess-ink">{title} Berhasil</p>
-            <p className="mt-1 text-sm text-gray-500">{doneAt} WIB</p>
+            <p className="mt-1 text-sm text-gray-500">{formatWibDateTime(doneAt)} WIB</p>
             <button onClick={onClose} className="mt-6 w-full py-3 bg-ess-primary text-white rounded-xl font-bold">
               Selesai
             </button>

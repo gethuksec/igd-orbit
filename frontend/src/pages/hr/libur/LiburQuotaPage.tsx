@@ -6,6 +6,8 @@ import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPe
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { NumberInput } from "@/components/ui/number-input";
+import { toNullableNumber } from "@/utils/numberInput";
 import { toast } from "sonner";
 
 function currentPeriod(): string {
@@ -47,9 +49,9 @@ export default function LiburQuotaPage() {
   const [page, setPage] = useState(1);
   const [quotaFilter, setQuotaFilter] = useState<QuotaFilter>("all");
   const [globalOpen, setGlobalOpen] = useState(false);
-  const [globalDays, setGlobalDays] = useState("4");
+  const [globalDays, setGlobalDays] = useState<number | null>(4);
   const [overrideTarget, setOverrideTarget] = useState<LiburQuotaRow | null>(null);
-  const [overrideDays, setOverrideDays] = useState("");
+  const [overrideDays, setOverrideDays] = useState<number | null>(null);
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
 
   const { data, isLoading, error } = useQuery({
@@ -99,6 +101,23 @@ export default function LiburQuotaPage() {
     },
     onError: (e: any) => toast.error(e.response?.data?.message || "Gagal menyimpan jatah khusus"),
   });
+
+  const saveGlobalDays = () => {
+    if (globalDays === null || globalDays < 0 || globalDays > 31) {
+      toast.error("Jatah hari libur harus antara 0 dan 31");
+      return;
+    }
+    globalMutation.mutate(globalDays);
+  };
+
+  const saveOverrideDays = () => {
+    if (!overrideTarget) return;
+    if (overrideDays === null || overrideDays < 0 || overrideDays > 31) {
+      toast.error("Jatah hari libur harus antara 0 dan 31");
+      return;
+    }
+    overrideMutation.mutate({ id: overrideTarget.employeeId, days: overrideDays });
+  };
 
   const columns: Column<LiburQuotaRow>[] = [
     {
@@ -173,7 +192,7 @@ export default function LiburQuotaPage() {
         <div className="flex gap-2">
           <Button
             onClick={() => {
-              setGlobalDays(String(data?.globalQuotaDays ?? 4));
+              setGlobalDays(toNullableNumber(data?.globalQuotaDays ?? 4));
               setGlobalOpen(true);
             }}
             className="flex items-center gap-2 bg-white dark:bg-gray-900 text-primary-600 dark:text-primary-400 border border-gray-200 dark:border-gray-700 hover:bg-primary-50"
@@ -268,7 +287,7 @@ export default function LiburQuotaPage() {
               aria-label="Edit jatah khusus"
               onClick={() => {
                 setOverrideTarget(row);
-                setOverrideDays(String(row.quotaDays));
+                setOverrideDays(toNullableNumber(row.quotaDays));
               }}
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
@@ -344,12 +363,12 @@ export default function LiburQuotaPage() {
           <div className="space-y-4">
             <div>
               <label className="block text-sm font-medium mb-1">Hari libur per bulan</label>
-              <input
-                type="number"
+              <NumberInput
+                integer={true}
                 min={0}
                 max={31}
                 value={globalDays}
-                onChange={(e) => setGlobalDays(e.target.value)}
+                onValueChange={setGlobalDays}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm"
               />
               <p className="text-xs text-muted-foreground mt-1">
@@ -363,7 +382,7 @@ export default function LiburQuotaPage() {
               <Button
                 className="flex-1"
                 disabled={globalMutation.isPending}
-                onClick={() => globalMutation.mutate(Number(globalDays))}
+                onClick={saveGlobalDays}
               >
                 {globalMutation.isPending ? "Menyimpan..." : "Simpan"}
               </Button>
@@ -380,12 +399,12 @@ export default function LiburQuotaPage() {
           <div className="space-y-4">
             <div>
               <label className="block text-sm font-medium mb-1">Hari libur per bulan</label>
-              <input
-                type="number"
+              <NumberInput
+                integer={true}
                 min={0}
                 max={31}
                 value={overrideDays}
-                onChange={(e) => setOverrideDays(e.target.value)}
+                onValueChange={setOverrideDays}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm"
               />
             </div>
@@ -405,9 +424,7 @@ export default function LiburQuotaPage() {
               <Button
                 className="flex-1"
                 disabled={overrideMutation.isPending}
-                onClick={() =>
-                  overrideTarget && overrideMutation.mutate({ id: overrideTarget.employeeId, days: Number(overrideDays) })
-                }
+                onClick={saveOverrideDays}
               >
                 {overrideMutation.isPending ? "Menyimpan..." : "Simpan"}
               </Button>

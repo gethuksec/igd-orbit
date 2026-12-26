@@ -101,13 +101,11 @@ export class AttendanceController {
   ) {
     const hasHighLevelRole = MANAGERIAL_ROLES.some((role) => req.user.roles.includes(role));
     const userId = hasHighLevelRole ? undefined : req.user.id;
-    let branchIds: string[] | undefined;
-    if (!branchId) {
-      branchIds = resolveBranchFilter(req, undefined).branchIds;
-    }
+    const filter = resolveBranchFilter(req, branchId);
+    const branchIds = filter.all ? undefined : filter.branchIds;
     return this.attendanceService.getRoster(date || new Date(), {
       userId,
-      branchId,
+      branchId: filter.branchId,
       branchIds,
       search,
       status,
@@ -127,18 +125,28 @@ export class AttendanceController {
     @Query('search') search?: string,
     @Query('status') status?: string,
     @Query('branchId') branchId?: string,
+    @Query('approvalStatus') approvalStatus?: string,
   ) {
     const start = startDate ? new Date(startDate) : undefined;
     const end = endDate ? new Date(endDate) : undefined;
     // Only filter by userId if user doesn't have high-level roles (for viewing all)
     const hasHighLevelRole = MANAGERIAL_ROLES.some((role) => req.user.roles.includes(role));
     const userId = hasHighLevelRole ? undefined : req.user.id;
-    // "Semua Cabang" default (22-Agu-2026): no branchId → restrict to user's branches
-    let branchIds: string[] | undefined;
-    if (!branchId) {
-      branchIds = resolveBranchFilter(req, undefined).branchIds;
-    }
-    return this.attendanceService.findAll(userId, employeeId, start, end, search, status, branchId, branchIds);
+    // "Semua Cabang" default (22-Agu-2026): no branchId → restrict to user's branches.
+    // Explicit branchId is validated for all roles (global roles always allowed).
+    const filter = resolveBranchFilter(req, branchId);
+    const branchIds = filter.all ? undefined : filter.branchIds;
+    return this.attendanceService.findAll(
+      userId,
+      employeeId,
+      start,
+      end,
+      search,
+      status,
+      filter.branchId,
+      branchIds,
+      approvalStatus,
+    );
   }
 
   /**

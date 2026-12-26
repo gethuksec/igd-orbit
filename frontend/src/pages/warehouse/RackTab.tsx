@@ -15,6 +15,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FormSelect } from '@/components/ui/form-select';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 
 /**
  * Rak Penyimpanan tab (IGDERP-325, mock rak-mandatory-mock.html ?s=rak&view=rak).
@@ -45,21 +47,23 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
 
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [capacityInput, setCapacityInput] = useState<string | null>(null);
-  const [thresholdInput, setThresholdInput] = useState<string | null>(null);
+  const [capacityInput, setCapacityInput] = useState<number | null>(null);
+  const [thresholdInput, setThresholdInput] = useState<number | null>(null);
+  const [capacityEdited, setCapacityEdited] = useState(false);
+  const [thresholdEdited, setThresholdEdited] = useState(false);
 
   // IGDERP-344 dialog state.
   const [transferRack, setTransferRack] = useState<RackRow | null>(null);
   const [transferProduct, setTransferProduct] = useState("");
-  const [transferQty, setTransferQty] = useState("1");
+  const [transferQty, setTransferQty] = useState<number | null>(1);
   const [transferDest, setTransferDest] = useState("");
   const [capacityRack, setCapacityRack] = useState<RackRow | null>(null);
-  const [capacityValue, setCapacityValue] = useState("");
+  const [capacityValue, setCapacityValue] = useState<number | null>(null);
   // IGDERP-339 dialog state.
   const [correctRack, setCorrectRack] = useState<RackRow | null>(null);
   const [correctProduct, setCorrectProduct] = useState("");
   const [correctKind, setCorrectKind] = useState<"MISCOUNT" | "DAMAGE_FOUND">("MISCOUNT");
-  const [correctQty, setCorrectQty] = useState("");
+  const [correctQty, setCorrectQty] = useState<number | null>(null);
   const [correctReason, setCorrectReason] = useState<string>(CORRECTION_REASONS[0]);
   const [correctNotes, setCorrectNotes] = useState("");
   const [armedDeleteId, setArmedDeleteId] = useState<string | null>(null);
@@ -96,8 +100,10 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
       warehousesService.setRackDefaultCapacity(payload.value, payload.threshold),
     onSuccess: (row) => {
       queryClient.invalidateQueries({ queryKey: ["rack-default-capacity"] });
-      setCapacityInput(String(row.defaultCapacity));
-      setThresholdInput(String(row.correctionThreshold ?? 5));
+      setCapacityInput(toNullableNumber(row.defaultCapacity));
+      setCapacityEdited(true);
+      setThresholdInput(toNullableNumber(row.correctionThreshold ?? 5));
+      setThresholdEdited(true);
       toast.success(`Kapasitas default ${row.defaultCapacity} pcs tersimpan`);
     },
     onError: (error: any) => {
@@ -199,23 +205,37 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
   }, [racksQuery.data, search]);
 
   const detail: RackDetail | undefined = detailQuery.data;
-  const capacityValue_ =
-    capacityInput ?? (capacityQuery.data ? String(capacityQuery.data.defaultCapacity) : "");
-  const thresholdValue_ =
-    thresholdInput ?? (capacityQuery.data ? String(capacityQuery.data.correctionThreshold ?? 5) : "");
+  const capacityValue_ = capacityEdited
+    ? capacityInput
+    : capacityQuery.data
+      ? toNullableNumber(capacityQuery.data.defaultCapacity)
+      : null;
+  const thresholdValue_ = thresholdEdited
+    ? thresholdInput
+    : capacityQuery.data
+      ? toNullableNumber(capacityQuery.data.correctionThreshold ?? 5)
+      : null;
 
   const handleSaveCapacity = () => {
-    const value = Math.floor(Number(capacityValue_));
-    if (!Number.isInteger(value) || value < 1 || value > 500) {
+    if (
+      capacityValue_ === null ||
+      !Number.isInteger(capacityValue_) ||
+      capacityValue_ < 1 ||
+      capacityValue_ > 500
+    ) {
       toast.error("Kapasitas harus bilangan 1–500");
       return;
     }
-    const threshold = Math.floor(Number(thresholdValue_));
-    if (!Number.isInteger(threshold) || threshold < 0 || threshold > 1000) {
+    if (
+      thresholdValue_ === null ||
+      !Number.isInteger(thresholdValue_) ||
+      thresholdValue_ < 0 ||
+      thresholdValue_ > 1000
+    ) {
       toast.error("Ambang persetujuan harus bilangan 0–1000");
       return;
     }
-    saveCapacity.mutate({ value, threshold });
+    saveCapacity.mutate({ value: capacityValue_, threshold: thresholdValue_ });
   };
 
   const correctItems = correctItemsQuery.data?.items || [];
@@ -223,7 +243,7 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
     setCorrectRack(rack);
     setCorrectProduct("");
     setCorrectKind("MISCOUNT");
-    setCorrectQty("");
+    setCorrectQty(null);
     setCorrectReason(CORRECTION_REASONS[0]);
     setCorrectNotes("");
   };
@@ -233,11 +253,11 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
       toast.error("Pilih produk dulu");
       return;
     }
-    const qty = Number(correctQty);
-    if (!Number.isFinite(qty) || qty < 0) {
+    if (correctQty === null || !Number.isInteger(correctQty) || correctQty < 0) {
       toast.error("Qty hasil harus bilangan ≥ 0");
       return;
     }
+    const qty = correctQty;
     if (!correctReason) {
       toast.error("Pilih alasan koreksi");
       return;
@@ -268,7 +288,7 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
   const transferItems = transferItemsQuery.data?.items || [];
   const destOptions = useMemo(() => {
     if (!transferRack) return [];
-    const qty = Number(transferQty) || 0;
+    const qty = transferQty ?? 0;
     return (racksQuery.data || []).filter(
       (r) =>
         r.id !== transferRack.id &&
@@ -282,17 +302,16 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
   const openTransfer = (rack: RackRow) => {
     setTransferRack(rack);
     setTransferProduct("");
-    setTransferQty("1");
+    setTransferQty(1);
     setTransferDest("");
   };
 
   const submitTransfer = () => {
-    const qty = Math.floor(Number(transferQty));
     if (!transferProduct) {
       toast.error("Pilih produk dulu");
       return;
     }
-    if (!Number.isInteger(qty) || qty < 1) {
+    if (transferQty === null || !Number.isInteger(transferQty) || transferQty < 1) {
       toast.error("Qty harus bilangan ≥ 1");
       return;
     }
@@ -302,28 +321,32 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
     }
     transfer.mutate({
       productId: transferProduct,
-      quantity: qty,
+      quantity: transferQty,
       ...(transferDest === "__new__" ? { createNew: true } : { destRackId: transferDest }),
     });
   };
 
   const openCapacity = (rack: RackRow) => {
     setCapacityRack(rack);
-    setCapacityValue(String(rack.capacity));
+    setCapacityValue(toNullableNumber(rack.capacity));
   };
 
   const submitCapacity = () => {
     if (!capacityRack) return;
-    const value = Math.floor(Number(capacityValue));
-    if (!Number.isInteger(value) || value < 1 || value > 30) {
+    if (
+      capacityValue === null ||
+      !Number.isInteger(capacityValue) ||
+      capacityValue < 1 ||
+      capacityValue > 30
+    ) {
       toast.error("Kapasitas avalon 1–30 pcs (paten maks 30)");
       return;
     }
-    if (value < capacityRack.filled) {
+    if (capacityValue < capacityRack.filled) {
       toast.error(`Tidak boleh di bawah isi (${capacityRack.filled} pcs)`);
       return;
     }
-    saveAvalonCapacity.mutate({ rackId: capacityRack.id, value });
+    saveAvalonCapacity.mutate({ rackId: capacityRack.id, value: capacityValue });
   };
 
   return (
@@ -335,13 +358,16 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
             <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5">
               Kapasitas default per avalon (pcs)
             </label>
-            <input
-              type="number"
+            <NumberInput
+              integer={true}
               min={1}
               max={500}
               value={capacityValue_}
               disabled={capacityQuery.isLoading}
-              onChange={(e) => setCapacityInput(e.target.value)}
+              onValueChange={(v) => {
+                setCapacityEdited(true);
+                setCapacityInput(v);
+              }}
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent bg-white dark:bg-gray-900 text-sm"
             />
           </div>
@@ -349,13 +375,16 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
             <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5">
               Ambang persetujuan koreksi (pcs)
             </label>
-            <input
-              type="number"
+            <NumberInput
+              integer={true}
               min={0}
               max={1000}
               value={thresholdValue_}
               disabled={capacityQuery.isLoading}
-              onChange={(e) => setThresholdInput(e.target.value)}
+              onValueChange={(v) => {
+                setThresholdEdited(true);
+                setThresholdInput(v);
+              }}
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent bg-white dark:bg-gray-900 text-sm"
             />
           </div>
@@ -570,11 +599,11 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Qty
               </label>
-              <input
-                type="number"
+              <NumberInput
+                integer={true}
                 min={1}
                 value={transferQty}
-                onChange={(e) => setTransferQty(e.target.value)}
+                onValueChange={setTransferQty}
                 className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
               />
             </div>
@@ -623,12 +652,12 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
               Paten maks 30 pcs (boleh kurang, tidak boleh lebih) dan tidak boleh
               di bawah isi saat ini ({capacityRack?.filled} pcs).
             </p>
-            <input
-              type="number"
+            <NumberInput
+              integer={true}
               min={1}
               max={30}
               value={capacityValue}
-              onChange={(e) => setCapacityValue(e.target.value)}
+              onValueChange={setCapacityValue}
               className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
             />
             <div className="flex justify-end gap-2">
@@ -660,7 +689,7 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
           </DialogHeader>
           <div className="space-y-4">
             <p className="text-xs text-gray-500 dark:text-gray-400">
-              Selisih di atas {thresholdValue_ || 5} pcs butuh persetujuan. Rusak
+              Selisih di atas {thresholdValue_ ?? 5} pcs butuh persetujuan. Rusak
               ditemukan memindahkan barang ke central-bad.
             </p>
             <div>
@@ -699,11 +728,11 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Qty hasil (pcs)
                 </label>
-                <input
-                  type="number"
+                <NumberInput
+                  integer={true}
                   min={0}
                   value={correctQty}
-                  onChange={(e) => setCorrectQty(e.target.value)}
+                  onValueChange={setCorrectQty}
                   className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
                 />
               </div>

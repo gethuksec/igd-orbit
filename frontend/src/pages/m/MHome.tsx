@@ -6,13 +6,9 @@ import { branchesService } from '../../services/branches.service';
 import { hrService } from '../../services/hr.service';
 import { shiftsService } from '../../services/shifts.service';
 import { getHostAppUrl } from '../../utils/hostApp';
+import { formatWibTime, todayWib } from '../../utils/format';
 import { isManagerLike, useMe } from './MobileShell';
 import { useUnreadNotificationCount } from '@/hooks/useNotifications';
-
-function todayStr() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
 
 function greeting() {
   const h = new Date().getHours();
@@ -41,7 +37,7 @@ export default function MHome() {
   const mgr = isManagerLike(me);
   const { data: unreadData } = useUnreadNotificationCount();
   const unreadCount = unreadData?.unreadCount ?? 0;
-  const today = todayStr();
+  const today = todayWib();
 
   const myEmpId = me?.employee?.id;
   const { data: assignments } = useQuery({
@@ -53,8 +49,9 @@ export default function MHome() {
     retry: false,
   });
   const { data: att, isLoading } = useQuery({
-    queryKey: ['m-today', today],
-    queryFn: () => hrService.getAttendances({ startDate: today, endDate: today }),
+    queryKey: ['m-today', today, myEmpId],
+    queryFn: () => hrService.getAttendances({ employeeId: myEmpId, startDate: today, endDate: today }),
+    enabled: !!myEmpId,
     staleTime: 30_000,
   });
   const branchId = me?.userBranches?.[0]?.branchId;
@@ -160,6 +157,7 @@ export default function MHome() {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
+    timeZone: 'Asia/Jakarta',
   });
 
   return (
@@ -218,7 +216,7 @@ export default function MHome() {
         <div className="bg-white rounded-2xl p-4 shadow-sm border border-ess-line flex items-center justify-between">
           <div>
             <p className="font-bold text-ess-ink">
-              {clockedIn ? `Clock-in ${String(rec.clockIn).slice(11, 16)}` : 'Belum clock in hari ini'}
+              {clockedIn ? `Clock-in ${formatWibTime(rec.clockIn)}` : 'Belum clock in hari ini'}
             </p>
             <p className="text-xs text-gray-500 mt-0.5 font-ess-mono">{dateTitle}</p>
           </div>
@@ -278,7 +276,7 @@ export default function MHome() {
             </span>
             <span className="font-bold text-ess-ink">Slip Gaji</span>
             <span className="text-xs text-gray-500">
-              {new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}
+              {new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' })}
             </span>
           </button>
         </div>

@@ -6,6 +6,8 @@ import { BreadcrumbHeader } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { NumberInput } from '@/components/ui/number-input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -32,6 +34,7 @@ import { unitsService } from '@/services/units.service';
 import { paymentTermsService } from '@/services/payment-terms.service';
 import { toast } from 'sonner';
 import { formatCurrency } from '@/utils/format';
+import { toNullableNumber } from '@/utils/numberInput';
 import { FormSelect } from '@/components/ui/form-select';
 
 
@@ -48,7 +51,20 @@ export default function PurchaseOrderForm() {
   const queryClient = useQueryClient();
   const isEdit = !!id;
 
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<{
+    supplier_id: string;
+    invoice_number: string;
+    invoice_date: string;
+    order_date: string;
+    expected_delivery_date: string;
+    payment_type: string;
+    payment_terms: string;
+    payment_term_days: string;
+    discount_amount: number | null;
+    tax_amount: number | null;
+    shipping_cost: number | null;
+    notes: string;
+  }>({
     supplier_id: '',
     invoice_number: '',
     invoice_date: '',
@@ -57,9 +73,9 @@ export default function PurchaseOrderForm() {
     payment_type: 'Tunai',
     payment_terms: 'Tunai',
     payment_term_days: '',
-    discount_amount: '',
-    tax_amount: '',
-    shipping_cost: '',
+    discount_amount: null,
+    tax_amount: null,
+    shipping_cost: null,
     notes: '',
   });
 
@@ -80,26 +96,24 @@ export default function PurchaseOrderForm() {
 
   const [productSearch, setProductSearch] = useState('');
   const [editingIndex, setEditingIndex] = useState(-1);
-  const [editQty, setEditQty] = useState('1');
-  const [editPrice, setEditPrice] = useState(0);
+  const [editQty, setEditQty] = useState<number | null>(1);
+  const [editPrice, setEditPrice] = useState<number | null>(null);
 
   // Quick add product (shortcut, 8 Sep §5)
   const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [qaForm, setQaForm] = useState({
+  const [qaForm, setQaForm] = useState<{
+    name: string;
+    categoryId: string;
+    sellingPrice: number | null;
+    barcode: string;
+    unitId: string;
+  }>({
     name: '',
     categoryId: '',
-    sellingPrice: '',
+    sellingPrice: null,
     barcode: '',
     unitId: '',
   });
-
-  const formatThousandStr = (v: string) => {
-    const n = parseFloat(v) || 0;
-    return n ? n.toLocaleString('id-ID') : '';
-  };
-  const handleAmountChange = (key: 'discount_amount' | 'tax_amount' | 'shipping_cost', raw: string) => {
-    setFormData((f) => ({ ...f, [key]: raw.replace(/[^\d]/g, '') }));
-  };
 
   // Fetch suppliers - fetch all pages if needed
   const { data: suppliersData, isLoading: loadingSuppliers } = useQuery({
@@ -189,9 +203,9 @@ export default function PurchaseOrderForm() {
         payment_type: isTermin ? 'Termin' : 'Tunai',
         payment_terms: isTermin ? existingPO.paymentTerms || '' : 'Tunai',
         payment_term_days: existingPO.paymentTermDays?.toString() || '',
-        discount_amount: existingPO.discountAmount.toString(),
-        tax_amount: existingPO.taxAmount.toString(),
-        shipping_cost: existingPO.shippingCost.toString(),
+        discount_amount: toNullableNumber(existingPO.discountAmount),
+        tax_amount: toNullableNumber(existingPO.taxAmount),
+        shipping_cost: toNullableNumber(existingPO.shippingCost),
         notes: existingPO.notes || '',
       });
       setItems(
@@ -260,7 +274,7 @@ export default function PurchaseOrderForm() {
         },
       ]);
       setQuickAddOpen(false);
-      setQaForm({ name: '', categoryId: '', sellingPrice: '', barcode: '', unitId: '' });
+      setQaForm({ name: '', categoryId: '', sellingPrice: null, barcode: '', unitId: '' });
       queryClient.invalidateQueries({ queryKey: ['products'] });
     },
     onError: (error: any) => {
@@ -277,14 +291,14 @@ export default function PurchaseOrderForm() {
       toast.error('Kategori produk wajib diisi');
       return;
     }
-    if (!qaForm.sellingPrice || parseFloat(qaForm.sellingPrice) <= 0) {
+    if (qaForm.sellingPrice === null || qaForm.sellingPrice <= 0) {
       toast.error('Harga jual wajib diisi');
       return;
     }
     quickAddMutation.mutate({
       name: qaForm.name.trim(),
       categoryId: qaForm.categoryId,
-      sellingPrice: parseFloat(qaForm.sellingPrice),
+      sellingPrice: qaForm.sellingPrice,
       costPrice: 0,
       barcode: qaForm.barcode.trim() || undefined,
       unitId: qaForm.unitId || undefined,
@@ -320,23 +334,24 @@ export default function PurchaseOrderForm() {
 
   const startEdit = (index: number) => {
     setEditingIndex(index);
-    setEditQty(items[index].quantity_ordered || '1');
-    setEditPrice(items[index].unit_price);
+    setEditQty(toNullableNumber(items[index].quantity_ordered) ?? 1);
+    setEditPrice(toNullableNumber(items[index].unit_price));
   };
 
   const saveEdit = (index: number) => {
-    const qty = parseFloat(editQty);
-    if (!qty || qty <= 0) {
+    const qty = editQty;
+    const price = editPrice;
+    if (qty === null || qty <= 0) {
       toast.error('Qty harus lebih dari 0');
       return;
     }
-    if (!(editPrice > 0)) {
+    if (price === null || price <= 0) {
       toast.error('Harga harus lebih dari 0');
       return;
     }
     setItems(
       items.map((it, i) =>
-        i === index ? { ...it, quantity_ordered: String(qty), unit_price: editPrice } : it,
+        i === index ? { ...it, quantity_ordered: String(qty), unit_price: price } : it,
       ),
     );
     setEditingIndex(-1);
@@ -354,9 +369,9 @@ export default function PurchaseOrderForm() {
       const discount = itemSubtotal * (item.discount_percent / 100);
       subtotal += itemSubtotal - discount;
     });
-    const discountAmount = parseFloat(formData.discount_amount) || 0;
-    const taxAmount = parseFloat(formData.tax_amount) || 0;
-    const shippingCost = parseFloat(formData.shipping_cost) || 0;
+    const discountAmount = formData.discount_amount ?? 0;
+    const taxAmount = formData.tax_amount ?? 0;
+    const shippingCost = formData.shipping_cost ?? 0;
     const total = subtotal - discountAmount + taxAmount + shippingCost;
     return { subtotal, discountAmount, taxAmount, shippingCost, total };
   };
@@ -430,9 +445,9 @@ export default function PurchaseOrderForm() {
       payment_terms: isTermin ? formData.payment_terms : 'Tunai',
       payment_term_days:
         isTermin && formData.payment_term_days ? parseInt(formData.payment_term_days) : undefined,
-      discount_amount: parseFloat(formData.discount_amount) || 0,
-      tax_amount: parseFloat(formData.tax_amount) || 0,
-      shipping_cost: parseFloat(formData.shipping_cost) || 0,
+      discount_amount: formData.discount_amount ?? 0,
+      tax_amount: formData.tax_amount ?? 0,
+      shipping_cost: formData.shipping_cost ?? 0,
       notes: formData.notes,
       items: items.map((item) => ({
         product_id: item.product_id,
@@ -690,11 +705,10 @@ export default function PurchaseOrderForm() {
                         </TableCell>
                         <TableCell>
                           {isEditing ? (
-                            <Input
-                              type="text"
-                              inputMode="numeric"
+                            <NumberInput
+                              integer={true}
                               value={editQty}
-                              onChange={(e) => setEditQty(e.target.value.replace(/[^\d.]/g, ''))}
+                              onValueChange={setEditQty}
                               className="h-8 w-24"
                               autoFocus
                             />
@@ -704,14 +718,10 @@ export default function PurchaseOrderForm() {
                         </TableCell>
                         <TableCell>
                           {isEditing ? (
-                            <Input
-                              type="text"
-                              inputMode="numeric"
-                              value={formatThousandStr(String(editPrice))}
-                              onChange={(e) => {
-                                const digits = e.target.value.replace(/[^\d]/g, '');
-                                setEditPrice(digits ? parseInt(digits, 10) : 0);
-                              }}
+                            <CurrencyInput
+                              value={editPrice}
+                              onValueChange={setEditPrice}
+                              placeholder="0"
                               className="h-8 w-32"
                             />
                           ) : (
@@ -804,11 +814,9 @@ export default function PurchaseOrderForm() {
                   <span className="text-muted-foreground">Discount</span>
                   <span className="flex items-center gap-2">
                     <span className="text-red-600 dark:text-red-400 font-semibold">−</span>
-                    <Input
-                      type="text"
-                      inputMode="numeric"
-                      value={formatThousandStr(formData.discount_amount)}
-                      onChange={(e) => handleAmountChange('discount_amount', e.target.value)}
+                    <CurrencyInput
+                      value={formData.discount_amount}
+                      onValueChange={(v) => setFormData((f) => ({ ...f, discount_amount: v }))}
                       placeholder="0"
                       className="h-8 w-28 text-right"
                     />
@@ -818,11 +826,9 @@ export default function PurchaseOrderForm() {
                   <span className="text-muted-foreground">Tax</span>
                   <span className="flex items-center gap-2">
                     <span className="font-semibold">+</span>
-                    <Input
-                      type="text"
-                      inputMode="numeric"
-                      value={formatThousandStr(formData.tax_amount)}
-                      onChange={(e) => handleAmountChange('tax_amount', e.target.value)}
+                    <CurrencyInput
+                      value={formData.tax_amount}
+                      onValueChange={(v) => setFormData((f) => ({ ...f, tax_amount: v }))}
                       placeholder="0"
                       className="h-8 w-28 text-right"
                     />
@@ -832,11 +838,9 @@ export default function PurchaseOrderForm() {
                   <span className="text-muted-foreground">Shipping</span>
                   <span className="flex items-center gap-2">
                     <span className="font-semibold">+</span>
-                    <Input
-                      type="text"
-                      inputMode="numeric"
-                      value={formatThousandStr(formData.shipping_cost)}
-                      onChange={(e) => handleAmountChange('shipping_cost', e.target.value)}
+                    <CurrencyInput
+                      value={formData.shipping_cost}
+                      onValueChange={(v) => setFormData((f) => ({ ...f, shipping_cost: v }))}
                       placeholder="0"
                       className="h-8 w-28 text-right"
                     />
@@ -956,12 +960,9 @@ export default function PurchaseOrderForm() {
               <Label className="block text-sm font-medium mb-2">
                 Harga Jual <span className="text-red-500 dark:text-red-400">*</span>
               </Label>
-              <Input
-                type="number"
-                min="0"
-                step="any"
+              <CurrencyInput
                 value={qaForm.sellingPrice}
-                onChange={(e) => setQaForm({ ...qaForm, sellingPrice: e.target.value })}
+                onValueChange={(v) => setQaForm((f) => ({ ...f, sellingPrice: v }))}
                 placeholder="0"
               />
             </div>

@@ -22,6 +22,9 @@ import { productGradesService } from '../../services/productGrades.service';
 import { api } from '../../services/api';
 import { formatCurrency } from '../../utils/format';
 import { FormSelect } from '@/components/ui/form-select';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 
 // IGDERP-374: Stitch rework — /products/:id is the read-only detail page with
 // an Edit button; /products/:id/edit renders the editable Detail Produk form.
@@ -29,19 +32,6 @@ import { FormSelect } from '@/components/ui/form-select';
 // vs old view (explicit): batch/expiry inputs (no product column — lot-level),
 // size master, subCategory, tracking flags, minStock/low-stock, margin,
 // branch carousel, sales stats.
-
-// ── number helpers (id-ID thousand separator) ──
-const formatNum = (v: string | number | null | undefined) => {
-  if (v === null || v === undefined || v === '') return '';
-  const digits = String(v).replace(/\D/g, '');
-  if (!digits) return '';
-  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-};
-const parseNum = (v: string | number | null | undefined): number => {
-  if (typeof v === 'number') return v;
-  const digits = String(v ?? '').replace(/\D/g, '');
-  return digits ? Number(digits) : 0;
-};
 
 // ── Stitch Jenis options + mapping from backend activity types ──
 const JENIS_OPTIONS = [
@@ -97,17 +87,17 @@ interface DetailForm {
   colorId: string;
   supplierId: string;
   gradeId: string;
-  costPrice: string;
-  lengthCm: string;
-  widthCm: string;
-  heightCm: string;
-  weightGrams: string;
-  packageWeightGrams: string;
+  costPrice: number | null;
+  lengthCm: number | null;
+  widthCm: number | null;
+  heightCm: number | null;
+  weightGrams: number | null;
+  packageWeightGrams: number | null;
   description: string;
   isActive: boolean;
   isService: boolean;
-  tierPrice: Record<string, string>;
-  tierWarranty: Record<string, string>;
+  tierPrice: Record<string, number | null>;
+  tierWarranty: Record<string, number | null>;
 }
 
 const emptyForm = (): DetailForm => ({
@@ -121,12 +111,12 @@ const emptyForm = (): DetailForm => ({
   colorId: '',
   supplierId: '',
   gradeId: '',
-  costPrice: '',
-  lengthCm: '',
-  widthCm: '',
-  heightCm: '',
-  weightGrams: '',
-  packageWeightGrams: '',
+  costPrice: null,
+  lengthCm: null,
+  widthCm: null,
+  heightCm: null,
+  weightGrams: null,
+  packageWeightGrams: null,
   description: '',
   isActive: true,
   isService: false,
@@ -199,17 +189,16 @@ function DetailView({
   const unitLabel = unitName || resolveListName(units, p?.unitId || p?.unit?.id);
   const displayNum = (v: any) => {
     if (v === null || v === undefined || v === '') return '';
-    return formatNum(v) || String(v);
+    return String(v);
   };
-  const tierPrice = (tier: any): number => {
+  const tierPrice = (tier: any): number | null => {
     const stored = p?.memberPricing?.[tier.id];
-    if (typeof stored === 'number' && stored > 0) return stored;
-    if (stored && typeof stored.price === 'number' && stored.price > 0) return stored.price;
-    return 0;
+    const raw = typeof stored === 'object' && stored !== null ? stored.price : stored;
+    return toNullableNumber(raw);
   };
   const tierWarranty = (tier: any): string => {
-    const w = p?.warrantyByTier?.[tier.id];
-    return w != null && w !== '' ? String(w) : '30';
+    const w = toNullableNumber(p?.warrantyByTier?.[tier.id]);
+    return w !== null ? String(w) : '30';
   };
 
   return (
@@ -284,19 +273,22 @@ function DetailView({
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-              {activeTiers.map((t: any) => (
-                <tr key={t.id} className="hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
-                  <td className="px-4 py-3 text-sm font-medium text-gray-900 dark:text-gray-100 whitespace-nowrap">
-                    {t.name}
-                  </td>
-                  <td className="px-4 py-3 text-center font-mono text-sm text-gray-900 dark:text-gray-100 tabular-nums">
-                    {tierPrice(t) > 0 ? formatCurrency(tierPrice(t)) : '—'}
-                  </td>
-                  <td className="px-4 py-3 text-center font-mono text-sm text-gray-900 dark:text-gray-100 tabular-nums">
-                    {tierWarranty(t)}
-                  </td>
-                </tr>
-              ))}
+              {activeTiers.map((t: any) => {
+                const price = tierPrice(t);
+                return (
+                  <tr key={t.id} className="hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
+                    <td className="px-4 py-3 text-sm font-medium text-gray-900 dark:text-gray-100 whitespace-nowrap">
+                      {t.name}
+                    </td>
+                    <td className="px-4 py-3 text-center font-mono text-sm text-gray-900 dark:text-gray-100 tabular-nums">
+                      {price !== null ? formatCurrency(price) : '—'}
+                    </td>
+                    <td className="px-4 py-3 text-center font-mono text-sm text-gray-900 dark:text-gray-100 tabular-nums">
+                      {tierWarranty(t)}
+                    </td>
+                  </tr>
+                );
+              })}
               {activeTiers.length === 0 && (
                 <tr>
                   <td colSpan={3} className="px-4 py-6 text-center text-sm text-gray-400 dark:text-gray-500">
@@ -438,16 +430,13 @@ export default function ProductDetail({ mode = 'view' }: { mode?: 'view' | 'edit
   useEffect(() => {
     if (!product || formReady) return;
     const p: any = product;
-    const tierPrice: Record<string, string> = {};
-    const tierWarranty: Record<string, string> = {};
+    const tierPrice: Record<string, number | null> = {};
+    const tierWarranty: Record<string, number | null> = {};
     for (const t of activeTiers) {
       const stored = p?.memberPricing?.[t.id];
-      let price = 0;
-      if (typeof stored === 'number' && stored > 0) price = stored;
-      else if (stored && typeof stored.price === 'number' && stored.price > 0) price = stored.price;
-      tierPrice[t.id] = price > 0 ? formatNum(price) : '';
-      const w = p?.warrantyByTier?.[t.id];
-      tierWarranty[t.id] = w != null && w !== '' ? String(w) : '';
+      const rawPrice = typeof stored === 'object' && stored !== null ? stored.price : stored;
+      tierPrice[t.id] = toNullableNumber(rawPrice);
+      tierWarranty[t.id] = toNullableNumber(p?.warrantyByTier?.[t.id]);
     }
     const next: DetailForm = {
       name: p?.name || '',
@@ -460,12 +449,12 @@ export default function ProductDetail({ mode = 'view' }: { mode?: 'view' | 'edit
       colorId: p?.colorId || p?.color?.id || '',
       supplierId: p?.supplierId || '',
       gradeId: p?.gradeId || '',
-      costPrice: p?.costPrice != null ? formatNum(p.costPrice) : '',
-      lengthCm: p?.lengthCm != null ? String(p.lengthCm) : '',
-      widthCm: p?.widthCm != null ? String(p.widthCm) : '',
-      heightCm: p?.heightCm != null ? String(p.heightCm) : '',
-      weightGrams: p?.weightGrams != null ? String(p.weightGrams) : '',
-      packageWeightGrams: p?.packageWeightGrams != null ? String(p.packageWeightGrams) : '',
+      costPrice: toNullableNumber(p?.costPrice),
+      lengthCm: toNullableNumber(p?.lengthCm),
+      widthCm: toNullableNumber(p?.widthCm),
+      heightCm: toNullableNumber(p?.heightCm),
+      weightGrams: toNullableNumber(p?.weightGrams),
+      packageWeightGrams: toNullableNumber(p?.packageWeightGrams),
       description: p?.description || '',
       isActive: p?.isActive !== false,
       isService: !!p?.isService,
@@ -505,22 +494,23 @@ export default function ProductDetail({ mode = 'view' }: { mode?: 'view' | 'edit
       setSaveError('Kategori wajib dipilih');
       return;
     }
-    const cost = parseNum(form.costPrice);
+    const cost = form.costPrice;
     if (!cost) {
       setSaveError('Harga Beli wajib diisi');
       return;
     }
     const memberPricing: Record<string, number> = {};
     for (const t of activeTiers) {
-      const v = parseNum(form.tierPrice[t.id]);
-      if (v > 0) memberPricing[t.id] = v;
+      const v = form.tierPrice[t.id];
+      if (v !== null && v !== undefined && v >= 0) memberPricing[t.id] = v;
     }
     const warrantyByTier: Record<string, number> = {};
     for (const t of activeTiers) {
-      const raw = (form.tierWarranty[t.id] || '').trim();
-      if (raw !== '') warrantyByTier[String(t.code || t.name || '').toLowerCase()] = Number(raw) || 0;
+      const v = form.tierWarranty[t.id];
+      if (v !== null && v !== undefined && Number.isInteger(v) && v >= 0) {
+        warrantyByTier[String(t.code || t.name || '').toLowerCase()] = v;
+      }
     }
-    const numOrNull = (v: string) => (v.trim() === '' ? null : Number(v));
     mutation.mutate({
       name: form.name.trim(),
       printedName: form.printedName.trim() || null,
@@ -533,11 +523,11 @@ export default function ProductDetail({ mode = 'view' }: { mode?: 'view' | 'edit
       colorId: form.colorId || null,
       gradeId: form.gradeId || null,
       costPrice: cost,
-      lengthCm: numOrNull(form.lengthCm),
-      widthCm: numOrNull(form.widthCm),
-      heightCm: numOrNull(form.heightCm),
-      weightGrams: numOrNull(form.weightGrams),
-      packageWeightGrams: numOrNull(form.packageWeightGrams),
+      lengthCm: form.lengthCm,
+      widthCm: form.widthCm,
+      heightCm: form.heightCm,
+      weightGrams: form.weightGrams,
+      packageWeightGrams: form.packageWeightGrams,
       description: form.description.trim() || null,
       isActive: form.isActive,
       isService: form.isService,
@@ -872,7 +862,12 @@ export default function ProductDetail({ mode = 'view' }: { mode?: 'view' | 'edit
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <label className="flex flex-col gap-1.5">
                 <span className={labelCls}>Harga Beli <span className="text-primary-500">*</span></span>
-                <input type="text" inputMode="numeric" value={form.costPrice} onChange={(e) => set({ costPrice: formatNum(e.target.value) })} className={`${inputCls} font-mono tabular-nums`} />
+                <CurrencyInput
+                  value={form.costPrice}
+                  onValueChange={(v) => set({ costPrice: v })}
+                  placeholder="0"
+                  className={`${inputCls} font-mono tabular-nums`}
+                />
               </label>
             </div>
           </section>
@@ -901,26 +896,24 @@ export default function ProductDetail({ mode = 'view' }: { mode?: 'view' | 'edit
                         {t.name}
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          value={form.tierPrice[t.id] || ''}
-                          onChange={(e) =>
-                            set({ tierPrice: { ...form.tierPrice, [t.id]: formatNum(e.target.value) } })
+                        <CurrencyInput
+                          value={form.tierPrice[t.id] ?? null}
+                          onValueChange={(v) =>
+                            set({ tierPrice: { ...form.tierPrice, [t.id]: v } })
                           }
                           aria-label={`Harga ${t.name}`}
+                          placeholder="0"
                           data-testid={`tier-price-${t.id}`}
                           className="mx-auto h-9 w-full max-w-[220px] rounded-md border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 px-3 text-center font-mono text-sm text-gray-900 dark:text-gray-100 tabular-nums"
                         />
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          value={form.tierWarranty[t.id] || ''}
-                          onChange={(e) =>
-                            set({ tierWarranty: { ...form.tierWarranty, [t.id]: formatNum(e.target.value) } })
+                        <NumberInput
+                          value={form.tierWarranty[t.id] ?? null}
+                          onValueChange={(v) =>
+                            set({ tierWarranty: { ...form.tierWarranty, [t.id]: v } })
                           }
+                          integer={true}
                           aria-label={`Garansi ${t.name}`}
                           placeholder="30"
                           data-testid={`tier-warranty-${t.id}`}
@@ -952,23 +945,23 @@ export default function ProductDetail({ mode = 'view' }: { mode?: 'view' | 'edit
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <label className="flex flex-col gap-1.5">
                 <span className={labelCls}>Panjang (cm)</span>
-                <input type="text" inputMode="numeric" value={form.lengthCm} onChange={(e) => set({ lengthCm: formatNum(e.target.value) })} className={`${inputCls} font-mono tabular-nums`} />
+                <NumberInput value={form.lengthCm} onValueChange={(v) => set({ lengthCm: v })} integer={false} placeholder="0" className={`${inputCls} font-mono tabular-nums`} />
               </label>
               <label className="flex flex-col gap-1.5">
                 <span className={labelCls}>Lebar (cm)</span>
-                <input type="text" inputMode="numeric" value={form.widthCm} onChange={(e) => set({ widthCm: formatNum(e.target.value) })} className={`${inputCls} font-mono tabular-nums`} />
+                <NumberInput value={form.widthCm} onValueChange={(v) => set({ widthCm: v })} integer={false} placeholder="0" className={`${inputCls} font-mono tabular-nums`} />
               </label>
               <label className="flex flex-col gap-1.5">
                 <span className={labelCls}>Tinggi (cm)</span>
-                <input type="text" inputMode="numeric" value={form.heightCm} onChange={(e) => set({ heightCm: formatNum(e.target.value) })} className={`${inputCls} font-mono tabular-nums`} />
+                <NumberInput value={form.heightCm} onValueChange={(v) => set({ heightCm: v })} integer={false} placeholder="0" className={`${inputCls} font-mono tabular-nums`} />
               </label>
               <label className="flex flex-col gap-1.5">
                 <span className={labelCls}>Berat Barang (gram)</span>
-                <input type="text" inputMode="numeric" value={form.weightGrams} onChange={(e) => set({ weightGrams: formatNum(e.target.value) })} className={`${inputCls} font-mono tabular-nums`} />
+                <NumberInput value={form.weightGrams} onValueChange={(v) => set({ weightGrams: v })} integer={false} placeholder="0" className={`${inputCls} font-mono tabular-nums`} />
               </label>
               <label className="flex flex-col gap-1.5">
                 <span className={labelCls}>Berat Paket (gram)</span>
-                <input type="text" inputMode="numeric" value={form.packageWeightGrams} onChange={(e) => set({ packageWeightGrams: formatNum(e.target.value) })} className={`${inputCls} font-mono tabular-nums`} />
+                <NumberInput value={form.packageWeightGrams} onValueChange={(v) => set({ packageWeightGrams: v })} integer={false} placeholder="0" className={`${inputCls} font-mono tabular-nums`} />
               </label>
             </div>
           </section>

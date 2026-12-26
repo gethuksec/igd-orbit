@@ -12,6 +12,9 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 import { FormSelect } from '@/components/ui/form-select';
 import CoaSelect from '@/components/shared/CoaSelect';
 import { toast } from 'sonner';
@@ -29,10 +32,10 @@ interface LineItem {
   name: string;
   sku: string;
   barcode?: string;
-  quantity: number;
+  quantity: number | null;
   unitId: string;
   unitName: string;
-  stockValue: number;
+  stockValue: number | null;
   availableQuantity: number;
 }
 
@@ -136,14 +139,16 @@ export default function StockOutForm({
   };
 
   const addProductToLines = (product: StockOutProduct, quantity = 1) => {
-    const stockValue = product.minSellingPrice ?? product.sellingPrice ?? 0;
+    const stockValue = toNullableNumber(product.minSellingPrice ?? product.sellingPrice);
     const unitId = product.unitId || '';
     const unitName = product.unit?.name || '';
     setItems((prev) => {
       const existing = prev.find((l) => l.productId === product.id);
       if (existing) {
         return prev.map((l) =>
-          l.productId === product.id ? { ...l, quantity: l.quantity + quantity } : l,
+          l.productId === product.id
+            ? { ...l, quantity: (l.quantity ?? 0) + quantity }
+            : l,
         );
       }
       return [
@@ -183,7 +188,8 @@ export default function StockOutForm({
   };
 
   const totalValue = useMemo(
-    () => items.reduce((sum, l) => sum + l.quantity * l.stockValue, 0),
+    () =>
+      items.reduce((sum, l) => sum + (l.quantity ?? 0) * (l.stockValue ?? 0), 0),
     [items],
   );
 
@@ -224,14 +230,19 @@ export default function StockOutForm({
       return;
     }
     for (const l of items) {
-      if (l.quantity <= 0) {
+      const quantity = l.quantity;
+      if (quantity === null || quantity <= 0) {
         toast.error(`Jumlah untuk "${l.name}" harus lebih dari nol`);
         return;
       }
-      if (l.quantity > l.availableQuantity) {
+      if (quantity > l.availableQuantity) {
         toast.error(
           `Jumlah untuk "${l.name}" melebihi stok tersedia (${l.availableQuantity})`,
         );
+        return;
+      }
+      if (l.stockValue !== null && l.stockValue < 0) {
+        toast.error(`Nilai stok untuk "${l.name}" tidak boleh negatif`);
         return;
       }
     }
@@ -243,9 +254,9 @@ export default function StockOutForm({
       contraCoaId: contraCoaId || undefined,
       items: items.map((l) => ({
         productId: l.productId,
-        quantity: l.quantity,
+        quantity: l.quantity ?? 0,
         unitId: l.unitId || undefined,
-        stockValue: l.stockValue,
+        stockValue: l.stockValue ?? 0,
       })),
     });
   };
@@ -425,15 +436,11 @@ export default function StockOutForm({
                         <div className="text-xs text-gray-400 dark:text-gray-500">tersedia</div>
                       </td>
                       <td className="px-4 py-3">
-                        <Input
-                          type="number"
-                          min="0.001"
-                          step="any"
+                        <NumberInput
+                          integer={false}
                           value={line.quantity}
-                          onChange={(e) =>
-                            updateLine(line.productId, {
-                              quantity: parseFloat(e.target.value) || 0,
-                            })
+                          onValueChange={(value) =>
+                            updateLine(line.productId, { quantity: value })
                           }
                           className="h-9 w-24 text-right"
                         />
@@ -458,22 +465,18 @@ export default function StockOutForm({
                         </FormSelect>
                       </td>
                       <td className="px-4 py-3">
-                        <Input
-                          type="number"
-                          min="0"
-                          step="any"
+                        <CurrencyInput
                           value={line.stockValue}
-                          onChange={(e) =>
-                            updateLine(line.productId, {
-                              stockValue: parseFloat(e.target.value) || 0,
-                            })
+                          onValueChange={(value) =>
+                            updateLine(line.productId, { stockValue: value })
                           }
+                          placeholder="0"
                           className="h-9 w-36 text-right"
                         />
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                          {formatCurrency(line.quantity * line.stockValue)}
+                          {formatCurrency((line.quantity ?? 0) * (line.stockValue ?? 0))}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-center">

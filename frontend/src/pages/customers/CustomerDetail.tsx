@@ -28,6 +28,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { FormSelect } from '@/components/ui/form-select';
 import { Textarea } from '@/components/ui/textarea';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 import { paymentTermsService } from '../../services/payment-terms.service';
 import { toast } from 'sonner';
 
@@ -125,8 +128,8 @@ export default function CustomerDetail() {
     subdistrict: '',
     postalCode: '',
     address: '',
-    creditLimit: 0,
-    creditLimitNoteCount: 0,
+    creditLimit: null as number | null,
+    creditLimitNoteCount: null as number | null,
     paymentTermDays: 0,
     paymentTermId: '',
   });
@@ -152,8 +155,8 @@ export default function CustomerDetail() {
       subdistrict: c.subdistrict || '',
       postalCode: c.postalCode || '',
       address: c.address || '',
-      creditLimit: c.creditLimit || 0,
-      creditLimitNoteCount: c.creditLimitNoteCount || 0,
+      creditLimit: toNullableNumber(c.creditLimit),
+      creditLimitNoteCount: toNullableNumber(c.creditLimitNoteCount),
       paymentTermDays: c.paymentTermDays || 0,
       paymentTermId: c.paymentTermId || '',
     });
@@ -177,8 +180,8 @@ export default function CustomerDetail() {
         postalCode: formData.postalCode || undefined,
         idType: formData.idType || undefined,
         idNumber: formData.idNumber || undefined,
-        creditLimit: formData.creditLimit || 0,
-        creditLimitNoteCount: formData.creditLimitNoteCount || 0,
+        creditLimit: formData.creditLimit ?? undefined,
+        creditLimitNoteCount: formData.creditLimitNoteCount ?? undefined,
         paymentTermDays: formData.paymentTermDays || 0,
         paymentTermId: formData.paymentTermId || '',
       };
@@ -630,21 +633,20 @@ export default function CustomerDetail() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
                   <div>
                     <Label className={labelCls}>Plafon Nilai (Credit Limit)</Label>
-                    <Input
-                      type="number"
-                      min={0}
+                    <CurrencyInput
                       value={formData.creditLimit}
-                      onChange={(e) => setFormData({ ...formData, creditLimit: parseFloat(e.target.value) || 0 })}
+                      onValueChange={(v) => setFormData({ ...formData, creditLimit: v })}
+                      placeholder="0"
                       className="font-mono tabular-nums"
                     />
                   </div>
                   <div>
                     <Label className={labelCls}>Plafon Jumlah Nota</Label>
-                    <Input
-                      type="number"
-                      min={0}
+                    <NumberInput
                       value={formData.creditLimitNoteCount}
-                      onChange={(e) => setFormData({ ...formData, creditLimitNoteCount: parseInt(e.target.value) || 0 })}
+                      onValueChange={(v) => setFormData({ ...formData, creditLimitNoteCount: v })}
+                      integer={true}
+                      placeholder="0"
                       className="font-mono tabular-nums"
                     />
                   </div>

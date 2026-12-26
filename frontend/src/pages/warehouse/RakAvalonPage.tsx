@@ -37,6 +37,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { FormSelect } from '@/components/ui/form-select';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 
 /**
  * Avalon list page (IGDERP-345 rev): opened from a Rak row (/racks/:warehouseId/:id).
@@ -110,14 +112,14 @@ export default function RakAvalonPage() {
   // IGDERP-353 dialog state (ported from RackTab).
   const [transferAvalon, setTransferAvalon] = useState<PhysicalAvalonDetail | null>(null);
   const [transferProduct, setTransferProduct] = useState("");
-  const [transferQty, setTransferQty] = useState("1");
+  const [transferQty, setTransferQty] = useState<number | null>(1);
   const [transferDest, setTransferDest] = useState("");
   const [capacityAvalon, setCapacityAvalon] = useState<PhysicalAvalonDetail | null>(null);
-  const [capacityValue, setCapacityValue] = useState("");
+  const [capacityValue, setCapacityValue] = useState<number | null>(null);
   const [correctAvalon, setCorrectAvalon] = useState<PhysicalAvalonDetail | null>(null);
   const [correctProduct, setCorrectProduct] = useState("");
   const [correctKind, setCorrectKind] = useState<"MISCOUNT" | "DAMAGE_FOUND">("MISCOUNT");
-  const [correctQty, setCorrectQty] = useState("");
+  const [correctQty, setCorrectQty] = useState<number | null>(null);
   const [correctReason, setCorrectReason] = useState<string>(CORRECTION_REASONS[0]);
   const [correctNotes, setCorrectNotes] = useState("");
 
@@ -252,7 +254,7 @@ export default function RakAvalonPage() {
   const transferItems = transferAvalon?.items || [];
   const destOptions = useMemo(() => {
     if (!transferAvalon) return [] as RackRow[];
-    const qty = Number(transferQty) || 0;
+    const qty = transferQty ?? 0;
     return (allRacksQuery.data || []).filter(
       (r) =>
         r.id !== transferAvalon.id &&
@@ -266,17 +268,16 @@ export default function RakAvalonPage() {
   const openTransfer = (a: PhysicalAvalonDetail) => {
     setTransferAvalon(a);
     setTransferProduct("");
-    setTransferQty("1");
+    setTransferQty(1);
     setTransferDest("");
   };
 
   const submitTransfer = () => {
-    const qty = Math.floor(Number(transferQty));
     if (!transferProduct) {
       toast.error("Pilih produk dulu");
       return;
     }
-    if (!Number.isInteger(qty) || qty < 1) {
+    if (transferQty === null || !Number.isInteger(transferQty) || transferQty < 1) {
       toast.error("Qty harus bilangan ≥ 1");
       return;
     }
@@ -286,28 +287,32 @@ export default function RakAvalonPage() {
     }
     transfer.mutate({
       productId: transferProduct,
-      quantity: qty,
+      quantity: transferQty,
       ...(transferDest === "__new__" ? { createNew: true } : { destRackId: transferDest }),
     });
   };
 
   const openCapacity = (a: PhysicalAvalonDetail) => {
     setCapacityAvalon(a);
-    setCapacityValue(String(a.capacity));
+    setCapacityValue(toNullableNumber(a.capacity));
   };
 
   const submitCapacity = () => {
     if (!capacityAvalon) return;
-    const value = Math.floor(Number(capacityValue));
-    if (!Number.isInteger(value) || value < 1 || value > 30) {
+    if (
+      capacityValue === null ||
+      !Number.isInteger(capacityValue) ||
+      capacityValue < 1 ||
+      capacityValue > 30
+    ) {
       toast.error("Kapasitas avalon 1–30 pcs (paten maks 30)");
       return;
     }
-    if (value < capacityAvalon.filled) {
+    if (capacityValue < capacityAvalon.filled) {
       toast.error(`Tidak boleh di bawah isi (${capacityAvalon.filled} pcs)`);
       return;
     }
-    saveAvalonCapacity.mutate({ rackId: capacityAvalon.id, value });
+    saveAvalonCapacity.mutate({ rackId: capacityAvalon.id, value: capacityValue });
   };
 
   const correctItems = correctAvalon?.items || [];
@@ -315,7 +320,7 @@ export default function RakAvalonPage() {
     setCorrectAvalon(a);
     setCorrectProduct("");
     setCorrectKind("MISCOUNT");
-    setCorrectQty("");
+    setCorrectQty(null);
     setCorrectReason(CORRECTION_REASONS[0]);
     setCorrectNotes("");
   };
@@ -325,11 +330,11 @@ export default function RakAvalonPage() {
       toast.error("Pilih produk dulu");
       return;
     }
-    const qty = Number(correctQty);
-    if (!Number.isFinite(qty) || qty < 0) {
+    if (correctQty === null || !Number.isInteger(correctQty) || correctQty < 0) {
       toast.error("Qty hasil harus bilangan ≥ 0");
       return;
     }
+    const qty = correctQty;
     if (!correctReason) {
       toast.error("Pilih alasan koreksi");
       return;
@@ -619,11 +624,11 @@ export default function RakAvalonPage() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Qty
               </label>
-              <input
-                type="number"
+              <NumberInput
+                integer={true}
                 min={1}
                 value={transferQty}
-                onChange={(e) => setTransferQty(e.target.value)}
+                onValueChange={setTransferQty}
                 className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
               />
             </div>
@@ -672,12 +677,12 @@ export default function RakAvalonPage() {
               Paten maks 30 pcs (boleh kurang, tidak boleh lebih) dan tidak boleh
               di bawah isi saat ini ({capacityAvalon?.filled} pcs).
             </p>
-            <input
-              type="number"
+            <NumberInput
+              integer={true}
               min={1}
               max={30}
               value={capacityValue}
-              onChange={(e) => setCapacityValue(e.target.value)}
+              onValueChange={setCapacityValue}
               className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
             />
             <div className="flex justify-end gap-2">
@@ -745,11 +750,11 @@ export default function RakAvalonPage() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Qty hasil (pcs)
                 </label>
-                <input
-                  type="number"
+                <NumberInput
+                  integer={true}
                   min={0}
                   value={correctQty}
-                  onChange={(e) => setCorrectQty(e.target.value)}
+                  onValueChange={setCorrectQty}
                   className="w-full px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-sm"
                 />
               </div>

@@ -7,6 +7,8 @@ import { api } from '../../services/api';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 import WilayahCascade from '@/components/WilayahCascade';
 import LocationMapPicker, { formatCoordPair, parseCoordInput } from '@/components/branch/LocationMapPicker';
 import { FormSelect } from '@/components/ui/form-select';
@@ -15,13 +17,6 @@ const parseOptionalNumber = (value: string): number | null => {
   const trimmed = value.trim();
   if (trimmed === '') return null;
   const parsed = Number(trimmed);
-  return Number.isFinite(parsed) ? parsed : null;
-};
-
-const parseOptionalInt = (value: string): number | null => {
-  const trimmed = value.trim();
-  if (trimmed === '') return null;
-  const parsed = Number.parseInt(trimmed, 10);
   return Number.isFinite(parsed) ? parsed : null;
 };
 
@@ -39,8 +34,8 @@ export default function BranchForm() {
     type: 'SALES' as BranchType,
     latitude: '',
     longitude: '',
-    attendanceRadiusM: '100',
-    outletLevel: '1',
+    attendanceRadiusM: 100 as number | null,
+    outletLevel: 1 as number | null,
     group: '',
     phone: '',
     email: '',
@@ -81,8 +76,8 @@ export default function BranchForm() {
         type: branch.type || 'SALES',
         latitude,
         longitude,
-        attendanceRadiusM: branch.attendanceRadiusM != null ? String(branch.attendanceRadiusM) : '',
-        outletLevel: branch.outletLevel != null ? String(branch.outletLevel) : '1',
+        attendanceRadiusM: toNullableNumber(branch.attendanceRadiusM),
+        outletLevel: toNullableNumber(branch.outletLevel) ?? 1,
         group: branch.group || '',
         phone: branch.phone || '',
         email: branch.email || '',
@@ -125,8 +120,8 @@ export default function BranchForm() {
       ...rest,
       latitude: parseOptionalNumber(formData.latitude),
       longitude: parseOptionalNumber(formData.longitude),
-      attendanceRadiusM: parseOptionalInt(formData.attendanceRadiusM),
-      outletLevel: Math.max(1, parseOptionalInt(formData.outletLevel) ?? 1),
+      attendanceRadiusM: formData.attendanceRadiusM,
+      outletLevel: Math.max(1, formData.outletLevel ?? 1),
       headOfServiceId: formData.headOfServiceId || null,
     };
     if (!isEdit && code.trim()) {
@@ -169,7 +164,7 @@ export default function BranchForm() {
   }
 
   return (
-    <div className="w-full max-w-5xl space-y-3">
+    <div className="w-full space-y-3">
       {/* Header */}
       <div className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
         <div className="flex items-center gap-3">
@@ -280,13 +275,13 @@ export default function BranchForm() {
             </div>
             <div>
               <label className={labelCls}>Level Outlet</label>
-              <Input
-                type="number"
+              <NumberInput
+                integer={true}
                 min={1}
                 step={1}
                 value={formData.outletLevel}
-                onChange={(e) =>
-                  setFormData({ ...formData, outletLevel: e.target.value })
+                onValueChange={(outletLevel) =>
+                  setFormData({ ...formData, outletLevel })
                 }
                 placeholder="1"
                 className="font-mono"
@@ -409,7 +404,9 @@ export default function BranchForm() {
             <LocationMapPicker
               latitude={formData.latitude}
               longitude={formData.longitude}
-              radiusM={formData.attendanceRadiusM}
+              radiusM={
+                formData.attendanceRadiusM != null ? String(formData.attendanceRadiusM) : ''
+              }
               label={formData.name || 'Lokasi Cabang'}
               onChange={handleMapChange}
               heightClass="h-56"
@@ -428,12 +425,12 @@ export default function BranchForm() {
               </div>
               <div>
                 <label className={labelCls}>Radius Absensi (meter)</label>
-                <Input
-                  type="number"
+                <NumberInput
+                  integer={true}
                   min={0}
                   value={formData.attendanceRadiusM}
-                  onChange={(e) =>
-                    setFormData({ ...formData, attendanceRadiusM: e.target.value })
+                  onValueChange={(attendanceRadiusM) =>
+                    setFormData({ ...formData, attendanceRadiusM })
                   }
                   placeholder="100"
                 />

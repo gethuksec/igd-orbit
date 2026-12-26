@@ -10,6 +10,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
 import { FormSelect } from '@/components/ui/form-select';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { toNullableNumber } from '@/utils/numberInput';
 
 type StatusFilter = "all" | "active" | "inactive";
 type CategoryFilter = "all" | "earning" | "deduction";
@@ -19,7 +21,7 @@ interface FormData {
   description: string;
   category: string;
   source: string;
-  defaultAmount: string;
+  defaultAmount: number | null;
   isActive: boolean;
 }
 
@@ -28,7 +30,7 @@ const defaultForm: FormData = {
   description: "",
   category: "earning",
   source: "manual",
-  defaultAmount: "",
+  defaultAmount: null,
   isActive: true,
 };
 
@@ -96,7 +98,7 @@ export default function PayrollComponentList() {
     description: f.description || undefined,
     category: f.category,
     source: f.source,
-    defaultAmount: f.defaultAmount === "" ? undefined : Number(f.defaultAmount),
+    defaultAmount: f.defaultAmount === null ? undefined : f.defaultAmount,
     isActive: f.isActive,
   });
 
@@ -130,7 +132,7 @@ export default function PayrollComponentList() {
       description: row.description || "",
       category: row.category || "earning",
       source: row.source || "manual",
-      defaultAmount: row.defaultAmount?.toString() ?? "",
+      defaultAmount: toNullableNumber(row.defaultAmount),
       isActive: row.isActive ?? true,
     });
     setFormModalOpen(true);
@@ -457,11 +459,9 @@ export default function PayrollComponentList() {
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Nominal Default (Rp)</label>
-              <input
-                type="number"
-                min={0}
+              <CurrencyInput
                 value={formData.defaultAmount}
-                onChange={(e) => setFormData({ ...formData, defaultAmount: e.target.value })}
+                onValueChange={(v) => setFormData({ ...formData, defaultAmount: v })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 placeholder="0"
               />
