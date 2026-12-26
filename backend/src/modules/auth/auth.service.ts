@@ -23,6 +23,10 @@ import {
   getPermissionVersionKey,
   bumpPermissionVersion,
 } from '../../shared/utils/permissions.util';
+import {
+  isGlobalBranchUser,
+  resolveActiveContractBranchIds,
+} from '../../common/branch-access.util';
 import Redis from 'ioredis';
 
 /**
@@ -72,12 +76,14 @@ export class AuthService {
       where: { email },
       include: {
         userBranches: {
+          where: { role: { isActive: true } },
           include: {
             role: true,
           },
         },
         employee: {
           select: {
+            id: true,
             position: {
               select: {
                 name: true,
@@ -91,6 +97,10 @@ export class AuthService {
     if (!user) {
       return null;
     }
+
+    const activeUserBranches = (user.userBranches ?? []).filter(
+      (ur: any) => ur?.role?.isActive !== false,
+    );
 
     // Check if user is banned due to failed login attempts
     if (!user.isActive && user.banReason === 'failed_logins') {
@@ -113,7 +123,7 @@ export class AuthService {
 
     // IGDERP-270: employees need an active contract to log in. Bare system
     // accounts (no employee row) and SUPERADMIN bypass the block.
-    await this.assertActiveContract(user);
+    await this.assertActiveContract({ ...user, userBranches: activeUserBranches });
 
     // Verify password
     console.log('🔑 Login attempt:', { email, passwordLen: password.length, password });
@@ -173,7 +183,7 @@ export class AuthService {
       });
     }
 
-    return user;
+    return { ...user, userBranches: activeUserBranches };
   }
 
   /**
@@ -185,18 +195,31 @@ export class AuthService {
    */
   private async assertActiveContract(user: {
     id: string;
-    userBranches?: { role?: { code?: string } | null }[] | null;
+    userBranches?: { role?: { code?: string; isActive?: boolean } | null }[] | null;
+    employee?: { id?: string } | null;
   }) {
-    if ((user.userBranches ?? []).some((ur) => ur?.role?.code === 'SUPERADMIN')) return;
-    const employeeDelegate = (this.prisma as any).employee;
+    if (
+      (user.userBranches ?? []).some(
+        (ur) => ur?.role?.isActive !== false && ur?.role?.code === 'SUPERADMIN',
+      )
+    ) return;
     const contractDelegate = (this.prisma as any).contract;
-    if (!employeeDelegate?.findUnique || !contractDelegate?.findFirst) return;
-    const employee = await employeeDelegate.findUnique({ where: { userId: user.id } });
-    if (!employee) return;
+    if (!contractDelegate?.findFirst) return;
+    let employeeId: string | null | undefined;
+    if (user.employee !== undefined) {
+      employeeId = user.employee?.id;
+      if (!employeeId) return;
+    } else {
+      const employeeDelegate = (this.prisma as any).employee;
+      if (!employeeDelegate?.findUnique) return;
+      const employee = await employeeDelegate.findUnique({ where: { userId: user.id } });
+      if (!employee) return;
+      employeeId = employee.id;
+    }
     const now = new Date();
     const active = await contractDelegate.findFirst({
       where: {
-        employeeId: employee.id,
+        employeeId,
         status: 'active',
         startDate: { lte: now },
         OR: [{ endDate: null }, { endDate: { gte: now } }],
@@ -219,22 +242,23 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    // Get user roles and permissions
-    const userBranches = await this.prisma.userBranch.findMany({
-      where: {
-        userId: user.id,
-      },
-      include: {
-        role: true,
-      },
-    });
+    // Get user roles and permissions (active roles only)
+    const userBranches = (
+      await this.prisma.userBranch.findMany({
+        where: {
+          userId: user.id,
+          role: { isActive: true },
+        },
+        include: {
+          role: true,
+        },
+      })
+    ).filter((ur: any) => ur?.role?.isActive !== false);
 
     const roles = userBranches.map((ur) => ur.role.code);
-    const branchIds = roles.includes('SUPERADMIN')
+    const branchIds = isGlobalBranchUser({ roles })
       ? undefined
-      : userBranches
-          .map((ur) => ur.branchId)
-          .filter((id): id is string => id !== null);
+      : await resolveActiveContractBranchIds(this.prisma, user.id);
 
     // D-PERM: single merge function (defaultPermissions − deniedPermissions)
     const permissions = computeEffectivePermissions(userBranches);
@@ -250,7 +274,7 @@ export class AuthService {
       fullName: user.fullName ?? undefined,
       roles,
       permissions,
-      branchIds: branchIds && branchIds.length > 0 ? branchIds : undefined,
+      branchIds,
       permVer,
     };
 
@@ -313,7 +337,7 @@ export class AuthService {
             }
           : null,
         permissions,
-        branchIds: branchIds && branchIds.length > 0 ? branchIds : null,
+        branchIds: branchIds === undefined ? null : branchIds,
       },
     };
   }
@@ -461,10 +485,12 @@ export class AuthService {
       where: { id: userId },
       include: {
         userBranches: {
+          where: { role: { isActive: true } },
           include: {
             role: true,
           },
         },
+        employee: { select: { id: true } },
       },
     });
 
@@ -472,16 +498,18 @@ export class AuthService {
       throw new UnauthorizedException('User not found or inactive');
     }
 
-    // Get active roles
-    const activeRoles = user.userBranches;
+    // Get active roles only
+    const activeRoles = (user.userBranches ?? []).filter(
+      (ur: any) => ur?.role?.isActive !== false,
+    );
+
+    await this.assertActiveContract({ ...user, userBranches: activeRoles });
 
     const roles = activeRoles.map((ur) => ur.role.code);
-    // D1: SUPERADMIN stays global (see login)
-    const branchIds = roles.includes('SUPERADMIN')
+    // Global roles stay global; everyone else is scoped by active contract branches
+    const branchIds = isGlobalBranchUser({ roles })
       ? undefined
-      : activeRoles
-          .map((ur) => ur.branchId)
-          .filter((id): id is string => id !== null);
+      : await resolveActiveContractBranchIds(this.prisma, user.id);
 
     // D-PERM: single merge function
     const permissions = computeEffectivePermissions(activeRoles);
@@ -497,7 +525,7 @@ export class AuthService {
       fullName: user.fullName ?? undefined,
       roles,
       permissions,
-      branchIds: branchIds && branchIds.length > 0 ? branchIds : undefined,
+      branchIds,
       permVer,
     };
 
@@ -659,6 +687,7 @@ export class AuthService {
       where: { id: userId },
       include: {
         userBranches: {
+          where: { role: { isActive: true } },
           include: {
             role: true,
           },
@@ -683,15 +712,15 @@ export class AuthService {
       throw new UnauthorizedException('User not found or inactive');
     }
 
-    const activeRoles = user.userBranches;
+    const activeRoles = (user.userBranches ?? []).filter(
+      (ur: any) => ur?.role?.isActive !== false,
+    );
 
     const roles = activeRoles.map((ur) => ur.role.code);
-    // D1: SUPERADMIN stays global (see login)
-    const branchIds = roles.includes('SUPERADMIN')
+    // Global roles stay global; everyone else is scoped by active contract branches
+    const branchIds = isGlobalBranchUser({ roles })
       ? undefined
-      : activeRoles
-          .map((ur) => ur.branchId)
-          .filter((id): id is string => id !== null);
+      : await resolveActiveContractBranchIds(this.prisma, user.id);
 
     // D-PERM: single merge function (defaultPermissions − deniedPermissions)
     const permissions = computeEffectivePermissions(activeRoles);
@@ -746,7 +775,7 @@ export class AuthService {
         : null,
       roles,
       permissions,
-      branchIds: branchIds && branchIds.length > 0 ? branchIds : null,
+      branchIds: branchIds === undefined ? null : branchIds,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     };

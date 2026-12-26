@@ -4,6 +4,7 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 import { getPermissionVersionKey } from '../../../shared/utils/permissions.util';
+import { isGlobalBranchUser } from '../../../common/branch-access.util';
 
 /**
  * JWT Payload interface
@@ -68,14 +69,19 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('Session expired, please sign in again');
     }
 
+    const roles = payload.roles || [];
     return {
       id: payload.sub,
       email: payload.email,
       fullName: payload.fullName,
       username: payload.username,
-      roles: payload.roles || [],
+      roles,
       permissions: payload.permissions || [],
-      branchIds: payload.branchIds || null,
+      branchIds: isGlobalBranchUser({ roles })
+        ? null
+        : Array.isArray(payload.branchIds)
+          ? payload.branchIds
+          : [],
       permVer: payload.permVer ?? 0,
     };
   }

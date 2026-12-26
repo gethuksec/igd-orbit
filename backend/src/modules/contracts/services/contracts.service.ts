@@ -4,6 +4,8 @@ import {
   ConflictException,
   BadRequestException,
   Logger,
+  Optional,
+  Inject,
 } from '@nestjs/common';
 import { Decimal } from '@prisma/client/runtime/library';
 import { PrismaService } from '../../../shared/services/prisma.service';
@@ -13,6 +15,8 @@ import { UpdateContractDto } from '../dto/update-contract.dto';
 import { IntakeContractDto } from '../dto/intake-contract.dto';
 import { randomBytes } from 'crypto';
 import { buildPerWordSearch } from '../../../shared/services/search.utils';
+import { bumpPermissionVersion } from '../../../shared/utils/permissions.util';
+import Redis from 'ioredis';
 
 /**
  * Contract stage caps (IGDERP-270, company pipeline — intentionally
@@ -36,6 +40,14 @@ const JAKARTA_DATE_KEY = new Intl.DateTimeFormat('en-CA', {
   month: '2-digit',
   day: '2-digit',
 });
+
+const JAKARTA_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/** UTC-midnight Date for the Asia/Jakarta calendar day of `at`. */
+function jakartaStartOfDay(at: Date = new Date()): Date {
+  const w = new Date(at.getTime() + JAKARTA_OFFSET_MS);
+  return new Date(Date.UTC(w.getUTCFullYear(), w.getUTCMonth(), w.getUTCDate()));
+}
 
 /**
  * Draft auto-activation guard: compares date-only keys in Asia/Jakarta so a
@@ -112,7 +124,25 @@ export class ContractsService {
   constructor(
     private prisma: PrismaService,
     private passwordService: PasswordService,
+    @Optional() @Inject('REDIS_CLIENT') private readonly redis?: Redis,
   ) {}
+
+  /**
+   * Bump the employee's permission version whenever their active contract
+   * membership/branches change so existing JWTs are refreshed.
+   */
+  private async bumpUserPermVersion(employeeId: string): Promise<void> {
+    if (!this.redis) return;
+    const employeeDelegate = (this.prisma as any).employee;
+    if (!employeeDelegate?.findUnique) return;
+    const employee = await employeeDelegate.findUnique({
+      where: { id: employeeId },
+      select: { userId: true },
+    });
+    if (employee?.userId) {
+      await bumpPermissionVersion(this.redis, employee.userId);
+    }
+  }
 
   private include = {
     employee: {
@@ -463,13 +493,15 @@ export class ContractsService {
       !!dto.previousContractId &&
       activeContract?.id === dto.previousContractId;
     if (renewBeforeCreate) {
-      return this.prisma.$transaction(async (tx: any) => {
+      const created = await this.prisma.$transaction(async (tx: any) => {
         await tx.contract.update({
           where: { id: dto.previousContractId },
           data: { status: 'renewed' },
         });
         return tx.contract.create({ data: createData, include: this.include });
       });
+      await this.bumpUserPermVersion(dto.employeeId);
+      return created;
     }
     const created = await this.prisma.contract.create({
       data: createData,
@@ -480,6 +512,15 @@ export class ContractsService {
         where: { id: dto.previousContractId },
         data: { status: 'renewed' },
       });
+    }
+    const prevWasActive =
+      !!activeContract && activeContract.id === dto.previousContractId;
+    if (
+      dto.status === 'active' ||
+      (created as any)?.status === 'active' ||
+      prevWasActive
+    ) {
+      await this.bumpUserPermVersion(dto.employeeId);
     }
     return created;
   }
@@ -626,7 +667,7 @@ export class ContractsService {
       await this.assertActivationCompleteness(existing, dto, effectiveStartDate);
       // Chain-link at activation: previous = latest non-draft row at/before
       // this start; flip it to renewed only when it is still active.
-      return this.prisma.$transaction(async (tx: any) => {
+      const updated = await this.prisma.$transaction(async (tx: any) => {
         const prev = await tx.contract.findFirst({
           where: {
             employeeId: existing.employeeId,
@@ -700,6 +741,8 @@ export class ContractsService {
         });
         return updated;
       });
+      await this.bumpUserPermVersion(existing.employeeId);
+      return updated;
     }
 
     if (dto.workingLocationIds !== undefined || dto.branchIds !== undefined) {
@@ -730,7 +773,7 @@ export class ContractsService {
         }
       });
     }
-    return this.prisma.contract.update({
+    const updated = await this.prisma.contract.update({
       where: { id },
       data: {
         ...(hasStartDateEdit ? { startDate: effectiveStartDate } : {}),
@@ -752,6 +795,15 @@ export class ContractsService {
       },
       include: this.include,
     });
+    const finalStatus = dto.status ?? existing.status;
+    const activeMembershipChanged =
+      (existing.status === 'active') !== (finalStatus === 'active');
+    const branchChanged =
+      dto.branchIds !== undefined || dto.primaryBranchId !== undefined;
+    if (activeMembershipChanged || branchChanged) {
+      await this.bumpUserPermVersion(existing.employeeId);
+    }
+    return updated;
   }
 
   /**
@@ -876,6 +928,60 @@ export class ContractsService {
     return { checked: due.length, activated, skipped };
   }
 
+  /**
+   * Daily expiry: active contracts whose end date is before today (Asia/
+   * Jakarta calendar day) become expired and their user JWTs are invalidated.
+   */
+  async expireOverdueContracts(now: Date = new Date()): Promise<number> {
+    const todayStart = jakartaStartOfDay(now);
+    const overdue = await this.prisma.contract.findMany({
+      where: { status: 'active', endDate: { lt: todayStart } },
+      select: {
+        id: true,
+        employeeId: true,
+        employee: { select: { userId: true } },
+      },
+    });
+    if (!overdue || overdue.length === 0) return 0;
+    const ids = overdue.map((row: any) => row.id);
+    const updateMany = (this.prisma.contract as any).updateMany;
+    let expired = overdue.length;
+    if (typeof updateMany === 'function') {
+      const res = await updateMany({
+        where: { id: { in: ids }, status: 'active' },
+        data: { status: 'expired' },
+      });
+      if (typeof res?.count === 'number') expired = res.count;
+    } else {
+      for (const row of overdue) {
+        await this.prisma.contract.update({
+          where: { id: row.id },
+          data: { status: 'expired' },
+        });
+      }
+    }
+    const userIds = new Set<string>();
+    for (const row of overdue) {
+      const userId = row?.employee?.userId;
+      if (userId) userIds.add(userId);
+    }
+    if (this.redis) {
+      for (const userId of userIds) {
+        await bumpPermissionVersion(this.redis, userId);
+      }
+    }
+    const missingUsers = new Set<string>();
+    for (const row of overdue) {
+      if (!row?.employee?.userId && row?.employeeId) {
+        missingUsers.add(row.employeeId);
+      }
+    }
+    for (const employeeId of missingUsers) {
+      await this.bumpUserPermVersion(employeeId);
+    }
+    return expired;
+  }
+
   /** Drafts only — history rows are never deleted. */
   async remove(id: string) {
     const existing = await this.findById(id);
@@ -974,7 +1080,8 @@ export class ContractsService {
       if (takenNip) throw new ConflictException(`NIP ${nip} sudah terdaftar`);
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    let createdEmployeeId: string | null = null;
+    const out = await this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: {
           email: dto.email,
@@ -1001,6 +1108,7 @@ export class ContractsService {
         },
       });
       const employee = await tx.employee.findUniqueOrThrow({ where: { userId: user.id } });
+      createdEmployeeId = employee.id;
       await tx.contract.create({
         data: {
           contractNumber,
@@ -1050,6 +1158,10 @@ export class ContractsService {
         include: { employee: true, userBranches: { include: { role: true, branch: true } } },
       });
     });
+    if ((dto.status ?? 'active') === 'active' && createdEmployeeId) {
+      await this.bumpUserPermVersion(createdEmployeeId);
+    }
+    return out;
   }
 
   /**
