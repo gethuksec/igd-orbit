@@ -11,8 +11,10 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { CustomerDepositsService } from './customer-deposits.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard } from '../../shared/guards';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators';
+import { assertBranchAllowed } from '../../common/branch-access.util';
 import { CreateCustomerDepositDto } from './dto';
 
 /**
@@ -20,7 +22,7 @@ import { CreateCustomerDepositDto } from './dto';
  * Handles customer deposit endpoints (return credits, deposit payments)
  */
 @Controller('customer-deposits')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class CustomerDepositsController {
   constructor(private readonly customerDepositsService: CustomerDepositsService) {}
 
@@ -30,8 +32,13 @@ export class CustomerDepositsController {
    * Credits a customer's deposit balance from a return
    */
   @Post('return-credit')
-  @UseGuards(RolesGuard)
-  @Roles('CS', 'CR', 'HS', 'SPV')
+  @Permissions(
+    'action.pos.create',
+    'action.pos.edit',
+    'sales.history.view',
+    'sales.retur.view',
+    'sales.retur.create',
+  )
   @HttpCode(HttpStatus.CREATED)
   async createReturnDeposit(
     @Body() createDto: CreateCustomerDepositDto,
@@ -52,8 +59,13 @@ export class CustomerDepositsController {
    * Deducts from customer deposit balance
    */
   @Post('use')
-  @UseGuards(RolesGuard)
-  @Roles('CS', 'CR', 'HS', 'SPV')
+  @Permissions(
+    'action.pos.create',
+    'action.pos.edit',
+    'sales.history.view',
+    'sales.retur.view',
+    'sales.retur.create',
+  )
   @HttpCode(HttpStatus.OK)
   async useDeposit(
     @Body() body: { customerId: string; amount: number; referenceTransactionId?: string },
@@ -70,6 +82,13 @@ export class CustomerDepositsController {
    * GET /api/v1/customer-deposits/balance/:customerId
    */
   @Get('balance/:customerId')
+  @Permissions(
+    'action.pos.create',
+    'action.pos.edit',
+    'sales.history.view',
+    'sales.retur.view',
+    'sales.retur.create',
+  )
   async getBalance(@Param('customerId') customerId: string) {
     const balance = await this.customerDepositsService.getDepositBalance(customerId);
     return { customerId, balance };
@@ -80,6 +99,13 @@ export class CustomerDepositsController {
    * GET /api/v1/customer-deposits/history/:customerId?page=1&limit=20&direction=in&search=&dateFrom=&dateTo=
    */
   @Get('history/:customerId')
+  @Permissions(
+    'action.pos.create',
+    'action.pos.edit',
+    'sales.history.view',
+    'sales.retur.view',
+    'sales.retur.create',
+  )
   async getHistory(
     @Param('customerId') customerId: string,
     @Query('page') page?: string,
@@ -104,8 +130,13 @@ export class CustomerDepositsController {
    * POST /api/v1/customer-deposits/refund
    */
   @Post('refund')
-  @UseGuards(RolesGuard)
-  @Roles('HS', 'SPV')
+  @Permissions(
+    'action.pos.create',
+    'action.pos.edit',
+    'sales.history.view',
+    'sales.retur.view',
+    'sales.retur.create',
+  )
   @HttpCode(HttpStatus.OK)
   async refundDeposit(
     @Body()
@@ -120,6 +151,7 @@ export class CustomerDepositsController {
     },
     @Req() req: any,
   ) {
+    assertBranchAllowed(req, body.branchId);
     return this.customerDepositsService.refundDeposit(
       body.customerId,
       body.amount,

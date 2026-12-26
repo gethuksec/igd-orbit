@@ -9,14 +9,15 @@ import {
   Request,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators/permissions.decorator';
+import { resolveBranchFilter } from '../../common/branch-access.util';
 import { AccountsReceivableService } from './services/accounts-receivable.service';
 import { RecordARPaymentDto } from './dto/record-ar-payment.dto';
 import { WriteOffARDto } from './dto/write-off-ar.dto';
 
 @Controller('accounts-receivable')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class AccountsReceivableController {
   constructor(
     private readonly accountsReceivableService: AccountsReceivableService,
@@ -28,12 +29,17 @@ export class AccountsReceivableController {
    * Permissions: SUPERADMIN, OWNER, MU, MS, SPV-FO, AO
    */
   @Get()
-  @Roles('SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'AO')
+  @Permissions('finance.ar.view', 'finance.ar.create', 'finance.*.view')
   async getAgingReport(
+    @Request() req: any,
     @Query('asOfDate') asOfDate?: string,
     @Query('branchId') branchId?: string,
   ) {
-    return this.accountsReceivableService.getAgingReport(asOfDate, branchId);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.accountsReceivableService.getAgingReport(
+      asOfDate,
+      branchFilter,
+    );
   }
 
   /**
@@ -42,12 +48,17 @@ export class AccountsReceivableController {
    * Permissions: SUPERADMIN, OWNER, MU, MS, SPV-FO, AO
    */
   @Get(':customerId')
-  @Roles('SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'AO')
+  @Permissions('finance.ar.view', 'finance.ar.create', 'finance.*.view')
   async getCustomerAR(
     @Param('customerId') customerId: string,
+    @Request() req: any,
     @Query('branchId') branchId?: string,
   ) {
-    return this.accountsReceivableService.getCustomerAR(customerId, branchId);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.accountsReceivableService.getCustomerAR(
+      customerId,
+      branchFilter,
+    );
   }
 
   /**
@@ -56,13 +67,19 @@ export class AccountsReceivableController {
    * Permissions: SUPERADMIN, OWNER, SPV-FO, AO
    */
   @Post(':id/payment')
-  @Roles('SUPERADMIN', 'OWNER', 'SPV-FO', 'AO')
+  @Permissions('finance.ar.create')
   async recordPayment(
     @Param('id') id: string,
     @Body() dto: RecordARPaymentDto,
     @Request() req: any,
   ) {
-    return this.accountsReceivableService.recordPayment(id, dto, req.user.id);
+    const branchFilter = resolveBranchFilter(req);
+    return this.accountsReceivableService.recordPayment(
+      id,
+      dto,
+      req.user.id,
+      branchFilter,
+    );
   }
 
   /**
@@ -71,13 +88,19 @@ export class AccountsReceivableController {
    * Permissions: SUPERADMIN, OWNER, SPV-FO
    */
   @Post(':id/writeoff')
-  @Roles('SUPERADMIN', 'OWNER', 'SPV-FO')
+  @Permissions('finance.ar.create')
   async writeOff(
     @Param('id') id: string,
     @Body() dto: WriteOffARDto,
     @Request() req: any,
   ) {
-    return this.accountsReceivableService.writeOff(id, dto, req.user.id);
+    const branchFilter = resolveBranchFilter(req);
+    return this.accountsReceivableService.writeOff(
+      id,
+      dto,
+      req.user.id,
+      branchFilter,
+    );
   }
 }
 

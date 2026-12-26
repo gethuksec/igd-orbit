@@ -1,6 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Decimal } from '@prisma/client/runtime/library';
 import { PrismaService } from '../../../shared/services/prisma.service';
+import {
+  BranchFilter,
+  toPrismaBranchWhere,
+} from '../../../common/branch-access.util';
 
 const ENTRY_STATUSES = ['posted', 'locked'];
 const MONTH_LABELS = [
@@ -33,8 +37,11 @@ const monthKey = (year: number, month: number) =>
 export class CoaBalancesService {
   constructor(private prisma: PrismaService) {}
 
-  private branchLineFilter(branchId?: string) {
-    return branchId ? { branchId } : {};
+  private branchLineFilter(branchId?: string | BranchFilter) {
+    if (!branchId) return {};
+    if (typeof branchId === 'string') return { branchId };
+    const branchWhere = toPrismaBranchWhere(branchId);
+    return branchWhere !== undefined ? { branchId: branchWhere } : {};
   }
 
   private toDecimal(value: unknown): Decimal {
@@ -44,9 +51,11 @@ export class CoaBalancesService {
 
   async getAccountBalances(
     accountId: string,
-    branchId?: string,
+    branchId?: string | BranchFilter,
     year?: number,
   ) {
+    const branchIdValue =
+      typeof branchId === 'string' ? branchId : branchId?.branchId ?? null;
     const account = await this.prisma.chartOfAccount.findUnique({
       where: { id: accountId },
     });
@@ -212,7 +221,7 @@ export class CoaBalancesService {
         isActive: account.isActive,
         normalBalance,
       },
-      branchId: branchId ?? null,
+      branchId: branchIdValue,
       year: year ?? null,
       availableYears,
       rows,

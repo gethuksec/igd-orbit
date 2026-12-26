@@ -9,20 +9,25 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
-import { FINANCE_ROLES } from './constants/coa-chart.constant';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators/permissions.decorator';
 import { CreateCashTransferDto } from './dto/create-cash-transfer.dto';
 import { ReverseJournalEntryDto } from './dto/reverse-journal-entry.dto';
 import { CashTransfersService } from './services/cash-transfers.service';
 
 @Controller('cash-transfers')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class CashTransfersController {
   constructor(private readonly cashTransfersService: CashTransfersService) {}
 
   @Get()
-  @Roles(...FINANCE_ROLES.VIEW)
+  @Permissions(
+    'finance.cash_transfer.view',
+    'finance.cash_transfer.create',
+    'finance.journal.view',
+    'finance.journal.create',
+    'finance.*.view',
+  )
   async findAll(
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
@@ -40,13 +45,13 @@ export class CashTransfersController {
   }
 
   @Post()
-  @Roles(...FINANCE_ROLES.MANAGE)
+  @Permissions('finance.cash_transfer.create', 'finance.journal.create')
   async create(@Body() dto: CreateCashTransferDto, @Request() req: any) {
     return this.cashTransfersService.create(dto, req.user?.id);
   }
 
   @Post(':id/reverse')
-  @Roles(...FINANCE_ROLES.MANAGE)
+  @Permissions('finance.cash_transfer.create', 'finance.journal.create')
   async reverse(
     @Param('id') id: string,
     @Body() dto: ReverseJournalEntryDto,

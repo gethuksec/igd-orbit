@@ -1,12 +1,21 @@
 import { Controller, Get, Post, Patch, Param, Query, Body, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
 import { PermissionsGuard } from '../../shared/guards/permissions.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
 import { Permissions } from '../../shared/decorators/permissions.decorator';
 import { ChartOfAccountsService } from './services/chart-of-accounts.service';
 import { CreateCoaAccountDto } from './dto/create-coa-account.dto';
 import { UpdateCoaAccountDto } from './dto/update-coa-account.dto';
+
+const COA_READ_PERMISSIONS = [
+  'finance.coa.view',
+  'finance.coa.create',
+  'finance.coa.edit',
+  'finance.journal.view',
+  'finance.journal.create',
+  'finance.expense.view',
+  'finance.expense.create',
+  'finance.*.view',
+];
 
 @Controller('chart-of-accounts')
 export class ChartOfAccountsController {
@@ -20,7 +29,8 @@ export class ChartOfAccountsController {
    * Permissions: All authenticated users
    */
   @Get()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions(...COA_READ_PERMISSIONS)
   async findAll(@Query('includeInactive') includeInactive?: string) {
     return this.chartOfAccountsService.findAll(includeInactive === 'true');
   }
@@ -31,7 +41,8 @@ export class ChartOfAccountsController {
    * Permissions: All authenticated users
    */
   @Get('next-code')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions(...COA_READ_PERMISSIONS)
   async getNextCode(@Query('parentId') parentId: string) {
     return this.chartOfAccountsService.getNextCode(parentId);
   }
@@ -42,7 +53,8 @@ export class ChartOfAccountsController {
    * Permissions: All authenticated users
    */
   @Get('type/:type')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions(...COA_READ_PERMISSIONS)
   async findByType(@Param('type') type: string) {
     return this.chartOfAccountsService.findByType(type);
   }
@@ -53,7 +65,8 @@ export class ChartOfAccountsController {
    * Permissions: All authenticated users
    */
   @Get(':id')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions(...COA_READ_PERMISSIONS)
   async findById(@Param('id') id: string) {
     return this.chartOfAccountsService.findById(id);
   }
@@ -89,8 +102,8 @@ export class ChartOfAccountsController {
    * Permissions: SUPERADMIN, OWNER, SPV-FO
    */
   @Post('seed')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'SPV-FO')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions('finance.coa.create', 'finance.coa.edit')
   async seed() {
     return this.chartOfAccountsService.seedChartOfAccounts();
   }

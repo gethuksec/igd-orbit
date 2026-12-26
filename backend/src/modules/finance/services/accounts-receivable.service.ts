@@ -2,10 +2,15 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
   Optional,
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../../../shared/services/prisma.service';
+import {
+  BranchFilter,
+  toPrismaBranchWhere,
+} from '../../../common/branch-access.util';
 import { RecordARPaymentDto } from '../dto/record-ar-payment.dto';
 import { WriteOffARDto } from '../dto/write-off-ar.dto';
 import { Decimal } from '@prisma/client/runtime/library';
@@ -23,6 +28,29 @@ export class AccountsReceivableService {
     private coaResolver: CoaResolverService,
     @Optional() private readonly customersService?: CustomersService,
   ) {}
+
+  private resolveBranchWhere(
+    branchFilter?: BranchFilter | string,
+  ): string | { in: string[] } | undefined {
+    if (!branchFilter) return undefined;
+    if (typeof branchFilter === 'string') {
+      return branchFilter && branchFilter !== 'all' ? branchFilter : undefined;
+    }
+    return toPrismaBranchWhere(branchFilter);
+  }
+
+  private assertBranchAccess(
+    branchId: string | null | undefined,
+    branchFilter?: BranchFilter,
+  ): void {
+    if (!branchFilter || branchFilter.all) return;
+    const allowed = branchFilter.branchId
+      ? [branchFilter.branchId]
+      : branchFilter.branchIds ?? [];
+    if (!branchId || !allowed.includes(branchId)) {
+      throw new ForbiddenException('You do not have access to this branch.');
+    }
+  }
 
   private toAmount(value: any): number {
     if (value === null || value === undefined) return 0;
@@ -94,14 +122,18 @@ export class AccountsReceivableService {
   /**
    * Get AR aging report
    */
-  async getAgingReport(asOfDate?: string, branchId?: string) {
+  async getAgingReport(
+    asOfDate?: string,
+    branchFilter?: BranchFilter | string,
+  ) {
     const date = asOfDate ? new Date(asOfDate) : new Date();
+    const branchWhere = this.resolveBranchWhere(branchFilter);
 
     // Get all sales transactions that are not fully paid
     const transactions = await this.prisma.salesTransaction.findMany({
       where: {
         status: { in: ['completed', 'paid_partial'] },
-        ...(branchId && branchId !== 'all' ? { branchId } : {}),
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
         OR: [
           { paymentStatus: { in: ['pending', 'partial', 'paid_partial'] } },
           { status: 'paid_partial' },
@@ -219,7 +251,10 @@ export class AccountsReceivableService {
   /**
    * Get customer AR detail
    */
-  async getCustomerAR(customerId: string, branchId?: string) {
+  async getCustomerAR(
+    customerId: string,
+    branchFilter?: BranchFilter | string,
+  ) {
     const customer = await this.prisma.customer.findUnique({
       where: { id: customerId },
     });
@@ -227,12 +262,13 @@ export class AccountsReceivableService {
     if (!customer) {
       throw new NotFoundException('Customer not found');
     }
+    const branchWhere = this.resolveBranchWhere(branchFilter);
 
     const transactions = await this.prisma.salesTransaction.findMany({
       where: {
         customerId,
         status: { in: ['completed', 'paid_partial'] },
-        ...(branchId && branchId !== 'all' ? { branchId } : {}),
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
         OR: [
           { paymentStatus: { in: ['pending', 'partial', 'paid_partial'] } },
           { status: 'paid_partial' },
@@ -317,6 +353,7 @@ export class AccountsReceivableService {
     invoiceId: string,
     dto: RecordARPaymentDto,
     userId: string,
+    branchFilter?: BranchFilter,
   ) {
     const invoice = await this.prisma.salesTransaction.findUnique({
       where: { id: invoiceId },
@@ -329,6 +366,7 @@ export class AccountsReceivableService {
     if (!invoice) {
       throw new NotFoundException('Invoice not found');
     }
+    this.assertBranchAccess(invoice.branchId, branchFilter);
 
     // Check if invoice has credit payment (AR only applies to credit transactions)
     const hasCreditPayment = invoice.payments.some(
@@ -464,7 +502,12 @@ export class AccountsReceivableService {
   /**
    * Write off bad debt
    */
-  async writeOff(invoiceId: string, dto: WriteOffARDto, userId: string) {
+  async writeOff(
+    invoiceId: string,
+    dto: WriteOffARDto,
+    userId: string,
+    branchFilter?: BranchFilter,
+  ) {
     const invoice = await this.prisma.salesTransaction.findUnique({
       where: { id: invoiceId },
       include: {
@@ -476,6 +519,7 @@ export class AccountsReceivableService {
     if (!invoice) {
       throw new NotFoundException('Invoice not found');
     }
+    this.assertBranchAccess(invoice.branchId, branchFilter);
 
     // Check if invoice has credit payment (AR only applies to credit transactions)
     const hasCreditPayment = invoice.payments.some(

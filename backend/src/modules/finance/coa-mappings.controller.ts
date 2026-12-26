@@ -8,25 +8,24 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
-import { FINANCE_ROLES } from './constants/coa-chart.constant';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators/permissions.decorator';
 import { UpdateCoaMappingsDto } from './dto/update-coa-mappings.dto';
 import { CoaMappingsService } from './services/coa-mappings.service';
 
 @Controller('coa-mappings')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class CoaMappingsController {
   constructor(private readonly coaMappingsService: CoaMappingsService) {}
 
   @Get()
-  @Roles(...FINANCE_ROLES.VIEW)
+  @Permissions('finance.coa.view', 'finance.*.view')
   async getMappings() {
     return this.coaMappingsService.getMappings();
   }
 
   @Put()
-  @Roles(...FINANCE_ROLES.MANAGE)
+  @Permissions('finance.coa.edit', 'finance.coa.create')
   async updateMappings(
     @Body() dto: UpdateCoaMappingsDto,
     @Request() req: any,
@@ -35,7 +34,7 @@ export class CoaMappingsController {
   }
 
   @Post('reset')
-  @Roles(...FINANCE_ROLES.MANAGE)
+  @Permissions('finance.coa.edit', 'finance.coa.create')
   async resetMappings(@Request() req: any) {
     return this.coaMappingsService.resetMappings(req.user?.id);
   }
