@@ -3,6 +3,7 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import SearchableSelect from '@/components/shared/SearchableSelect';
 import { wilayahService } from '../services/wilayah.service';
+import { normalizeWilayahPart } from '@/utils/uppercase-input';
 
 export interface WilayahValue {
   province: string;
@@ -37,37 +38,48 @@ export default function WilayahCascade({ value, onChange, required, postalCode, 
     queryFn: () => wilayahService.getProvinces(),
     staleTime: Infinity,
   });
-  const provCode = provinces.find((p) => p.name === value.province)?.code || '';
+  const storedProvince = normalizeWilayahPart(value.province, 'province');
+  const provCode = provinces.find((p) => normalizeWilayahPart(p.name, 'province') === storedProvince)?.code || '';
   const { data: regencies = [] } = useQuery({
     queryKey: ['wilayah-regencies', provCode],
     queryFn: () => wilayahService.getRegencies(provCode),
     enabled: !!provCode,
     staleTime: Infinity,
   });
-  const regCode = regencies.find((r) => r.name === value.city)?.code || '';
+  const storedCity = normalizeWilayahPart(value.city, 'city');
+  const regCode = regencies.find((r) => normalizeWilayahPart(r.name, 'city') === storedCity)?.code || '';
   const { data: districts = [] } = useQuery({
     queryKey: ['wilayah-districts', regCode],
     queryFn: () => wilayahService.getDistricts(regCode),
     enabled: !!regCode,
     staleTime: Infinity,
   });
-  const distCode = districts.find((d) => d.name === value.subdistrict)?.code || '';
+  const storedSubdistrict = normalizeWilayahPart(value.subdistrict, 'district');
+  const distCode = districts.find((d) => normalizeWilayahPart(d.name, 'district') === storedSubdistrict)?.code || '';
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
       <div>
         <Label className={labelCls}>Provinsi</Label>
         <SearchableSelect
-          value={provCode || (value.province ? `legacy:${value.province}` : '')}
+          value={provCode || (storedProvince ? `legacy:${storedProvince}` : '')}
           onChange={(v) => {
             if (v.startsWith('legacy:')) return;
             const name = provinces.find((p) => p.code === v)?.name || '';
-            onChange({ ...value, province: name, city: '', subdistrict: '' });
+            onChange({
+              ...value,
+              province: normalizeWilayahPart(name, 'province'),
+              city: '',
+              subdistrict: '',
+            });
           }}
           options={[
-            ...provinces.map((p) => ({ value: p.code, label: p.name })),
-            ...(value.province && !provCode
-              ? [{ value: `legacy:${value.province}`, label: `${value.province} (tersimpan)` }]
+            ...provinces.map((p) => ({
+              value: p.code,
+              label: normalizeWilayahPart(p.name, 'province'),
+            })),
+            ...(storedProvince && !provCode
+              ? [{ value: `legacy:${storedProvince}`, label: `${storedProvince} (tersimpan)` }]
               : []),
           ]}
           placeholder="Pilih Provinsi"
@@ -77,17 +89,24 @@ export default function WilayahCascade({ value, onChange, required, postalCode, 
       <div>
         <Label className={labelCls}>Kabupaten/Kota</Label>
         <SearchableSelect
-          value={regCode || (value.city ? `legacy:${value.city}` : '')}
+          value={regCode || (storedCity ? `legacy:${storedCity}` : '')}
           onChange={(v) => {
             if (v.startsWith('legacy:')) return;
             if (v === regCode) return;
             const name = regencies.find((r) => r.code === v)?.name || '';
-            onChange({ ...value, city: name, subdistrict: '' });
+            onChange({
+              ...value,
+              city: normalizeWilayahPart(name, 'city'),
+              subdistrict: '',
+            });
           }}
           options={[
-            ...regencies.map((r) => ({ value: r.code, label: r.name })),
-            ...(value.city && !regCode
-              ? [{ value: `legacy:${value.city}`, label: `${value.city} (tersimpan)` }]
+            ...regencies.map((r) => ({
+              value: r.code,
+              label: normalizeWilayahPart(r.name, 'city'),
+            })),
+            ...(storedCity && !regCode
+              ? [{ value: `legacy:${storedCity}`, label: `${storedCity} (tersimpan)` }]
               : []),
           ]}
           placeholder={provCode ? 'Pilih Kabupaten / Kota' : 'Pilih provinsi dulu'}
@@ -100,17 +119,20 @@ export default function WilayahCascade({ value, onChange, required, postalCode, 
           Kecamatan {required && <span className="text-red-500 dark:text-red-400">*</span>}
         </Label>
         <SearchableSelect
-          value={distCode || (value.subdistrict ? `legacy:${value.subdistrict}` : '')}
+          value={distCode || (storedSubdistrict ? `legacy:${storedSubdistrict}` : '')}
           onChange={(v) => {
             if (v.startsWith('legacy:')) return;
             const d = districts.find((x) => x.code === v);
             if (!d) return;
-            onChange({ ...value, subdistrict: d.name });
+            onChange({ ...value, subdistrict: normalizeWilayahPart(d.name, 'district') });
           }}
           options={[
-            ...districts.map((d) => ({ value: d.code, label: d.name })),
-            ...(value.subdistrict && !distCode
-              ? [{ value: `legacy:${value.subdistrict}`, label: `${value.subdistrict} (tersimpan)` }]
+            ...districts.map((d) => ({
+              value: d.code,
+              label: normalizeWilayahPart(d.name, 'district'),
+            })),
+            ...(storedSubdistrict && !distCode
+              ? [{ value: `legacy:${storedSubdistrict}`, label: `${storedSubdistrict} (tersimpan)` }]
               : []),
           ]}
           placeholder={regCode ? 'Pilih Kecamatan' : 'Pilih kabupaten dulu'}

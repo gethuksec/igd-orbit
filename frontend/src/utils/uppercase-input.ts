@@ -57,18 +57,36 @@ export function handleUppercaseChange<T extends HTMLInputElement | HTMLTextAreaE
   onChange?.(e);
 }
 
+export type WilayahPartKind = 'province' | 'city' | 'district';
+
+const WILAYAH_PREFIX: Record<WilayahPartKind, RegExp> = {
+  province: /^(?:provinsi|prov\.?)\s+/i,
+  city: /^(?:kabupaten|kab\.?)\s+/i,
+  district: /^(?:kecamatan|kec\.?)\s+/i,
+};
+
+/**
+ * Uppercase a wilayah part and strip its administrative prefix (without
+ * touching "Kota", which is part of the regency name).
+ */
+export function normalizeWilayahPart(raw?: string | null, kind: WilayahPartKind = 'district'): string {
+  const collapsed = (raw ?? '').trim().replace(/\s+/g, ' ');
+  if (!collapsed) return '';
+  return collapsed.replace(WILAYAH_PREFIX[kind], '').trim().toUpperCase();
+}
+
 /**
  * Human-readable wilayah label used by customer dropdowns/legacy rows.
- * Examples: "Patrang (Kabupaten Jember - Jawa Timur)", "Patrang (Kabupaten Jember)", "Patrang".
+ * Examples: "PATRANG (JEMBER - JAWA TIMUR)", "PATRANG (KOTA SURABAYA - JAWA TIMUR)", "PATRANG (JEMBER)", "PATRANG".
  */
 export function formatWilayahLabel(
   subdistrict?: string | null,
   city?: string | null,
   province?: string | null,
 ): string {
-  const district = (subdistrict ?? '').trim();
-  const cityName = (city ?? '').trim();
-  const provinceName = (province ?? '').trim();
+  const district = normalizeWilayahPart(subdistrict, 'district');
+  const cityName = normalizeWilayahPart(city, 'city');
+  const provinceName = normalizeWilayahPart(province, 'province');
   if (!district) return '';
   if (cityName && provinceName) return `${district} (${cityName} - ${provinceName})`;
   if (cityName) return `${district} (${cityName})`;

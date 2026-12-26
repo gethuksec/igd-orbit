@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import wilayahJatim from '@/data/wilayah-jatim.json';
 import SearchableSelect, { type SearchOption } from '@/components/shared/SearchableSelect';
 import { wilayahService, type DistrictSearchHit } from '../services/wilayah.service';
-import { formatWilayahLabel } from '@/utils/uppercase-input';
+import { formatWilayahLabel, normalizeWilayahPart } from '@/utils/uppercase-input';
 
 export interface WilayahRow {
   kode: string;
@@ -12,15 +12,15 @@ export interface WilayahRow {
 }
 
 /** Luar-Jember sentinel (IGDERP-361). */
-export const LAIN_LAIN = 'Lain-lain';
+export const LAIN_LAIN = 'LAIN-LAIN';
+
+export const isLainLain = (v?: string | null) =>
+  (v ?? '').trim().toUpperCase() === 'LAIN-LAIN';
 
 const ROWS = wilayahJatim as WilayahRow[];
 
-const shortKab = (kab: string) =>
-  kab.replace(/^Kabupaten\s+/i, 'Kab. ').replace(/^Kota\s+/i, 'Kota ');
-
 export const formatKecamatanLabel = (r: WilayahRow) =>
-  `${r.kecamatan} (${shortKab(r.kabupaten)})`;
+  `${normalizeWilayahPart(r.kecamatan, 'district')} (${normalizeWilayahPart(r.kabupaten, 'city')})`;
 
 export interface KecamatanSearchProps {
   value: string;
@@ -77,6 +77,8 @@ export default function KecamatanSearch({
     if (!value) setSelectedHit(null);
   }, [value]);
 
+  const normalizedValue = normalizeWilayahPart(value, 'district');
+
   const staticOptions = useMemo<SearchOption[]>(() => {
     if (isNasional) return [];
     const base =
@@ -84,39 +86,45 @@ export default function KecamatanSearch({
     const options: SearchOption[] = [
       { value: LAIN_LAIN, label: LAIN_LAIN },
       ...base.map((r) => ({
-        value: r.kecamatan,
-        label: r.kecamatan,
-        sub: scope === 'jatim' ? shortKab(r.kabupaten) : undefined,
+        value: normalizeWilayahPart(r.kecamatan, 'district'),
+        label: normalizeWilayahPart(r.kecamatan, 'district'),
+        sub: scope === 'jatim' ? normalizeWilayahPart(r.kabupaten, 'city') : undefined,
       })),
     ];
     // keep a stored-but-unknown value visible instead of silently blanking it
-    if (value && !options.some((o) => o.value === value)) {
-      options.unshift({ value, label: value });
+    if (normalizedValue && !options.some((o) => o.value === normalizedValue)) {
+      options.unshift({ value: normalizedValue, label: normalizedValue });
     }
     return options;
-  }, [isNasional, scope, value]);
+  }, [isNasional, scope, normalizedValue]);
 
   const nasionalOptions = useMemo<SearchOption[]>(() => {
     if (!isNasional) return [];
     const options: SearchOption[] = [{ value: LAIN_LAIN, label: LAIN_LAIN }];
     const activeHit =
       selectedHit &&
-      (selectedHit.name === value || selectedHit.code === value) &&
+      (normalizeWilayahPart(selectedHit.name, 'district') === normalizedValue ||
+        selectedHit.code === value) &&
       ((!city && !province) ||
-        (selectedHit.regencyName === city && selectedHit.provinceName === province))
+        (normalizeWilayahPart(selectedHit.regencyName, 'city') === normalizeWilayahPart(city, 'city') &&
+          normalizeWilayahPart(selectedHit.provinceName, 'province') ===
+            normalizeWilayahPart(province, 'province')))
         ? selectedHit
         : null;
     if (activeHit) {
       options.unshift({
-        value,
+        value: normalizedValue,
         label: formatWilayahLabel(activeHit.name, activeHit.regencyName, activeHit.provinceName),
       });
-    } else if (value && value !== LAIN_LAIN) {
+    } else if (normalizedValue && !isLainLain(value)) {
       // preserve unknown legacy stored values (e.g. old subdistrict names)
-      options.unshift({ value, label: formatWilayahLabel(value, city, province) });
+      options.unshift({
+        value: normalizedValue,
+        label: formatWilayahLabel(value, city, province),
+      });
     }
     return options;
-  }, [isNasional, value, selectedHit, city, province]);
+  }, [isNasional, normalizedValue, value, selectedHit, city, province]);
 
   const search = useCallback(
     async (q: string): Promise<SearchOption[]> => {
@@ -139,24 +147,33 @@ export default function KecamatanSearch({
       if (hit) {
         setSelectedHit(hit);
         onPick?.({
-          kecamatan: hit.name,
-          kabupaten: hit.regencyName,
-          provinsi: hit.provinceName,
+          kecamatan: normalizeWilayahPart(hit.name, 'district'),
+          kabupaten: normalizeWilayahPart(hit.regencyName, 'city'),
+          provinsi: normalizeWilayahPart(hit.provinceName, 'province'),
         });
-        onChange(hit.name);
+        onChange(normalizeWilayahPart(hit.name, 'district'));
         return;
       }
-      if (v === LAIN_LAIN || !v) {
+      if (!v) {
         setSelectedHit(null);
+        onChange('');
+        return;
       }
+      if (isLainLain(v)) {
+        setSelectedHit(null);
+        onChange(LAIN_LAIN);
+        return;
+      }
+      onChange(normalizeWilayahPart(v, 'district'));
+      return;
     }
-    onChange(v);
+    onChange(normalizeWilayahPart(v, 'district'));
   };
 
   return (
     <div className="relative">
       <SearchableSelect
-        value={value}
+        value={normalizedValue}
         onChange={handleChange}
         options={isNasional ? nasionalOptions : staticOptions}
         onSearch={isNasional ? search : undefined}
