@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException, BadRequestException, Optional } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { resolveProductPriceView } from '../../shared/utils/tier-pricing';
 import { StockAdjustmentDto } from './dto/stock-adjustment.dto';
@@ -60,9 +61,173 @@ export class StockService {
     }
   }
 
+  parseSalesDateBounds(dateFrom?: string, dateTo?: string): {
+    start?: Date;
+    end?: Date;
+    invoiceStart?: Date;
+    invoiceEnd?: Date;
+  } | undefined {
+    if (!dateFrom && !dateTo) return undefined;
+
+    const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+    const validateDate = (value?: string) => {
+      if (!value) return;
+      if (!datePattern.test(value)) {
+        throw new BadRequestException('Format tanggal harus YYYY-MM-DD');
+      }
+      const [year, month, day] = value.split('-').map(Number);
+      const utc = new Date(Date.UTC(year, month - 1, day));
+      if (
+        utc.getUTCFullYear() !== year ||
+        utc.getUTCMonth() !== month - 1 ||
+        utc.getUTCDate() !== day
+      ) {
+        throw new BadRequestException('Format tanggal harus YYYY-MM-DD');
+      }
+    };
+
+    validateDate(dateFrom);
+    validateDate(dateTo);
+    if (dateFrom && dateTo && dateFrom > dateTo) {
+      throw new BadRequestException('Rentang tanggal tidak valid');
+    }
+
+    return {
+      start: dateFrom ? new Date(`${dateFrom}T00:00:00.000+07:00`) : undefined,
+      end: dateTo ? new Date(`${dateTo}T23:59:59.999+07:00`) : undefined,
+      invoiceStart: dateFrom ? new Date(`${dateFrom}T00:00:00.000Z`) : undefined,
+      invoiceEnd: dateTo ? new Date(`${dateTo}T23:59:59.999Z`) : undefined,
+    };
+  }
+
+  async computeNetSalesByPair(
+    pairs: Array<{ productId: string; branchId: string }>,
+    dateFrom?: string,
+    dateTo?: string,
+  ): Promise<Map<string, { soldQty: number; soldAmount: number }>> {
+    const result = new Map<string, { soldQty: number; soldAmount: number }>();
+    const bounds = this.parseSalesDateBounds(dateFrom, dateTo);
+    const productIds = [
+      ...new Set(
+        (pairs ?? [])
+          .map((pair) => pair?.productId)
+          .filter((value): value is string => !!value),
+      ),
+    ];
+    const branchIds = [
+      ...new Set(
+        (pairs ?? [])
+          .map((pair) => pair?.branchId)
+          .filter((value): value is string => !!value),
+      ),
+    ];
+    if (
+      !productIds.length ||
+      !branchIds.length ||
+      typeof (this.prisma as any).$queryRaw !== 'function'
+    ) {
+      return result;
+    }
+
+    let grossDateClause = Prisma.empty;
+    if (bounds) {
+      const invoiceFrom = bounds.invoiceStart
+        ? Prisma.sql` AND st.invoice_date >= ${bounds.invoiceStart}`
+        : Prisma.empty;
+      const invoiceTo = bounds.invoiceEnd
+        ? Prisma.sql` AND st.invoice_date <= ${bounds.invoiceEnd}`
+        : Prisma.empty;
+      const createdFrom = bounds.start
+        ? Prisma.sql` AND st.created_at >= ${bounds.start}`
+        : Prisma.empty;
+      const createdTo = bounds.end
+        ? Prisma.sql` AND st.created_at <= ${bounds.end}`
+        : Prisma.empty;
+      grossDateClause = Prisma.sql` AND (
+        (st.invoice_date IS NOT NULL${invoiceFrom}${invoiceTo})
+        OR (st.invoice_date IS NULL${createdFrom}${createdTo})
+      )`;
+    }
+
+    let returnDateClause = Prisma.empty;
+    if (bounds?.start) {
+      returnDateClause = Prisma.sql`${returnDateClause} AND sr.return_date >= ${bounds.start}`;
+    }
+    if (bounds?.end) {
+      returnDateClause = Prisma.sql`${returnDateClause} AND sr.return_date <= ${bounds.end}`;
+    }
+
+    const grossRows = await this.prisma.$queryRaw<
+      Array<{
+        product_id: string;
+        branch_id: string;
+        sold_qty: number | string;
+        sold_amount: number | string;
+      }>
+    >(Prisma.sql`
+      SELECT sti.product_id, st.branch_id,
+        COALESCE(SUM(sti.quantity), 0)::float8 AS sold_qty,
+        COALESCE(SUM(sti.subtotal), 0)::float8 AS sold_amount
+      FROM sales_transaction_items sti
+      JOIN sales_transactions st ON st.id = sti.transaction_id
+      WHERE st.status IN ('completed', 'retur')
+        AND st.is_transfer_outlet = false
+        AND sti.product_id = ANY(${productIds})
+        AND st.branch_id = ANY(${branchIds})
+        ${grossDateClause}
+      GROUP BY sti.product_id, st.branch_id
+    `);
+
+    const returnRows = await this.prisma.$queryRaw<
+      Array<{
+        product_id: string;
+        branch_id: string;
+        return_qty: number | string;
+        return_amount: number | string;
+      }>
+    >(Prisma.sql`
+      SELECT sri.product_id, sr.branch_id,
+        COALESCE(SUM(sri.quantity), 0)::float8 AS return_qty,
+        COALESCE(SUM(sri.subtotal), 0)::float8 AS return_amount
+      FROM sales_return_items sri
+      JOIN sales_returns sr ON sr.id = sri.sales_return_id
+      LEFT JOIN sales_transactions st ON st.id = sr.transaction_id
+      WHERE (st.id IS NULL OR (st.status IN ('completed', 'retur') AND st.is_transfer_outlet = false))
+        AND sri.product_id = ANY(${productIds})
+        AND sr.branch_id = ANY(${branchIds})
+        ${returnDateClause}
+      GROUP BY sri.product_id, sr.branch_id
+    `);
+
+    const totals = new Map<string, { qty: number; amount: number }>();
+    for (const row of grossRows ?? []) {
+      const key = `${row.product_id}::${row.branch_id}`;
+      const current = totals.get(key) ?? { qty: 0, amount: 0 };
+      current.qty += Number(row.sold_qty ?? 0);
+      current.amount += Number(row.sold_amount ?? 0);
+      totals.set(key, current);
+    }
+    for (const row of returnRows ?? []) {
+      const key = `${row.product_id}::${row.branch_id}`;
+      const current = totals.get(key) ?? { qty: 0, amount: 0 };
+      current.qty -= Number(row.return_qty ?? 0);
+      current.amount -= Number(row.return_amount ?? 0);
+      totals.set(key, current);
+    }
+    for (const [key, value] of totals) {
+      result.set(key, {
+        soldQty: Number(value.qty.toFixed(3)),
+        soldAmount: Math.round(value.amount * 100) / 100,
+      });
+    }
+    return result;
+  }
+
   async getStockSummary(query: ListStockDto) {
     const { branchId, warehouseId, categoryId, brandId, stockStatus, search, hideZero, page = 1, limit = 20 } = query;
     const skip = (page - 1) * limit;
+
+    this.parseSalesDateBounds(query.dateFrom, query.dateTo);
 
     // Build where clause
     const where: any = {
@@ -116,7 +281,7 @@ export class StockService {
 
     // Get all product stocks + total + active tiers (tier list drives per-tier
     // member pricing on the client; single query, shared across the page)
-    const [stocks, total, tiers] = await Promise.all([
+    const [stocks, summaryRowsRaw, total, tiers] = await Promise.all([
       this.prisma.productStock.findMany({
         where,
         include: {
@@ -132,6 +297,15 @@ export class StockService {
         },
         skip,
         take: limit,
+      }),
+      this.prisma.productStock.findMany({
+        where,
+        select: {
+          productId: true,
+          branchId: true,
+          quantityAvailable: true,
+          reorderPoint: true,
+        },
       }),
       this.prisma.productStock.count({ where }),
       this.prisma.customerTier.findMany({
@@ -194,8 +368,71 @@ export class StockService {
         return stock.stockStatus === stockStatus;
       });
 
+    const summaryRows = (summaryRowsRaw ?? [])
+      .map((stock: any) => {
+        const totalStock = Number(stock.quantityAvailable);
+        const reorderPoint = stock.reorderPoint ? Number(stock.reorderPoint) : null;
+        let status: 'low' | 'out' | 'available' = 'available';
+
+        if (totalStock === 0) {
+          status = 'out';
+        } else if (reorderPoint && totalStock <= reorderPoint) {
+          status = 'low';
+        }
+
+        return {
+          productId: stock.productId,
+          branchId: stock.branchId,
+          stockStatus: status,
+        };
+      })
+      .filter((stock: any) => {
+        if (!stockStatus) return true;
+        return stock.stockStatus === stockStatus;
+      });
+
+    const pairMap = new Map<string, { productId: string; branchId: string }>();
+    for (const row of [...summaryRows, ...processedStocks]) {
+      if (!row.productId || !row.branchId) continue;
+      const key = `${row.productId}::${row.branchId}`;
+      if (!pairMap.has(key)) {
+        pairMap.set(key, { productId: row.productId, branchId: row.branchId });
+      }
+    }
+    const salesByPair = await this.computeNetSalesByPair(
+      [...pairMap.values()],
+      query.dateFrom,
+      query.dateTo,
+    );
+
+    const data = processedStocks.map((stock: any) => {
+      const sold = stock.branchId
+        ? salesByPair.get(`${stock.productId}::${stock.branchId}`)
+        : undefined;
+      return {
+        ...stock,
+        soldQty: sold?.soldQty ?? 0,
+        soldAmount: sold?.soldAmount ?? 0,
+      };
+    });
+
+    let sumQty = 0;
+    let sumAmount = 0;
+    const summarySeen = new Set<string>();
+    for (const row of summaryRows) {
+      if (!row.productId || !row.branchId) continue;
+      const key = `${row.productId}::${row.branchId}`;
+      if (summarySeen.has(key)) continue;
+      summarySeen.add(key);
+      const sold = salesByPair.get(key);
+      if (sold) {
+        sumQty += sold.soldQty;
+        sumAmount += sold.soldAmount;
+      }
+    }
+
     return {
-      data: processedStocks,
+      data,
       meta: {
         total,
         page,
@@ -204,6 +441,10 @@ export class StockService {
         tiers: (tiers as any[]).map((t) => ({
           ...t,
         })),
+        summary: {
+          totalSoldQty: Number(sumQty.toFixed(3)),
+          totalSoldAmount: Math.round(sumAmount * 100) / 100,
+        },
       },
     };
   }
@@ -596,10 +837,8 @@ export class StockService {
       },
     },
     ageDays: { header: 'Umur Stok (hari)', pick: (r) => (r.ageDays ?? '') as string },
-    stockValue: {
-      header: 'Nilai Stok',
-      pick: (r) => String(Number(r.product?.costPrice ?? 0) * Number(r.totalStock ?? r.quantityAvailable ?? 0)),
-    },
+    soldQty: { header: 'Total Terjual (Unit)', pick: (r) => String(r.soldQty ?? 0) },
+    soldAmount: { header: 'Total Terjual (Rp)', pick: (r) => String(Math.round(Number(r.soldAmount ?? 0))) },
   };
 
   async exportStockCsv(query: ListStockDto, columns?: string) {
