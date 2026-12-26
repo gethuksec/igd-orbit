@@ -3,6 +3,7 @@ import { StockRequestsController } from './stock-requests.controller';
 describe('StockRequestsController', () => {
   let controller: StockRequestsController;
   let service: any;
+  const req = { user: { id: 'sodo-1', roles: ['OWNER'] } };
 
   beforeEach(() => {
     service = {
@@ -52,21 +53,23 @@ describe('StockRequestsController', () => {
   });
 
   it('passes JWT user id as decidedBy on approve/status', async () => {
-    await controller.approve('req-1', { user: { id: 'sodo-1' } });
-    expect(service.approve).toHaveBeenCalledWith('req-1', 'sodo-1');
+    await controller.approve('req-1', req);
+    expect(service.approve).toHaveBeenCalledWith('req-1', 'sodo-1', req);
     const dto: any = { status: 'CHECKOUT', poNumber: 'PO-1' };
-    await controller.updateStatus('req-1', dto, { user: { id: 'sodo-1' } });
-    expect(service.updateStatus).toHaveBeenCalledWith('req-1', dto, 'sodo-1');
+    await controller.updateStatus('req-1', dto, req);
+    expect(service.updateStatus).toHaveBeenCalledWith('req-1', dto, 'sodo-1', req);
   });
 
   it('parses list pagination params', async () => {
-    await controller.findAll({ page: '2', limit: '10', status: 'submitted' });
+    await controller.findAll({ page: '2', limit: '10', status: 'submitted' }, req);
     expect(service.findAll).toHaveBeenCalledWith({
       page: 2,
       limit: 10,
       search: undefined,
       status: 'submitted',
       branchId: undefined,
-    });
+      branchIds: undefined,
+      requestType: undefined,
+    }, req);
   });
 });

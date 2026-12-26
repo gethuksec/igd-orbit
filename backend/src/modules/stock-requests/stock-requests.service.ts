@@ -671,10 +671,10 @@ export class StockRequestsService {
         include: { _count: { select: { items: true } } },
       }),
     ]);
-    const branchIds = [...new Set(docs.map((d: any) => d.branchId))];
-    const branches = branchIds.length
+    const docBranchIds = [...new Set(docs.map((d: any) => d.branchId))];
+    const branches = docBranchIds.length
       ? await this.prisma.branch.findMany({
-          where: { id: { in: branchIds } },
+          where: { id: { in: docBranchIds } },
           select: { id: true, code: true, name: true },
         })
       : [];

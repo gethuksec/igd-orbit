@@ -1193,11 +1193,26 @@ describe('StockOpnameService', () => {
       expect(result.items[0].product.barcode).toBe('8991002101234');
     });
 
-    it('keeps the full view for SPV/CSO', async () => {
+    it('keeps the full view for OWNER/SUPERADMIN', async () => {
       prisma.stockOpname.findUnique.mockResolvedValue(opname({ items: [blindItem()] }));
       prisma.productStock.findMany.mockResolvedValue([]);
 
-      const result: any = await service.findById('op-1', { roles: ['SPV'] });
+      for (const role of ['OWNER', 'SUPERADMIN']) {
+        const result: any = await service.findById('op-1', { roles: [role] });
+
+        expect(result.items[0].systemQuantity.toString()).toBe('10');
+        expect(result.items[0].product.costPrice.toString()).toBe('2500');
+      }
+    });
+
+    it('keeps the full view with inventory.opname.approve permission', async () => {
+      prisma.stockOpname.findUnique.mockResolvedValue(opname({ items: [blindItem()] }));
+      prisma.productStock.findMany.mockResolvedValue([]);
+
+      const result: any = await service.findById('op-1', {
+        roles: ['HS'],
+        permissions: ['inventory.opname.approve'],
+      });
 
       expect(result.items[0].systemQuantity.toString()).toBe('10');
       expect(result.items[0].product.costPrice.toString()).toBe('2500');
@@ -1436,7 +1451,7 @@ describe('StockOpnameService', () => {
     it('FREEZE: variance = physical − snapshot, value = variance × cost', async () => {
       prisma.stockOpname.findUnique.mockResolvedValue(reviewOpname({ items: [reviewRow()] }));
 
-      const review: any = await service.getReview('op-1', { roles: ['SPV'] });
+      const review: any = await service.getReview('op-1', { roles: ['OWNER'] });
 
       expect(review.selisih).toHaveLength(1);
       expect(review.selisih[0]).toMatchObject({
@@ -1467,7 +1482,7 @@ describe('StockOpnameService', () => {
         }),
       );
 
-      const review: any = await service.getReview('op-1', { roles: ['SPV'] });
+      const review: any = await service.getReview('op-1', { roles: ['SUPERADMIN'] });
 
       // snapshot 10, sold 2 → expected 8, counted 8 → cocok
       expect(review.cocok).toHaveLength(1);
@@ -1492,7 +1507,10 @@ describe('StockOpnameService', () => {
         }),
       );
 
-      const review: any = await service.getReview('op-1', { roles: ['SPV'] });
+      const review: any = await service.getReview('op-1', {
+        roles: ['HS'],
+        permissions: ['inventory.opname.approve'],
+      });
 
       expect(review.selisih[0]).toMatchObject({ expected: 10, variance: -2, movementTotal: 0 });
     });
@@ -1508,7 +1526,7 @@ describe('StockOpnameService', () => {
         }),
       );
 
-      const review: any = await service.getReview('op-1', { roles: ['SPV'] });
+      const review: any = await service.getReview('op-1', { roles: ['OWNER'] });
 
       expect(review.selisih[0]).toMatchObject({
         physical: 9,
@@ -1527,7 +1545,7 @@ describe('StockOpnameService', () => {
         }),
       );
 
-      const full: any = await service.getReview('op-1', { roles: ['SPV'] });
+      const full: any = await service.getReview('op-1', { roles: ['OWNER'] });
       expect(full.cocok).toHaveLength(1);
       expect(full.belumDihitung).toHaveLength(1);
 
