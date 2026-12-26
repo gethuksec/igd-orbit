@@ -93,7 +93,7 @@ function TierPriceCell({
           </span>
         </div>
       )}
-      {Number(masterMin) > 0 && (
+      {Number(masterMin) > 0 && (!rank1 || Number(masterMin) !== tierValue(rank1)) && (
         <div className="text-[11px] leading-5 text-muted-foreground flex items-center justify-end gap-1.5">
           <span>Minimum (master)</span>
           <span className="font-semibold text-foreground font-mono">{formatCurrency(Number(masterMin))}</span>
