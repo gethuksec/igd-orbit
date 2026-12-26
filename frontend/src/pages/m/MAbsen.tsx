@@ -4,28 +4,25 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Loader2, LogIn, LogOut } from 'lucide-react';
 import { hrService } from '../../services/hr.service';
 import { shiftsService } from '../../services/shifts.service';
+import { formatWibTime, todayWib } from '../../utils/format';
 import { useMe } from './MobileShell';
 import MClockSheet from './MClockSheet';
-
-function todayStr() {
-  return new Date().toISOString().slice(0, 10);
-}
-const t = (v: any) => (v ? String(v).slice(11, 16) : '--:--');
 
 /** IGDERP-373: Stitch Absensi — status hari ini + riwayat bulan ini. */
 export default function MAbsen() {
   const navigate = useNavigate();
   const { data: me } = useMe();
   const [sheet, setSheet] = useState<'in' | 'out' | null>(null);
-  const today = todayStr();
+  const today = todayWib();
+  const myEmpId = me?.employee?.id;
 
   const { data: att, isLoading } = useQuery({
-    queryKey: ['m-today', today],
-    queryFn: () => hrService.getAttendances({ startDate: today, endDate: today }),
+    queryKey: ['m-today', today, myEmpId],
+    queryFn: () => hrService.getAttendances({ employeeId: myEmpId, startDate: today, endDate: today }),
+    enabled: !!myEmpId,
     staleTime: 30_000,
     retry: false,
   });
-  const myEmpId = me?.employee?.id;
   const { data: assignments } = useQuery({
     queryKey: ['m-my-shift', myEmpId, today],
     queryFn: () =>
@@ -36,8 +33,9 @@ export default function MAbsen() {
   });
   const monthStart = today.slice(0, 8) + '01';
   const { data: month } = useQuery({
-    queryKey: ['m-month-att', monthStart],
-    queryFn: () => hrService.getAttendances({ startDate: monthStart, endDate: today }),
+    queryKey: ['m-month-att', monthStart, myEmpId],
+    queryFn: () => hrService.getAttendances({ employeeId: myEmpId, startDate: monthStart, endDate: today }),
+    enabled: !!myEmpId,
     staleTime: 60_000,
     retry: false,
   });
@@ -48,7 +46,7 @@ export default function MAbsen() {
   const myShift = (assignments as any)?.data?.[0];
   const schedule = myShift?.shift
     ? `${String(myShift.shift.clockIn).slice(0, 5)}–${String(myShift.shift.clockOut).slice(0, 5)}`
-    : '08:00–17:00';
+    : null;
   const pill = clockedOut
     ? { label: 'Sudah Clock Out', cls: 'bg-ess-successBg text-ess-success' }
     : clockedIn
@@ -58,9 +56,9 @@ export default function MAbsen() {
       : { label: 'Belum Clock In', cls: 'bg-pink-100 text-ess-primary' };
 
   const dateTitle = new Date().toLocaleDateString('id-ID', {
-    weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
+    weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta',
   });
-  const monthLabel = new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+  const monthLabel = new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
   const rows: any[] = ((month as any)?.data ?? []).slice().sort((a: any, b: any) =>
     String(b.date ?? b.createdAt ?? '').localeCompare(String(a.date ?? a.createdAt ?? '')),
   );
@@ -77,7 +75,7 @@ export default function MAbsen() {
         </button>
         <div>
           <h1 className="font-ess-display text-xl font-bold text-ess-ink">Absensi</h1>
-          <p className="text-xs text-gray-500">{dateTitle} • {new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB</p>
+          <p className="text-xs text-gray-500">{dateTitle} • {new Date().toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' })} WIB</p>
         </div>
       </div>
 
@@ -86,7 +84,7 @@ export default function MAbsen() {
           <div className="flex items-start justify-between">
             <div>
               <p className="font-bold text-ess-ink">Status Hari Ini</p>
-              <p className="text-xs text-gray-500 mt-0.5">Jadwal: {schedule} WIB</p>
+              <p className="text-xs text-gray-500 mt-0.5">{schedule ? `Jadwal: ${schedule} WIB` : 'Belum ada jadwal'}</p>
             </div>
             <span className={`text-[11px] font-bold rounded-full px-2.5 py-1 ${pill.cls}`}>{pill.label}</span>
           </div>
@@ -95,14 +93,14 @@ export default function MAbsen() {
               <LogIn className="w-5 h-5 text-ess-success shrink-0" />
               <div>
                 <p className="text-xs text-gray-500">Clock In</p>
-                <p className="text-sm font-bold text-ess-ink font-ess-mono">{t(rec?.clockIn)}</p>
+                <p className="text-sm font-bold text-ess-ink font-ess-mono">{formatWibTime(rec?.clockIn)}</p>
               </div>
             </div>
             <div className="border border-ess-line rounded-xl px-3 py-2.5 flex items-center gap-2">
               <LogOut className="w-5 h-5 text-ess-error shrink-0" />
               <div>
                 <p className="text-xs text-gray-500">Clock Out</p>
-                <p className="text-sm font-bold text-ess-ink font-ess-mono">{t(rec?.clockOut)}</p>
+                <p className="text-sm font-bold text-ess-ink font-ess-mono">{formatWibTime(rec?.clockOut)}</p>
               </div>
             </div>
           </div>
@@ -136,18 +134,17 @@ export default function MAbsen() {
               >
                 <div>
                   <p className="text-sm font-bold text-ess-ink">
-                    {new Date(r.date ?? r.createdAt).toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
+                    {new Date(r.date ?? r.createdAt).toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' })}
                   </p>
-                  <p className="text-xs text-gray-500">Jadwal {schedule}</p>
                 </div>
                 <div className="flex gap-4 text-right">
                   <div>
                     <p className="text-[11px] text-gray-400">In</p>
-                    <p className={`text-sm font-bold font-ess-mono ${r.isLate ? 'text-ess-error' : 'text-ess-success'}`}>{t(r.clockIn)}</p>
+                    <p className={`text-sm font-bold font-ess-mono ${r.isLate ? 'text-ess-error' : 'text-ess-success'}`}>{formatWibTime(r.clockIn)}</p>
                   </div>
                   <div>
                     <p className="text-[11px] text-gray-400">Out</p>
-                    <p className="text-sm font-bold font-ess-mono text-ess-success">{t(r.clockOut)}</p>
+                    <p className="text-sm font-bold font-ess-mono text-ess-success">{formatWibTime(r.clockOut)}</p>
                   </div>
                 </div>
               </div>

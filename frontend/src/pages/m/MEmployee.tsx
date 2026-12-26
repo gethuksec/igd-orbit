@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { ChevronRight, Loader2, Search, Users } from 'lucide-react';
 import { usersService } from '../../services/users.service';
 import { hrService } from '../../services/hr.service';
+import { todayWib } from '../../utils/format';
 import { isManagerLike, useMe } from './MobileShell';
 
 const PASTELS = [
@@ -56,7 +57,7 @@ export default function MEmployee() {
         return `${empName} ${jabatanOf(u)} ${outletOf(u)}`.toLowerCase().includes(needle);
       })
     : rows;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayWib();
   const onLeaveIds = new Set(
     (((leaves as any)?.data ?? []) as any[])
       .filter(

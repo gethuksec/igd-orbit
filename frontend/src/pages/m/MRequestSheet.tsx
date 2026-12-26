@@ -6,6 +6,7 @@ import { liburService } from '../../services/libur.service';
 import { leaveTypesService } from '../../services/leave-types.service';
 import { shiftsService } from '../../services/shifts.service';
 import { authService, usersService } from '../../services/users.service';
+import { todayWib } from '../../utils/format';
 import { useMe } from './MobileShell';
 import { FormSelect } from '@/components/ui/form-select';
 
@@ -45,8 +46,8 @@ export default function MRequestSheet({
   const queryClient = useQueryClient();
   const { data: me } = useMe();
   const [act, setAct] = useState<SheetActivity>(initial);
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [dateEnd, setDateEnd] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => todayWib());
+  const [dateEnd, setDateEnd] = useState(() => todayWib());
   const [timeStart, setTimeStart] = useState('18:00');
   const [timeEnd, setTimeEnd] = useState('20:00');
   const [leaveType, setLeaveType] = useState('');
@@ -114,7 +115,9 @@ export default function MRequestSheet({
         const [eh, em] = timeEnd.split(':').map(Number);
         const hours = (eh * 60 + em - (sh * 60 + sm)) / 60;
         if (!(hours > 0)) throw new Error('Jam selesai harus setelah jam mulai');
-        const att = await hrService.getAttendances({ startDate: date, endDate: date });
+        const empId = me?.employee?.id;
+        if (!empId) throw new Error('Akun belum terhubung ke data karyawan');
+        const att = await hrService.getAttendances({ employeeId: empId, startDate: date, endDate: date });
         const rec = (att as any)?.data?.[0];
         if (!rec?.id) throw new Error('Belum ada absensi pada tanggal ini');
         return hrService.requestOvertime({ attendance_id: rec.id, requested_hours: Math.round(hours * 100) / 100, reason: note.trim(), requested_date: date });

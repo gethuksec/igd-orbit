@@ -8,6 +8,8 @@ import {
 import { PrismaService } from '../../../shared/services/prisma.service';
 import { NotificationsService, RecipientResolverService } from '../../notifications';
 import { CreateAttendanceCorrectionDto } from '../dto/attendance-correction.dto';
+import { wibDateOnly } from '../utils/wib-time.util';
+import { computeTotalHours } from './attendance.service';
 
 /**
  * IGDERP-373: presensi correction requests.
@@ -74,8 +76,7 @@ export class AttendanceCorrectionService {
     if (!dto.correctClockIn && !dto.correctClockOut) {
       throw new BadRequestException('Isi koreksi Clock In dan/atau Clock Out');
     }
-    const date = new Date(dto.date);
-    date.setHours(0, 0, 0, 0);
+    const date = wibDateOnly(new Date(dto.date));
     const dup = await (this.prisma as any).attendanceCorrection.findFirst({
       where: { employeeId: employee.id, date, status: 'pending' },
     });
@@ -155,27 +156,52 @@ export class AttendanceCorrectionService {
     if (c.correctClockIn) data.clockIn = c.correctClockIn;
     if (c.correctClockOut) data.clockOut = c.correctClockOut;
     if (c.attendanceId) {
+      const existing = await this.prisma.attendance.findUnique({ where: { id: c.attendanceId } });
+      const mergedIn = c.correctClockIn ?? (existing as any)?.clockIn ?? null;
+      const mergedOut = c.correctClockOut ?? (existing as any)?.clockOut ?? null;
+      if (mergedIn && mergedOut) {
+        data.totalHours = computeTotalHours(
+          new Date(mergedIn),
+          new Date(mergedOut),
+          (existing as any)?.breakTime,
+        );
+      }
       await this.prisma.attendance.update({ where: { id: c.attendanceId }, data });
     } else {
       const existing = await this.prisma.attendance.findUnique({
         where: { employeeId_date: { employeeId: c.employeeId, date: c.date } },
       });
       if (existing) {
+        const mergedIn = c.correctClockIn ?? (existing as any)?.clockIn ?? null;
+        const mergedOut = c.correctClockOut ?? (existing as any)?.clockOut ?? null;
+        if (mergedIn && mergedOut) {
+          data.totalHours = computeTotalHours(
+            new Date(mergedIn),
+            new Date(mergedOut),
+            (existing as any)?.breakTime,
+          );
+        }
         await this.prisma.attendance.update({ where: { id: (existing as any).id }, data });
       } else {
-        await this.prisma.attendance.create({
-          data: {
-            employeeId: c.employeeId,
-            date: c.date,
-            branchId: c.employee.branchId,
-            clockIn: c.correctClockIn ?? null,
-            clockOut: c.correctClockOut ?? null,
-            status: 'present',
-            approvalStatus: 'approved',
-            adjustedBy: deciderId,
-            adjustmentReason: c.reason,
-          } as any,
-        });
+        const createData: any = {
+          employeeId: c.employeeId,
+          date: c.date,
+          branchId: c.employee.branchId,
+          clockIn: c.correctClockIn ?? null,
+          clockOut: c.correctClockOut ?? null,
+          status: 'present',
+          approvalStatus: 'approved',
+          adjustedBy: deciderId,
+          adjustmentReason: c.reason,
+        };
+        if (c.correctClockIn && c.correctClockOut) {
+          createData.totalHours = computeTotalHours(
+            new Date(c.correctClockIn),
+            new Date(c.correctClockOut),
+            null,
+          );
+        }
+        await this.prisma.attendance.create({ data: createData });
       }
     }
     const updated = await (this.prisma as any).attendanceCorrection.update({

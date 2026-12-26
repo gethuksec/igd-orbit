@@ -1,18 +1,23 @@
 import { useQuery } from '@tanstack/react-query';
 import { CalendarX2, Loader2 } from 'lucide-react';
 import { hrService, type Attendance } from '../../services/hr.service';
+import { formatWibTime, todayWib } from '../../utils/format';
+import { useMe } from './MobileShell';
 
 /** IGDERP-276: riwayat absensi saya (30 hari terakhir). */
 export default function MHistory() {
-  const end = new Date();
-  const start = new Date();
-  start.setDate(start.getDate() - 29);
-  const fmt = (d: Date) =>
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const { data: me } = useMe();
+  const myEmpId = me?.employee?.id;
+  const end = todayWib();
+  const startDate = new Date(`${end}T00:00:00Z`);
+  startDate.setUTCDate(startDate.getUTCDate() - 29);
+  const start = todayWib(startDate);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['m-history'],
-    queryFn: () => hrService.getAttendances({ startDate: fmt(start), endDate: fmt(end) }),
+    queryKey: ['m-history', start, end, myEmpId],
+    queryFn: () =>
+      hrService.getAttendances({ employeeId: myEmpId, startDate: start, endDate: end }),
+    enabled: !!myEmpId,
     staleTime: 60_000,
   });
 
@@ -41,16 +46,17 @@ export default function MHistory() {
         <div key={r.id} className="bg-white rounded-2xl p-3.5 shadow-sm border border-ess-line flex items-center justify-between">
           <div>
             <p className="text-sm font-bold text-ess-ink">
-              {new Date(r.workDate ?? r.createdAt).toLocaleDateString('id-ID', {
+              {new Date(r.date ?? r.createdAt).toLocaleDateString('id-ID', {
                 weekday: 'short',
                 day: 'numeric',
                 month: 'short',
+                timeZone: 'Asia/Jakarta',
               })}
             </p>
             <p className="text-xs text-gray-500">
-              {r.clockIn ? `Masuk ${String(r.clockIn).slice(11, 16)}` : '—'}
+              {r.clockIn ? `Masuk ${formatWibTime(r.clockIn)}` : '—'}
               {' · '}
-              {r.clockOut ? `Pulang ${String(r.clockOut).slice(11, 16)}` : 'belum pulang'}
+              {r.clockOut ? `Pulang ${formatWibTime(r.clockOut)}` : 'belum pulang'}
             </p>
           </div>
           <span

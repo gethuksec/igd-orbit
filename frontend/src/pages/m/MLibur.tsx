@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { liburService } from '../../services/libur.service';
-import { formatDate } from '../../utils/format';
+import { formatDate, todayWib } from '../../utils/format';
 import { useMe } from './MobileShell';
 
 function pill(status: string) {
@@ -17,7 +17,7 @@ function pill(status: string) {
 export default function MLibur() {
   const queryClient = useQueryClient();
   const { data: me } = useMe();
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => todayWib());
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
 

@@ -5,7 +5,7 @@ import { CheckCircle, Loader2, Search, XCircle } from 'lucide-react';
 import { hrService, type PendingApproval } from '../../services/hr.service';
 import { liburService } from '../../services/libur.service';
 import { purchasingService } from '../../services/purchasing.service';
-import { formatCurrency, formatDate } from '../../utils/format';
+import { formatCurrency, formatDate, formatWibTime } from '../../utils/format';
 import { isManagerLike, useMe } from './MobileShell';
 
 type QItem =
@@ -62,14 +62,13 @@ function subOf(it: QItem): string {
   }
   if (it.qkind === 'attendance') {
     const a = it.ref as any;
-    const d = a.workDate || a.createdAt;
-    return `${d ? formatDate(d) : ''} · ${(a.clockIn ? String(a.clockIn).slice(11, 16) : '--:--')}–${(a.clockOut ? String(a.clockOut).slice(11, 16) : '--:--')}`.trim();
+    const d = a.date || a.createdAt;
+    return `${d ? formatDate(d) : ''} · ${formatWibTime(a.clockIn)}–${formatWibTime(a.clockOut)}`.trim();
   }
   if (it.qkind === 'presensi') {
     const c = it.ref as any;
-    const ci = c.correctClockIn ? String(c.correctClockIn).slice(11, 16) : '--:--';
-    const co = c.correctClockOut ? String(c.correctClockOut).slice(11, 16) : '--:--';
-    return `${c.date ? formatDate(c.date) : ''} · ${ci}–${co}`.trim();
+    const d = c.date || c.createdAt;
+    return `${d ? formatDate(d) : ''} · ${formatWibTime(c.correctClockIn)}–${formatWibTime(c.correctClockOut)}`.trim();
   }
   return it.ref.summary;
 }
@@ -122,7 +121,7 @@ export default function MApproval() {
   });
   const attPending = useQuery({
     queryKey: ['m-appr-att'],
-    queryFn: () => hrService.getAttendances({ status: 'pending' }),
+    queryFn: () => hrService.getAttendances({ approvalStatus: 'pending' }),
     enabled: mgr && tab === 'pending',
     staleTime: 60_000,
     retry: false,

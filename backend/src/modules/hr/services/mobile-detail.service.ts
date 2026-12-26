@@ -1,5 +1,6 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../shared/services/prisma.service';
+import { formatWibTimeHHMM, wibDateKey } from '../utils/wib-time.util';
 
 export type MobileRequestKind =
   | 'cuti'
@@ -85,8 +86,7 @@ export class MobileDetailService {
   private fdate(v: any) {
     if (!v) return '-';
     try {
-      const d = v instanceof Date ? v : new Date(v);
-      const s = Number.isNaN(d.getTime()) ? String(v).slice(0, 10) : d.toISOString().slice(0, 10);
+      const s = wibDateKey(v);
       if (!/^\d{4}-\d{2}-\d{2}/.test(s)) return s;
       const [y, m, day] = s.split('-').map(Number);
       return new Date(Date.UTC(y, m - 1, day)).toLocaleDateString('id-ID', {
@@ -100,15 +100,7 @@ export class MobileDetailService {
     }
   }
   private ftime(v: any) {
-    if (!v) return '--:--';
-    try {
-      const s = v instanceof Date ? v.toISOString() : String(v);
-      const m = s.match(/(\d{2}):(\d{2})/);
-      if (m) return `${m[1]}:${m[2]}`;
-      return new Date(v).toISOString().slice(11, 16);
-    } catch {
-      return '--:--';
-    }
+    return formatWibTimeHHMM(v);
   }
 
   async detail(kind: string, id: string, callerId: string, callerRoles: string[] = []) {

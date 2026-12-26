@@ -141,8 +141,28 @@ describe('MobileDetailService (IGDERP-373)', () => {
     });
     const d: any = await service.detail('presensi', 'c-1', 'mgr-1', ['SPV']);
     expect(d.title).toBe('Koreksi Presensi');
-    expect(d.rows.find((r: any) => r.label === 'Koreksi Clock In').value).toBe('08:00');
+    // 08:00 UTC is 15:00 WIB (Asia/Jakarta).
+    expect(d.rows.find((r: any) => r.label === 'Koreksi Clock In').value).toBe('15:00');
     expect(d.timeline[1]).toMatchObject({ state: 'done', title: 'Disetujui Atasan' });
+  });
+
+  it('attendance detail formats clock times in WIB and date in WIB', async () => {
+    prisma.attendance.findUnique.mockResolvedValue({
+      id: 'a-1',
+      employeeId: 'e-1',
+      date: '2026-12-05',
+      clockIn: '2026-12-05T00:30:00Z', // 07:30 WIB
+      clockOut: '2026-12-05T08:00:00Z', // 15:00 WIB
+      approvalStatus: 'none',
+      clockInLocation: null,
+      clockOutLocation: null,
+      employee: { ...emp, userId: 'u-1' },
+      createdAt: '2026-12-05T00:30:00Z',
+    });
+    const d: any = await service.detail('attendance', 'a-1', 'mgr-1', ['SPV']);
+    expect(d.sub).toBe('5 Des 2026 · 07:30–15:00');
+    expect(d.rows.find((r: any) => r.label === 'Clock In').value).toBe('07:30');
+    expect(d.rows.find((r: any) => r.label === 'Clock Out').value).toBe('15:00');
   });
 
   it('po detail needs PO approver role; gr detail exposes cancel for owner', async () => {

@@ -3,7 +3,7 @@ import { BreadcrumbHeader } from '@/components/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
 import { hrService, type Attendance } from '@/services/hr.service';
-import { formatDate, formatDateTime } from '@/utils/format';
+import { formatDate, formatWibDateTime } from '@/utils/format';
 
 export default function AttendanceDetail() {
   const { id } = useParams<{ id: string }>();
@@ -116,7 +116,7 @@ export default function AttendanceDetail() {
             <div>
               <p className="text-sm text-gray-600 dark:text-gray-400">Total Jam Kerja</p>
               <p className="text-base font-semibold text-gray-900 dark:text-gray-100">
-                {attendance.totalHours ? `${attendance.totalHours} jam` : '-'}
+                {attendance.clockOut ? `${attendance.totalHours ?? 0} jam` : '-'}
               </p>
             </div>
           </div>
@@ -137,7 +137,7 @@ export default function AttendanceDetail() {
               <div className="space-y-2">
                 <div>
                   <p className="text-sm text-gray-600 dark:text-gray-400">Waktu</p>
-                  <p className="text-base font-semibold text-gray-900 dark:text-gray-100">{formatDateTime(attendance.clockIn)}</p>
+                  <p className="text-base font-semibold text-gray-900 dark:text-gray-100">{formatWibDateTime(attendance.clockIn)}</p>
                 </div>
                 <div>
                   <p className="text-sm text-gray-600 dark:text-gray-400">Metode</p>
@@ -175,7 +175,7 @@ export default function AttendanceDetail() {
               <div className="space-y-2">
                 <div>
                   <p className="text-sm text-gray-600 dark:text-gray-400">Waktu</p>
-                  <p className="text-base font-semibold text-gray-900 dark:text-gray-100">{formatDateTime(attendance.clockOut)}</p>
+                  <p className="text-base font-semibold text-gray-900 dark:text-gray-100">{formatWibDateTime(attendance.clockOut)}</p>
                 </div>
                 <div>
                   <p className="text-sm text-gray-600 dark:text-gray-400">Metode</p>

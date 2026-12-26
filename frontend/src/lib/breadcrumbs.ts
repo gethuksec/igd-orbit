@@ -159,7 +159,6 @@ const TRAILS: Record<string, Crumb[]> = {
   '/hr/employees/:id/edit': [{ label: 'Karyawan' }, { label: 'Data Karyawan', href: '/hr/employees' }],
   '/hr/departments': [{ label: 'Karyawan' }, { label: 'Departemen' }],
   '/hr/attendance': [{ label: 'Karyawan' }, { label: 'Absensi' }],
-  '/hr/attendance/clock': [{ label: 'Karyawan' }, { label: 'Absensi', href: '/hr/attendance' }],
   '/hr/attendance/:id': [{ label: 'Karyawan' }, { label: 'Absensi', href: '/hr/attendance' }],
   '/hr/leave': [{ label: 'Karyawan' }, { label: 'Cuti' }],
   '/hr/leave/new': [{ label: 'Karyawan' }, { label: 'Cuti', href: '/hr/leave' }],

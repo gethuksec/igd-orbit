@@ -20,6 +20,7 @@ import { OvertimeRequestDto } from '../dto/overtime-request.dto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { assertN1Approver } from './n1-approver';
 import { buildPerWordOrSearch } from '../../../shared/services/search.utils';
+import { wibDateOnly } from '../utils/wib-time.util';
 
 /**
  * IGDERP-275: haversine distance in meters between two WGS84 points.
@@ -198,6 +199,22 @@ export function asWibLocal(date: Date): Date {
   return new Date(date.getTime() + WIB_OFFSET_MS);
 }
 
+/**
+ * Work duration in hours: elapsed minutes/60 minus break time (default 1h),
+ * clamped at >= 0.
+ */
+export function computeTotalHours(
+  clockIn: Date,
+  clockOut: Date,
+  breakTime?: Decimal | number | null,
+): Decimal {
+  const diffMs = clockOut.getTime() - clockIn.getTime();
+  const totalMinutes = Math.floor(diffMs / (1000 * 60));
+  const breakTimeHours = breakTime ? new Decimal(breakTime as any) : new Decimal(1);
+  const hours = new Decimal(totalMinutes / 60).minus(breakTimeHours);
+  return hours.greaterThan(0) ? hours : new Decimal(0);
+}
+
 @Injectable()
 export class AttendanceService {
   private readonly storage = new StorageService();
@@ -365,9 +382,9 @@ export class AttendanceService {
       throw new BadRequestException('Employee is not assigned to this branch');
     }
 
-    // Check if already clocked in today
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    // Check if already clocked in today (WIB calendar day)
+    const now = new Date();
+    const today = wibDateOnly(now);
     const existingAttendance = await this.prisma.attendance.findUnique({
       where: {
         employeeId_date: {
@@ -410,11 +427,10 @@ export class AttendanceService {
     // Calculate if late — IGDERP-265 Q6 (roster-first): resolved shift time
     // wins; roster libur day never counts late; branch hours are fallback.
     // IGDERP-307: wall-time comparisons in WIB (server is UTC).
-    const now = new Date();
     let isLate = false;
     let lateMinutes = 0;
 
-    const resolved = await this.shifts.resolveShiftForDate(employee.id, asWibLocal(now)).catch(() => null);
+    const resolved = await this.shifts.resolveShiftForDate(employee.id, now).catch(() => null);
     if (resolved && (resolved.source === 'roster-libur' || (resolved as any).offDate)) {
       isLate = false;
       lateMinutes = 0;
@@ -525,10 +541,11 @@ export class AttendanceService {
       throw new NotFoundException('Employee not found');
     }
 
-    // Find today's attendance
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const attendance = await this.prisma.attendance.findUnique({
+    // Find today's attendance (WIB calendar day), falling back to the latest
+    // open record for overnight / previous-day clock-ins.
+    const now = new Date();
+    const today = wibDateOnly(now);
+    let attendance = await this.prisma.attendance.findUnique({
       where: {
         employeeId_date: {
           employeeId: employee.id,
@@ -537,6 +554,17 @@ export class AttendanceService {
       },
       include: { branch: true },
     });
+    if (!attendance) {
+      attendance = await (this.prisma.attendance as any).findFirst?.({
+        where: {
+          employeeId: employee.id,
+          clockIn: { not: null },
+          clockOut: null,
+        },
+        orderBy: { date: 'desc' },
+        include: { branch: true },
+      });
+    }
 
     if (!attendance) {
       throw new NotFoundException('No attendance record found for today. Please clock in first.');
@@ -566,12 +594,8 @@ export class AttendanceService {
     }
 
     // Calculate work hours
-    const now = new Date();
     const clockInTime = attendance.clockIn;
-    const diffMs = now.getTime() - clockInTime.getTime();
-    const totalMinutes = Math.floor(diffMs / (1000 * 60));
-    const breakTimeHours = attendance.breakTime || new Decimal(1);
-    const workHours = new Decimal(totalMinutes / 60).minus(breakTimeHours);
+    const workHours = computeTotalHours(clockInTime, now, attendance.breakTime);
 
     // Calculate early leave (IGDERP-307: WIB wall time, server is UTC).
     let isEarlyLeave = false;
@@ -615,7 +639,7 @@ export class AttendanceService {
         internalNotes: dto.notes ? (attendance.internalNotes ? `${attendance.internalNotes}\n[Clock Out] ${dto.notes}` : `[Clock Out] ${dto.notes}`) : attendance.internalNotes,
         isEarlyLeave,
         earlyLeaveMinutes,
-        totalHours: workHours.greaterThan(0) ? workHours : new Decimal(0),
+        totalHours: workHours,
         ...(clockOutOutside ? { approvalStatus: 'pending' } : {}),
         updatedAt: new Date(),
       },
@@ -734,14 +758,13 @@ export class AttendanceService {
       updateData.lateMinutes = dto.late_minutes;
     }
 
-    // Recalculate total hours if both clock in and out are provided
-    if (updateData.clockIn && updateData.clockOut) {
-      const clockIn = updateData.clockIn instanceof Date ? updateData.clockIn : new Date(updateData.clockIn);
-      const clockOut = updateData.clockOut instanceof Date ? updateData.clockOut : new Date(updateData.clockOut);
-      const diffMs = clockOut.getTime() - clockIn.getTime();
-      const totalMinutes = Math.floor(diffMs / (1000 * 60));
-      const breakTimeHours = attendance.breakTime || new Decimal(1);
-      updateData.totalHours = new Decimal(totalMinutes / 60).minus(breakTimeHours);
+    // Recalculate total hours from the merged existing/requested times.
+    const mergedIn = updateData.clockIn ?? attendance.clockIn;
+    const mergedOut = updateData.clockOut ?? attendance.clockOut;
+    if (mergedIn && mergedOut) {
+      const clockIn = mergedIn instanceof Date ? mergedIn : new Date(mergedIn);
+      const clockOut = mergedOut instanceof Date ? mergedOut : new Date(mergedOut);
+      updateData.totalHours = computeTotalHours(clockIn, clockOut, attendance.breakTime);
     }
 
     const updated = await this.prisma.attendance.update({
@@ -770,8 +793,7 @@ export class AttendanceService {
       throw new NotFoundException('Employee not found');
     }
 
-    const date = new Date(dto.date);
-    date.setHours(0, 0, 0, 0);
+    const date = wibDateOnly(new Date(dto.date));
 
     // Check if attendance exists for that date
     const attendance = await this.prisma.attendance.findUnique({
@@ -1018,18 +1040,21 @@ export class AttendanceService {
     status?: string,
     branchId?: string,
     branchIds?: string[],
+    approvalStatus?: string,
   ) {
     const where: any = {};
 
-    if (employeeId) {
-      where.employeeId = employeeId;
-    } else if (userId) {
+    if (userId) {
+      // Non-manager: always scope to own employee record; never leak others.
       const employee = await this.prisma.employee.findUnique({
         where: { userId },
       });
-      if (employee) {
-        where.employeeId = employee.id;
+      if (employeeId && employeeId !== employee?.id) {
+        throw new ForbiddenException('You can only view your own attendance records');
       }
+      where.employeeId = employee ? employee.id : '__none__';
+    } else if (employeeId) {
+      where.employeeId = employeeId;
     }
 
     if (startDate || endDate) {
@@ -1044,6 +1069,10 @@ export class AttendanceService {
 
     if (status && status !== 'all') {
       where.status = status;
+    }
+
+    if (approvalStatus && approvalStatus !== 'all') {
+      where.approvalStatus = approvalStatus;
     }
 
     if (branchId) {
@@ -1079,7 +1108,7 @@ export class AttendanceService {
         },
         branch: true,
       },
-      orderBy: { date: 'desc' },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
     });
 
     const rows = data.map((a) => ({
@@ -1153,8 +1182,7 @@ export class AttendanceService {
     } = {},
   ) {
     const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
-    const day = new Date(d);
-    day.setHours(0, 0, 0, 0);
+    const day = wibDateOnly(d);
 
     const empWhere: any = { isActive: true };
     if (opts.branchId) {
@@ -1236,7 +1264,8 @@ export class AttendanceService {
     }
     const recByEmp = new Map(records.map((r: any) => [r.employeeId, r]));
     const leaveSet = new Set(leaves.map((l: any) => l.employeeId));
-    const weekday = ((day.getDay() + 6) % 7) + 1; // 1=Mon..7=Sun
+    const weekday = ((day.getUTCDay() + 6) % 7) + 1; // 1=Mon..7=Sun
+    const dayKey = day.toISOString().slice(0, 10);
 
     const schedOf = (shift: any) =>
       shift && shift.deletedAt === null
@@ -1261,7 +1290,7 @@ export class AttendanceService {
           const hit = (assignByEmp.get(e.id) ?? []).find((a) => (a.weekdays ?? []).includes(weekday));
           if (hit?.shift && hit.shift.deletedAt === null) {
             const off = (hit.offDates ?? []).some(
-              (x: Date | string) => new Date(x).toDateString() === day.toDateString(),
+              (x: Date | string) => new Date(x).toISOString().slice(0, 10) === dayKey,
             );
             if (off) {
               libur = true;

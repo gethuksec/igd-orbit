@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { BreadcrumbHeader } from '@/components/shared';
-import { Users, Clock, CalendarDays, Banknote, Target, Inbox, ArrowLeftRight, ReceiptText } from 'lucide-react';
+import { Users, CalendarDays, Banknote, Target, Inbox, ArrowLeftRight, ReceiptText } from 'lucide-react';
 
 export default function EmployeeLanding() {
   const menuItems = [
@@ -10,13 +10,6 @@ export default function EmployeeLanding() {
       description: 'Kelola data karyawan',
       path: '/hr/employees',
       color: 'from-primary-500 to-primary-600',
-    },
-    {
-      icon: Clock,
-      title: 'Absensi',
-      description: 'Absen masuk & pulang via HP',
-      path: '/hr/attendance/clock',
-      color: 'from-blue-500 to-blue-600',
     },
     {
       icon: CalendarDays,

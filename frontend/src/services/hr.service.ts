@@ -410,6 +410,7 @@ export const hrService = {
     endDate?: string;
     search?: string;
     status?: string;
+    approvalStatus?: string;
     branchId?: string;
   }): Promise<{ data: Attendance[]; total: number }> {
     const response = await api.get('/attendance', { params });

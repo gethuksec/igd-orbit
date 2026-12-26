@@ -182,7 +182,6 @@ import DataJurnalPage from './pages/reports/sales/DataJurnalPage';
 // HR
 import AttendanceList from './pages/hr/attendance/AttendanceList';
 import AttendanceDetail from './pages/hr/attendance/AttendanceDetail';
-import ClockInOut from './pages/hr/attendance/ClockInOut';
 import EmployeeList from './pages/hr/employees/EmployeeList';
 import EmployeeDetail from './pages/hr/employees/EmployeeDetail';
 import EmployeeEditForm from './pages/hr/employees/EmployeeEditForm';
@@ -1495,16 +1494,6 @@ function App() {
                 <ProtectedRoute>
                   <DashboardLayout>
                     <AttendanceList />
-                  </DashboardLayout>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/hr/attendance/clock"
-              element={
-                <ProtectedRoute>
-                  <DashboardLayout>
-                    <ClockInOut />
                   </DashboardLayout>
                 </ProtectedRoute>
               }

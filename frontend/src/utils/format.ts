@@ -46,6 +46,68 @@ export function formatDateTime(date: Date | string): string {
   return format(new Date(date), 'dd MMM yyyy HH:mm', { locale: id });
 }
 
+const WIB_TIME_ZONE = 'Asia/Jakarta';
+
+function toValidDate(date: Date | string | null | undefined): Date | null {
+  if (!date) return null;
+  const d = date instanceof Date ? date : new Date(date);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function wibParts(d: Date): Record<string, string> {
+  const parts = new Intl.DateTimeFormat('id-ID', {
+    timeZone: WIB_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    hourCycle: 'h23',
+  }).formatToParts(d);
+  const out: Record<string, string> = {};
+  for (const p of parts) if (p.type !== 'literal') out[p.type] = p.value;
+  return out;
+}
+
+/**
+ * Format time as HH:mm in Asia/Jakarta (WIB), regardless of device timezone.
+ */
+export function formatWibTime(date: Date | string | null | undefined): string {
+  const d = toValidDate(date);
+  if (!d) return '--:--';
+  const p = wibParts(d);
+  return `${p.hour}:${p.minute}`;
+}
+
+/**
+ * Format date-time as dd MMM yyyy HH:mm in Asia/Jakarta (WIB).
+ */
+export function formatWibDateTime(date: Date | string | null | undefined): string {
+  const d = toValidDate(date);
+  if (!d) return '-';
+  const dateParts = new Intl.DateTimeFormat('id-ID', {
+    timeZone: WIB_TIME_ZONE,
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).formatToParts(d);
+  const dp: Record<string, string> = {};
+  for (const p of dateParts) if (p.type !== 'literal') dp[p.type] = p.value;
+  const p = wibParts(d);
+  const month = (dp.month || '').replace(/\.$/, '');
+  return `${dp.day} ${month} ${dp.year} ${p.hour}:${p.minute}`;
+}
+
+/**
+ * YYYY-MM-DD for the Asia/Jakarta (WIB) calendar date.
+ */
+export function todayWib(date: Date = new Date()): string {
+  const d = toValidDate(date) ?? new Date();
+  const p = wibParts(d);
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
 /**
  * Format relative time (e.g., "2 jam yang lalu")
  */
