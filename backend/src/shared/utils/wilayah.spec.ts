@@ -10,6 +10,7 @@ const {
   isLainLain,
   canonicalKecamatanWilayah,
   formatKecamatan,
+  normalizeWilayahPart,
 } = require('./wilayah');
 
 describe('wilayah bundle (IGDERP-361)', () => {
@@ -41,6 +42,24 @@ describe('wilayah bundle (IGDERP-361)', () => {
     expect(isLainLain('lain lain')).toBe(true);
     expect(isLainLain('LAIN-LAIN')).toBe(true);
     expect(isLainLain('Sumbersari')).toBe(false);
+  });
+
+  it('normalizes wilayah parts to uppercase and strips administrative prefixes', () => {
+    expect(normalizeWilayahPart('  Provinsi   Jawa   Timur ', 'province')).toBe(
+      'JAWA TIMUR',
+    );
+    expect(normalizeWilayahPart('Prov. Jawa Timur', 'province')).toBe('JAWA TIMUR');
+    expect(normalizeWilayahPart('Jawa Timur', 'province')).toBe('JAWA TIMUR');
+    expect(normalizeWilayahPart('Kabupaten Jember', 'city')).toBe('JEMBER');
+    expect(normalizeWilayahPart('Kab. Jember', 'city')).toBe('JEMBER');
+    expect(normalizeWilayahPart('Kota Surabaya', 'city')).toBe('KOTA SURABAYA');
+    expect(normalizeWilayahPart('Kec. Patrang', 'district')).toBe('PATRANG');
+    expect(normalizeWilayahPart('Kecamatan Patrang', 'district')).toBe('PATRANG');
+    expect(normalizeWilayahPart('Patrang', 'district')).toBe('PATRANG');
+    expect(normalizeWilayahPart('Lain-lain', 'district')).toBe('LAIN-LAIN');
+    expect(normalizeWilayahPart('   ', 'city')).toBe('');
+    expect(normalizeWilayahPart(null, 'province')).toBe('');
+    expect(normalizeWilayahPart(undefined, 'district')).toBe('');
   });
 
   it('canonicalizes blank / sentinel / Jatim / unknown', () => {
