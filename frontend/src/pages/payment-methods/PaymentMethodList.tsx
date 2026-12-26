@@ -2,11 +2,12 @@ import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, Edit, Trash2, Save, Loader2, Wallet, Lock } from "lucide-react";
 import { paymentMethodsService } from "../../services/payment-methods.service";
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { formatDateTimeId } from "@/lib/utils";
 
 const EMPTY_FORM = { code: "", name: "", showInPos: true, showInSr: false, showInService: false };
 
@@ -175,6 +176,41 @@ export default function PaymentMethodList() {
     );
   };
 
+  const renderMethodActions = (method: any) => (
+    <div className="flex items-center justify-end gap-2">
+      {method.isSystem ? (
+        <span
+          title="Metode sistem tidak dapat diubah"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground"
+        >
+          <Lock className="h-4 w-4" />
+        </span>
+      ) : (
+        <>
+          <button
+            type="button"
+            onClick={() => openEditModal(method)}
+            title="Edit"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <Edit className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            title="Hapus"
+            onClick={() => {
+              setMethodToDelete({ id: method.id, name: method.name });
+              setDeleteModalOpen(true);
+            }}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        </>
+      )}
+    </div>
+  );
+
   const columns: Column<any>[] = [
     {
       key: "name",
@@ -271,48 +307,46 @@ export default function PaymentMethodList() {
         onReset={() => setPage(1)}
       />
 
-      <DataTable
-        actionsPosition="left"
-        scrollHeightClass="max-h-[68vh]"
-        columns={columns}
+      {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+      <div className="hidden lg:block">
+        <DataTable
+          actionsPosition="left"
+          scrollHeightClass="max-h-[68vh]"
+          columns={columns}
+          data={paymentMethods}
+          keyExtractor={(e: any) => e.id}
+          isLoading={isLoading}
+          emptyMessage="Tidak ada metode pembayaran ditemukan"
+          emptyIcon={<Wallet className="w-16 h-16" />}
+          actions={renderMethodActions}
+        />
+      </div>
+
+      {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+      <MobileRecordCards
         data={paymentMethods}
         keyExtractor={(e: any) => e.id}
         isLoading={isLoading}
         emptyMessage="Tidak ada metode pembayaran ditemukan"
-        emptyIcon={<Wallet className="w-16 h-16" />}
-        actions={(method: any) => (
-          <div className="flex items-center justify-end gap-2">
-            {method.isSystem ? (
-              <span
-                title="Metode sistem tidak dapat diubah"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground"
-              >
-                <Lock className="h-4 w-4" />
-              </span>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => openEditModal(method)}
-                  title="Edit"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                >
-                  <Edit className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  title="Hapus"
-                  onClick={() => {
-                    setMethodToDelete({ id: method.id, name: method.name });
-                    setDeleteModalOpen(true);
-                  }}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </>
-            )}
-          </div>
+        emptyIcon={<Wallet className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(method: any) => (
+          <MobileRecordCard
+            icon={<Wallet className="h-5 w-5" />}
+            title={method.name}
+            subtitle={method.code || undefined}
+            status={
+              <StatusDot tone={method.isActive ? "ok" : "off"}>
+                {method.isActive ? "Aktif" : "Tidak Aktif"}
+              </StatusDot>
+            }
+            meta={[
+              { label: "Tampil di POS", value: method.showInPos ? "Ya" : "Tidak" },
+              { label: "Refund Retur", value: method.showInSr ? "Ya" : "Tidak" },
+              { label: "Service", value: method.showInService ? "Ya" : "Tidak" },
+            ]}
+            actions={renderMethodActions(method)}
+            footer={formatDateTimeId(method.updatedAt)}
+          />
         )}
       />
 

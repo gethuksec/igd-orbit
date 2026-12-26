@@ -15,11 +15,12 @@ import { serviceTypesService } from '../../services/service-types.service';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from '@/components/shared';
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { NumberInput } from '@/components/ui/number-input';
 import { toNullableNumber } from '@/utils/numberInput';
+import { formatDateTimeId } from '@/lib/utils';
 
 export default function ServiceTypeList() {
   const [searchTerm, setSearchTerm] = useState('');
@@ -213,6 +214,38 @@ export default function ServiceTypeList() {
     );
   };
 
+  const renderServiceTypeActions = (st: any) => (
+    <div className="flex items-center justify-end gap-2">
+      <Link
+        to={`/service-types/${st.id}`}
+        title="Lihat Detail"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      >
+        <Eye className="h-4 w-4" />
+      </Link>
+      <button
+        type="button"
+        onClick={() => openEditModal(st)}
+        title="Edit"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      >
+        <Edit className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setServiceTypeToDelete({ id: st.id, name: st.name });
+          setDeleteModalOpen(true);
+        }}
+        title="Hapus"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
+      >
+        <Trash2 className="h-4 w-4" />
+      </button>
+    </div>
+  );
+
   const columns: Column<any>[] = [
     {
       key: 'name',
@@ -342,6 +375,8 @@ export default function ServiceTypeList() {
         }}
       />
 
+      {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+      <div className="hidden lg:block">
       <DataTable
         actionsPosition="left"
         scrollHeightClass="max-h-[68vh]"
@@ -351,36 +386,41 @@ export default function ServiceTypeList() {
         isLoading={isLoading}
         emptyMessage="Tidak ada layanan ditemukan"
         emptyIcon={<Wrench className="w-16 h-16" />}
-        actions={(st: any) => (
-          <div className="flex items-center justify-end gap-2">
-            <Link
-              to={`/service-types/${st.id}`}
-              title="Lihat Detail"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Eye className="h-4 w-4" />
-            </Link>
-            <button
-              type="button"
-              onClick={() => openEditModal(st)}
-              title="Edit"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Edit className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setServiceTypeToDelete({ id: st.id, name: st.name });
-                setDeleteModalOpen(true);
-              }}
-              title="Hapus"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
-          </div>
+        actions={renderServiceTypeActions}
+      />
+      </div>
+
+      {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+      <MobileRecordCards
+        data={paginatedServiceTypes}
+        keyExtractor={(st: any) => st.id}
+        isLoading={isLoading}
+        emptyMessage="Tidak ada layanan ditemukan"
+        emptyIcon={<Wrench className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(st: any) => (
+          <MobileRecordCard
+            icon={<Wrench className="h-5 w-5" />}
+            title={st.name}
+            subtitle={st.code || undefined}
+            status={
+              <StatusDot tone={st.isActive ? 'ok' : 'off'}>
+                {st.isActive ? 'Aktif' : 'Tidak Aktif'}
+              </StatusDot>
+            }
+            meta={[
+              {
+                label: 'Harga',
+                value:
+                  st.minPrice && st.maxPrice
+                    ? `${formatPrice(st.minPrice)} - ${formatPrice(st.maxPrice)}`
+                    : formatPrice(st.basePrice),
+              },
+              { label: 'SLA', value: formatSLA(st.slaHours) },
+              { label: 'Service Order', value: st.serviceOrderCount || 0 },
+            ]}
+            actions={renderServiceTypeActions(st)}
+            footer={formatDateTimeId(st.updatedAt)}
+          />
         )}
       />
 

@@ -4,7 +4,7 @@ import { CalendarDays, Check, X } from "lucide-react";
 import { liburService, type LiburRequest } from "@/services/libur.service";
 import { api } from "@/services/api";
 import { formatDate } from "@/utils/format";
-import { BreadcrumbHeader, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
+import { BreadcrumbHeader, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -152,6 +152,31 @@ export default function ApprovalLiburPage() {
     { key: "status", header: "Status", cell: (r) => statusPill(r.status) },
   ];
 
+  const renderActions = (r: LiburRequest) =>
+    r.status === "pending" ? (
+      <div className="flex items-center justify-end gap-2">
+        <button
+          type="button"
+          title="Setujui"
+          aria-label="Setujui"
+          onClick={() => decisionMutation.mutate({ id: r.id, action: "approve" })}
+          disabled={decisionMutation.isPending}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+        >
+          <Check className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          title="Tolak"
+          aria-label="Tolak"
+          onClick={() => setRejectTarget(r)}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+    ) : undefined;
+
   return (
     <div className="space-y-4">
       <BreadcrumbHeader title="Approval pengajuan libur" subtitle={`Antrian persetujuan libur periode ${period}`}>
@@ -212,6 +237,8 @@ export default function ApprovalLiburPage() {
         </div>
       )}
 
+      {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+      <div className="hidden lg:block">
       <DataTable
         actionsPosition="left"
         scrollHeightClass="max-h-[68vh]"
@@ -221,31 +248,30 @@ export default function ApprovalLiburPage() {
         isLoading={isLoading}
         emptyMessage="Tidak ada pengajuan pada filter ini"
         emptyIcon={<CalendarDays className="w-16 h-16" />}
-        actions={(r: LiburRequest) =>
-          r.status === "pending" ? (
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                title="Setujui"
-                aria-label="Setujui"
-                onClick={() => decisionMutation.mutate({ id: r.id, action: "approve" })}
-                disabled={decisionMutation.isPending}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-              >
-                <Check className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                title="Tolak"
-                aria-label="Tolak"
-                onClick={() => setRejectTarget(r)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          ) : undefined
-        }
+        actions={renderActions}
+      />
+      </div>
+
+      {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+      <MobileRecordCards
+        data={pagedRows}
+        keyExtractor={(r: LiburRequest) => r.id}
+        isLoading={isLoading}
+        emptyMessage="Tidak ada pengajuan pada filter ini"
+        emptyIcon={<CalendarDays className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(r: LiburRequest) => (
+          <MobileRecordCard
+            icon={<CalendarDays className="h-5 w-5" />}
+            title={r.employee?.user?.fullName || r.employee?.nip}
+            subtitle={r.employee?.nip || undefined}
+            status={statusPill(r.status)}
+            meta={[
+              { label: "Tanggal libur", value: formatDate(r.date) },
+              { label: "Jenis", value: r.kind === "advance" ? "Bulan depan" : "Bulan berjalan" },
+            ]}
+            actions={renderActions(r)}
+          />
+        )}
       />
 
       {/* Pagination */}

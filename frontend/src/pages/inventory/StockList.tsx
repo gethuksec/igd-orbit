@@ -22,13 +22,34 @@ import {
 } from '@/components/ui/tooltip';
 import { formatCurrency } from '../../utils/format';
 import ProductMovementModal from './ProductMovementModal';
+import { StockMobileCards } from './StockMobileCards';
 
-interface Tier {
+export interface Tier {
   id: string;
   code: string;
   name: string;
   level?: number | null;
   isActive?: boolean;
+}
+
+export function tierPriceValue(
+  tier: Tier,
+  regular: number,
+  memberPricing?: Record<string, any> | null,
+): number {
+  const stored = memberPricing?.[tier.id];
+  if (typeof stored === 'number' && stored > 0) return stored;
+  if (stored && typeof stored.price === 'number' && stored.price > 0) return stored.price;
+  return regular;
+}
+
+export function rankTiers(tiers: Tier[]): Tier[] {
+  return [...tiers].sort((a, b) => (Number(a.level ?? 0) || 0) - (Number(b.level ?? 0) || 0));
+}
+
+export function rank1Tier(tiers: Tier[]): Tier | undefined {
+  const ranked = rankTiers(tiers);
+  return ranked[1] ?? ranked[0];
 }
 
 // Mirrors backend StockService.EXPORT_COLUMNS (IGDERP-106)
@@ -68,18 +89,13 @@ function TierPriceCell({
   masterMin?: number | null;
   warrantyByTier?: Record<string, any> | null; // IGDERP-359
 }) {
-  const tierValue = (t: Tier) => {
-    const stored = memberPricing?.[t.id];
-    if (typeof stored === 'number' && stored > 0) return stored;
-    if (stored && typeof stored.price === 'number' && stored.price > 0) return stored.price;
-    return regular;
-  };
   const warrantyOf = (t: Tier) => {
     const d = (warrantyByTier as any)?.[t.id];
     return d != null && d !== '' ? d : 30;
   };
+  const tierValue = (t: Tier) => tierPriceValue(t, regular, memberPricing);
   // Rank-1 tier inline; the rest live in the tooltip (rank = level asc).
-  const ranked = [...tiers].sort((a, b) => (Number(a.level ?? 0) || 0) - (Number(b.level ?? 0) || 0));
+  const ranked = rankTiers(tiers);
   const rank1 = ranked[1] ?? ranked[0];
   const rest = ranked.filter((t) => t !== rank1);
   return (
@@ -492,22 +508,32 @@ export default function StockList() {
         </Button>
       </FilterToolbar>
 
-      <TooltipProvider delayDuration={0}>
-        <DataTable
-          columns={columns}
-          data={stocks}
-          keyExtractor={(stock: any) => stock.id}
-          isLoading={isLoading}
-          emptyMessage="Tidak ada stok ditemukan"
-          emptyIcon={<Package className="w-16 h-16" />}
-          scrollHeightClass="max-h-[68vh]"
-          onRowClick={(stock: any) => setMovementProduct(stock.product || { id: stock.productId })}
-        />
-      </TooltipProvider>
+      <div className="hidden lg:block">
+        <TooltipProvider delayDuration={0}>
+          <DataTable
+            columns={columns}
+            data={stocks}
+            keyExtractor={(stock: any) => stock.id}
+            isLoading={isLoading}
+            emptyMessage="Tidak ada stok ditemukan"
+            emptyIcon={<Package className="w-16 h-16" />}
+            scrollHeightClass="max-h-[68vh]"
+            onRowClick={(stock: any) => setMovementProduct(stock.product || { id: stock.productId })}
+          />
+        </TooltipProvider>
+      </div>
+
+      <StockMobileCards
+        stocks={stocks}
+        isLoading={isLoading}
+        tiers={tiers}
+        formatCurrency={formatCurrency}
+        onOpenHistory={(stock: any) => setMovementProduct(stock.product || { id: stock.productId })}
+      />
 
       {/* Pagination */}
       {!isLoading && stocks.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <RowsPerPageSelect
             value={limit}
             options={[10, 20, 50, 100]}
@@ -516,14 +542,14 @@ export default function StockList() {
               setPage(1);
             }}
           />
-          <div className="text-sm text-gray-700 dark:text-gray-300">
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
             Menampilkan {stocks.length} dari{' '}
             <span className="font-medium tabular-nums">{pagination.total}</span> stok
             <span className="ml-2 text-gray-500 dark:text-gray-400">
               (Halaman {pagination.page} dari {pagination.totalPages})
             </span>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
             <Button
               variant="outline"
               size="sm"
@@ -532,9 +558,10 @@ export default function StockList() {
             >
               Sebelumnya
             </Button>
+            <span className="hidden items-center gap-1 sm:flex">
             {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
               n === '...' ? (
-                <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-400">
+                <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
                   …
                 </span>
               ) : (
@@ -549,6 +576,7 @@ export default function StockList() {
                 </Button>
               ),
             )}
+            </span>
             <Button
               variant="outline"
               size="sm"

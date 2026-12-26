@@ -22,8 +22,9 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
-import { BreadcrumbHeader, FilterToolbar, StatusDot, StatCard, DataTable, RowsPerPageSelect } from '@/components/shared';
+import { BreadcrumbHeader, FilterToolbar, StatusDot, StatCard, DataTable, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from '@/components/shared';
 import type { Column } from '@/components/shared';
+import { formatDateTimeId } from '@/lib/utils';
 import { usePermissions } from '@/hooks/usePermissions';
 import { api } from '@/services/api';
 import { branchesService } from '@/services/branches.service';
@@ -600,25 +601,70 @@ export default function StockRequestList() {
         }}
       />
 
-      <DataTable
-        actionsPosition="left"
-        columns={columns}
+      <div className="hidden lg:block">
+        <DataTable
+          actionsPosition="left"
+          columns={columns}
+          data={docs}
+          keyExtractor={(d) => d.id}
+          isLoading={list.isLoading}
+          emptyMessage="Belum ada request stok."
+          scrollHeightClass="max-h-[68vh]"
+          onRowClick={(d) => setOpenId(d.id)}
+          actions={(d) => (
+            <button
+              type="button"
+              title="Lihat Detail"
+              onClick={(e) => { e.stopPropagation(); setOpenId(d.id); }}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <Eye className="h-4 w-4" />
+            </button>
+          )}
+        />
+      </div>
+
+      <MobileRecordCards
         data={docs}
         keyExtractor={(d) => d.id}
         isLoading={list.isLoading}
         emptyMessage="Belum ada request stok."
-        scrollHeightClass="max-h-[68vh]"
-        onRowClick={(d) => setOpenId(d.id)}
-        actions={(d) => (
-          <button
-            type="button"
-            title="Lihat Detail"
-            onClick={(e) => { e.stopPropagation(); setOpenId(d.id); }}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            <Eye className="h-4 w-4" />
-          </button>
-        )}
+        emptyIcon={<Package className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(d) => {
+          const typeLabel =
+            d.requestType === 'EXIT'
+              ? 'Tidak jadi beli'
+              : d.requestType === 'LIMIT'
+                ? 'Stok habis'
+                : d.requestType || '-';
+          return (
+            <MobileRecordCard
+              icon={<Package className="h-5 w-5" />}
+              title={d.requestNumber}
+              subtitle={d.outlet ? `${d.outlet.name} (${d.outlet.code})` : '-'}
+              status={statusBadge(d.status)}
+              meta={[
+                { label: 'Pengaju', value: d.staffName },
+                { label: 'Tipe', value: typeLabel },
+                { label: 'Jumlah Produk', value: d.itemCount ?? d.items?.length ?? '-' },
+                { label: 'No. PO', value: d.poNumber || '-' },
+              ]}
+              actions={
+                <button
+                  type="button"
+                  onClick={() => setOpenId(d.id)}
+                  title="Lihat Detail"
+                  aria-label={`Lihat ${d.requestNumber}`}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Eye className="h-4 w-4" />
+                  Lihat Detail
+                </button>
+              }
+              footer={formatDateTimeId(d.createdAt)}
+            />
+          );
+        }}
       />
 
       {/* Pagination */}

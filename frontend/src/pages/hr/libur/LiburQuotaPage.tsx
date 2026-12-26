@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Pencil, Users } from "lucide-react";
 import { liburService, type LiburQuotaRow } from "@/services/libur.service";
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -270,30 +270,91 @@ export default function LiburQuotaPage() {
         }}
       />
 
-      <DataTable
-        actionsPosition="left"
-        scrollHeightClass="max-h-[68vh]"
-        columns={columns}
+      {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+      <div className="hidden lg:block">
+        <DataTable
+          actionsPosition="left"
+          scrollHeightClass="max-h-[68vh]"
+          columns={columns}
+          data={rows}
+          keyExtractor={(r: LiburQuotaRow) => r.employeeId}
+          isLoading={isLoading}
+          emptyMessage="Tidak ada data kuota libur"
+          emptyIcon={<CalendarDays className="w-16 h-16" />}
+          actions={(row: LiburQuotaRow) => (
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                title="Edit jatah khusus"
+                aria-label="Edit jatah khusus"
+                onClick={() => {
+                  setOverrideTarget(row);
+                  setOverrideDays(toNullableNumber(row.quotaDays));
+                }}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <Pencil className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        />
+      </div>
+
+      {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+      <MobileRecordCards
         data={rows}
         keyExtractor={(r: LiburQuotaRow) => r.employeeId}
         isLoading={isLoading}
         emptyMessage="Tidak ada data kuota libur"
-        emptyIcon={<CalendarDays className="w-16 h-16" />}
-        actions={(row: LiburQuotaRow) => (
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              title="Edit jatah khusus"
-              aria-label="Edit jatah khusus"
-              onClick={() => {
-                setOverrideTarget(row);
-                setOverrideDays(toNullableNumber(row.quotaDays));
-              }}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Pencil className="h-4 w-4" />
-            </button>
-          </div>
+        emptyIcon={<CalendarDays className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(row: LiburQuotaRow) => (
+          <MobileRecordCard
+            icon={<CalendarDays className="h-5 w-5" />}
+            title={row.fullName}
+            subtitle={row.nip}
+            status={
+              row.isOverQuota ? (
+                <StatusDot tone="bad">Lebih {row.overQuotaDays} hari</StatusDot>
+              ) : row.pending > 0 ? (
+                <StatusDot tone="warn">{row.pending} menunggu SPV</StatusDot>
+              ) : row.remaining === 0 ? (
+                <StatusDot tone="off">Pas</StatusDot>
+              ) : (
+                <StatusDot tone="ok">Aman</StatusDot>
+              )
+            }
+            meta={[
+              {
+                label: "Jatah",
+                value: `${row.quotaDays} hari${row.quotaSource === "khusus" ? " · khusus" : ""}`,
+              },
+              { label: "Terpakai", value: `${row.used} hari` },
+              {
+                label: "Sisa",
+                value: (
+                  <span className={row.remaining < 0 ? "font-bold text-red-600" : ""}>
+                    {row.remaining} hari
+                  </span>
+                ),
+              },
+            ]}
+            actions={
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  title="Edit jatah khusus"
+                  aria-label="Edit jatah khusus"
+                  onClick={() => {
+                    setOverrideTarget(row);
+                    setOverrideDays(toNullableNumber(row.quotaDays));
+                  }}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
+              </div>
+            }
+          />
         )}
       />
 

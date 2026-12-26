@@ -11,8 +11,9 @@ import {
   AlertTriangle,
   XCircle,
 } from 'lucide-react';
-import { BreadcrumbHeader, FilterToolbar, StatCard, StatusDot, DataTable, RowsPerPageSelect } from '@/components/shared';
+import { BreadcrumbHeader, FilterToolbar, StatCard, StatusDot, DataTable, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from '@/components/shared';
 import type { Column } from '@/components/shared';
+import { formatDateTimeId } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { inventoryService } from '../../services/inventory.service';
@@ -241,6 +242,52 @@ export default function StockOpnameList() {
     },
   ];
 
+  const renderOpnameActions = (opname: StockOpname) => (
+    <>
+      {opname.status === 'counting' ? (
+        <Link
+          to={`/inventory/opname/${opname.id}/count`}
+          title="Lanjutkan"
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <ClipboardCheck className="h-4 w-4" />
+        </Link>
+      ) : (
+        <Link
+          to={`/inventory/opname/${opname.id}`}
+          title="Detail"
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <Eye className="h-4 w-4" />
+        </Link>
+      )}
+      {(opname.status === 'draft' ||
+        opname.status === 'counting' ||
+        opname.status === 'completed') && (
+        <button
+          type="button"
+          title="Batalkan opname"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (
+              confirm(
+                `Yakin ingin membatalkan opname ${opname.opnameNumber}? Hasil perhitungan yang sudah masuk tetap tersimpan sebagai riwayat, tapi sesi ini berakhir dan stok tidak berubah.`,
+              )
+            ) {
+              cancelMutation.mutate(opname.id);
+            }
+          }}
+          disabled={cancelMutation.isPending}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50"
+        >
+          <XCircle className="h-4 w-4" />
+        </button>
+      )}
+    </>
+  );
+
   return (
     <div className="w-full space-y-3">
       {/* Page Header */}
@@ -350,7 +397,7 @@ export default function StockOpnameList() {
 
       {/* Opnames Table */}
       {!isLoading && filteredOpnames.length === 0 ? (
-        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-16 text-center">
+        <div className="hidden lg:block bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-16 text-center">
           <div className="flex flex-col items-center gap-4">
             <div className="p-4 bg-gray-100 dark:bg-gray-800 rounded-full">
               <ClipboardCheck className="w-16 h-16 text-gray-400 dark:text-gray-500" />
@@ -365,63 +412,68 @@ export default function StockOpnameList() {
           </div>
         </div>
       ) : (
-        <DataTable
-          actionsPosition="left"
-          columns={columns}
-          data={paginatedOpnames}
-          keyExtractor={(opname) => opname.id}
-          isLoading={isLoading}
-          emptyMessage="Tidak ada opname ditemukan"
-          emptyIcon={<ClipboardCheck className="w-16 h-16" />}
-          scrollHeightClass="max-h-[68vh]"
-          onRowClick={(opname) => navigate(`/inventory/opname/${opname.id}`)}
-          actions={(opname) => (
-            <>
-              {opname.status === 'counting' ? (
-                <Link
-                  to={`/inventory/opname/${opname.id}/count`}
-                  title="Lanjutkan"
-                  onClick={(e) => e.stopPropagation()}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                >
-                  <ClipboardCheck className="h-4 w-4" />
-                </Link>
-              ) : (
-                <Link
-                  to={`/inventory/opname/${opname.id}`}
-                  title="Detail"
-                  onClick={(e) => e.stopPropagation()}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                >
-                  <Eye className="h-4 w-4" />
-                </Link>
-              )}
-              {(opname.status === 'draft' ||
-                opname.status === 'counting' ||
-                opname.status === 'completed') && (
-                <button
-                  type="button"
-                  title="Batalkan opname"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (
-                      confirm(
-                        `Yakin ingin membatalkan opname ${opname.opnameNumber}? Hasil perhitungan yang sudah masuk tetap tersimpan sebagai riwayat, tapi sesi ini berakhir dan stok tidak berubah.`,
-                      )
-                    ) {
-                      cancelMutation.mutate(opname.id);
-                    }
-                  }}
-                  disabled={cancelMutation.isPending}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50"
-                >
-                  <XCircle className="h-4 w-4" />
-                </button>
-              )}
-            </>
-          )}
-        />
+        <div className="hidden lg:block">
+          <DataTable
+            actionsPosition="left"
+            columns={columns}
+            data={paginatedOpnames}
+            keyExtractor={(opname) => opname.id}
+            isLoading={isLoading}
+            emptyMessage="Tidak ada opname ditemukan"
+            emptyIcon={<ClipboardCheck className="w-16 h-16" />}
+            scrollHeightClass="max-h-[68vh]"
+            onRowClick={(opname) => navigate(`/inventory/opname/${opname.id}`)}
+            actions={renderOpnameActions}
+          />
+        </div>
       )}
+
+      <MobileRecordCards
+        data={paginatedOpnames}
+        keyExtractor={(opname) => opname.id}
+        isLoading={isLoading}
+        emptyMessage="Tidak ada opname ditemukan"
+        emptyIcon={<ClipboardCheck className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(opname) => {
+          const countedItems = opname.items.filter((item) => item.physicalQuantity !== null).length;
+          const totalItems = opname.items.length;
+          const totalDiscrepancyValue = opname.totalDiscrepancyValue
+            ? typeof opname.totalDiscrepancyValue === 'string'
+              ? parseFloat(opname.totalDiscrepancyValue)
+              : Number(opname.totalDiscrepancyValue)
+            : null;
+          return (
+            <MobileRecordCard
+              icon={<ClipboardCheck className="h-5 w-5" />}
+              title={
+                <Link to={`/inventory/opname/${opname.id}`} className="hover:underline">
+                  {opname.opnameNumber}
+                </Link>
+              }
+              subtitle={opname.code ? `Kode: ${opname.code}` : opname.branch?.name || undefined}
+              status={<StatusDot tone={getStatusTone(opname.status)}>{getStatusLabel(opname.status)}</StatusDot>}
+              meta={[
+                { label: 'Cabang', value: opname.branch?.name || '-' },
+                {
+                  label: 'Tanggal',
+                  value: new Date(opname.opnameDate).toLocaleDateString('id-ID', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  }),
+                },
+                { label: 'Total item', value: `${countedItems} / ${totalItems}` },
+                {
+                  label: 'Nilai discrepancy',
+                  value: totalDiscrepancyValue === null ? '—' : formatCurrency(Math.abs(totalDiscrepancyValue)),
+                },
+              ]}
+              actions={renderOpnameActions(opname)}
+              footer={formatDateTimeId(opname.updatedAt)}
+            />
+          );
+        }}
+      />
 
       {!isLoading && filteredOpnames.length > 0 && (
         <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

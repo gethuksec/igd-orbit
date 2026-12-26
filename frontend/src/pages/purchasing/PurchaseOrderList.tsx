@@ -14,6 +14,8 @@ import {
   StatusDot,
   DataTable,
   RowsPerPageSelect,
+  MobileRecordCard,
+  MobileRecordCards,
 } from '@/components/shared';
 import type { Column } from '@/components/shared';
 
@@ -263,25 +265,64 @@ export default function PurchaseOrderList() {
         </div>
       ) : (
         <>
-          <DataTable
-            actionsPosition="left"
-            columns={columns}
+          <div className="hidden lg:block">
+            <DataTable
+              actionsPosition="left"
+              columns={columns}
+              data={filteredOrders}
+              keyExtractor={(order) => order.id}
+              isLoading={isLoading}
+              emptyMessage="Tidak ada data purchase order"
+              emptyIcon={<FileText className="w-16 h-16" />}
+              scrollHeightClass="max-h-[68vh]"
+              actions={(order) => (
+                <div className="flex items-center gap-2">
+                  <Link
+                    to={`/purchasing/po/${order.id}`}
+                    title="Lihat Detail"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <Eye className="h-4 w-4" />
+                  </Link>
+                </div>
+              )}
+            />
+          </div>
+
+          <MobileRecordCards
             data={filteredOrders}
             keyExtractor={(order) => order.id}
             isLoading={isLoading}
             emptyMessage="Tidak ada data purchase order"
-            emptyIcon={<FileText className="w-16 h-16" />}
-            scrollHeightClass="max-h-[68vh]"
-            actions={(order) => (
-              <div className="flex items-center gap-2">
-                <Link
-                  to={`/purchasing/po/${order.id}`}
-                  title="Lihat Detail"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                >
-                  <Eye className="h-4 w-4" />
-                </Link>
-              </div>
+            emptyIcon={<FileText className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+            renderCard={(order) => (
+              <MobileRecordCard
+                icon={<FileText className="h-5 w-5" />}
+                title={
+                  <Link
+                    to={`/purchasing/po/${order.id}`}
+                    className="font-mono text-primary hover:underline"
+                  >
+                    {order.poNumber}
+                  </Link>
+                }
+                subtitle={order.supplier?.name || 'N/A'}
+                status={getStatusBadge(order.status)}
+                meta={[
+                  { label: 'Tanggal', value: formatDate(order.orderDate) },
+                  { label: 'Total', value: formatCurrency(order.totalAmount) },
+                ]}
+                actions={
+                  <Link
+                    to={`/purchasing/po/${order.id}`}
+                    title="Lihat Detail"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <Eye className="h-4 w-4" />
+                  </Link>
+                }
+                footer={order.isTransferOutlet ? 'Transfer Outlet' : undefined}
+              />
             )}
           />
 

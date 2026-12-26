@@ -2,11 +2,12 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, Award, Pencil, Ban, Loader2, Trash2 } from "lucide-react";
 import { productGradesService } from "../../services/productGrades.service";
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { formatDateTimeId } from "@/lib/utils";
 
 type StatusFilter = "all" | "active" | "inactive";
 
@@ -159,6 +160,37 @@ export default function ProductGradeList() {
     );
   };
 
+  const renderGradeActions = (grade: any) => (
+    <div className="flex items-center justify-end gap-2">
+      <button
+        type="button"
+        onClick={() => openEditModal(grade)}
+        title="Edit"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      >
+        <Pencil className="h-4 w-4" />
+      </button>
+      {grade.isActive !== false && (
+        <button
+          type="button"
+          onClick={() => setDeactivateTarget(grade)}
+          title="Nonaktifkan"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <Ban className="h-4 w-4" />
+        </button>
+      )}
+      <button
+        type="button"
+        title="Hapus"
+        onClick={() => setDeleteTarget(grade)}
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
+      >
+        <Trash2 className="h-4 w-4" />
+      </button>
+    </div>
+  );
+
   const columns: Column<any>[] = [
     {
       key: "name",
@@ -247,44 +279,41 @@ export default function ProductGradeList() {
         }}
       />
 
-      <DataTable
-        actionsPosition="left"
-        scrollHeightClass="max-h-[68vh]"
-        columns={columns}
+      {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+      <div className="hidden lg:block">
+        <DataTable
+          actionsPosition="left"
+          scrollHeightClass="max-h-[68vh]"
+          columns={columns}
+          data={paginated}
+          keyExtractor={(g: any) => g.id}
+          isLoading={isLoading}
+          emptyMessage="Belum ada grade (mis. A, B, ORI, KW)"
+          emptyIcon={<Award className="w-16 h-16" />}
+          actions={renderGradeActions}
+        />
+      </div>
+
+      {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+      <MobileRecordCards
         data={paginated}
         keyExtractor={(g: any) => g.id}
         isLoading={isLoading}
         emptyMessage="Belum ada grade (mis. A, B, ORI, KW)"
-        emptyIcon={<Award className="w-16 h-16" />}
-        actions={(grade: any) => (
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => openEditModal(grade)}
-              title="Edit"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Pencil className="h-4 w-4" />
-            </button>
-            {grade.isActive !== false && (
-              <button
-                type="button"
-                onClick={() => setDeactivateTarget(grade)}
-                title="Nonaktifkan"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <Ban className="h-4 w-4" />
-              </button>
-            )}
-            <button
-              type="button"
-              title="Hapus"
-              onClick={() => setDeleteTarget(grade)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
-          </div>
+        emptyIcon={<Award className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(grade: any) => (
+          <MobileRecordCard
+            icon={<Award className="h-5 w-5" />}
+            title={grade.name}
+            subtitle={grade.code || undefined}
+            status={
+              <StatusDot tone={grade.isActive !== false ? "ok" : "off"}>
+                {grade.isActive !== false ? "Aktif" : "Nonaktif"}
+              </StatusDot>
+            }
+            actions={renderGradeActions(grade)}
+            footer={formatDateTimeId(grade.updatedAt)}
+          />
         )}
       />
 

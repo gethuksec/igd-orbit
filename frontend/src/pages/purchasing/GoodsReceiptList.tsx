@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Package, Eye, Plus, AlertCircle, Printer } from 'lucide-react';
-import { BreadcrumbHeader, FilterToolbar, StatusDot, DataTable, RowsPerPageSelect } from '@/components/shared';
+import { BreadcrumbHeader, FilterToolbar, StatusDot, DataTable, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -199,25 +199,76 @@ export default function GoodsReceiptList() {
         </div>
       ) : (
         <>
-          <DataTable
-            actionsPosition="left"
-            columns={columns}
+          <div className="hidden lg:block">
+            <DataTable
+              actionsPosition="left"
+              columns={columns}
+              data={goodsReceipts}
+              keyExtractor={(gr) => gr.id}
+              isLoading={isLoading}
+              emptyMessage="Tidak ada data goods receipt"
+              emptyIcon={<Package className="w-16 h-16" />}
+              scrollHeightClass="max-h-[68vh]"
+              actions={(gr) => (
+                <div className="flex items-center gap-2">
+                  <Link
+                    to={`/purchasing/goods-receipt/${gr.id}`}
+                    title="Lihat Detail"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <Eye className="h-4 w-4" />
+                  </Link>
+                </div>
+              )}
+            />
+          </div>
+
+          <MobileRecordCards
             data={goodsReceipts}
             keyExtractor={(gr) => gr.id}
             isLoading={isLoading}
             emptyMessage="Tidak ada data goods receipt"
-            emptyIcon={<Package className="w-16 h-16" />}
-            scrollHeightClass="max-h-[68vh]"
-            actions={(gr) => (
-              <div className="flex items-center gap-2">
-                <Link
-                  to={`/purchasing/goods-receipt/${gr.id}`}
-                  title="Lihat Detail"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                >
-                  <Eye className="h-4 w-4" />
-                </Link>
-              </div>
+            emptyIcon={<Package className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+            renderCard={(gr) => (
+              <MobileRecordCard
+                icon={<Package className="h-5 w-5" />}
+                title={
+                  <Link
+                    to={`/purchasing/goods-receipt/${gr.id}`}
+                    className="font-mono text-primary hover:underline"
+                  >
+                    {gr.grNumber}
+                  </Link>
+                }
+                subtitle={gr.branch?.name || '-'}
+                status={getStatusBadge(gr.status)}
+                meta={[
+                  {
+                    label: 'PO Number',
+                    value: gr.purchaseOrder?.poNumber ? (
+                      <Link
+                        to={`/purchasing/po/${gr.purchaseOrderId}`}
+                        className="font-mono text-primary hover:underline"
+                      >
+                        {gr.purchaseOrder.poNumber}
+                      </Link>
+                    ) : (
+                      '-'
+                    ),
+                  },
+                  { label: 'Tanggal', value: formatDate(gr.receiptDate) },
+                ]}
+                actions={
+                  <Link
+                    to={`/purchasing/goods-receipt/${gr.id}`}
+                    title="Lihat Detail"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <Eye className="h-4 w-4" />
+                  </Link>
+                }
+                footer={gr.isTransferOutlet ? 'Transfer Outlet' : undefined}
+              />
             )}
           />
 
