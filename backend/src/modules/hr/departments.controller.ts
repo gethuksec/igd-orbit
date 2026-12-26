@@ -12,9 +12,17 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators';
 import { DepartmentsService } from './services/departments.service';
 import { CreateDepartmentDto } from './dto/create-department.dto';
 import { UpdateDepartmentDto } from './dto/update-department.dto';
+
+const DEPARTMENT_WRITE_PERMISSIONS = [
+  'hr.department.view',
+  'hr.employee.view',
+  'hr.*.view',
+] as const;
 
 @Controller('departments')
 @UseGuards(JwtAuthGuard)
@@ -45,16 +53,22 @@ export class DepartmentsController {
   }
 
   @Post()
+  @UseGuards(PermissionsGuard)
+  @Permissions(...DEPARTMENT_WRITE_PERMISSIONS)
   async create(@Body() dto: CreateDepartmentDto) {
     return await this.departmentsService.create(dto);
   }
 
   @Put(':id')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...DEPARTMENT_WRITE_PERMISSIONS)
   async update(@Param('id') id: string, @Body() dto: UpdateDepartmentDto) {
     return await this.departmentsService.update(id, dto);
   }
 
   @Delete(':id')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...DEPARTMENT_WRITE_PERMISSIONS)
   @HttpCode(HttpStatus.OK)
   async remove(@Param('id') id: string) {
     return await this.departmentsService.remove(id);

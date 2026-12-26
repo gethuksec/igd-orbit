@@ -12,16 +12,16 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { ShiftAssignmentsService } from './shift-assignments.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators';
 import {
   CreateShiftAssignmentDto,
   UpdateShiftAssignmentDto,
   ListShiftAssignmentsDto,
 } from './dto';
 
-const READ_ROLES = ['SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'MS', 'HS', 'CHR'];
-const WRITE_ROLES = ['SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'CHR'];
+const ASSIGNMENT_PERMISSIONS = ['hr.shift.view', 'hr.*.view'] as const;
 
 /**
  * Shift Assignments Controller — employee scheduling endpoints
@@ -31,9 +31,8 @@ const WRITE_ROLES = ['SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'CHR'];
 export class ShiftAssignmentsController {
   constructor(private readonly svc: ShiftAssignmentsService) {}
 
+  // Employee PWA (own schedule) reads this list as any authenticated user.
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles(...READ_ROLES)
   async findAll(@Query() query: ListShiftAssignmentsDto) {
     try {
       return await this.svc.findAll(query);
@@ -44,30 +43,30 @@ export class ShiftAssignmentsController {
   }
 
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles(...READ_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...ASSIGNMENT_PERMISSIONS)
   async findById(@Param('id') id: string) {
     return this.svc.findById(id);
   }
 
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles(...WRITE_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...ASSIGNMENT_PERMISSIONS)
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() dto: CreateShiftAssignmentDto) {
     return this.svc.create(dto);
   }
 
   @Put(':id')
-  @UseGuards(RolesGuard)
-  @Roles(...WRITE_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...ASSIGNMENT_PERMISSIONS)
   async update(@Param('id') id: string, @Body() dto: UpdateShiftAssignmentDto) {
     return this.svc.update(id, dto);
   }
 
   @Delete(':id')
-  @UseGuards(RolesGuard)
-  @Roles(...WRITE_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...ASSIGNMENT_PERMISSIONS)
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(@Param('id') id: string) {
     await this.svc.delete(id);

@@ -12,8 +12,9 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { LiburService } from './libur.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators';
 import {
   CreateLiburRequestDto,
   ListLiburQuotasDto,
@@ -24,8 +25,12 @@ import {
   BulkDecideLiburDto,
 } from './dto';
 
-const READ_ROLES = ['SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'MS', 'HS', 'CHR'];
-const WRITE_ROLES = ['SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'CHR'];
+const LIBUR_READ_PERMISSIONS = [
+  'hr.libur.view',
+  'hr.libur.approve',
+  'hr.*.view',
+] as const;
+const LIBUR_WRITE_PERMISSIONS = ['hr.libur.approve', 'hr.libur.view'] as const;
 
 interface AuthedRequest extends Request {
   user: { id: string; roles: string[] };
@@ -40,22 +45,22 @@ export class LiburController {
   constructor(private readonly svc: LiburService) {}
 
   @Get('quotas')
-  @UseGuards(RolesGuard)
-  @Roles(...READ_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...LIBUR_READ_PERMISSIONS)
   async getQuotas(@Query() query: ListLiburQuotasDto) {
     return this.svc.getQuotas(query);
   }
 
   @Put('quotas/global')
-  @UseGuards(RolesGuard)
-  @Roles(...WRITE_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...LIBUR_WRITE_PERMISSIONS)
   async updateGlobalQuota(@Body() dto: UpdateGlobalQuotaDto, @Request() req: AuthedRequest) {
     return this.svc.updateGlobalQuota(dto, req.user?.id);
   }
 
   @Put('quotas/:employeeId')
-  @UseGuards(RolesGuard)
-  @Roles(...WRITE_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...LIBUR_WRITE_PERMISSIONS)
   async updateEmployeeQuota(
     @Param('employeeId') employeeId: string,
     @Body() dto: UpdateEmployeeQuotaDto,
@@ -65,30 +70,29 @@ export class LiburController {
   }
 
   @Get('requests')
-  @UseGuards(RolesGuard)
-  @Roles(...READ_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...LIBUR_READ_PERMISSIONS)
   async listRequests(@Query() query: ListLiburRequestsDto) {
     return this.svc.listRequests(query);
   }
 
+  // Employee PWA self-request endpoint (any authenticated user).
   @Post('requests')
-  @UseGuards(RolesGuard)
-  @Roles(...WRITE_ROLES)
   @HttpCode(HttpStatus.CREATED)
   async createRequest(@Body() dto: CreateLiburRequestDto, @Request() req: AuthedRequest) {
     return this.svc.createRequest(dto, req.user.id);
   }
 
   @Post('requests/bulk-approve')
-  @UseGuards(RolesGuard)
-  @Roles(...WRITE_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...LIBUR_WRITE_PERMISSIONS)
   async bulkApprove(@Body() dto: BulkDecideLiburDto, @Request() req: AuthedRequest) {
     return this.svc.bulkApprove(dto, req.user.id);
   }
 
   @Post('requests/bulk-reject')
-  @UseGuards(RolesGuard)
-  @Roles(...WRITE_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...LIBUR_WRITE_PERMISSIONS)
   async bulkReject(@Body() dto: BulkDecideLiburDto, @Request() req: AuthedRequest) {
     return this.svc.bulkReject(dto, req.user.id);
   }
@@ -111,15 +115,15 @@ export class LiburController {
   }
 
   @Post('requests/:id/approve')
-  @UseGuards(RolesGuard)
-  @Roles(...WRITE_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...LIBUR_WRITE_PERMISSIONS)
   async approveRequest(@Param('id') id: string, @Request() req: AuthedRequest) {
     return this.svc.approveRequest(id, req.user.id);
   }
 
   @Post('requests/:id/reject')
-  @UseGuards(RolesGuard)
-  @Roles(...WRITE_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...LIBUR_WRITE_PERMISSIONS)
   async rejectRequest(
     @Param('id') id: string,
     @Body() dto: RejectLiburRequestDto,
@@ -128,9 +132,8 @@ export class LiburController {
     return this.svc.rejectRequest(id, dto, req.user.id);
   }
 
+  // Employee PWA self-cancel endpoint (any authenticated user).
   @Post('requests/:id/cancel')
-  @UseGuards(RolesGuard)
-  @Roles(...WRITE_ROLES)
   async cancelRequest(@Param('id') id: string) {
     return this.svc.cancelRequest(id);
   }

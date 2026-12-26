@@ -12,8 +12,9 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { PositionsService } from './services/positions.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators';
 import { CreatePositionDto } from './dto/create-position.dto';
 import { UpdatePositionDto } from './dto/update-position.dto';
 import { UpdatePositionGradesDto } from './dto/update-position-grades.dto';
@@ -22,8 +23,7 @@ import { UpdatePositionGradesDto } from './dto/update-position-grades.dto';
  * Positions Controller (IGDERP-277)
  * Job-title master — replaces Employee.position free text.
  */
-const READ_ROLES = ['SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'MS', 'HS'];
-const WRITE_ROLES = ['SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'MS'];
+const POSITION_PERMISSIONS = ['hr.position.view', 'hr.employee.view', 'hr.*.view'] as const;
 
 @Controller('positions')
 @UseGuards(JwtAuthGuard)
@@ -31,8 +31,8 @@ export class PositionsController {
   constructor(private readonly svc: PositionsService) {}
 
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles(...READ_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...POSITION_PERMISSIONS)
   async findAll(
     @Query('page') page?: string,
     @Query('limit') limit?: string,
@@ -53,44 +53,44 @@ export class PositionsController {
   }
 
   @Get(':id/grades')
-  @UseGuards(RolesGuard)
-  @Roles(...READ_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...POSITION_PERMISSIONS)
   async getGrades(@Param('id') id: string) {
     return this.svc.getGradesByPosition(id);
   }
 
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles(...READ_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...POSITION_PERMISSIONS)
   async findById(@Param('id') id: string) {
     return this.svc.findById(id);
   }
 
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles(...WRITE_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...POSITION_PERMISSIONS)
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() dto: CreatePositionDto) {
     return this.svc.create(dto);
   }
 
   @Put(':id/grades')
-  @UseGuards(RolesGuard)
-  @Roles(...WRITE_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...POSITION_PERMISSIONS)
   async updateGrades(@Param('id') id: string, @Body() dto: UpdatePositionGradesDto) {
     return this.svc.updateGrades(id, dto.gradeIds);
   }
 
   @Put(':id')
-  @UseGuards(RolesGuard)
-  @Roles(...WRITE_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...POSITION_PERMISSIONS)
   async update(@Param('id') id: string, @Body() dto: UpdatePositionDto) {
     return this.svc.update(id, dto);
   }
 
   @Delete(':id')
-  @UseGuards(RolesGuard)
-  @Roles(...WRITE_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...POSITION_PERMISSIONS)
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(@Param('id') id: string) {
     await this.svc.remove(id);
