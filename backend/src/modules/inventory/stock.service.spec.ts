@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { StockService } from './stock.service';
@@ -8,6 +9,7 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
     productStock: { findMany: jest.Mock; count: jest.Mock };
     customerTier: { findMany: jest.Mock };
     stockMovement: { findMany: jest.Mock; count: jest.Mock; groupBy: jest.Mock };
+    $queryRaw: jest.Mock;
   };
 
   const stockRow = (over: any = {}) => ({
@@ -24,11 +26,83 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
     ...over,
   });
 
+  // Raw aggregate rows can be aliased in either camelCase or snake_case by the SQL.
+  const soldRow = (productId: string, branchId: string, qty: number, amount: number) => ({
+    productId,
+    product_id: productId,
+    branchId,
+    branch_id: branchId,
+    qty,
+    quantity: qty,
+    totalQty: qty,
+    total_qty: qty,
+    totalQuantity: qty,
+    total_quantity: qty,
+    soldQty: qty,
+    sold_qty: qty,
+    returnQty: qty,
+    return_qty: qty,
+    amount,
+    totalAmount: amount,
+    total_amount: amount,
+    totalValue: amount,
+    total_value: amount,
+    totalRevenue: amount,
+    total_revenue: amount,
+    revenue: amount,
+    soldAmount: amount,
+    sold_amount: amount,
+    returnAmount: amount,
+    return_amount: amount,
+  });
+
+  const rawCallText = (args: any[]): string =>
+    (args ?? [])
+      .map((arg) => {
+        if (typeof arg === 'string') return arg;
+        if (arg instanceof Date) return arg.toISOString();
+        if (Array.isArray(arg)) {
+          return arg.map((v) => (v instanceof Date ? v.toISOString() : String(v))).join(' ');
+        }
+        if (arg && typeof arg === 'object') {
+          if (typeof arg.sql === 'string') return `${arg.sql} ${JSON.stringify(arg.values ?? '')}`;
+          if (Array.isArray(arg.strings)) return `${arg.strings.join(' ')} ${JSON.stringify(arg.values ?? '')}`;
+          try {
+            return JSON.stringify(arg);
+          } catch {
+            return String(arg);
+          }
+        }
+        return String(arg);
+      })
+      .join(' ');
+
+  const allRawText = () => prisma.$queryRaw.mock.calls.map((call) => rawCallText(call)).join('\n');
+
+  const mockRawSales = (gross: any[] = [], returns: any[] = []) => {
+    prisma.$queryRaw.mockReset();
+    prisma.$queryRaw.mockResolvedValueOnce(gross).mockResolvedValueOnce(returns);
+  };
+
+  const collectLeafArrays = (value: any, out: any[][] = []): any[][] => {
+    if (Array.isArray(value)) {
+      const hasNested = value.some(
+        (item) => Array.isArray(item) || (item && typeof item === 'object' && !(item instanceof Date)),
+      );
+      if (!hasNested) out.push(value);
+      value.forEach((item) => collectLeafArrays(item, out));
+    } else if (value && typeof value === 'object') {
+      Object.values(value).forEach((item) => collectLeafArrays(item, out));
+    }
+    return out;
+  };
+
   beforeEach(async () => {
     prisma = {
       productStock: { findMany: jest.fn(), count: jest.fn() },
       customerTier: { findMany: jest.fn() },
       stockMovement: { findMany: jest.fn(), count: jest.fn(), groupBy: jest.fn() },
+      $queryRaw: jest.fn().mockResolvedValue([]),
     };
     prisma.productStock.findMany.mockResolvedValue([stockRow()]);
     prisma.productStock.count.mockResolvedValue(1);
@@ -119,5 +193,144 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
     const csv = await service.exportStockCsv({} as any);
     expect(csv.split('\n')[0].split(',').length).toBe(Object.keys(StockService.EXPORT_COLUMNS).length);
     expect(csv).toContain('"A, B"');
+  });
+
+  describe('net total sold', () => {
+    it('attaches per-row net soldQty and soldAmount (gross minus returns, zero when no sales)', async () => {
+      prisma.productStock.findMany.mockResolvedValue([
+        stockRow({ id: 's1', productId: 'prod-1', branchId: 'branch-1' }),
+        stockRow({ id: 's2', productId: 'prod-2', branchId: 'branch-1' }),
+        stockRow({ id: 's3', productId: 'prod-3', branchId: 'branch-1' }),
+      ]);
+      mockRawSales(
+        [
+          soldRow('prod-1', 'branch-1', 5, 500000),
+          soldRow('prod-3', 'branch-1', 2, 200000),
+        ],
+        [
+          soldRow('prod-1', 'branch-1', 2, 200000),
+          soldRow('prod-3', 'branch-1', 2, 200000),
+        ],
+      );
+
+      const res: any = await service.getStockSummary({});
+
+      expect(res.data[0]).toMatchObject({ soldQty: 3, soldAmount: 300000 });
+      expect(res.data[1]).toMatchObject({ soldQty: 0, soldAmount: 0 });
+      expect(res.data[2]).toMatchObject({ soldQty: 0, soldAmount: 0 }); // fully returned
+      expect(res.meta.summary).toEqual({ totalSoldQty: 3, totalSoldAmount: 300000 });
+    });
+
+    it('queries gross completed/retur non-transfer sales and returns joined to transactions', async () => {
+      mockRawSales([], []);
+
+      await service.getStockSummary({});
+
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+      const text = allRawText();
+      expect(text).toMatch(/sales_transaction_items/i);
+      expect(text).toMatch(/completed/i);
+      expect(text).toMatch(/retur/i);
+      expect(text).toMatch(/is_transfer_outlet\s*=\s*false/i);
+      expect(text).toMatch(/sales_return_items/i);
+      expect(text).toMatch(/sales_returns/i);
+      expect(text).toMatch(/JOIN\s+sales_transactions/i);
+    });
+
+    it('attaches pair totals to both warehouse rows but deduplicates meta.summary', async () => {
+      prisma.productStock.findMany.mockResolvedValue([
+        stockRow({ id: 's1', warehouseId: 'wh-1' }),
+        stockRow({ id: 's2', warehouseId: 'wh-2', warehouse: { id: 'wh-2', name: 'Gudang 2' } }),
+      ]);
+      mockRawSales(
+        [soldRow('prod-1', 'branch-1', 5, 500000)],
+        [soldRow('prod-1', 'branch-1', 1, 100000)],
+      );
+
+      const res: any = await service.getStockSummary({});
+
+      expect(res.data).toHaveLength(2);
+      expect(res.data[0]).toMatchObject({ soldQty: 4, soldAmount: 400000 });
+      expect(res.data[1]).toMatchObject({ soldQty: 4, soldAmount: 400000 });
+      expect(res.meta.summary).toEqual({ totalSoldQty: 4, totalSoldAmount: 400000 });
+    });
+
+    it('meta.summary only includes pairs matching stockStatus filter', async () => {
+      prisma.productStock.findMany.mockResolvedValue([
+        stockRow({ id: 's-low', productId: 'prod-low', branchId: 'branch-1', quantityAvailable: 5, reorderPoint: 10 }),
+        stockRow({ id: 's-ok', productId: 'prod-ok', branchId: 'branch-1', quantityAvailable: 50, reorderPoint: 10 }),
+      ]);
+      mockRawSales(
+        [soldRow('prod-low', 'branch-1', 5, 500), soldRow('prod-ok', 'branch-1', 7, 700)],
+        [soldRow('prod-low', 'branch-1', 1, 100)],
+      );
+
+      const res: any = await service.getStockSummary({ stockStatus: 'low' } as any);
+
+      expect(res.data).toHaveLength(1);
+      expect(res.data[0]).toMatchObject({ productId: 'prod-low', soldQty: 4, soldAmount: 400 });
+      expect(res.meta.summary).toEqual({ totalSoldQty: 4, totalSoldAmount: 400 });
+    });
+
+    it('gives branchId null central rows zero sold totals and never passes null branch params to SQL', async () => {
+      prisma.productStock.findMany.mockResolvedValue([
+        stockRow(),
+        stockRow({ id: 's-sys', productId: 'prod-sys', branchId: null, branch: null, warehouseId: 'wh-sys' }),
+      ]);
+      mockRawSales([soldRow('prod-1', 'branch-1', 2, 200)], []);
+
+      const res: any = await service.getStockSummary({});
+
+      expect(res.data[0]).toMatchObject({ soldQty: 2, soldAmount: 200 });
+      expect(res.data[1]).toMatchObject({ soldQty: 0, soldAmount: 0 });
+      for (const arr of collectLeafArrays(prisma.$queryRaw.mock.calls)) {
+        expect(arr).not.toContain(null);
+      }
+      expect(res.meta.summary).toEqual({ totalSoldQty: 2, totalSoldAmount: 200 });
+    });
+
+    it('passes dateFrom/dateTo bounds through to the sales queries', async () => {
+      mockRawSales([], []);
+
+      await service.getStockSummary({ dateFrom: '2026-01-01', dateTo: '2026-01-31' } as any);
+
+      const text = allRawText();
+      expect(text).toContain('2026-01-01');
+      expect(text).toContain('2026-01-31');
+    });
+
+    it('rejects invalid dates and inverted date ranges with BadRequestException', async () => {
+      await expect(service.getStockSummary({ dateFrom: '2026/01/01' } as any)).rejects.toThrow(BadRequestException);
+      await expect(service.getStockSummary({ dateFrom: '2026-02-31' } as any)).rejects.toThrow(BadRequestException);
+      await expect(
+        service.getStockSummary({ dateFrom: '2026-02-01', dateTo: '2026-01-31' } as any),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('exports Total Terjual columns and honors soldQty,soldAmount subset', async () => {
+      mockRawSales(
+        [soldRow('prod-1', 'branch-1', 5, 500000)],
+        [soldRow('prod-1', 'branch-1', 2, 200000)],
+      );
+
+      const csv = await service.exportStockCsv({} as any, 'sku,soldQty,soldAmount');
+      const [header, body] = csv.split('\n');
+
+      expect(header).toBe('SKU,Total Terjual (Unit),Total Terjual (Rp)');
+      expect(body.split(',')).toHaveLength(3);
+      expect(body).toContain('SKU');
+      expect(body).toContain('3');
+      expect(body).toContain('300000');
+    });
+
+    it('export passes dateFrom/dateTo through to getStockSummary', async () => {
+      mockRawSales([], []);
+
+      await service.exportStockCsv({ dateFrom: '2026-01-01', dateTo: '2026-01-31' } as any, 'sku');
+
+      const text = allRawText();
+      expect(text).toContain('2026-01-01');
+      expect(text).toContain('2026-01-31');
+    });
   });
 });
