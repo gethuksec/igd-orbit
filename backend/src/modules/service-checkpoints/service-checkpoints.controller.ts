@@ -13,13 +13,23 @@ import {
   ParseUUIDPipe,
 } from '@nestjs/common';
 import { ServiceCheckpointsService } from './service-checkpoints.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard, PermissionsGuard, RolesGuard } from '../../shared/guards';
+import { Permissions, Roles } from '../../shared/decorators';
 import {
   CreateServiceCheckpointDto,
   UpdateServiceCheckpointDto,
   ListServiceCheckpointsDto,
 } from './dto';
+
+const SERVICE_CHECKPOINTS_READ_PERMS = [
+  'master_data.service_checkpoint.view',
+  'service.checkpoint.view',
+  'master_data.*.view',
+  'action.service.smart_repair.create',
+  'action.service.smart_repair.work',
+  'action.service.smart_repair.queue_all',
+  'service.order.view',
+];
 
 /**
  * Service Checkpoints Controller
@@ -37,8 +47,8 @@ export class ServiceCheckpointsController {
    * GET /api/v1/service-checkpoints
    */
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'TC', 'CS', 'SODO', 'ASA', 'AR', 'AS', 'SMO', 'CR')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions(...SERVICE_CHECKPOINTS_READ_PERMS)
   async findAll(@Query() query: ListServiceCheckpointsDto) {
     return this.serviceCheckpointsService.findAll(query);
   }
@@ -48,8 +58,8 @@ export class ServiceCheckpointsController {
    * GET /api/v1/service-checkpoints/active
    */
   @Get('active')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'TC', 'CS', 'SODO', 'ASA', 'AR', 'AS', 'SMO', 'CR')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions(...SERVICE_CHECKPOINTS_READ_PERMS)
   async findActive() {
     return this.serviceCheckpointsService.findActive();
   }
@@ -59,8 +69,8 @@ export class ServiceCheckpointsController {
    * GET /api/v1/service-checkpoints/:id
    */
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'TC', 'CS', 'SODO', 'ASA', 'AR', 'AS', 'SMO', 'CR')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions(...SERVICE_CHECKPOINTS_READ_PERMS)
   async findById(@Param('id', ParseUUIDPipe) id: string) {
     return this.serviceCheckpointsService.findById(id);
   }

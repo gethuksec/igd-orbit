@@ -18,11 +18,33 @@ import { PosService } from './pos.service';
 import { JwtAuthGuard } from '../../shared/guards';
 import { CreatePosTransactionDto } from './dto/create-pos-transaction.dto';
 import { hasUserPermission } from '../../shared/utils/permissions.util';
+import {
+  assertBranchAllowed,
+  isGlobalBranchUser,
+  resolveBranchFilter,
+} from '../../common/branch-access.util';
 
 @Controller('pos')
 @UseGuards(JwtAuthGuard)
 export class PosController {
   constructor(private readonly posService: PosService) {}
+
+  private async assertDraftBranchAllowed(
+    req: ExpressRequest & { user: any },
+    id: string,
+  ): Promise<void> {
+    const scope = await this.posService.getDraftAccessScope(id);
+    assertBranchAllowed(req, scope.branchId ?? '');
+  }
+
+  private async assertWarehouseBranchAllowed(
+    req: ExpressRequest & { user: any },
+    warehouseId?: string,
+  ): Promise<void> {
+    if (!warehouseId || isGlobalBranchUser(req.user)) return;
+    const branchId = await this.posService.getWarehouseBranchId(warehouseId);
+    assertBranchAllowed(req, branchId ?? '');
+  }
 
   // ─── Transaction endpoints ───
 
@@ -39,6 +61,7 @@ export class PosController {
         'Anda tidak memiliki izin untuk membuat transaksi PoS',
       );
     }
+    assertBranchAllowed(req, dto.branchId ?? '');
     return this.posService.createTransaction(dto, req.user.id, req.user.roles ?? []);
   }
 
@@ -49,8 +72,9 @@ export class PosController {
     @Query('branchId') branchId: string | undefined,
     @Request() req: ExpressRequest & { user: any },
   ) {
+    const branchFilter = resolveBranchFilter(req, branchId);
     this.assertDraftViewPermission(req);
-    return this.posService.listDrafts(branchId);
+    return this.posService.listDrafts(branchFilter);
   }
 
   @Get('drafts/:id')
@@ -59,6 +83,7 @@ export class PosController {
     @Request() req: ExpressRequest & { user: any },
   ) {
     this.assertDraftViewPermission(req);
+    await this.assertDraftBranchAllowed(req, id);
     return this.posService.getDraft(id);
   }
 
@@ -69,6 +94,10 @@ export class PosController {
     @Request() req: ExpressRequest & { user: any },
   ) {
     this.assertEditPermission(req);
+    await this.assertDraftBranchAllowed(req, id);
+    if (dto.branchId) {
+      assertBranchAllowed(req, dto.branchId);
+    }
     return this.posService.updateDraft(
       id,
       dto,
@@ -83,6 +112,7 @@ export class PosController {
     @Request() req: ExpressRequest & { user: any },
   ) {
     this.assertEditPermission(req);
+    await this.assertDraftBranchAllowed(req, id);
     return this.posService.deleteDraft(id);
   }
 
@@ -105,6 +135,7 @@ export class PosController {
         'Anda tidak memiliki izin untuk membuat transaksi PoS',
       );
     }
+    await this.assertDraftBranchAllowed(req, id);
     return this.posService.finalizeDraft(
       id,
       body ?? {},
@@ -136,11 +167,13 @@ export class PosController {
 
   @Get('products')
   async searchProducts(
+    @Request() req: ExpressRequest & { user: any },
     @Query('q') query: string,
     @Query('limit') limit?: string,
     @Query('warehouseId') warehouseId?: string,
     @Query('tierId') tierId?: string,
   ) {
+    await this.assertWarehouseBranchAllowed(req, warehouseId);
     return this.posService.searchProducts(query, limit ? parseInt(limit) : 20, warehouseId, tierId);
   }
 
@@ -154,10 +187,16 @@ export class PosController {
 
   @Get('warehouses')
   async listWarehouses(
+    @Request() req: ExpressRequest & { user: any },
     @Query('outletId') outletId?: string,
     @Query('usage') usage?: 'pos' | 'sr',
   ) {
-    return this.posService.listWarehouses(outletId, usage === 'pos' || usage === 'sr' ? usage : undefined);
+    const branchFilter = resolveBranchFilter(req, outletId);
+    return this.posService.listWarehouses(
+      outletId,
+      usage === 'pos' || usage === 'sr' ? usage : undefined,
+      branchFilter,
+    );
   }
 
   @Get('transfer-outlet/warehouses')
@@ -168,8 +207,12 @@ export class PosController {
   }
 
   @Get('sales-persons')
-  async listSalesPersons(@Query('outletId') outletId?: string) {
-    return this.posService.listSalesPersons(outletId);
+  async listSalesPersons(
+    @Request() req: ExpressRequest & { user: any },
+    @Query('outletId') outletId?: string,
+  ) {
+    const branchFilter = resolveBranchFilter(req, outletId);
+    return this.posService.listSalesPersons(outletId, branchFilter);
   }
 
   @Get('payment-terms')
@@ -194,13 +237,18 @@ export class PosController {
   }
 
   @Get('branches')
-  async listBranches() {
-    return this.posService.listBranches();
+  async listBranches(@Request() req: ExpressRequest & { user: any }) {
+    const branchFilter = resolveBranchFilter(req);
+    return this.posService.listBranches(branchFilter);
   }
 
   // IGDERP-244: bulk catalog for offline PoS (stored on page render).
   @Get('catalog')
-  async getCatalog(@Query('warehouseId') warehouseId?: string) {
+  async getCatalog(
+    @Request() req: ExpressRequest & { user: any },
+    @Query('warehouseId') warehouseId?: string,
+  ) {
+    await this.assertWarehouseBranchAllowed(req, warehouseId);
     return this.posService.getCatalog(warehouseId);
   }
 }

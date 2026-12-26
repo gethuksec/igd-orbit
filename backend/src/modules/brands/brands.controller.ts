@@ -12,9 +12,21 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { BrandsService } from './brands.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard, PermissionsGuard, RolesGuard } from '../../shared/guards';
+import { Permissions, Roles } from '../../shared/decorators';
 import { CreateBrandDto, UpdateBrandDto, ListBrandsDto } from './dto';
+
+const BRANDS_READ_PERMS = [
+  'master_data.brand.view',
+  'master_data.product.view',
+  'master_data.*.view',
+  'action.service.smart_repair.create',
+  'action.service.smart_repair.work',
+  'action.service.smart_repair.queue_all',
+  'service.order.view',
+  'action.pos.create',
+  'action.pos.edit',
+];
 
 /**
  * Brands Controller
@@ -31,8 +43,8 @@ export class BrandsController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'CS', 'TC')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions(...BRANDS_READ_PERMS)
   async findAll(@Query() query: ListBrandsDto) {
     try {
       return await this.brandsService.findAll(query);
@@ -48,8 +60,8 @@ export class BrandsController {
    * NOTE: registered before ':id' — Express matches routes in order.
    */
   @Get('generate-code')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'CS', 'TC')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions(...BRANDS_READ_PERMS)
   async generateCode() {
     return { code: await this.brandsService.generateCode() };
   }
@@ -60,8 +72,8 @@ export class BrandsController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'CS', 'TC')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions(...BRANDS_READ_PERMS)
   async findById(@Param('id') id: string) {
     return this.brandsService.findById(id);
   }

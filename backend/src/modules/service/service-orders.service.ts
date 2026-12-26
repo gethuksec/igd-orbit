@@ -1053,10 +1053,20 @@ export class ServiceOrdersService {
 
   async getOrderAccessScope(
     id: string,
-  ): Promise<{ id: string; branchId: string | null; technicianId: string | null }> {
+  ): Promise<{
+    id: string;
+    branchId: string | null;
+    technicianId: string | null;
+    createdById: string | null;
+  }> {
     const order = await this.prisma.serviceOrder.findUnique({
       where: { id },
-      select: { id: true, branchId: true, assignedTechnicianId: true },
+      select: {
+        id: true,
+        branchId: true,
+        assignedTechnicianId: true,
+        createdBy: true,
+      },
     });
     if (!order) {
       throw new NotFoundException('Service order not found');
@@ -1065,6 +1075,7 @@ export class ServiceOrdersService {
       id: order.id,
       branchId: order.branchId,
       technicianId: (order as any).assignedTechnicianId ?? (order as any).technicianId ?? null,
+      createdById: (order as any).createdBy ?? null,
     };
   }
 

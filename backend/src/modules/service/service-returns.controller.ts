@@ -15,7 +15,11 @@ import {
 } from '@nestjs/common';
 import { Request as ExpressRequest } from 'express';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { resolveBranchFilter } from '../../common/branch-access.util';
+import {
+  assertBranchAllowed,
+  isGlobalBranchUser,
+  resolveBranchFilter,
+} from '../../common/branch-access.util';
 import { hasUserPermission } from '../../shared/utils/permissions.util';
 import { ServiceReturnsService } from './service-returns.service';
 import { CreateServiceReturnDto } from './dto/create-service-return.dto';
@@ -25,20 +29,10 @@ import { RejectServiceReturnDto } from './dto/reject-service-return.dto';
 import { CreateReServiceDto } from './dto/create-re-service.dto';
 import { ResolveServiceReturnDto } from './dto/resolve-service-return.dto';
 
-const GLOBAL_ROLES: string[] = ['SUPERADMIN', 'OWNER', 'CFO'];
-
 @Controller('service-returns')
 @UseGuards(JwtAuthGuard)
 export class ServiceReturnsController {
   constructor(private readonly serviceReturnsService: ServiceReturnsService) {}
-
-  private isGlobalUser(user: any): boolean {
-    const roles: string[] = [
-      ...(Array.isArray(user?.roles) ? user.roles : []),
-      ...(user?.role?.code ? [user.role.code] : []),
-    ];
-    return roles.some((role) => GLOBAL_ROLES.includes(role));
-  }
 
   private assertPermission(
     req: ExpressRequest & { user: any },
@@ -51,14 +45,17 @@ export class ServiceReturnsController {
     }
   }
 
-  private assertBranchAccess(user: any, branchId: string | null | undefined): void {
-    if (this.isGlobalUser(user)) return;
-    if (
-      !branchId ||
-      !Array.isArray(user?.branchIds) ||
-      !user.branchIds.includes(branchId)
-    ) {
-      throw new ForbiddenException('Anda tidak memiliki akses ke cabang order ini');
+  private assertBranchAccess(
+    req: ExpressRequest & { user: any },
+    branchId: string | null | undefined,
+  ): void {
+    if (isGlobalBranchUser(req.user)) return;
+    try {
+      assertBranchAllowed(req, branchId ?? '');
+    } catch {
+      throw new ForbiddenException(
+        'Anda tidak memiliki akses ke cabang order ini',
+      );
     }
   }
 
@@ -69,13 +66,13 @@ export class ServiceReturnsController {
     const svc: any = this.serviceReturnsService;
     if (typeof svc.getReturnAccessScope === 'function') {
       const scope = await svc.getReturnAccessScope(id);
-      this.assertBranchAccess(req.user, scope?.branchId);
+      this.assertBranchAccess(req, scope?.branchId);
       return;
     }
     if (typeof svc.findById === 'function') {
       const record = await svc.findById(id);
       const branchId = record?.serviceOrder?.branchId ?? record?.branchId ?? null;
-      if (branchId) this.assertBranchAccess(req.user, branchId);
+      this.assertBranchAccess(req, branchId);
     }
   }
 
@@ -86,13 +83,13 @@ export class ServiceReturnsController {
     const svc: any = this.serviceReturnsService;
     if (typeof svc.getOrderAccessScope === 'function') {
       const scope = await svc.getOrderAccessScope(serviceOrderId);
-      this.assertBranchAccess(req.user, scope?.branchId);
+      this.assertBranchAccess(req, scope?.branchId);
       return;
     }
     const ordersSvc: any = svc.serviceOrdersService;
     if (typeof ordersSvc?.getOrderAccessScope === 'function') {
       const scope = await ordersSvc.getOrderAccessScope(serviceOrderId);
-      this.assertBranchAccess(req.user, scope?.branchId);
+      this.assertBranchAccess(req, scope?.branchId);
     }
   }
 
