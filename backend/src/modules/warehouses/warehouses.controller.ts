@@ -17,9 +17,9 @@ import {
 import type { Response } from 'express';
 import { WarehousesService } from './warehouses.service';
 import { StockCorrectionsService } from './stock-corrections.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { PermissionsGuard } from '../../shared/guards/permissions.guard';
-import { Permissions, Roles } from '../../shared/decorators';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
+import { resolveBranchFilter, assertBranchAllowed } from '../../common/branch-access.util';
 import {
   CreateWarehouseDto,
   UpdateWarehouseDto,
@@ -33,12 +33,37 @@ import {
   ReviewStockCorrectionDto,
 } from './dto';
 
+
+const WAREHOUSE_READ_PERMISSIONS = [
+  'master_data.warehouse.view',
+  'master_data.rack.view',
+  'master_data.stock_correction.view',
+  'master_data.*.view',
+  'inventory.stock.view',
+  'inventory.transfer.view',
+  'inventory.transfer.create',
+  'inventory.opname.view',
+  'inventory.opname.create',
+  'purchasing.po.view',
+  'purchasing.po.create',
+  'purchasing.goods_receipt.view',
+  'purchasing.po.receive',
+  'action.pos.create',
+  'action.service.smart_repair.create',
+  'action.service.smart_repair.work',
+];
+
+const WAREHOUSE_WRITE_PERMISSIONS = [
+  'master_data.warehouse.view',
+  'master_data.rack.view',
+];
+
 /**
  * Warehouses Controller
  * Handles warehouse management endpoints (D2)
  */
 @Controller('warehouses')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class WarehousesController {
   constructor(
     private readonly warehousesService: WarehousesService,
@@ -51,11 +76,28 @@ export class WarehousesController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA, SODO
    */
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
-  async findAll(@Query() query: ListWarehousesDto) {
+  @Permissions(...WAREHOUSE_READ_PERMISSIONS)
+  async findAll(@Query() query: ListWarehousesDto, @Request() req: any) {
     try {
-      return await this.warehousesService.findAll(query);
+      const branchFilter = resolveBranchFilter(req, query.outletId);
+      const result = await this.warehousesService.findAll(query);
+      if (branchFilter.all || branchFilter.branchId) {
+        return result;
+      }
+      const allowedOutletIds = new Set(branchFilter.branchIds ?? []);
+      const data = result.data.filter(
+        (warehouse: any) =>
+          warehouse.outletId == null || allowedOutletIds.has(warehouse.outletId),
+      );
+      return {
+        ...result,
+        data,
+        meta: {
+          ...result.meta,
+          total: data.length,
+          totalPages: Math.ceil(data.length / (result.meta?.limit || 20)),
+        },
+      };
     } catch (error) {
       console.error('Error in warehouses.findAll:', error);
       throw error;
@@ -68,13 +110,25 @@ export class WarehousesController {
    * Permissions: same as list
    */
   @Get('active')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions(...WAREHOUSE_READ_PERMISSIONS)
   async findActive(
     @Query('outletId') outletId?: string,
     @Query('includeSystem') includeSystem?: string,
+    @Request() req?: any,
   ) {
-    return this.warehousesService.findActive(outletId, includeSystem === 'true');
+    const branchFilter = resolveBranchFilter(req ?? {}, outletId);
+    const list = await this.warehousesService.findActive(
+      outletId,
+      includeSystem === 'true',
+    );
+    if (branchFilter.all || branchFilter.branchId) {
+      return list;
+    }
+    const allowedOutletIds = new Set(branchFilter.branchIds ?? []);
+    return list.filter(
+      (warehouse: any) =>
+        warehouse.outletId == null || allowedOutletIds.has(warehouse.outletId),
+    );
   }
 
   /**
@@ -83,8 +137,7 @@ export class WarehousesController {
    * NOTE: static route — registered before ':id' so Express doesn't swallow it.
    */
   @Get('rack-settings/default-capacity')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions(...WAREHOUSE_READ_PERMISSIONS)
   async getRackDefaultCapacity() {
     return this.warehousesService.getRackDefaultCapacity();
   }
@@ -97,8 +150,6 @@ export class WarehousesController {
    * guard feature flag is on (selector-managed via RolePermissionPage).
    */
   @Put('rack-settings/default-capacity')
-  @UseGuards(RolesGuard, PermissionsGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'MU')
   @Permissions('inventory.rack.capacity.edit')
   async setRackDefaultCapacity(@Body() dto: UpdateRackCapacityDto, @Request() req: any) {
     return this.warehousesService.setRackDefaultCapacity(
@@ -114,8 +165,7 @@ export class WarehousesController {
    * NOTE: static route — registered before ':id' so Express doesn't swallow it.
    */
   @Get('corrections')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions(...WAREHOUSE_READ_PERMISSIONS)
   async listCorrections(@Query() query: ListCorrectionsDto) {
     return this.correctionsService.listCorrections(query);
   }
@@ -126,8 +176,7 @@ export class WarehousesController {
    * NOTE: static route — registered before ':id' so Express doesn't swallow it.
    */
   @Get('corrections/export')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions(...WAREHOUSE_READ_PERMISSIONS)
   async exportCorrections(@Query() query: ListCorrectionsDto, @Res() res: Response): Promise<void> {
     const buffer = await this.correctionsService.exportCorrectionsXlsx(query);
     res.setHeader(
@@ -143,8 +192,6 @@ export class WarehousesController {
    * POST /api/v1/warehouses/corrections/:correctionId/approve
    */
   @Post('corrections/:correctionId/approve')
-  @UseGuards(RolesGuard, PermissionsGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'MU')
   @Permissions('inventory.rack.correction.review')
   async approveCorrection(@Param('correctionId') correctionId: string, @Request() req: any) {
     return this.correctionsService.approveCorrection(correctionId, req.user?.id ?? 'system');
@@ -155,8 +202,6 @@ export class WarehousesController {
    * POST /api/v1/warehouses/corrections/:correctionId/reject
    */
   @Post('corrections/:correctionId/reject')
-  @UseGuards(RolesGuard, PermissionsGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'MU')
   @Permissions('inventory.rack.correction.review')
   async rejectCorrection(
     @Param('correctionId') correctionId: string,
@@ -171,8 +216,6 @@ export class WarehousesController {
    * POST /api/v1/warehouses/:id/racks/:rackId/corrections
    */
   @Post(':id/racks/:rackId/corrections')
-  @UseGuards(RolesGuard, PermissionsGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
   @Permissions('inventory.rack.correction.request')
   async requestCorrection(
     @Param('id') id: string,
@@ -188,8 +231,7 @@ export class WarehousesController {
    * GET /api/v1/warehouses/:id/racks/:rackId/corrections?productId=
    */
   @Get(':id/racks/:rackId/corrections')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions(...WAREHOUSE_READ_PERMISSIONS)
   async listRackCorrections(
     @Param('id') id: string,
     @Param('rackId') rackId: string,
@@ -203,8 +245,7 @@ export class WarehousesController {
    * GET /api/v1/warehouses/:id/racks?search=
    */
   @Get(':id/racks')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions(...WAREHOUSE_READ_PERMISSIONS)
   async listRacks(@Param('id') id: string, @Query('search') search?: string) {
     return this.warehousesService.listRacks(id, search);
   }
@@ -214,8 +255,7 @@ export class WarehousesController {
    * GET /api/v1/warehouses/:id/racks/:rackId
    */
   @Get(':id/racks/:rackId')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions(...WAREHOUSE_READ_PERMISSIONS)
   async getRack(@Param('id') id: string, @Param('rackId') rackId: string) {
     return this.warehousesService.getRack(id, rackId);
   }
@@ -225,8 +265,7 @@ export class WarehousesController {
    * PATCH /api/v1/warehouses/:id/racks/:rackId/mark-full
    */
   @Patch(':id/racks/:rackId/mark-full')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions(...WAREHOUSE_WRITE_PERMISSIONS)
   async setAvalonMarkedFull(
     @Param('id') id: string,
     @Param('rackId') rackId: string,
@@ -240,8 +279,7 @@ export class WarehousesController {
    * POST /api/v1/warehouses/:id/racks/:rackId/transfer
    */
   @Post(':id/racks/:rackId/transfer')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions(...WAREHOUSE_WRITE_PERMISSIONS)
   @HttpCode(HttpStatus.OK)
   async transferAvalonStock(
     @Param('id') id: string,
@@ -256,8 +294,7 @@ export class WarehousesController {
    * PATCH /api/v1/warehouses/:id/racks/:rackId/capacity
    */
   @Patch(':id/racks/:rackId/capacity')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions(...WAREHOUSE_WRITE_PERMISSIONS)
   async setAvalonCapacity(
     @Param('id') id: string,
     @Param('rackId') rackId: string,
@@ -271,8 +308,7 @@ export class WarehousesController {
    * DELETE /api/v1/warehouses/:id/racks/:rackId
    */
   @Delete(':id/racks/:rackId')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions(...WAREHOUSE_WRITE_PERMISSIONS)
   @HttpCode(HttpStatus.OK)
   async deleteAvalon(@Param('id') id: string, @Param('rackId') rackId: string) {
     return this.warehousesService.deleteAvalon(id, rackId);
@@ -283,8 +319,7 @@ export class WarehousesController {
    * GET /api/v1/warehouses/:id/physical-racks?search=
    */
   @Get(':id/physical-racks')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions(...WAREHOUSE_READ_PERMISSIONS)
   async listPhysicalRacks(@Param('id') id: string, @Query('search') search?: string) {
     return this.warehousesService.listPhysicalRacks(id, search);
   }
@@ -294,8 +329,7 @@ export class WarehousesController {
    * POST /api/v1/warehouses/:id/physical-racks
    */
   @Post(':id/physical-racks')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions(...WAREHOUSE_WRITE_PERMISSIONS)
   @HttpCode(HttpStatus.CREATED)
   async createPhysicalRack(@Param('id') id: string) {
     return this.warehousesService.createPhysicalRack(id);
@@ -306,8 +340,7 @@ export class WarehousesController {
    * GET /api/v1/warehouses/:id/physical-racks/:prId
    */
   @Get(':id/physical-racks/:prId')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions(...WAREHOUSE_READ_PERMISSIONS)
   async getPhysicalRack(@Param('id') id: string, @Param('prId') prId: string) {
     return this.warehousesService.getPhysicalRack(id, prId);
   }
@@ -318,10 +351,13 @@ export class WarehousesController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA, SODO
    */
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
-  async findById(@Param('id') id: string) {
-    return this.warehousesService.findById(id);
+  @Permissions(...WAREHOUSE_READ_PERMISSIONS)
+  async findById(@Param('id') id: string, @Request() req: any) {
+    const warehouse = await this.warehousesService.findById(id);
+    if (warehouse?.outletId) {
+      assertBranchAllowed(req, warehouse.outletId);
+    }
+    return warehouse;
   }
 
   /**
@@ -330,8 +366,7 @@ export class WarehousesController {
    * Permissions: OWNER, CSO, CMO, SPV, HS, ASA
    */
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions(...WAREHOUSE_WRITE_PERMISSIONS)
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() createWarehouseDto: CreateWarehouseDto) {
     return this.warehousesService.create(createWarehouseDto);
@@ -343,8 +378,7 @@ export class WarehousesController {
    * Permissions: OWNER, CSO, CMO, SPV, HS, ASA
    */
   @Put(':id')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions(...WAREHOUSE_WRITE_PERMISSIONS)
   async update(
     @Param('id') id: string,
     @Body() updateWarehouseDto: UpdateWarehouseDto,
@@ -358,8 +392,7 @@ export class WarehousesController {
    * Permissions: OWNER, CSO, SPV
    */
   @Delete(':id')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CSO', 'SPV')
+  @Permissions(...WAREHOUSE_WRITE_PERMISSIONS)
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(@Param('id') id: string) {
     await this.warehousesService.delete(id);

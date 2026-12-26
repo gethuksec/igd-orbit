@@ -12,8 +12,8 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { CategoriesService } from './categories.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
 import { CreateCategoryDto, UpdateCategoryDto } from './dto';
 
 /**
@@ -21,7 +21,7 @@ import { CreateCategoryDto, UpdateCategoryDto } from './dto';
  * Handles category management endpoints
  */
 @Controller('categories')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class CategoriesController {
   constructor(private readonly categoriesService: CategoriesService) {}
 
@@ -31,8 +31,7 @@ export class CategoriesController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.category.view', 'master_data.product.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit')
   async findAll(@Query('tree') tree?: string, @Query('page') page?: string, @Query('limit') limit?: string, @Query('search') search?: string, @Query('filter[isActive]') isActive?: string) {
     try {
       // If tree=true, return tree structure
@@ -58,8 +57,7 @@ export class CategoriesController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get('tree')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.category.view', 'master_data.product.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit')
   async findTree() {
     return this.categoriesService.findTree();
   }
@@ -71,8 +69,7 @@ export class CategoriesController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get('generate-code')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.category.view', 'master_data.product.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit')
   async generateCode() {
     return { code: await this.categoriesService.generateCode() };
   }
@@ -83,8 +80,7 @@ export class CategoriesController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.category.view', 'master_data.product.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit')
   async findById(@Param('id') id: string) {
     return this.categoriesService.findById(id);
   }
@@ -95,8 +91,7 @@ export class CategoriesController {
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.category.create')
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() createCategoryDto: CreateCategoryDto) {
     return this.categoriesService.create(createCategoryDto);
@@ -108,8 +103,7 @@ export class CategoriesController {
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
   @Put(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.category.edit')
   async update(
     @Param('id') id: string,
     @Body() updateCategoryDto: UpdateCategoryDto,
@@ -123,8 +117,7 @@ export class CategoriesController {
    * Permissions: CSO, SPV
    */
   @Delete(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'SPV')
+  @Permissions('master_data.category.delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(@Param('id') id: string) {
     await this.categoriesService.delete(id);
@@ -136,8 +129,7 @@ export class CategoriesController {
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
   @Post('reorder')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.category.edit')
   @HttpCode(HttpStatus.OK)
   async reorder(@Body() body: { orders: Array<{ id: string; sortOrder: number }> }) {
     await this.categoriesService.reorder(body.orders);

@@ -12,8 +12,8 @@ import {
   HttpStatus,
 } from "@nestjs/common";
 import { CustomerTiersService } from "./customer-tiers.service";
-import { JwtAuthGuard, RolesGuard } from "../../shared/guards";
-import { Roles } from "../../shared/decorators";
+import { JwtAuthGuard, PermissionsGuard } from "../../shared/guards";
+import { Permissions } from "../../shared/decorators";
 import { CreateCustomerTierDto, UpdateCustomerTierDto } from "./dto";
 
 /**
@@ -21,7 +21,7 @@ import { CreateCustomerTierDto, UpdateCustomerTierDto } from "./dto";
  * Handles customer tier management endpoints
  */
 @Controller("customer-tiers")
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class CustomerTiersController {
   constructor(
     private readonly customerTiersService: CustomerTiersService,
@@ -33,8 +33,7 @@ export class CustomerTiersController {
    * Permissions: SUPERADMIN
    */
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles("SUPERADMIN")
+  @Permissions('master_data.customer_tier.view', 'master_data.customer.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work')
   async findAll(
     @Query("page") page?: string,
     @Query("limit") limit?: string,
@@ -71,8 +70,7 @@ export class CustomerTiersController {
    * Permissions: SUPERADMIN
    */
   @Get(":id")
-  @UseGuards(RolesGuard)
-  @Roles("SUPERADMIN")
+  @Permissions('master_data.customer_tier.view', 'master_data.customer.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work')
   async findById(@Param("id") id: string) {
     return this.customerTiersService.findById(id);
   }
@@ -83,8 +81,7 @@ export class CustomerTiersController {
    * Permissions: SUPERADMIN
    */
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles("SUPERADMIN")
+  @Permissions('master_data.customer_tier.view', 'master_data.customer.edit', 'master_data.attribute.create')
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() createCustomerTierDto: CreateCustomerTierDto) {
     return this.customerTiersService.create(createCustomerTierDto);
@@ -96,8 +93,7 @@ export class CustomerTiersController {
    * Permissions: SUPERADMIN
    */
   @Put(":id")
-  @UseGuards(RolesGuard)
-  @Roles("SUPERADMIN")
+  @Permissions('master_data.customer_tier.view', 'master_data.customer.edit', 'master_data.attribute.edit')
   async update(
     @Param("id") id: string,
     @Body() updateCustomerTierDto: UpdateCustomerTierDto,
@@ -111,8 +107,7 @@ export class CustomerTiersController {
    * Permissions: SUPERADMIN
    */
   @Delete(":id")
-  @UseGuards(RolesGuard)
-  @Roles("SUPERADMIN")
+  @Permissions('master_data.customer_tier.view', 'master_data.customer.edit', 'master_data.attribute.delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(@Param("id") id: string) {
     await this.customerTiersService.delete(id);
