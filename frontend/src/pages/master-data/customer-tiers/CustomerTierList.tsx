@@ -113,12 +113,13 @@ export default function CustomerTierList() {
   };
 
   const openEdit = (tier: CustomerTier) => {
+    const minPurchaseAmount = toNullableNumber(tier.minPurchaseAmount);
     setEditing(tier);
     setForm({
       name: tier.name,
       description: tier.description || "",
       level: toNullableNumber(tier.level),
-      minPurchaseAmount: toNullableNumber(tier.minPurchaseAmount),
+      minPurchaseAmount: minPurchaseAmount && minPurchaseAmount > 0 ? minPurchaseAmount : null,
       isActive: tier.isActive,
     });
     setShowModal(true);
@@ -137,7 +138,7 @@ export default function CustomerTierList() {
     const payload: TierPayload = {
       ...form,
       level: String(form.level),
-      minPurchaseAmount: form.minPurchaseAmount,
+      minPurchaseAmount: form.minPurchaseAmount && form.minPurchaseAmount > 0 ? form.minPurchaseAmount : null,
     };
     if (editing) {
       updateMutation.mutate({ id: editing.id, data: payload });

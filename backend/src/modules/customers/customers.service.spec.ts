@@ -552,6 +552,7 @@ describe('CustomersService tier auto-upgrade + tierProgress', () => {
         findUnique: jest.fn(),
         findFirst: jest.fn(),
         update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       customerTier: {
         findFirst: jest.fn(),
@@ -620,7 +621,7 @@ describe('CustomersService tier auto-upgrade + tierProgress', () => {
           customerId: 'c-1',
           transactionType: { not: 'service' },
           isTransferOutlet: false,
-          status: 'completed',
+          status: { notIn: ['draft', 'cancelled', 'void', 'held', 'retur', 'written_off'] },
           paymentStatus: 'paid',
         },
         _sum: { total: true },
@@ -634,7 +635,7 @@ describe('CustomersService tier auto-upgrade + tierProgress', () => {
           transaction: {
             transactionType: { not: 'service' },
             isTransferOutlet: false,
-            status: 'completed',
+            status: { notIn: ['draft', 'cancelled', 'void', 'held', 'retur', 'written_off'] },
             paymentStatus: 'paid',
           },
         },
@@ -685,6 +686,7 @@ describe('CustomersService tier auto-upgrade + tierProgress', () => {
             tier: null,
           }),
           update: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         },
         customerTier: {
           findMany: jest.fn().mockResolvedValue([tiers.user, tiers.silver]),
@@ -701,8 +703,15 @@ describe('CustomersService tier auto-upgrade + tierProgress', () => {
 
       await service.checkAndUpgradeTier('c-1');
 
-      expect(mockPrisma.customer.update).toHaveBeenCalledWith({
-        where: { id: 'c-1' },
+      expect(mockPrisma.customer.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'c-1',
+          deletedAt: null,
+          OR: [
+            { tierId: null },
+            { tier: { level: { lt: 1 } } },
+          ],
+        },
         data: { tierId: 't-silver' },
       });
     });
@@ -718,6 +727,7 @@ describe('CustomersService tier auto-upgrade + tierProgress', () => {
             tier: tiers.silver,
           }),
           update: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         },
         customerTier: {
           findMany: jest.fn().mockResolvedValue([
@@ -739,8 +749,15 @@ describe('CustomersService tier auto-upgrade + tierProgress', () => {
 
       await service.checkAndUpgradeTier('c-1');
 
-      expect(mockPrisma.customer.update).toHaveBeenCalledWith({
-        where: { id: 'c-1' },
+      expect(mockPrisma.customer.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'c-1',
+          deletedAt: null,
+          OR: [
+            { tierId: null },
+            { tier: { level: { lt: 2 } } },
+          ],
+        },
         data: { tierId: 't-gold' },
       });
     });
@@ -756,6 +773,7 @@ describe('CustomersService tier auto-upgrade + tierProgress', () => {
             tier: tiers.platinum,
           }),
           update: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         },
         customerTier: {
           findMany: jest.fn().mockResolvedValue([tiers.user, tiers.silver, tiers.gold, tiers.platinum]),
@@ -772,7 +790,7 @@ describe('CustomersService tier auto-upgrade + tierProgress', () => {
 
       await service.checkAndUpgradeTier('c-1');
 
-      expect(mockPrisma.customer.update).not.toHaveBeenCalled();
+      expect(mockPrisma.customer.updateMany).not.toHaveBeenCalled();
     });
 
     it('is a no-op when no tiers have positive thresholds', async () => {
@@ -786,6 +804,7 @@ describe('CustomersService tier auto-upgrade + tierProgress', () => {
             tier: null,
           }),
           update: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         },
         customerTier: {
           findMany: jest.fn().mockResolvedValue([
@@ -805,7 +824,7 @@ describe('CustomersService tier auto-upgrade + tierProgress', () => {
 
       await service.checkAndUpgradeTier('c-1');
 
-      expect(mockPrisma.customer.update).not.toHaveBeenCalled();
+      expect(mockPrisma.customer.updateMany).not.toHaveBeenCalled();
     });
   });
 

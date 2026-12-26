@@ -233,14 +233,23 @@ export class CustomersService {
       return;
     }
 
-    await this.prisma.customer.update({
-      where: { id: customerId },
+    const updated = await this.prisma.customer.updateMany({
+      where: {
+        id: customerId,
+        deletedAt: null,
+        OR: [
+          { tierId: null },
+          { tier: { level: { lt: bestTier.level } } },
+        ],
+      },
       data: { tierId: bestTier.id },
     });
 
-    this.logger.log(
-      `Customer ${customer.customerCode} upgraded to tier ${bestTier.code} (level ${bestTier.level})`,
-    );
+    if (updated.count > 0) {
+      this.logger.log(
+        `Customer ${customer.customerCode} upgraded to tier ${bestTier.code} (level ${bestTier.level})`,
+      );
+    }
   }
 
   /**
@@ -1208,7 +1217,7 @@ export class CustomersService {
         customerId,
         transactionType: { not: 'service' },
         isTransferOutlet: false,
-        status: 'completed',
+        status: { notIn: ['draft', 'cancelled', 'void', 'held', 'retur', 'written_off'] },
         paymentStatus: 'paid',
       },
       _sum: { total: true },
@@ -1223,7 +1232,7 @@ export class CustomersService {
         transaction: {
           transactionType: { not: 'service' },
           isTransferOutlet: false,
-          status: 'completed',
+          status: { notIn: ['draft', 'cancelled', 'void', 'held', 'retur', 'written_off'] },
           paymentStatus: 'paid',
         },
       },

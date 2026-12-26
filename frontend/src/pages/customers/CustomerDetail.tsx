@@ -500,7 +500,9 @@ export default function CustomerDetail() {
                 <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
                   <div
                     className="h-full rounded-full bg-primary transition-all"
-                    style={{ width: `${Math.min(100, Math.max(0, c.tierProgress.progressPercent))}%` }}
+                    style={{
+                      width: `${Number.isFinite(Number(c.tierProgress.progressPercent)) ? Math.min(100, Math.max(0, Number(c.tierProgress.progressPercent))) : 0}%`,
+                    }}
                   />
                 </div>
               </>
