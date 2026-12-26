@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import wilayahJatim from '@/data/wilayah-jatim.json';
 import SearchableSelect, { type SearchOption } from '@/components/shared/SearchableSelect';
 import { wilayahService, type DistrictSearchHit } from '../services/wilayah.service';
@@ -73,6 +73,10 @@ export default function KecamatanSearch({
   const hitsByCode = useRef(new Map<string, DistrictSearchHit>());
   const [selectedHit, setSelectedHit] = useState<DistrictSearchHit | null>(null);
 
+  useEffect(() => {
+    if (!value) setSelectedHit(null);
+  }, [value]);
+
   const staticOptions = useMemo<SearchOption[]>(() => {
     if (isNasional) return [];
     const base =
@@ -96,7 +100,10 @@ export default function KecamatanSearch({
     if (!isNasional) return [];
     const options: SearchOption[] = [{ value: LAIN_LAIN, label: LAIN_LAIN }];
     const activeHit =
-      selectedHit && (selectedHit.name === value || selectedHit.code === value)
+      selectedHit &&
+      (selectedHit.name === value || selectedHit.code === value) &&
+      ((!city && !province) ||
+        (selectedHit.regencyName === city && selectedHit.provinceName === province))
         ? selectedHit
         : null;
     if (activeHit) {
