@@ -3,6 +3,7 @@ import {
   CanActivate,
   ExecutionContext,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
@@ -26,10 +27,12 @@ export class PermissionsGuard implements CanActivate {
 
   constructor(
     private reflector: Reflector,
-    private configService: ConfigService,
+    @Optional() private configService?: ConfigService,
   ) {
-    this.usePermissionGuard =
-      this.configService.get<string>('USE_PERMISSION_GUARD') !== 'false';
+    const flag =
+      this.configService?.get<string>('USE_PERMISSION_GUARD') ??
+      process.env.USE_PERMISSION_GUARD;
+    this.usePermissionGuard = flag !== 'false';
   }
 
   /**
