@@ -1,18 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Save, Lock, Search } from 'lucide-react';
+import { Loader2, Save, Lock, Search, X } from 'lucide-react';
 import { rolesService } from '../../services/roles.service';
 import { toast } from 'sonner';
 import { BreadcrumbHeader } from '@/components/shared';
+import PermissionAccordion from '@/components/shared/PermissionAccordion';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { usePermissions } from '../../hooks/usePermissions';
 import {
   PERMISSION_CATALOG_KEYS,
-  PERMISSION_GROUP_ORDER,
   labelForPermission,
-  groupForPermission,
 } from '../../utils/permissionLabels';
 
 export default function RolePermissionPage() {
@@ -48,41 +46,18 @@ export default function RolePermissionPage() {
     },
   });
 
-  const toggle = (key: string) => {
+  const legacyKeys = effectiveSelected.filter((k) => !PERMISSION_CATALOG_KEYS.includes(k));
+  const selectedCount = effectiveSelected.filter((k) => PERMISSION_CATALOG_KEYS.includes(k)).length;
+
+  const removeLegacyKey = (key: string) => {
     if (!canEdit) return;
-    setSelected((prev) => {
-      const cur = prev ?? role?.defaultPermissions ?? [];
-      return cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
-    });
+    setSelected(effectiveSelected.filter((k) => k !== key));
   };
 
-  // Group keys
-  const groups = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const key of PERMISSION_CATALOG_KEYS) {
-      const g = groupForPermission(key);
-      if (!map.has(g)) map.set(g, []);
-      map.get(g)!.push(key);
-    }
-    const ordered = PERMISSION_GROUP_ORDER.filter((g) => map.has(g));
-    const extra = [...map.keys()].filter((g) => !PERMISSION_GROUP_ORDER.includes(g)).sort();
-    return [...ordered, ...extra].map((g) => ({ group: g, keys: map.get(g)! }));
-  }, []);
-
-  const filteredGroups = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return groups;
-    return groups
-      .map((g) => ({
-        ...g,
-        keys: g.keys.filter(
-          (k) => k.toLowerCase().includes(q) || labelForPermission(k).toLowerCase().includes(q),
-        ),
-      }))
-      .filter((g) => g.keys.length > 0);
-  }, [groups, search]);
-
-  const selectedCount = effectiveSelected.filter((k) => PERMISSION_CATALOG_KEYS.includes(k)).length;
+  const clearLegacyKeys = () => {
+    if (!canEdit) return;
+    setSelected(effectiveSelected.filter((k) => PERMISSION_CATALOG_KEYS.includes(k)));
+  };
 
   if (isLoading) {
     return (
@@ -141,6 +116,52 @@ export default function RolePermissionPage() {
         </div>
       )}
 
+      {legacyKeys.length > 0 && (
+        <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 p-3 space-y-2">
+          <div className="flex items-start justify-between gap-3 flex-wrap">
+            <div>
+              <p className="text-xs font-semibold text-amber-800 dark:text-amber-200">
+                Hak lama terdeteksi ({legacyKeys.length})
+              </p>
+              <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                Kunci di bawah tidak ada di katalog baru. Hapus bila tidak dipakai lagi, atau biarkan
+                agar tidak tersimpan diam-diam.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!canEdit || mutation.isPending}
+              onClick={clearLegacyKeys}
+            >
+              Bersihkan Hak Lama
+            </Button>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {legacyKeys.map((key) => (
+              <span
+                key={key}
+                className="inline-flex items-center gap-1 rounded-md border border-amber-300 dark:border-amber-700 bg-amber-100/60 dark:bg-amber-900/40 px-2 py-1 text-[11px] text-amber-900 dark:text-amber-100"
+                title={key}
+              >
+                <span className="font-medium">{labelForPermission(key)}</span>
+                <span className="font-mono text-[10px] opacity-70">{key}</span>
+                <button
+                  type="button"
+                  aria-label={`Hapus hak lama ${key}`}
+                  disabled={!canEdit || mutation.isPending}
+                  onClick={() => removeLegacyKey(key)}
+                  className="ml-0.5 rounded hover:bg-amber-200 dark:hover:bg-amber-800 disabled:opacity-40"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Search */}
       <div className="relative max-w-md">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 dark:text-gray-500" />
@@ -154,50 +175,14 @@ export default function RolePermissionPage() {
         />
       </div>
 
-      {/* Grouped permission cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {filteredGroups.map(({ group, keys }) => {
-          const groupSelected = keys.filter((k) => effectiveSelected.includes(k)).length;
-          return (
-            <div key={group} className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-4">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-medium text-muted-foreground">{group}</span>
-                <span className="text-[11px] text-gray-400 dark:text-gray-500">
-                  {groupSelected} dipilih
-                </span>
-              </div>
-              <div className="space-y-0.5 max-h-64 overflow-y-auto pr-1">
-                {keys.map((key) => {
-                  const checked = effectiveSelected.includes(key);
-                  return (
-                    <label
-                      key={key}
-                      className={`flex items-center gap-2.5 py-1.5 px-2 rounded-md ${
-                        canEdit ? 'cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800' : 'cursor-default'
-                      }`}
-                    >
-                      <Checkbox
-                        checked={checked}
-                        disabled={!canEdit}
-                        onCheckedChange={() => toggle(key)}
-                        className="data-[state=checked]:bg-primary-600 shrink-0"
-                      />
-                      <span className="flex flex-col leading-tight min-w-0">
-                        <span className="text-sm text-gray-700 dark:text-gray-300 truncate">{labelForPermission(key)}</span>
-                        <span className="text-[10px] font-mono text-gray-400 dark:text-gray-500 truncate">{key}</span>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
-        {filteredGroups.length === 0 && (
-          <div className="col-span-full text-center py-10 text-sm text-gray-400 dark:text-gray-500">
-            Tidak ada hak yang cocok dengan pencarian "{search}"
-          </div>
-        )}
+      {/* Unified tree editor */}
+      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-4">
+        <PermissionAccordion
+          value={effectiveSelected}
+          onChange={(keys) => setSelected(keys)}
+          search={search}
+          disabled={!canEdit}
+        />
       </div>
 
       {!isSuperAdminRole && (

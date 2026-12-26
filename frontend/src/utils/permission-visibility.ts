@@ -37,7 +37,8 @@ export function collectLeafKeys(nodes: PermissionNode[]): string[] {
   return keys;
 }
 
-const CATALOG_KEYS = collectLeafKeys(PERMISSION_CATALOG);
+/** Every concrete leaf key in the canonical permission catalog. */
+export const CATALOG_KEYS: string[] = collectLeafKeys(PERMISSION_CATALOG);
 
 /**
  * Expand a user's raw permission patterns (e.g. 'purchasing.*.view') into the
@@ -54,6 +55,22 @@ export function expandPermissions(patterns: string[]): Set<string> {
     }
   }
   return out;
+}
+
+/**
+ * Check whether any required permission is granted by the user's raw
+ * permission patterns. The *user* permission is the pattern side only:
+ * a user holding `master_data.customer.create` must NOT satisfy a requirement
+ * written as `master_data.*.view`, while `dashboard.*.view` DOES satisfy
+ * `dashboard.view`.
+ */
+export function matchesAnyPermission(userPermissions: string[], required: string[]): boolean {
+  if (!required || required.length === 0) return true;
+  const perms = Array.isArray(userPermissions) ? userPermissions : [];
+  if (perms.length === 0) return false;
+  return required.some((req) =>
+    perms.some((userPerm) => patternMatchesKey(userPerm, req)),
+  );
 }
 
 function findNodeByLabel(nodes: PermissionNode[], label: string): PermissionNode | null {

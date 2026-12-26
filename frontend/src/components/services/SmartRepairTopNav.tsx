@@ -2,37 +2,19 @@ import { Link, useLocation } from 'react-router-dom';
 import { usePermissions } from '@/hooks/usePermissions';
 import { cn } from '@/lib/utils';
 
-function getStoredUser(): any {
-  try {
-    const raw = localStorage.getItem('user');
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-const CREATE_FALLBACK_ROLES = ['SUPERADMIN', 'OWNER', 'CS', 'HS', 'SPV', 'MGR'];
-const WORK_FALLBACK_ROLES = ['SUPERADMIN', 'OWNER', 'CS', 'TC', 'HS', 'SPV', 'MGR'];
-
 export function SmartRepairTopNav() {
   const location = useLocation();
-  const { hasPermission, userRoles } = usePermissions();
-  const user = getStoredUser();
+  const { hasPermission, hasAnyPermission } = usePermissions();
 
-  // Option-1 rollout safety: live DB roles may not yet carry action.service.smart_repair.* keys.
-  const hasConfiguredSr =
-    Array.isArray(user?.permissions) &&
-    user.permissions.some((p: string) => p.startsWith('action.service.smart_repair.'));
+  const canCreate = hasPermission('action.service.smart_repair.create');
+  const canWork = hasPermission('action.service.smart_repair.work');
+  const canQueueAll = hasAnyPermission([
+    'action.service.smart_repair.queue_all',
+    'service.order.view',
+  ]);
+  const showQueue = canWork || canQueueAll;
 
-  const canCreate =
-    hasPermission('action.service.smart_repair.create') ||
-    (!hasConfiguredSr && userRoles.some((r: string) => CREATE_FALLBACK_ROLES.includes(r)));
-
-  const canWork =
-    hasPermission('action.service.smart_repair.work') ||
-    (!hasConfiguredSr && userRoles.some((r: string) => WORK_FALLBACK_ROLES.includes(r)));
-
-  if (!canCreate && !canWork) return null;
+  if (!canCreate && !showQueue) return null;
 
   const pathname = location.pathname;
   const intakeActive = pathname === '/services/smart-repair';
@@ -62,7 +44,7 @@ export function SmartRepairTopNav() {
           Intake
         </Link>
       )}
-      {canWork && (
+      {showQueue && (
         <Link
           to="/services/smart-repair/queue"
           aria-current={queueActive ? 'page' : undefined}
