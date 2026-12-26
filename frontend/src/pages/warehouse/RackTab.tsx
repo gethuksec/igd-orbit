@@ -15,6 +15,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FormSelect } from '@/components/ui/form-select';
+import { Textarea } from '@/components/ui/textarea';
 import { NumberInput } from '@/components/ui/number-input';
 import { toNullableNumber } from '@/utils/numberInput';
 
@@ -408,6 +409,7 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
         <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
+            data-caps="off"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Cari kode, kategori, grade…"
@@ -756,7 +758,7 @@ export default function RackTab({ warehouse }: { warehouse: Warehouse }) {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Catatan {correctReason === "Lainnya" && <span className="text-red-500">*</span>}
               </label>
-              <textarea
+              <Textarea
                 value={correctNotes}
                 onChange={(e) => setCorrectNotes(e.target.value)}
                 rows={2}
