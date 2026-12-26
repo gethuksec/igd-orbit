@@ -284,11 +284,24 @@ export default function StockList() {
       key: 'product',
       header: 'Produk',
       stickyLeft: true,
+      frozenWidth: 280,
       // IGDERP-90: the whole row opens the per-product movement modal
       cell: (stock) => (
-        <div>
-          <div className="text-sm font-semibold text-foreground">{stock.product?.name || '-'}</div>
-          <div className="text-xs text-muted-foreground">{stock.product?.sku || '-'}</div>
+        <div className="min-w-0 max-w-[200px]">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <div className="truncate text-sm font-semibold text-foreground">{stock.product?.name || '-'}</div>
+            </TooltipTrigger>
+            <TooltipContent
+              side="bottom"
+              align="start"
+              sideOffset={8}
+              className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-lg rounded-lg p-3 text-gray-900 dark:text-gray-100 text-xs whitespace-normal break-words max-w-[280px] pointer-events-none"
+            >
+              <p className="font-semibold text-sm">{stock.product?.name || '-'}</p>
+            </TooltipContent>
+          </Tooltip>
+          <div className="truncate font-mono text-xs text-muted-foreground">{stock.product?.sku || '-'}</div>
         </div>
       ),
     },
@@ -451,16 +464,18 @@ export default function StockList() {
         </Button>
       </FilterToolbar>
 
-      <DataTable
-        columns={columns}
-        data={stocks}
-        keyExtractor={(stock: any) => stock.id}
-        isLoading={isLoading}
-        emptyMessage="Tidak ada stok ditemukan"
-        emptyIcon={<Package className="w-16 h-16" />}
-        scrollHeightClass="max-h-[68vh]"
-        onRowClick={(stock: any) => setMovementProduct(stock.product || { id: stock.productId })}
-      />
+      <TooltipProvider delayDuration={0}>
+        <DataTable
+          columns={columns}
+          data={stocks}
+          keyExtractor={(stock: any) => stock.id}
+          isLoading={isLoading}
+          emptyMessage="Tidak ada stok ditemukan"
+          emptyIcon={<Package className="w-16 h-16" />}
+          scrollHeightClass="max-h-[68vh]"
+          onRowClick={(stock: any) => setMovementProduct(stock.product || { id: stock.productId })}
+        />
+      </TooltipProvider>
 
       {/* Pagination */}
       {!isLoading && stocks.length > 0 && (
