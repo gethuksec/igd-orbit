@@ -209,6 +209,24 @@ describe('ServiceOrders Smart Repair enhancements', () => {
       };
       const prisma = {
         deviceType: { findFirst: jest.fn().mockResolvedValue({ code: 'handphone' }) },
+        warehouse: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: 'wh-1',
+            code: 'WH-JBR-SPR',
+            type: 'GOOD',
+            scope: 'OUTLET',
+            outletId: 'br-1',
+            isActive: true,
+          }),
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'wh-1',
+            code: 'WH-JBR-SPR',
+            type: 'GOOD',
+            scope: 'OUTLET',
+            outletId: 'br-1',
+            isActive: true,
+          }),
+        },
         $transaction: jest.fn((cb: (client: typeof tx) => unknown) => cb(tx)),
       };
       const service = new ServiceOrdersService(prisma as any, {} as any, {} as any);
