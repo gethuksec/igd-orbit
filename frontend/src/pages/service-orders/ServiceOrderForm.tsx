@@ -7,9 +7,11 @@ import { api } from '../../services/api';
 import { salesService } from '../../services/sales.service';
 import { customersService } from '../../services/customers.service';
 import { toast } from 'sonner';
-import KecamatanSearch from '@/components/KecamatanSearch';
+import KecamatanSearch, { LAIN_LAIN } from '@/components/KecamatanSearch';
 import { BreadcrumbHeader } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { FormSelect } from '@/components/ui/form-select';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { toNullableNumber } from '@/utils/numberInput';
@@ -77,6 +79,8 @@ export default function ServiceOrderForm() {
     customerPhone: '',
     customerEmail: '',
     customerSubdistrict: '',
+    customerCity: '',
+    customerProvince: '',
     deviceType: 'handphone' as 'handphone' | 'laptop' | 'tablet' | 'other',
     deviceUnit: '',
     deviceColor: '',
@@ -150,6 +154,8 @@ export default function ServiceOrderForm() {
         customerPhone: (serviceOrder as any).customerPhone || '',
         customerEmail: (serviceOrder as any).customerEmail || '',
         customerSubdistrict: (serviceOrder as any)?.customer?.subdistrict || '',
+        customerCity: (serviceOrder as any)?.customer?.city || (serviceOrder as any)?.customerCity || '',
+        customerProvince: (serviceOrder as any)?.customer?.province || (serviceOrder as any)?.customerProvince || '',
         deviceType: (serviceOrder as any).deviceType || 'handphone',
         deviceUnit: (serviceOrder as any).deviceUnit || '',
         deviceColor: (serviceOrder as any).deviceColor || '',
@@ -185,6 +191,8 @@ export default function ServiceOrderForm() {
         customerPhone: customerFromUrl.phone || '',
         customerEmail: customerFromUrl.email || '',
         customerSubdistrict: (customerFromUrl as any).subdistrict || '',
+        customerCity: (customerFromUrl as any).city || '',
+        customerProvince: (customerFromUrl as any).province || '',
       }));
     }
   }, [serviceOrder, customerFromUrl, isEdit]);
@@ -448,8 +456,9 @@ export default function ServiceOrderForm() {
               <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                 <Search className="h-5 w-5 text-gray-400 dark:text-gray-500" />
               </div>
-              <input
+              <Input
                 type="text"
+                data-caps="off"
                 value={customerSearchQuery}
                 onChange={(e) => {
                   setCustomerSearchQuery(e.target.value);
@@ -480,6 +489,8 @@ export default function ServiceOrderForm() {
                             customerPhone: customer.phone || '',
                             customerEmail: customer.email || '',
                             customerSubdistrict: (customer as any).subdistrict || '',
+                            customerCity: (customer as any).city || '',
+                            customerProvince: (customer as any).province || '',
                           });
                           setCustomerSearchQuery('');
                           setShowCustomerSearch(false);
@@ -517,7 +528,7 @@ export default function ServiceOrderForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Nama Customer {!isEdit && <span className="text-red-500 dark:text-red-400">*</span>}
               </label>
-              <input
+              <Input
                 type="text"
                 required={!isEdit}
                 value={formData.customerName}
@@ -531,8 +542,9 @@ export default function ServiceOrderForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Telepon {!isEdit && <span className="text-red-500 dark:text-red-400">*</span>}
               </label>
-              <input
+              <Input
                 type="tel"
+                data-caps="off"
                 required={!isEdit}
                 value={formData.customerPhone}
                 onChange={(e) => setFormData({ ...formData, customerPhone: e.target.value })}
@@ -545,8 +557,9 @@ export default function ServiceOrderForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Email
               </label>
-              <input
+              <Input
                 type="email"
+                data-caps="off"
                 value={formData.customerEmail}
                 onChange={(e) => setFormData({ ...formData, customerEmail: e.target.value })}
                 disabled={isEdit}
@@ -560,8 +573,24 @@ export default function ServiceOrderForm() {
               </label>
               <KecamatanSearch
                 value={formData.customerSubdistrict}
-                onChange={(v) => setFormData({ ...formData, customerSubdistrict: v })}
-                scope="jember"
+                onChange={(v) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    customerSubdistrict: v,
+                    ...(v === LAIN_LAIN || !v ? { customerCity: '', customerProvince: '' } : {}),
+                  }))
+                }
+                onPick={({ kecamatan, kabupaten, provinsi }) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    customerSubdistrict: kecamatan,
+                    customerCity: kabupaten,
+                    customerProvince: provinsi,
+                  }))
+                }
+                city={formData.customerCity}
+                province={formData.customerProvince}
+                scope="nasional"
                 placeholder="Pilih kecamatan"
                 className={`w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent bg-white ${isEdit ? 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 cursor-not-allowed' : ''}`}
               />
@@ -597,7 +626,7 @@ export default function ServiceOrderForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Unit Perangkat
               </label>
-              <input
+              <Input
                 type="text"
                 value={deviceUnitFilter || formData.deviceUnit}
                 onChange={(e) => {
@@ -636,7 +665,7 @@ export default function ServiceOrderForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Warna Perangkat
               </label>
-              <input
+              <Input
                 type="text"
                 value={formData.deviceColor}
                 onChange={(e) => setFormData({ ...formData, deviceColor: e.target.value })}
@@ -648,8 +677,9 @@ export default function ServiceOrderForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Serial Number
               </label>
-              <input
+              <Input
                 type="text"
+                data-caps="off"
                 value={formData.deviceSerial}
                 onChange={(e) => setFormData({ ...formData, deviceSerial: e.target.value })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
@@ -660,8 +690,9 @@ export default function ServiceOrderForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 IMEI
               </label>
-              <input
+              <Input
                 type="text"
+                data-caps="off"
                 value={formData.deviceImei}
                 onChange={(e) => setFormData({ ...formData, deviceImei: e.target.value })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
@@ -672,8 +703,9 @@ export default function ServiceOrderForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Password Perangkat
               </label>
-              <input
+              <Input
                 type="password"
+                data-caps="off"
                 value={formData.devicePassword}
                 onChange={(e) => setFormData({ ...formData, devicePassword: e.target.value })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
@@ -682,9 +714,9 @@ export default function ServiceOrderForm() {
             </div>
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Kondisi Perangkat
+                Vonis
               </label>
-              <textarea
+              <Textarea
                 value={formData.deviceCondition}
                 onChange={(e) => setFormData({ ...formData, deviceCondition: e.target.value })}
                 rows={3}
@@ -699,7 +731,7 @@ export default function ServiceOrderForm() {
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
               Catatan Customer
             </label>
-            <textarea
+            <Textarea
               value={formData.customerNotes}
               onChange={(e) => setFormData({ ...formData, customerNotes: e.target.value })}
               rows={2}
@@ -720,9 +752,9 @@ export default function ServiceOrderForm() {
           <div className="space-y-3">
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Keterangan <span className="text-red-500 dark:text-red-400">*</span>
+                Vonis <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <textarea
+              <Textarea
                 required
                 value={formData.complaint}
                 onChange={(e) => setFormData({ ...formData, complaint: e.target.value })}
@@ -922,8 +954,8 @@ export default function ServiceOrderForm() {
                     phone: formData.customerPhone,
                     email: formData.customerEmail || undefined,
                     subdistrict: formData.customerSubdistrict || undefined,
-                    city: 'Jember',
-                    province: 'Jawa Timur',
+                    city: formData.customerCity || undefined,
+                    province: formData.customerProvince || undefined,
                   });
                   // Set customerId after creating new customer
                   setFormData({
@@ -942,7 +974,7 @@ export default function ServiceOrderForm() {
                 <label className="block text-sm font-medium mb-2">
                   Nama <span className="text-red-500 dark:text-red-400">*</span>
                 </label>
-                <input
+                <Input
                   type="text"
                   value={formData.customerName}
                   onChange={(e) => setFormData({ ...formData, customerName: e.target.value })}
@@ -954,8 +986,9 @@ export default function ServiceOrderForm() {
                 <label className="block text-sm font-medium mb-2">
                   Telepon <span className="text-red-500 dark:text-red-400">*</span>
                 </label>
-                <input
+                <Input
                   type="tel"
+                  data-caps="off"
                   value={formData.customerPhone}
                   onChange={(e) => setFormData({ ...formData, customerPhone: e.target.value })}
                   required
@@ -964,8 +997,9 @@ export default function ServiceOrderForm() {
               </div>
               <div>
                 <label className="block text-sm font-medium mb-2">Email</label>
-                <input
+                <Input
                   type="email"
+                  data-caps="off"
                   value={formData.customerEmail}
                   onChange={(e) => setFormData({ ...formData, customerEmail: e.target.value })}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500"
@@ -975,8 +1009,24 @@ export default function ServiceOrderForm() {
                 <label className="block text-sm font-medium mb-2">Kecamatan</label>
                 <KecamatanSearch
                   value={formData.customerSubdistrict}
-                  onChange={(v) => setFormData({ ...formData, customerSubdistrict: v })}
-                  scope="jember"
+                  onChange={(v) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      customerSubdistrict: v,
+                      ...(v === LAIN_LAIN || !v ? { customerCity: '', customerProvince: '' } : {}),
+                    }))
+                  }
+                  onPick={({ kecamatan, kabupaten, provinsi }) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      customerSubdistrict: kecamatan,
+                      customerCity: kabupaten,
+                      customerProvince: provinsi,
+                    }))
+                  }
+                  city={formData.customerCity}
+                  province={formData.customerProvince}
+                  scope="nasional"
                   placeholder="Pilih kecamatan"
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500"
                 />
