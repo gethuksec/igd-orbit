@@ -7,7 +7,7 @@ import { api } from '../../services/api';
 import { salesService } from '../../services/sales.service';
 import { customersService } from '../../services/customers.service';
 import { toast } from 'sonner';
-import KecamatanSearch, { LAIN_LAIN } from '@/components/KecamatanSearch';
+import KecamatanSearch from '@/components/KecamatanSearch';
 import { BreadcrumbHeader } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -577,7 +577,7 @@ export default function ServiceOrderForm() {
                   setFormData((prev) => ({
                     ...prev,
                     customerSubdistrict: v,
-                    ...(v === LAIN_LAIN || !v ? { customerCity: '', customerProvince: '' } : {}),
+                    ...(v.trim().toUpperCase() === 'LAIN-LAIN' || !v ? { customerCity: '', customerProvince: '' } : {}),
                   }))
                 }
                 onPick={({ kecamatan, kabupaten, provinsi }) =>
@@ -1013,7 +1013,7 @@ export default function ServiceOrderForm() {
                     setFormData((prev) => ({
                       ...prev,
                       customerSubdistrict: v,
-                      ...(v === LAIN_LAIN || !v ? { customerCity: '', customerProvince: '' } : {}),
+                      ...(v.trim().toUpperCase() === 'LAIN-LAIN' || !v ? { customerCity: '', customerProvince: '' } : {}),
                     }))
                   }
                   onPick={({ kecamatan, kabupaten, provinsi }) =>

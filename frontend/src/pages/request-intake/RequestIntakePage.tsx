@@ -13,7 +13,7 @@ import {
   type IntakeCustomer,
   type IntakeProduct,
 } from '@/services/stock-requests.service';
-import KecamatanSearch, { LAIN_LAIN } from '@/components/KecamatanSearch';
+import KecamatanSearch from '@/components/KecamatanSearch';
 import { FormSelect } from '@/components/ui/form-select';
 import { formatWilayahLabel } from '@/utils/uppercase-input';
 
@@ -675,7 +675,7 @@ export default function RequestIntakePage() {
                   value={quickKec}
                   onChange={(v) => {
                     setQuickKec(v);
-                    if (v === LAIN_LAIN || !v) {
+                    if (v.trim().toUpperCase() === 'LAIN-LAIN' || !v) {
                       setQuickCity('');
                       setQuickProvince('');
                     }
