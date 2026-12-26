@@ -4,7 +4,7 @@ import { Check, Eye, Stamp, X } from "lucide-react";
 import { hrService, leaveTypeName, type LeaveRequest } from "@/services/hr.service";
 import { leaveTypesService } from "@/services/leave-types.service";
 import { formatDate } from "@/utils/format";
-import { BreadcrumbHeader, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
+import { BreadcrumbHeader, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -168,6 +168,66 @@ export default function ApprovalCutiPage() {
     { key: "status", header: "Status", cell: (r) => statusPill(r.status) },
   ];
 
+  const renderActions = (r: LeaveRequest) => (
+    <div className="flex items-center justify-end gap-2">
+      {r.status === "pending" && canStep1 ? (
+        <>
+          <button
+            type="button"
+            title="Setujui"
+            aria-label="Setujui"
+            onClick={() => approveMutation.mutate(r.id)}
+            disabled={approveMutation.isPending}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+          >
+            <Check className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            title="Tolak"
+            aria-label="Tolak"
+            onClick={() => setRejectTarget(r)}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </>
+      ) : r.status === "manager_approved" && canStep2 ? (
+        <>
+          <button
+            type="button"
+            title="Final"
+            aria-label="Final"
+            onClick={() => approveHrMutation.mutate(r.id)}
+            disabled={approveHrMutation.isPending}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+          >
+            <Check className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            title="Tolak"
+            aria-label="Tolak"
+            onClick={() => setRejectTarget(r)}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          title="Detail"
+          aria-label="Detail"
+          onClick={() => setDetail(r)}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <Eye className="h-4 w-4" />
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div className="space-y-4">
       <BreadcrumbHeader title="Approval cuti" subtitle="Antrian persetujuan cuti karyawan">
@@ -219,6 +279,8 @@ export default function ApprovalCutiPage() {
         </div>
       )}
 
+      {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+      <div className="hidden lg:block">
       <DataTable
         actionsPosition="left"
         scrollHeightClass="max-h-[68vh]"
@@ -228,64 +290,32 @@ export default function ApprovalCutiPage() {
         isLoading={isLoading}
         emptyMessage="Tidak ada pengajuan pada filter ini"
         emptyIcon={<Stamp className="w-16 h-16" />}
-        actions={(r: LeaveRequest) => (
-          <div className="flex items-center justify-end gap-2">
-            {r.status === "pending" && canStep1 ? (
-              <>
-                <button
-                  type="button"
-                  title="Setujui"
-                  aria-label="Setujui"
-                  onClick={() => approveMutation.mutate(r.id)}
-                  disabled={approveMutation.isPending}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-                >
-                  <Check className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  title="Tolak"
-                  aria-label="Tolak"
-                  onClick={() => setRejectTarget(r)}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </>
-            ) : r.status === "manager_approved" && canStep2 ? (
-              <>
-                <button
-                  type="button"
-                  title="Final"
-                  aria-label="Final"
-                  onClick={() => approveHrMutation.mutate(r.id)}
-                  disabled={approveHrMutation.isPending}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-                >
-                  <Check className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  title="Tolak"
-                  aria-label="Tolak"
-                  onClick={() => setRejectTarget(r)}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                title="Detail"
-                aria-label="Detail"
-                onClick={() => setDetail(r)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <Eye className="h-4 w-4" />
-              </button>
-            )}
-          </div>
+        actions={renderActions}
+      />
+      </div>
+
+      {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+      <MobileRecordCards
+        data={pagedRows}
+        keyExtractor={(r: LeaveRequest) => r.id}
+        isLoading={isLoading}
+        emptyMessage="Tidak ada pengajuan pada filter ini"
+        emptyIcon={<Stamp className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(r: LeaveRequest) => (
+          <MobileRecordCard
+            icon={<Stamp className="h-5 w-5" />}
+            title={r.employee?.user?.fullName || r.employee?.nip || "-"}
+            subtitle={r.employee?.nip || undefined}
+            status={statusPill(r.status)}
+            meta={[
+              { label: "Tipe", value: leaveTypeName(r.leaveType) },
+              {
+                label: "Periode",
+                value: `${formatDate(r.startDate)} – ${formatDate(r.endDate)} · ${r.totalDays} hari`,
+              },
+            ]}
+            actions={renderActions(r)}
+          />
         )}
       />
 

@@ -4,7 +4,7 @@ import { Plus, Edit, Trash2, Building2, AlertTriangle } from "lucide-react";
 import { divisionsService, type Division } from "@/services/divisions.service";
 import { hrService } from "@/services/hr.service";
 import { api } from "@/services/api";
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -206,6 +206,25 @@ export default function DivisionList() {
     },
   ];
 
+  const renderActions = (row: Division) => (
+    <div className="flex items-center justify-end gap-2">
+      <button type="button" onClick={() => openEditModal(row)} title="Edit" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+        <Edit className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        title="Nonaktifkan"
+        onClick={() => {
+          setToDelete({ id: row.id, name: row.name });
+          setDeleteModalOpen(true);
+        }}
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
+      >
+        <Trash2 className="h-4 w-4" />
+      </button>
+    </div>
+  );
+
   return (
     <div className="w-full space-y-3">
       <BreadcrumbHeader title="Divisi" subtitle="Kelola divisi di bawah departemen">
@@ -272,6 +291,8 @@ export default function DivisionList() {
         }}
       />
 
+      {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+      <div className="hidden lg:block">
       <DataTable
         actionsPosition="left"
         scrollHeightClass="max-h-[68vh]"
@@ -281,28 +302,40 @@ export default function DivisionList() {
         isLoading={isLoading}
         emptyMessage="Tidak ada divisi ditemukan"
         emptyIcon={<Building2 className="w-16 h-16" />}
-        actions={(row: Division) => (
-          <div className="flex items-center justify-end gap-2">
-            <button type="button" onClick={() => openEditModal(row)} title="Edit" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-              <Edit className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              title="Nonaktifkan"
-              onClick={() => {
-                setToDelete({ id: row.id, name: row.name });
-                setDeleteModalOpen(true);
-              }}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
-          </div>
+        actions={renderActions}
+      />
+      </div>
+
+      {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+      <MobileRecordCards
+        data={rows}
+        keyExtractor={(t: Division) => t.id}
+        isLoading={isLoading}
+        emptyMessage="Tidak ada divisi ditemukan"
+        emptyIcon={<Building2 className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(row: Division) => (
+          <MobileRecordCard
+            icon={<Building2 className="h-5 w-5" />}
+            title={row.name}
+            subtitle={row.code || undefined}
+            status={
+              <StatusDot tone={row.isActive ? "ok" : "off"}>
+                {row.isActive ? "Aktif" : "Tidak Aktif"}
+              </StatusDot>
+            }
+            meta={[
+              { label: "Departemen", value: row.department?.name || deptName(row.departmentId) },
+              { label: "Karyawan", value: row._count?.employees ?? "-" },
+              { label: "Jabatan", value: row._count?.positions ?? "-" },
+              { label: "Terakhir Diupdate", value: formatDateTimeId(row.updatedAt) },
+            ]}
+            actions={renderActions(row)}
+          />
         )}
       />
 
       {!isLoading && rows.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <RowsPerPageSelect
             value={limit}
             options={[10, 20, 50, 100]}
@@ -311,14 +344,14 @@ export default function DivisionList() {
               setPage(1);
             }}
           />
-          <div className="text-sm text-gray-700 dark:text-gray-300">
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
             Menampilkan {rows.length} dari{' '}
             <span className="font-medium tabular-nums">{pagination.total}</span> divisi
             <span className="ml-2 text-gray-500 dark:text-gray-400">
               (Halaman {pagination.page} dari {pagination.totalPages})
             </span>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
             <Button
               variant="outline"
               size="sm"
@@ -327,6 +360,7 @@ export default function DivisionList() {
             >
               Sebelumnya
             </Button>
+            <span className="hidden items-center gap-1 sm:flex">
             {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
               n === '...' ? (
                 <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
@@ -344,6 +378,7 @@ export default function DivisionList() {
                 </Button>
               ),
             )}
+            </span>
             <Button
               variant="outline"
               size="sm"
