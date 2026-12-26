@@ -4,6 +4,7 @@ import {
   normalizeTierPrices,
   ladderErrors,
   deriveMirrors,
+  findLowestActiveTierId,
 } from './tier-pricing';
 
 const TIERS = [
@@ -106,5 +107,42 @@ describe('deriveMirrors', () => {
       minSellingPrice: 150000,
     });
     expect(deriveMirrors({}, ranked, 999)).toEqual({ sellingPrice: 999, minSellingPrice: 999 });
+  });
+});
+
+describe('findLowestActiveTierId', () => {
+  it('returns the lowest tier id from unsorted active tiers', async () => {
+    const tiers = [
+      { id: 'id-gold', code: 'GOLD', level: 2 },
+      { id: 'id-user', code: 'USER', level: 0 },
+      { id: 'id-silver', code: 'SILVER', level: 1 },
+    ];
+    const findMany = jest.fn().mockResolvedValue(tiers);
+    await expect(findLowestActiveTierId({ customerTier: { findMany } })).resolves.toBe('id-user');
+
+    const custom = jest.fn().mockResolvedValue([
+      { id: 'id-silver', code: 'SILVER', level: 2 },
+      { id: 'id-custom', code: 'STARTER', level: 1 },
+    ]);
+    await expect(findLowestActiveTierId({ customerTier: { findMany: custom } })).resolves.toBe('id-custom');
+  });
+
+  it('queries active non-deleted tiers with id, code and level', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    await findLowestActiveTierId({ customerTier: { findMany } });
+    expect(findMany).toHaveBeenCalledWith({
+      where: { isActive: true, deletedAt: null },
+      select: { id: true, code: true, level: true },
+    });
+  });
+
+  it('returns null when no active tiers exist', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    await expect(findLowestActiveTierId({ customerTier: { findMany } })).resolves.toBeNull();
+  });
+
+  it('returns null when findMany is absent', async () => {
+    await expect(findLowestActiveTierId({})).resolves.toBeNull();
+    await expect(findLowestActiveTierId({ customerTier: {} })).resolves.toBeNull();
   });
 });

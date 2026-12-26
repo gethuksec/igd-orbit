@@ -5,6 +5,18 @@
 // All product prices resolve through here on write (create/update/import),
 // so exactly one shape ever reaches product_tier_prices.
 
+export async function findLowestActiveTierId(
+  prisma: { customerTier?: { findMany?: (...args: any[]) => Promise<any[]> } },
+): Promise<string | null> {
+  if (typeof prisma?.customerTier?.findMany !== 'function') return null;
+  const activeTiers = await prisma.customerTier.findMany({
+    where: { isActive: true, deletedAt: null },
+    select: { id: true, code: true, level: true },
+  });
+  const ranked = rankTiers(activeTiers);
+  return ranked[0]?.id ?? null;
+}
+
 export interface RankedTier {
   id: string;
   code: string;
