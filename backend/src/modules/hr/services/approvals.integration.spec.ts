@@ -116,8 +116,8 @@ describe('ApprovalsService inbox (N+1 integration)', () => {
     expect(res.awaitingDecision).toBe(0);
   });
 
-  it('CHR sees manager_approved overtime as decidable with step-2 endpoint', async () => {
-    const res = await service.pendingApprovals('u-chr', ['CHR']);
+  it('CHR permission sees manager_approved overtime as decidable with step-2 endpoint', async () => {
+    const res = await service.pendingApprovals('u-chr', [], ['b-1'], ['hr.overtime.approve']);
     const ot = res.data.find((i) => i.kind === 'overtime');
     expect(ot).toBeDefined();
     expect(ot!.canDecide).toBe(true);
@@ -136,8 +136,8 @@ describe('ApprovalsService inbox (N+1 integration)', () => {
     expect(prisma.leaveRequest.findMany).not.toHaveBeenCalled();
   });
 
-  it('SPV-HRD sees manager_approved leave as decidable step-2 (IGDERP-314 follow-up)', async () => {
-    const res = await service.pendingApprovals('u-hrd', ['SPV-HRD'], ['b-1']);
+  it('hr.leave.approve permission sees manager_approved leave as decidable step-2 (IGDERP-314 follow-up)', async () => {
+    const res = await service.pendingApprovals('u-hrd', [], ['b-1'], ['hr.leave.approve']);
     const leaves = res.data.filter((i) => i.kind === 'leave');
     // Pending visible (line role) but not decidable (not the N+1 holder);
     // manager_approved decidable via the HR-head step-2 grant.

@@ -91,8 +91,10 @@ describe('AttendanceCorrectionService (IGDERP-373)', () => {
     await expect(service.reject('c-1', 'mgr-1', '')).rejects.toBeInstanceOf(BadRequestException);
     const res = await service.reject('c-1', 'mgr-1', 'Jam tidak sesuai roster');
     expect(res.status).toBe('rejected');
-    expect(() => service.assertManager(['STAFF'])).toThrow(ForbiddenException);
-    expect(() => service.assertManager(['SPV'])).not.toThrow();
+    expect(() => service.assertManager({ roles: ['STAFF'] })).toThrow(ForbiddenException);
+    expect(() =>
+      service.assertManager({ roles: ['SPV'], permissions: ['hr.attendance.approve'] }),
+    ).not.toThrow();
     prisma.attendanceCorrection.findUnique.mockResolvedValueOnce(null);
     await expect(service.approve('missing', 'mgr-1')).rejects.toBeInstanceOf(NotFoundException);
   });
