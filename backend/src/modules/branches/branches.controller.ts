@@ -125,14 +125,27 @@ export class BranchesController {
   /**
    * Backfill intake identity (token + slug) for legacy outlets missing them.
    * POST /api/v1/branches/backfill-intake — one-shot after deploy.
-   * Permissions: OWNER, CFO, MGR
+   * Permissions: OWNER, CFO, MGR, SODO
    */
   @Post('backfill-intake')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR')
+  @Roles('OWNER', 'CFO', 'MGR', 'SODO')
   @HttpCode(HttpStatus.OK)
   async backfillIntake() {
     return this.branchesService.backfillIntakeIdentities();
+  }
+
+  /**
+   * Idempotently ensure a sales outlet has an intake token and slug.
+   * POST /api/v1/branches/:id/intake-token
+   * Permissions: OWNER, CFO, MGR, SODO
+   */
+  @Post(':id/intake-token')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'CFO', 'MGR', 'SODO')
+  @HttpCode(HttpStatus.OK)
+  async ensureIntakeIdentity(@Param('id') id: string) {
+    return this.branchesService.ensureIntakeIdentity(id);
   }
 
   /**

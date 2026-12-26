@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { randomBytes } from 'crypto';
 import { ROLE_TREE, ORG_DEPARTMENTS } from './org-tree';
 import {
   ORG_DIVISIONS,
@@ -22,6 +23,62 @@ async function hashPassword(password: string): Promise<string> {
   return bcrypt.hash(password, 10);
 }
 
+// Match branches.service.ts intake identity format exactly.
+function slugifyBranchName(name: string): string {
+  const base = (name || '')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .replace(/-+/g, '-')
+    .slice(0, 40)
+    .replace(/-+$/g, '');
+  return base || 'outlet';
+}
+
+function shortToken(): string {
+  const n = randomBytes(4).readUInt32BE(0) % 36 ** 4;
+  return n.toString(36).padStart(4, '0');
+}
+
+function generateIntakeToken(): string {
+  return randomBytes(24).toString('hex');
+}
+
+async function generateUniqueIntakeToken(maxAttempts = 10): Promise<string> {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const intakeToken = generateIntakeToken();
+    const existing = await prisma.branch.findUnique({ where: { intakeToken } });
+    if (!existing) return intakeToken;
+  }
+  throw new Error('Failed to generate unique intake token after multiple attempts');
+}
+
+async function generateUniqueIntakeSlug(name: string, maxAttempts = 10): Promise<string> {
+  const base = slugifyBranchName(name);
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const intakeSlug = `${base}-${shortToken()}`;
+    const existing = await prisma.branch.findUnique({ where: { intakeSlug } });
+    if (!existing) return intakeSlug;
+  }
+  throw new Error('Failed to generate unique intake slug after multiple attempts');
+}
+
+async function ensureBranchIntakeIdentity(branchId: string): Promise<void> {
+  const branch = await prisma.branch.findUnique({
+    where: { id: branchId },
+    select: { id: true, name: true, intakeToken: true, intakeSlug: true },
+  });
+  if (!branch) return;
+  const data: { intakeToken?: string; intakeSlug?: string } = {};
+  if (!branch.intakeToken) data.intakeToken = await generateUniqueIntakeToken();
+  if (!branch.intakeSlug) data.intakeSlug = await generateUniqueIntakeSlug(branch.name);
+  if (Object.keys(data).length > 0) {
+    await prisma.branch.update({ where: { id: branch.id }, data });
+  }
+}
+
 async function main() {
   console.log('🌱 Starting database seed...');
 
@@ -31,6 +88,10 @@ async function main() {
 
   // 1. Create Branches
   console.log('📦 Creating branches...');
+  const branch1Intake = {
+    intakeToken: await generateUniqueIntakeToken(),
+    intakeSlug: await generateUniqueIntakeSlug('IGD Jember'),
+  };
   const branch1 = await prisma.branch.upsert({
     where: { code: 'BR-001' },
     update: {
@@ -51,9 +112,14 @@ async function main() {
       city: 'Jember',
       province: 'Jawa Timur',
       isActive: true,
+      ...branch1Intake,
     },
   });
 
+  const branch2Intake = {
+    intakeToken: await generateUniqueIntakeToken(),
+    intakeSlug: await generateUniqueIntakeSlug('IGD Kalisat'),
+  };
   const branch2 = await prisma.branch.upsert({
     where: { code: 'BR-002' },
     update: {
@@ -74,9 +140,14 @@ async function main() {
       city: 'Jember',
       province: 'Jawa Timur',
       isActive: true,
+      ...branch2Intake,
     },
   });
 
+  const branch3Intake = {
+    intakeToken: await generateUniqueIntakeToken(),
+    intakeSlug: await generateUniqueIntakeSlug('iSaid Jember'),
+  };
   const branch3 = await prisma.branch.upsert({
     where: { code: 'BR-003' },
     update: {
@@ -97,8 +168,14 @@ async function main() {
       city: 'Jember',
       province: 'Jawa Timur',
       isActive: true,
+      ...branch3Intake,
     },
   });
+
+  // Backfill only missing intake identity fields on existing seeded SALES branches.
+  for (const branch of [branch1, branch2, branch3]) {
+    await ensureBranchIntakeIdentity(branch.id);
+  }
 
   // 1b. Warehouses — each branch gets SPAREPART + SALES + BAD (OUTLET scope, linked),
   // plus SYSTEM central-good / central-bad / central-marketplace (no outlet).

@@ -110,7 +110,11 @@ export class BranchesService {
    */
   async backfillIntakeIdentities(): Promise<{ processed: number; backfilled: number }> {
     const missing = await this.prisma.branch.findMany({
-      where: { type: 'SALES', OR: [{ intakeToken: null }, { intakeSlug: null }] },
+      where: {
+        type: 'SALES',
+        deletedAt: null,
+        OR: [{ intakeToken: null }, { intakeSlug: null }],
+      },
       select: { id: true, name: true, intakeToken: true, intakeSlug: true },
     });
     let backfilled = 0;
@@ -124,6 +128,66 @@ export class BranchesService {
       }
     }
     return { processed: missing.length, backfilled };
+  }
+
+  /**
+   * Idempotently ensure a sales outlet has an intake token and slug.
+   * Fills only missing fields — never rotates existing values.
+   */
+  async ensureIntakeIdentity(id: string) {
+    const branch = await this.prisma.branch.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        type: true,
+        deletedAt: true,
+        intakeToken: true,
+        intakeSlug: true,
+      },
+    });
+
+    if (!branch || branch.deletedAt) {
+      throw new NotFoundException('Branch not found');
+    }
+
+    if (branch.type === 'NON_SALES') {
+      throw new BadRequestException(
+        'Tautan request hanya dapat dibuat untuk cabang penjualan (sales).',
+      );
+    }
+
+    if (branch.intakeToken && branch.intakeSlug) {
+      return {
+        branchId: branch.id,
+        branchCode: branch.code,
+        branchName: branch.name,
+        intakeToken: branch.intakeToken,
+        intakeSlug: branch.intakeSlug,
+        intakePath: `/r/${branch.intakeSlug}`,
+        created: false,
+      };
+    }
+
+    const data: { intakeToken?: string; intakeSlug?: string } = {};
+    if (!branch.intakeToken) data.intakeToken = await this.generateUniqueIntakeToken();
+    if (!branch.intakeSlug) data.intakeSlug = await this.generateUniqueIntakeSlug(branch.name);
+
+    await this.prisma.branch.update({ where: { id: branch.id }, data });
+
+    const intakeToken = data.intakeToken ?? branch.intakeToken!;
+    const intakeSlug = data.intakeSlug ?? branch.intakeSlug!;
+
+    return {
+      branchId: branch.id,
+      branchCode: branch.code,
+      branchName: branch.name,
+      intakeToken,
+      intakeSlug,
+      intakePath: `/r/${intakeSlug}`,
+      created: true,
+    };
   }
 
   /**
@@ -664,6 +728,9 @@ export class BranchesService {
       latitude: updated.latitude ?? null,
       longitude: updated.longitude ?? null,
       attendanceRadiusM: updated.attendanceRadiusM,
+      intakeToken: (updated as any).intakeToken ?? null,
+      intakeSlug: (updated as any).intakeSlug ?? null,
+      intakePath: (updated as any).intakeSlug ? `/r/${(updated as any).intakeSlug}` : null,
       createdAt: updated.createdAt,
       updatedAt: updated.updatedAt,
     };
