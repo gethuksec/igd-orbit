@@ -131,6 +131,20 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
     );
   });
 
+  it('branchId filter matches both ProductStock.branchId and warehouse outletId', async () => {
+    await service.getStockSummary({ branchId: 'branch-1' } as any);
+    expect(prisma.productStock.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [
+            { branchId: 'branch-1' },
+            { warehouse: { outletId: 'branch-1' } },
+          ],
+        }),
+      }),
+    );
+  });
+
   it('exposes active tiers with numeric discounts in meta (88 tier pricing)', async () => {
     const res: any = await service.getStockSummary({});
     expect(res.meta.tiers).toEqual([
@@ -272,10 +286,46 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       expect(res.meta.summary).toEqual({ totalSoldQty: 4, totalSoldAmount: 400 });
     });
 
+    it('resolves sold totals and meta.summary from warehouse.outletId when stock branchId is null', async () => {
+      prisma.productStock.findMany.mockResolvedValue([
+        stockRow({
+          id: 's-outlet',
+          branchId: null,
+          branch: null,
+          warehouseId: 'wh-1',
+          warehouse: { id: 'wh-1', name: 'Outlet Good', outletId: 'branch-1' },
+        }),
+        stockRow({
+          id: 's-branch',
+          branchId: 'branch-1',
+          warehouseId: 'wh-2',
+          warehouse: { id: 'wh-2', name: 'Gudang 2', outletId: 'branch-1' },
+        }),
+      ]);
+      mockRawSales(
+        [soldRow('prod-1', 'branch-1', 5, 500000)],
+        [soldRow('prod-1', 'branch-1', 2, 200000)],
+      );
+
+      const res: any = await service.getStockSummary({});
+
+      expect(res.data).toHaveLength(2);
+      expect(res.data[0]).toMatchObject({ soldQty: 3, soldAmount: 300000 });
+      expect(res.data[1]).toMatchObject({ soldQty: 3, soldAmount: 300000 });
+      expect(res.meta.summary).toEqual({ totalSoldQty: 3, totalSoldAmount: 300000 });
+    });
+
     it('gives branchId null central rows zero sold totals and never passes null branch params to SQL', async () => {
       prisma.productStock.findMany.mockResolvedValue([
         stockRow(),
-        stockRow({ id: 's-sys', productId: 'prod-sys', branchId: null, branch: null, warehouseId: 'wh-sys' }),
+        stockRow({
+          id: 's-sys',
+          productId: 'prod-sys',
+          branchId: null,
+          branch: null,
+          warehouseId: 'wh-sys',
+          warehouse: { id: 'wh-sys', name: 'Gudang' },
+        }),
       ]);
       mockRawSales([soldRow('prod-1', 'branch-1', 2, 200)], []);
 
