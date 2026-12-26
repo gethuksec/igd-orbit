@@ -26,10 +26,13 @@ const STATUS_FILTERS: Array<{ key: QueueStatus; label: string }> = [
   { key: 'all', label: 'Semua' },
 ];
 
-const GLOBAL_ROLES = ['SUPERADMIN', 'OWNER', 'CFO'];
-const QUEUE_ALL_FALLBACK_ROLES = ['CS', 'HS', 'SPV', 'MGR', 'CMO', 'CHR', 'CR'];
-const DEFAULT_ALL_EXCEPT_ROLES = ['SUPERADMIN', 'OWNER', 'HS', 'SPV', 'CS'];
 const TERMINAL_STATUSES = new Set(['done', 'completed', 'delivered', 'cancelled']);
+
+function getApiErrorMessage(err: any, fallback: string) {
+  const msg = err?.response?.data?.message;
+  if (Array.isArray(msg)) return msg.join(', ');
+  return msg || err?.message || fallback;
+}
 
 function getStoredUser(): any {
   try {
@@ -64,26 +67,16 @@ function getPageNumbers(current: number, totalPages: number): (number | '...')[]
 
 export default function SmartRepairQueuePage() {
   const navigate = useNavigate();
-  const { hasPermission, userRoles } = usePermissions();
+  const { hasPermission, hasAnyPermission } = usePermissions();
   const user = getStoredUser();
 
-  // Option-1 rollout safety: live DB roles may not yet carry action.service.smart_repair.* keys.
-  const hasConfiguredSr =
-    Array.isArray(user?.permissions) &&
-    user.permissions.some((p: string) => p.startsWith('action.service.smart_repair.'));
+  const canWork = hasPermission('action.service.smart_repair.work');
+  const canQueueAll = hasAnyPermission([
+    'action.service.smart_repair.queue_all',
+    'service.order.view',
+  ]);
 
-  const isGlobalRole = userRoles.some((r: string) => GLOBAL_ROLES.includes(r));
-  const canQueueAll =
-    isGlobalRole ||
-    hasPermission('action.service.smart_repair.queue_all') ||
-    hasPermission('service.order.view') ||
-    (!hasConfiguredSr && userRoles.some((r: string) => QUEUE_ALL_FALLBACK_ROLES.includes(r)));
-
-  const defaultScope: QueueScope =
-    userRoles.includes('TC') && !userRoles.some((r: string) => DEFAULT_ALL_EXCEPT_ROLES.includes(r))
-      ? 'mine'
-      : 'all';
-  const [scope, setScope] = useState<QueueScope>(defaultScope);
+  const [scope, setScope] = useState<QueueScope>('all');
   const effectiveScope: QueueScope = canQueueAll ? scope : 'mine';
   const technicianId = effectiveScope === 'mine' ? user?.id : undefined;
 
@@ -216,7 +209,7 @@ export default function SmartRepairQueuePage() {
               </div>
             ) : (
               <span className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
-                Tugas Saya
+                Menampilkan antrian yang ditugaskan ke Anda
               </span>
             )}
           </div>
@@ -270,9 +263,12 @@ export default function SmartRepairQueuePage() {
         </div>
 
         {error && (
-          <div className="rounded-lg border-l-4 border-red-500 bg-red-50 p-4 shadow-sm dark:bg-red-950">
+          <div
+            role="alert"
+            className="rounded-lg border-l-4 border-red-500 bg-red-50 p-4 shadow-sm dark:bg-red-950"
+          >
             <p className="font-medium text-red-800 dark:text-red-200">
-              {(error as Error).message || 'Terjadi kesalahan saat memuat antrian.'}
+              {getApiErrorMessage(error, 'Terjadi kesalahan saat memuat antrian.')}
             </p>
           </div>
         )}
@@ -357,17 +353,19 @@ export default function SmartRepairQueuePage() {
                           {formatCurrency(costOf(order))}
                         </TableCell>
                         <TableCell className="px-3 py-2 text-right">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-7 gap-1.5 border-primary px-2 text-xs text-primary hover:bg-primary-50 dark:hover:bg-primary-950"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openOrder(order);
-                            }}
-                          >
-                            <Wrench className="h-3.5 w-3.5" /> Kerjakan
-                          </Button>
+                          {canWork && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-7 gap-1.5 border-primary px-2 text-xs text-primary hover:bg-primary-50 dark:hover:bg-primary-950"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openOrder(order);
+                              }}
+                            >
+                              <Wrench className="h-3.5 w-3.5" /> Kerjakan
+                            </Button>
+                          )}
                         </TableCell>
                       </TableRow>
                     ))
@@ -439,16 +437,18 @@ export default function SmartRepairQueuePage() {
                           </div>
                         </div>
                       </div>
-                      <Button
-                        size="sm"
-                        className="mt-3 h-8 w-full gap-1.5 rounded-lg bg-primary text-xs text-primary-foreground hover:bg-primary/90"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openOrder(order);
-                        }}
-                      >
-                        <Wrench className="h-3.5 w-3.5" /> Kerjakan
-                      </Button>
+                      {canWork && (
+                        <Button
+                          size="sm"
+                          className="mt-3 h-8 w-full gap-1.5 rounded-lg bg-primary text-xs text-primary-foreground hover:bg-primary/90"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openOrder(order);
+                          }}
+                        >
+                          <Wrench className="h-3.5 w-3.5" /> Kerjakan
+                        </Button>
+                      )}
                     </div>
                   );
                 })

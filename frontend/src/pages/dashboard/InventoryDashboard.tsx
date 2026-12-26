@@ -20,10 +20,18 @@ import { DateRangePicker } from '../../components/dashboard/DateRangePicker';
 import { RefreshButton } from '../../components/dashboard/RefreshButton';
 import { dashboardService } from '../../services/dashboard.service';
 import { formatCurrency, formatNumber } from '../../utils/format';
+import { useBranchFilter, BranchFilterSelect } from '@/components/branch/BranchFilter';
+
+const getApiErrorMessage = (err: any) => {
+  const msg = err?.response?.data?.message;
+  if (Array.isArray(msg)) return msg.join(', ');
+  return msg || err?.message || 'Terjadi kesalahan saat memuat data dashboard.';
+};
 
 export function InventoryDashboard() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const { branchId, setBranchId } = useBranchFilter({ scope: 'sales' });
   const [_dateRange, setDateRange] = useState<{ startDate: Date; endDate: Date }>({
     startDate: new Date(),
     endDate: new Date(),
@@ -32,8 +40,8 @@ export function InventoryDashboard() {
 
   // Fetch Inventory KPIs
   const { data: inventoryKPIs, isLoading: kpisLoading, error: kpisError } = useQuery({
-    queryKey: ['dashboard', 'inventory', 'kpis'],
-    queryFn: () => dashboardService.getInventoryKPIs(),
+    queryKey: ['dashboard', 'inventory', 'kpis', branchId],
+    queryFn: () => dashboardService.getInventoryKPIs(branchId || undefined),
   });
 
   // Debug logging
@@ -47,40 +55,56 @@ export function InventoryDashboard() {
   }, [inventoryKPIs, kpisError]);
 
   // Fetch Stock Status by Branch
-  const { data: stockStatusByBranch } = useQuery({
-    queryKey: ['dashboard', 'inventory', 'stock-by-branch'],
-    queryFn: () => dashboardService.getStockStatusByBranch(),
+  const { data: stockStatusByBranch, error: stockStatusError } = useQuery({
+    queryKey: ['dashboard', 'inventory', 'stock-by-branch', branchId],
+    queryFn: () => dashboardService.getStockStatusByBranch(branchId || undefined),
   });
 
   // Fetch Stock Movement
-  const { data: stockMovement } = useQuery({
-    queryKey: ['dashboard', 'inventory', 'movement'],
-    queryFn: () => dashboardService.getStockMovement(30),
+  const { data: stockMovement, error: stockMovementError } = useQuery({
+    queryKey: ['dashboard', 'inventory', 'movement', branchId],
+    queryFn: () => dashboardService.getStockMovement(30, branchId || undefined),
   });
 
   // Fetch Top Moving Products
-  const { data: topMovingProducts } = useQuery({
-    queryKey: ['dashboard', 'inventory', 'top-moving'],
-    queryFn: () => dashboardService.getTopMovingProducts(30, 10),
+  const { data: topMovingProducts, error: topMovingError } = useQuery({
+    queryKey: ['dashboard', 'inventory', 'top-moving', branchId],
+    queryFn: () => dashboardService.getTopMovingProducts(30, 10, branchId || undefined),
   });
 
   // Fetch Low Stock Alerts
-  const { data: lowStockAlerts } = useQuery({
-    queryKey: ['dashboard', 'inventory', 'low-stock'],
-    queryFn: () => dashboardService.getLowStockAlerts(),
+  const { data: lowStockAlerts, error: lowStockError } = useQuery({
+    queryKey: ['dashboard', 'inventory', 'low-stock', branchId],
+    queryFn: () => dashboardService.getLowStockAlerts(branchId || undefined),
   });
 
   // Fetch Pending Transfers
-  const { data: pendingTransfers } = useQuery({
-    queryKey: ['dashboard', 'inventory', 'pending-transfers'],
-    queryFn: () => dashboardService.getPendingTransfers(),
+  const { data: pendingTransfers, error: pendingTransfersError } = useQuery({
+    queryKey: ['dashboard', 'inventory', 'pending-transfers', branchId],
+    queryFn: () => dashboardService.getPendingTransfers(branchId || undefined),
   });
 
   // Fetch Slow Moving Items
-  const { data: slowMovingItems } = useQuery({
-    queryKey: ['dashboard', 'inventory', 'slow-moving'],
-    queryFn: () => dashboardService.getSlowMovingItems(90),
+  const { data: slowMovingItems, error: slowMovingError } = useQuery({
+    queryKey: ['dashboard', 'inventory', 'slow-moving', branchId],
+    queryFn: () => dashboardService.getSlowMovingItems(90, branchId || undefined),
   });
+
+  const dashboardErrors = Array.from(
+    new Set(
+      [
+        kpisError,
+        stockStatusError,
+        stockMovementError,
+        topMovingError,
+        lowStockError,
+        pendingTransfersError,
+        slowMovingError,
+      ]
+        .filter(Boolean)
+        .map(getApiErrorMessage),
+    ),
+  );
 
   const handleRefresh = () => {
     queryClient.invalidateQueries({ queryKey: ['dashboard', 'inventory'] });
@@ -95,6 +119,7 @@ export function InventoryDashboard() {
           {t('dashboard.inventory.title')}
         </h1>
         <div className="flex items-center gap-4">
+          <BranchFilterSelect value={branchId} onChange={setBranchId} scope="sales" allowAll />
           <DateRangePicker onRangeChange={setDateRange} />
           <RefreshButton
             onRefresh={handleRefresh}
@@ -103,6 +128,16 @@ export function InventoryDashboard() {
           />
         </div>
       </div>
+
+      {dashboardErrors.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+        >
+          <span className="font-medium">Gagal memuat data dashboard:</span>{' '}
+          {dashboardErrors.join('; ')}
+        </div>
+      )}
 
       {/* Inventory KPIs */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
