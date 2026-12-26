@@ -4,13 +4,20 @@ import { Loader2, Save } from 'lucide-react';
 import { BreadcrumbHeader } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import { NumberInput } from '@/components/ui/number-input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { toast } from 'sonner';
 import { LabelCard } from '@/components/purchasing/LabelCard';
 import { labelPrintingService, type LabelSettings } from '@/services/labelPrinting.service';
 import { FormSelect } from '@/components/ui/form-select';
+import { toNullableNumber } from '@/utils/numberInput';
+
+type BarcodeForm = Omit<LabelSettings, 'labelWidthMm' | 'labelHeightMm' | 'columns'> & {
+  labelWidthMm: number | null;
+  labelHeightMm: number | null;
+  columns: number | null;
+};
 
 const SAMPLE_LABEL = {
   barcode: '8991234567890',
@@ -25,26 +32,74 @@ export default function BarcodeSetting() {
     queryFn: () => labelPrintingService.getSettings(),
   });
 
-  const [form, setForm] = useState<LabelSettings | null>(null);
+  const [form, setForm] = useState<BarcodeForm | null>(null);
   useEffect(() => {
-    if (settings && !form) setForm(settings);
+    if (settings && !form) {
+      setForm({
+        ...settings,
+        labelWidthMm: toNullableNumber(settings.labelWidthMm),
+        labelHeightMm: toNullableNumber(settings.labelHeightMm),
+        columns: toNullableNumber(settings.columns),
+      });
+    }
   }, [settings, form]);
 
   const saveMutation = useMutation({
     mutationFn: () => {
       if (!form) throw new Error('no form');
       const { id: _id, configured: _c, name: _n, ...payload } = form;
-      return labelPrintingService.updateSettings(payload as Partial<LabelSettings>);
+      if (
+        payload.labelWidthMm === null ||
+        payload.labelHeightMm === null ||
+        payload.columns === null
+      ) {
+        throw new Error('invalid numeric settings');
+      }
+      const validated: Partial<LabelSettings> = {
+        ...payload,
+        labelWidthMm: payload.labelWidthMm,
+        labelHeightMm: payload.labelHeightMm,
+        columns: payload.columns,
+      };
+      return labelPrintingService.updateSettings(validated);
     },
     onSuccess: (saved) => {
-      setForm(saved);
+      setForm({
+        ...saved,
+        labelWidthMm: toNullableNumber(saved.labelWidthMm),
+        labelHeightMm: toNullableNumber(saved.labelHeightMm),
+        columns: toNullableNumber(saved.columns),
+      });
       toast.success('Pengaturan label disimpan');
     },
     onError: () => toast.error('Gagal menyimpan pengaturan'),
   });
 
-  const update = (patch: Partial<LabelSettings>) =>
+  const update = (patch: Partial<BarcodeForm>) =>
     setForm((f) => (f ? { ...f, ...patch } : f));
+
+  const handleSave = () => {
+    if (!form) return;
+    const { labelWidthMm, labelHeightMm, columns } = form;
+    if (
+      labelWidthMm === null ||
+      !Number.isFinite(labelWidthMm) ||
+      labelWidthMm < 10 ||
+      labelWidthMm > 300 ||
+      labelHeightMm === null ||
+      !Number.isFinite(labelHeightMm) ||
+      labelHeightMm < 10 ||
+      labelHeightMm > 300
+    ) {
+      toast.error('Ukuran label harus 10–300 mm');
+      return;
+    }
+    if (columns === null || !Number.isInteger(columns) || columns < 1 || columns > 10) {
+      toast.error('Kolom per baris harus bilangan 1–10');
+      return;
+    }
+    saveMutation.mutate();
+  };
 
   if (isLoading || !form) {
     return (
@@ -68,26 +123,26 @@ export default function BarcodeSetting() {
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label htmlFor="label-width">Lebar Label (mm)</Label>
-                <Input
+                <NumberInput
                   id="label-width"
-                  type="number"
+                  integer={false}
                   min={10}
                   max={300}
                   step={0.5}
                   value={form.labelWidthMm}
-                  onChange={(e) => update({ labelWidthMm: Number(e.target.value) })}
+                  onValueChange={(labelWidthMm) => update({ labelWidthMm })}
                 />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="label-height">Tinggi Label (mm)</Label>
-                <Input
+                <NumberInput
                   id="label-height"
-                  type="number"
+                  integer={false}
                   min={10}
                   max={300}
                   step={0.5}
                   value={form.labelHeightMm}
-                  onChange={(e) => update({ labelHeightMm: Number(e.target.value) })}
+                  onValueChange={(labelHeightMm) => update({ labelHeightMm })}
                 />
               </div>
             </div>
@@ -95,13 +150,13 @@ export default function BarcodeSetting() {
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label htmlFor="label-columns">Kolom per Baris (A4)</Label>
-                <Input
+                <NumberInput
                   id="label-columns"
-                  type="number"
+                  integer={true}
                   min={1}
                   max={10}
                   value={form.columns}
-                  onChange={(e) => update({ columns: Number(e.target.value) })}
+                  onValueChange={(columns) => update({ columns })}
                 />
               </div>
               <div className="space-y-1.5">
@@ -163,7 +218,7 @@ export default function BarcodeSetting() {
             </div>
 
             <div className="flex justify-end pt-2">
-              <Button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}>
+              <Button onClick={handleSave} disabled={saveMutation.isPending}>
                 {saveMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
                 Simpan Pengaturan
               </Button>
@@ -177,7 +232,18 @@ export default function BarcodeSetting() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="flex justify-center py-6">
-              <LabelCard data={SAMPLE_LABEL} settings={form} scale={2.5} />
+              <LabelCard
+                data={SAMPLE_LABEL}
+                settings={{
+                  labelWidthMm: form.labelWidthMm ?? 40,
+                  labelHeightMm: form.labelHeightMm ?? 30,
+                  symbology: form.symbology,
+                  showPrintedName: form.showPrintedName,
+                  showPrice: form.showPrice,
+                  showSku: form.showSku,
+                }}
+                scale={2.5}
+              />
             </div>
             {!form.configured && (
               <p className="text-xs text-amber-600 dark:text-amber-400">

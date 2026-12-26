@@ -27,6 +27,8 @@ import { FormSelect } from '@/components/ui/form-select';
 import CoaSelect from '@/components/shared/CoaSelect';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { toNullableNumber } from '@/utils/numberInput';
 
 const PAYMENT_ROLES = ['SUPERADMIN', 'OWNER', 'SPV-FO', 'AO'];
 const WRITE_OFF_ROLES = ['SUPERADMIN', 'OWNER', 'SPV-FO'];
@@ -91,10 +93,17 @@ export default function ARDetail() {
   const canRecordPayment = roles.some((role) => PAYMENT_ROLES.includes(role));
   const canWriteOff = roles.some((role) => WRITE_OFF_ROLES.includes(role));
 
-  const [paymentForm, setPaymentForm] = useState({
+  const [paymentForm, setPaymentForm] = useState<{
+    payment_date: string;
+    amount: number | null;
+    payment_method: 'cash' | 'transfer' | 'check';
+    bank_account_id: string;
+    reference_number: string;
+    notes: string;
+  }>({
     payment_date: new Date().toISOString().split('T')[0],
-    amount: 0,
-    payment_method: 'cash' as 'cash' | 'transfer' | 'check',
+    amount: null,
+    payment_method: 'cash',
     bank_account_id: '',
     reference_number: '',
     notes: '',
@@ -115,7 +124,7 @@ export default function ARDetail() {
       setShowPaymentForm(false);
       setPaymentForm({
         payment_date: new Date().toISOString().split('T')[0],
-        amount: 0,
+        amount: null,
         payment_method: 'cash',
         bank_account_id: '',
         reference_number: '',
@@ -329,7 +338,7 @@ export default function ARDetail() {
               setSelectedARId(ar.id);
               setPaymentForm({
                 ...paymentForm,
-                amount: ar.outstandingAmount,
+                amount: toNullableNumber(ar.outstandingAmount),
               });
               setShowPaymentForm(true);
             }}
@@ -573,9 +582,14 @@ export default function ARDetail() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                if (paymentForm.amount === null || paymentForm.amount <= 0) {
+                  toast.error('Jumlah pembayaran harus lebih dari 0');
+                  return;
+                }
+                const paymentAmount = paymentForm.amount;
                 paymentMutation.mutate({
                   payment_date: paymentForm.payment_date,
-                  amount: paymentForm.amount,
+                  amount: paymentAmount,
                   payment_method: paymentForm.payment_method,
                   ...(paymentForm.bank_account_id
                     ? { bank_account_id: paymentForm.bank_account_id }
@@ -604,18 +618,16 @@ export default function ARDetail() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                   Jumlah Pembayaran <span className="text-red-500 dark:text-red-400">*</span>
                 </label>
-                <input
-                  type="number"
-                  value={paymentForm.amount || ''}
-                  onChange={(e) =>
+                <CurrencyInput
+                  value={paymentForm.amount}
+                  onValueChange={(value) =>
                     setPaymentForm({
                       ...paymentForm,
-                      amount: parseFloat(e.target.value) || 0,
+                      amount: value,
                     })
                   }
                   required
-                  min="0"
-                  step="0.01"
+                  placeholder="0"
                   className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 />
               </div>

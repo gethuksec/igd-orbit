@@ -7,6 +7,9 @@ import { serviceTypesService } from '../../services/service-types.service';
 import { api } from '../../services/api';
 import { toast } from 'sonner';
 import { FormSelect } from '@/components/ui/form-select';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 
 export default function ServiceTypeForm() {
   const { id } = useParams();
@@ -17,13 +20,13 @@ export default function ServiceTypeForm() {
   const [formData, setFormData] = useState({
     name: '',
     description: '',
-    basePrice: 0,
-    minPrice: '',
-    maxPrice: '',
-    slaDays: 1,
-    slaHoursRemainder: 0,
-    durationHours: '',
-    tierPricing: {} as Record<string, number>,
+    basePrice: null as number | null,
+    minPrice: null as number | null,
+    maxPrice: null as number | null,
+    slaDays: 1 as number | null,
+    slaHoursRemainder: null as number | null,
+    durationHours: null as number | null,
+    tierPricing: {} as Record<string, number | null>,
     isActive: true,
   });
 
@@ -44,16 +47,16 @@ export default function ServiceTypeForm() {
 
   useEffect(() => {
     if (serviceType) {
-      const hours = serviceType.slaHours || 24;
+      const hours = toNullableNumber(serviceType.slaHours) ?? 24;
       setFormData({
         name: serviceType.name || '',
         description: serviceType.description || '',
-        basePrice: serviceType.basePrice || 0,
-        minPrice: serviceType.minPrice ? String(serviceType.minPrice) : '',
-        maxPrice: serviceType.maxPrice ? String(serviceType.maxPrice) : '',
+        basePrice: toNullableNumber(serviceType.basePrice),
+        minPrice: toNullableNumber(serviceType.minPrice),
+        maxPrice: toNullableNumber(serviceType.maxPrice),
         slaDays: Math.floor(hours / 24),
         slaHoursRemainder: hours % 24,
-        durationHours: serviceType.durationHours != null ? String(serviceType.durationHours) : '',
+        durationHours: toNullableNumber(serviceType.durationHours),
         tierPricing: (serviceType as any).tierPricing || {},
         isActive: serviceType.isActive !== false,
       });
@@ -63,32 +66,31 @@ export default function ServiceTypeForm() {
   const mutation = useMutation({
     mutationFn: (data: any) => {
       // Calculate SLA hours from days and hours remainder
-      const slaHours = Number(data.slaDays) * 24 + Number(data.slaHoursRemainder);
+      const slaHours = (data.slaDays ?? 0) * 24 + (data.slaHoursRemainder ?? 0);
 
       const submitData: any = {
         name: data.name,
         description: data.description || undefined,
-        basePrice: Number(data.basePrice),
+        basePrice: data.basePrice,
         slaHours: slaHours,
         isActive: data.isActive,
       };
 
-      if (data.minPrice) {
-        submitData.minPrice = Number(data.minPrice);
+      if (data.minPrice !== null) {
+        submitData.minPrice = data.minPrice;
       }
-      if (data.maxPrice) {
-        submitData.maxPrice = Number(data.maxPrice);
+      if (data.maxPrice !== null) {
+        submitData.maxPrice = data.maxPrice;
       }
       // IGDERP-186: auto duration per service type (optional)
-      if (data.durationHours !== '' && data.durationHours != null) {
-        submitData.durationHours = Number(data.durationHours);
+      if (data.durationHours !== null) {
+        submitData.durationHours = data.durationHours;
       }
       // IGDERP-187: per-tier service prices (optional; empty = null)
       if (data.tierPricing && Object.keys(data.tierPricing).length > 0) {
         const cleaned: Record<string, number> = {};
         for (const [k, v] of Object.entries(data.tierPricing)) {
-          const n = Number(v);
-          if (Number.isFinite(n) && n > 0) cleaned[k] = n;
+          if (typeof v === 'number' && Number.isFinite(v) && v >= 0) cleaned[k] = v;
         }
         submitData.tierPricing = Object.keys(cleaned).length > 0 ? cleaned : null;
       }
@@ -110,6 +112,10 @@ export default function ServiceTypeForm() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (formData.basePrice === null || formData.basePrice < 0) {
+      toast.error('Harga Dasar wajib diisi dan minimal 0');
+      return;
+    }
     mutation.mutate(formData);
   };
 
@@ -191,42 +197,38 @@ export default function ServiceTypeForm() {
                 <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
                   <DollarSign className="h-5 w-5 text-gray-400 dark:text-gray-500" />
                 </div>
-                <input
-                  type="number"
-                  required
-                  min="0"
-                  step="1000"
+                <CurrencyInput
                   value={formData.basePrice}
-                  onChange={(e) => setFormData({ ...formData, basePrice: Number(e.target.value) })}
+                  onValueChange={(value) =>
+                    setFormData({ ...formData, basePrice: value })
+                  }
                   className="w-full pl-12 pr-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
-                  placeholder="300000"
+                  placeholder="0"
                 />
               </div>
             </div>
 
             <div>
               <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Harga Minimum (Opsional)</label>
-              <input
-                type="number"
-                min="0"
-                step="1000"
+              <CurrencyInput
                 value={formData.minPrice}
-                onChange={(e) => setFormData({ ...formData, minPrice: e.target.value })}
+                onValueChange={(value) =>
+                  setFormData({ ...formData, minPrice: value })
+                }
                 className="w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
-                placeholder="150000"
+                placeholder="0"
               />
             </div>
 
             <div>
               <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Harga Maksimum (Opsional)</label>
-              <input
-                type="number"
-                min="0"
-                step="1000"
+              <CurrencyInput
                 value={formData.maxPrice}
-                onChange={(e) => setFormData({ ...formData, maxPrice: e.target.value })}
+                onValueChange={(value) =>
+                  setFormData({ ...formData, maxPrice: value })
+                }
                 className="w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
-                placeholder="500000"
+                placeholder="0"
               />
             </div>
 
@@ -239,33 +241,24 @@ export default function ServiceTypeForm() {
                   <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
                     <Clock className="h-5 w-5 text-gray-400 dark:text-gray-500" />
                   </div>
-                  <input
-                    type="number"
-                    required
-                    min="0"
-                    max="30"
+                  <NumberInput
+                    integer={true}
                     value={formData.slaDays}
-                    onChange={(e) => {
-                      const days = Number(e.target.value);
-                      setFormData({ ...formData, slaDays: days });
-                    }}
+                    onValueChange={(value) =>
+                      setFormData({ ...formData, slaDays: value })
+                    }
                     className="w-full pl-12 pr-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                     placeholder="1"
                   />
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Hari (0-30)</p>
                 </div>
                 <div className="relative">
-                  <input
-                    type="number"
-                    required
-                    step="0.5"
-                    min="0"
-                    max="23.5"
+                  <NumberInput
+                    integer={false}
                     value={formData.slaHoursRemainder}
-                    onChange={(e) => {
-                      const hours = Number(e.target.value);
-                      setFormData({ ...formData, slaHoursRemainder: hours });
-                    }}
+                    onValueChange={(value) =>
+                      setFormData({ ...formData, slaHoursRemainder: value })
+                    }
                     className="w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                     placeholder="0"
                   />
@@ -274,8 +267,8 @@ export default function ServiceTypeForm() {
               </div>
               <div className="mt-2 p-2 bg-blue-50 dark:bg-blue-950 rounded-lg border border-blue-200 dark:border-blue-800">
                 <p className="text-xs text-blue-600 dark:text-blue-400">
-                  Total: <span className="font-semibold">{formData.slaDays * 24 + formData.slaHoursRemainder} jam</span>
-                  {formData.slaDays > 0 && ` (${formData.slaDays} hari${formData.slaHoursRemainder > 0 ? ` ${formData.slaHoursRemainder} jam` : ''})`}
+                  Total: <span className="font-semibold">{(formData.slaDays ?? 0) * 24 + (formData.slaHoursRemainder ?? 0)} jam</span>
+                  {(formData.slaDays ?? 0) > 0 && ` (${formData.slaDays} hari${(formData.slaHoursRemainder ?? 0) > 0 ? ` ${formData.slaHoursRemainder} jam` : ''})`}
                 </p>
               </div>
             </div>
@@ -288,13 +281,11 @@ export default function ServiceTypeForm() {
                 <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
                   <Clock className="h-5 w-5 text-gray-400 dark:text-gray-500" />
                 </div>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0"
+                <NumberInput
+                  integer={false}
                   value={formData.durationHours}
-                  onChange={(e) => {
-                    setFormData({ ...formData, durationHours: e.target.value });
+                  onValueChange={(value) => {
+                    setFormData({ ...formData, durationHours: value });
                   }}
                   className="w-full pl-12 pr-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
                   placeholder="0"
@@ -311,21 +302,18 @@ export default function ServiceTypeForm() {
               <div className="grid grid-cols-2 gap-3">
                 {(customerTiers as any[]).map((tier: any) => (
                   <div key={tier.id}>
-                    <input
-                      type="number"
-                      min="0"
-                      value={formData.tierPricing[tier.id] ?? ''}
-                      onChange={(e) => {
-                        const v = e.target.value;
+                    <CurrencyInput
+                      value={formData.tierPricing[tier.id] ?? null}
+                      onValueChange={(value) => {
                         setFormData((prev) => {
                           const next = { ...prev.tierPricing };
-                          if (v === '' || Number(v) <= 0) delete next[tier.id];
-                          else next[tier.id] = Number(v);
+                          if (value === null) delete next[tier.id];
+                          else next[tier.id] = value;
                           return { ...prev, tierPricing: next };
                         });
                       }}
                       className="w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-base transition-all"
-                      placeholder={String(formData.basePrice || 0)}
+                      placeholder="0"
                     />
                     <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{tier.name}</p>
                   </div>

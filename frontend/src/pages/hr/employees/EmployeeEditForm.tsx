@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 import { useBranchStore } from '@/stores/branchStore';
 import { formatDateForInput } from '@/utils/format';
 import { FormSelect } from '@/components/ui/form-select';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { toNullableNumber } from '@/utils/numberInput';
 
 export default function EmployeeEditForm() {
   const { id } = useParams<{ id: string }>();
@@ -27,8 +29,8 @@ export default function EmployeeEditForm() {
     hireDate: '',
     employmentType: '' as 'PKWT' | 'PKWTT' | '',
     endDate: '',
-    basicSalary: 0,
-    hourlyRate: 0,
+    basicSalary: null as number | null,
+    hourlyRate: null as number | null,
     bankAccount: '',
     bankName: '',
     taxId: '',
@@ -74,7 +76,11 @@ export default function EmployeeEditForm() {
   });
   const selectedPosition = (positions || []).find((p: any) => p.id === formData.positionId);
   const minSalary = selectedPosition?.minSalary != null ? Number(selectedPosition.minSalary) : null;
-  const belowMin = minSalary !== null && Number(formData.basicSalary) > 0 && Number(formData.basicSalary) < minSalary;
+  const belowMin =
+    minSalary !== null &&
+    formData.basicSalary !== null &&
+    formData.basicSalary > 0 &&
+    formData.basicSalary < minSalary;
 
   // Populate form when user data is loaded
   useEffect(() => {
@@ -98,8 +104,8 @@ export default function EmployeeEditForm() {
         hireDate: user.employee.hireDate ? formatDateForInput(user.employee.hireDate) : '',
         employmentType: mappedType as 'PKWT' | 'PKWTT' | '',
         endDate: user.employee.endDate ? formatDateForInput(user.employee.endDate) : '',
-        basicSalary: user.employee.basicSalary || 0,
-        hourlyRate: user.employee.hourlyRate || 0,
+        basicSalary: toNullableNumber(user.employee.basicSalary),
+        hourlyRate: toNullableNumber(user.employee.hourlyRate),
         bankAccount: user.employee.bankAccount || '',
         bankName: user.employee.bankName || '',
         taxId: user.employee.taxId || '',
@@ -110,7 +116,7 @@ export default function EmployeeEditForm() {
   }, [user]);
 
   const updateMutation = useMutation({
-    mutationFn: async (data: typeof formData) => {
+    mutationFn: async (data: any) => {
       const response = await api.put(`/users/${id}`, data);
       return response.data.data || response.data;
     },
@@ -150,6 +156,8 @@ export default function EmployeeEditForm() {
 
     updateMutation.mutate({
       ...formData,
+      basicSalary: formData.basicSalary ?? null,
+      hourlyRate: formData.hourlyRate ?? null,
       // IGDERP-352: normalize Indonesian codes to canonical API values
       employmentType:
         formData.employmentType === 'PKWT'
@@ -157,7 +165,7 @@ export default function EmployeeEditForm() {
           : formData.employmentType === 'PKWTT'
             ? 'full-time'
             : formData.employmentType,
-    } as typeof formData);
+    });
   };
 
   if (isLoading) {
@@ -395,12 +403,9 @@ export default function EmployeeEditForm() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Gaji Pokok</label>
-              <input
-                type="number"
+              <CurrencyInput
                 value={formData.basicSalary}
-                onChange={(e) => setFormData({ ...formData, basicSalary: parseFloat(e.target.value) || 0 })}
-                min="0"
-                step="0.01"
+                onValueChange={(v) => setFormData({ ...formData, basicSalary: v })}
                 className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 placeholder="0"
               />
@@ -408,12 +413,9 @@ export default function EmployeeEditForm() {
 
             <div>
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Tarif Per Jam</label>
-              <input
-                type="number"
+              <CurrencyInput
                 value={formData.hourlyRate}
-                onChange={(e) => setFormData({ ...formData, hourlyRate: parseFloat(e.target.value) || 0 })}
-                min="0"
-                step="0.01"
+                onValueChange={(v) => setFormData({ ...formData, hourlyRate: v })}
                 className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 placeholder="0"
               />

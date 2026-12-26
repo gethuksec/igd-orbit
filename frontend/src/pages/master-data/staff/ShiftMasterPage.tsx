@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
+import { NumberInput } from "@/components/ui/number-input";
+import { toNullableNumber } from "@/utils/numberInput";
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -17,8 +19,8 @@ interface FormData {
   clockIn: string;
   clockOut: string;
   overnight: boolean;
-  lateToleranceMin: string;
-  breakHours: string;
+  lateToleranceMin: number | null;
+  breakHours: number | null;
   color: string;
   isActive: boolean;
 }
@@ -29,8 +31,8 @@ const defaultForm: FormData = {
   clockIn: "08:00",
   clockOut: "17:00",
   overnight: false,
-  lateToleranceMin: "15",
-  breakHours: "1",
+  lateToleranceMin: 15,
+  breakHours: 1,
   color: "",
   isActive: true,
 };
@@ -107,8 +109,8 @@ export default function ShiftMasterPage() {
       clockIn: row.clockIn || "08:00",
       clockOut: row.clockOut || "17:00",
       overnight: !!row.overnight,
-      lateToleranceMin: String(row.lateToleranceMin ?? 15),
-      breakHours: row.breakHours != null ? String(row.breakHours) : "",
+      lateToleranceMin: toNullableNumber(row.lateToleranceMin) ?? 15,
+      breakHours: toNullableNumber(row.breakHours),
       color: row.color || "",
       isActive: row.isActive ?? true,
     });
@@ -351,14 +353,18 @@ export default function ShiftMasterPage() {
                 toast.error("Jam harus format HH:MM (mis. 08:00)");
                 return;
               }
+              if (formData.lateToleranceMin === null || formData.lateToleranceMin < 0) {
+                toast.error("Toleransi telat wajib diisi dan minimal 0");
+                return;
+              }
               saveMutation.mutate({
                 code: formData.code || undefined,
                 name: formData.name,
                 clockIn: formData.clockIn,
                 clockOut: formData.clockOut,
                 overnight: formData.overnight,
-                lateToleranceMin: Number(formData.lateToleranceMin),
-                breakHours: formData.breakHours === "" ? undefined : Number(formData.breakHours),
+                lateToleranceMin: formData.lateToleranceMin,
+                breakHours: formData.breakHours === null ? undefined : formData.breakHours,
                 color: formData.color || undefined,
                 isActive: formData.isActive,
               });
@@ -407,22 +413,19 @@ export default function ShiftMasterPage() {
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">Toleransi Telat (mnt)</label>
-                <input
-                  type="number"
-                  min={0}
+                <NumberInput
+                  integer={true}
                   value={formData.lateToleranceMin}
-                  onChange={(e) => setFormData({ ...formData, lateToleranceMin: e.target.value })}
+                  onValueChange={(v) => setFormData({ ...formData, lateToleranceMin: v })}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm"
                 />
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">Istirahat (jam)</label>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.5"
+                <NumberInput
+                  integer={false}
                   value={formData.breakHours}
-                  onChange={(e) => setFormData({ ...formData, breakHours: e.target.value })}
+                  onValueChange={(v) => setFormData({ ...formData, breakHours: v })}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm"
                 />
               </div>

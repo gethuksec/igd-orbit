@@ -8,8 +8,16 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { toast } from "sonner";
+import { NumberInput } from "@/components/ui/number-input";
+import { toNullableNumber } from "@/utils/numberInput";
 
 type StatusFilter = "all" | "active" | "inactive";
+
+interface DeviceTypeForm {
+  name: string;
+  isActive: boolean;
+  sortOrder: number | null;
+}
 
 // IGDERP-169: device type master — strict source for Smart Repair intake (no free "lainnya").
 export default function DeviceTypeList() {
@@ -22,7 +30,7 @@ export default function DeviceTypeList() {
 
   const [formModalOpen, setFormModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<any>(null);
-  const [formData, setFormData] = useState({ name: "", isActive: true, sortOrder: 0 });
+  const [formData, setFormData] = useState<DeviceTypeForm>({ name: "", isActive: true, sortOrder: null });
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<{ id: string; name: string } | null>(null);
 
@@ -64,7 +72,7 @@ export default function DeviceTypeList() {
       toast.success(editingItem ? "Tipe perangkat berhasil diupdate" : "Tipe perangkat berhasil ditambahkan");
       setFormModalOpen(false);
       setEditingItem(null);
-      setFormData({ name: "", isActive: true, sortOrder: 0 });
+      setFormData({ name: "", isActive: true, sortOrder: null });
     },
     onError: (err: any) => {
       toast.error(err.response?.data?.message || "Terjadi kesalahan");
@@ -86,7 +94,7 @@ export default function DeviceTypeList() {
 
   const openCreateModal = () => {
     setEditingItem(null);
-    setFormData({ name: "", isActive: true, sortOrder: 0 });
+    setFormData({ name: "", isActive: true, sortOrder: null });
     setFormModalOpen(true);
   };
 
@@ -95,7 +103,7 @@ export default function DeviceTypeList() {
     setFormData({
       name: item.name || "",
       isActive: item.isActive !== false,
-      sortOrder: item.sortOrder || 0,
+      sortOrder: toNullableNumber(item.sortOrder),
     });
     setFormModalOpen(true);
   };
@@ -105,7 +113,8 @@ export default function DeviceTypeList() {
     saveMutation.mutate({
       name: formData.name,
       isActive: formData.isActive,
-      sortOrder: formData.sortOrder > 0 ? formData.sortOrder : undefined,
+      sortOrder:
+        formData.sortOrder !== null && formData.sortOrder > 0 ? formData.sortOrder : undefined,
     });
   };
 
@@ -327,7 +336,7 @@ export default function DeviceTypeList() {
       <Dialog
         open={formModalOpen}
         onOpenChange={(open) => {
-          if (!open) { setFormModalOpen(false); setEditingItem(null); setFormData({ name: "", isActive: true, sortOrder: 0 }); }
+          if (!open) { setFormModalOpen(false); setEditingItem(null); setFormData({ name: "", isActive: true, sortOrder: null }); }
         }}
       >
         <DialogContent className="sm:max-w-md">
@@ -349,12 +358,12 @@ export default function DeviceTypeList() {
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Urutan</label>
-              <input
-                type="number" min="0"
+              <NumberInput
+                integer={true}
                 value={formData.sortOrder}
-                onChange={(e) => setFormData({ ...formData, sortOrder: parseInt(e.target.value) || 0 })}
+                onValueChange={(v) => setFormData({ ...formData, sortOrder: v })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                placeholder="0 (otomatis = urutan terakhir)"
+                placeholder="0"
               />
             </div>
             <div>

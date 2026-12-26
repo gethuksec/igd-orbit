@@ -51,6 +51,9 @@ import {
 import { usePermissions } from '@/hooks/usePermissions';
 import { mandatoryRulesService } from '@/services/mandatory-rules.service';
 import { FormSelect } from '@/components/ui/form-select';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 
 // IGDERP-334: legacy required set (pre-capability behavior — SUPERADMIN,
 // unconfigured roles, or offline without cached caps keep today's checks).
@@ -71,9 +74,9 @@ interface ItemRow {
   barcode: string;
   productName: string;
   refCode: string;
-  quantity: number;
-  price: number;
-  discount: number;
+  quantity: number | null;
+  price: number | null;
+  discount: number | null;
   total: number;
 }
 
@@ -93,11 +96,11 @@ interface FormData {
   transferOutlet: boolean;
   targetWarehouseId: string;
   targetWarehouseName: string;
-  downPaymentAmount: number;
+  downPaymentAmount: number | null;
   barangDikirim: boolean;
   expeditionId: string;
   shippingBearer: '' | 'BUYER' | 'NONE';
-  shippingCost: string;
+  shippingCost: number | null;
   trackingNumber: string;
   shippingAddress: string;
   manualFaktur: boolean;
@@ -117,9 +120,9 @@ function createEmptyRow(): ItemRow {
     barcode: '',
     productName: '',
     refCode: '',
-    quantity: 0,
-    price: 0,
-    discount: 0,
+    quantity: null,
+    price: null,
+    discount: null,
     total: 0,
   };
 }
@@ -139,17 +142,6 @@ function tierPillClass(tier?: string | null): string {
   if (key === 'SILVER')
     return 'border-gray-300 bg-gray-100 text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300';
   return 'border-gray-200 text-gray-500 dark:border-gray-700 dark:text-gray-400';
-}
-
-function numValue(value: any, fallback = 0): number {
-  if (value === null || value === undefined || value === '') return fallback;
-  if (typeof value === 'number') return Number.isFinite(value) ? value : fallback;
-  if (typeof value?.toNumber === 'function') {
-    const n = Number(value.toNumber());
-    return Number.isFinite(n) ? n : fallback;
-  }
-  const n = Number(value);
-  return Number.isFinite(n) ? n : fallback;
 }
 
 function customerLinkedBranchId(c: any): string | null {
@@ -261,11 +253,11 @@ export default function POSTransaksi() {
     transferOutlet: false,
     targetWarehouseId: '',
     targetWarehouseName: '',
-    downPaymentAmount: 0,
+    downPaymentAmount: null,
     barangDikirim: false,
     expeditionId: '',
     shippingBearer: '',
-    shippingCost: '',
+    shippingCost: null,
     trackingNumber: '',
     shippingAddress: '',
     manualFaktur: false,
@@ -278,9 +270,9 @@ export default function POSTransaksi() {
   const [shippingDraft, setShippingDraft] = useState<{
     expeditionId: string;
     shippingBearer: '' | 'BUYER' | 'NONE';
-    shippingCost: string;
+    shippingCost: number | null;
     shippingAddress: string;
-  }>({ expeditionId: '', shippingBearer: '', shippingCost: '', shippingAddress: '' });
+  }>({ expeditionId: '', shippingBearer: '', shippingCost: null, shippingAddress: '' });
 
   // ── POS Drafts / Transfer Outlet dialog state ──
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
@@ -291,11 +283,11 @@ export default function POSTransaksi() {
   const [rows, setRows] = useState<ItemRow[]>(createInitialRows);
 
   // ── Totals ──
-  const totalQty = rows.reduce((sum, r) => sum + (r.quantity || 0), 0);
+  const totalQty = rows.reduce((sum, r) => sum + (r.quantity ?? 0), 0);
   const subTotal = rows.reduce((sum, r) => sum + (r.total || 0), 0);
   const shippingCostValue =
     form.barangDikirim && form.shippingBearer === 'BUYER'
-      ? Math.max(0, Number(form.shippingCost) || 0)
+      ? Math.max(0, form.shippingCost ?? 0)
       : 0;
   const grandTotal = subTotal + shippingCostValue;
 
@@ -427,7 +419,7 @@ export default function POSTransaksi() {
     const tier = tierOverride !== undefined ? tierOverride : (selectedTier as any);
     const t0 = productT0(product) ?? 0;
     const t1 = productT1(product, tier);
-    const price = t1 ?? t0;
+    const price = toNullableNumber(t1 ?? t0);
     setRows((prev) => {
       const next = [...prev];
       next[rowIndex] = {
@@ -438,8 +430,8 @@ export default function POSTransaksi() {
         refCode: product.sku || product.productSku || '',
         quantity: qty,
         price,
-        discount: 0,
-        total: qty * price,
+        discount: null,
+        total: qty * (price ?? 0),
         productSearch: product.name || product.productName || '',
       };
       return next;
@@ -471,8 +463,8 @@ export default function POSTransaksi() {
                   // Add a new row
                   const t0 = productT0(product) ?? 0;
                   const t1 = productT1(product, selectedTier);
-                  const price = t1 ?? t0;
-                  setRows((prev) => [...prev, { ...createEmptyRow(), productId: product.id, productName: product.name || product.productName || '', barcode: product.barcode || '', refCode: product.sku || product.productSku || '', quantity: 1, price, total: price }]);
+                  const price = toNullableNumber(t1 ?? t0);
+                  setRows((prev) => [...prev, { ...createEmptyRow(), productId: product.id, productName: product.name || product.productName || '', barcode: product.barcode || '', refCode: product.sku || product.productSku || '', quantity: 1, price, discount: null, total: price ?? 0 }]);
                 }
                 setBarcodeBuffer('');
                 setQuickSearch('');
@@ -501,8 +493,8 @@ export default function POSTransaksi() {
     } else {
       const t0 = productT0(product) ?? 0;
       const t1 = productT1(product, selectedTier);
-      const price = t1 ?? t0;
-      const newRow = { ...createEmptyRow(), productId: product.id, productName: product.name || product.productName || '', barcode: product.barcode || '', refCode: product.sku || product.productSku || '', quantity: qty, price, total: qty * price };
+      const price = toNullableNumber(t1 ?? t0);
+      const newRow = { ...createEmptyRow(), productId: product.id, productName: product.name || product.productName || '', barcode: product.barcode || '', refCode: product.sku || product.productSku || '', quantity: qty, price, discount: null, total: qty * (price ?? 0) };
       setRows((prev) => [...prev, newRow]);
     }
     setQuickSearch('');
@@ -517,11 +509,10 @@ export default function POSTransaksi() {
 
       // Recalculate total
       if (field === 'quantity' || field === 'price' || field === 'discount') {
-        const qty = row.quantity || 0;
-        const price = row.price || 0;
-        const disc = row.discount || 0;
-        row.total = qty * price - disc;
-        if (row.total < 0) row.total = 0;
+        const qty = row.quantity ?? 0;
+        const price = row.price ?? 0;
+        const disc = row.discount ?? 0;
+        row.total = Math.max(0, qty * price - disc);
       }
 
       next[index] = row;
@@ -666,12 +657,12 @@ export default function POSTransaksi() {
                 typeof next.targetWarehouseId === 'string' ? next.targetWarehouseId : '',
               targetWarehouseName:
                 typeof next.targetWarehouseName === 'string' ? next.targetWarehouseName : '',
-              downPaymentAmount: Math.max(0, numValue(next.downPaymentAmount, 0)),
+              downPaymentAmount: (() => {
+                const dp = toNullableNumber(next.downPaymentAmount);
+                return dp === null ? null : Math.max(0, dp);
+              })(),
               expeditionId: typeof next.expeditionId === 'string' ? next.expeditionId : '',
-              shippingCost:
-                next.shippingCost === undefined || next.shippingCost === null
-                  ? ''
-                  : String(next.shippingCost),
+              shippingCost: toNullableNumber(next.shippingCost),
               trackingNumber: typeof next.trackingNumber === 'string' ? next.trackingNumber : '',
               shippingAddress: typeof next.shippingAddress === 'string' ? next.shippingAddress : '',
               shippingBearer:
@@ -681,7 +672,24 @@ export default function POSTransaksi() {
             };
           });
         }
-        if (Array.isArray(d.rows) && d.rows.length) setRows(d.rows);
+        if (Array.isArray(d.rows) && d.rows.length) {
+          setRows(
+            d.rows.map((r: any) => {
+              const quantity = toNullableNumber(r?.quantity);
+              const price = toNullableNumber(r?.price);
+              const discount = toNullableNumber(r?.discount);
+              return {
+                ...createEmptyRow(),
+                ...r,
+                id: typeof r?.id === 'string' && r.id ? r.id : crypto.randomUUID(),
+                quantity,
+                price,
+                discount,
+                total: Math.max(0, (quantity ?? 0) * (price ?? 0) - (discount ?? 0)),
+              } as ItemRow;
+            }),
+          );
+        }
         if (typeof d.activeDraftId === 'string' && d.activeDraftId) {
           setActiveDraftId(d.activeDraftId);
         }
@@ -801,7 +809,7 @@ export default function POSTransaksi() {
                   : 'NONE'
                 : ''),
             ...(duplicateSale.shippingCost !== undefined && duplicateSale.shippingCost !== null
-              ? { shippingCost: String(duplicateSale.shippingCost) }
+              ? { shippingCost: toNullableNumber(duplicateSale.shippingCost) }
               : {}),
             ...(duplicateSale.trackingNumber
               ? { trackingNumber: duplicateSale.trackingNumber }
@@ -824,9 +832,9 @@ export default function POSTransaksi() {
     const items = (duplicateSale.items ?? []).filter((i) => i.productId);
     if (items.length > 0) {
       const duplicatedRows: ItemRow[] = items.map((item) => {
-        const quantity = Number(item.quantity) || 0;
-        const price = Number(item.unitPrice) || 0;
-        const discount = Number(item.discountAmount) || 0;
+        const quantity = toNullableNumber(item.quantity);
+        const price = toNullableNumber(item.unitPrice);
+        const discount = toNullableNumber(item.discountAmount);
         return {
           ...createEmptyRow(),
           productId: item.productId,
@@ -837,7 +845,7 @@ export default function POSTransaksi() {
           quantity,
           price,
           discount,
-          total: Math.max(0, quantity * price - discount),
+          total: Math.max(0, (quantity ?? 0) * (price ?? 0) - (discount ?? 0)),
         };
       });
       setRows((prev) => [
@@ -873,9 +881,9 @@ export default function POSTransaksi() {
       .filter((r) => r.productId)
       .map((r) => ({
         productId: r.productId,
-        quantity: r.quantity || 0,
-        unitPrice: r.price || 0,
-        discountAmount: r.discount || 0,
+        quantity: r.quantity ?? 0,
+        unitPrice: r.price ?? 0,
+        discountAmount: r.discount ?? 0,
       }));
     const termId = selectedTerm?.id ?? resolveTermId();
     const typeId = customerTypes.find((st: any) => st.name === form.tipeCustomer)?.id || undefined;
@@ -910,8 +918,9 @@ export default function POSTransaksi() {
       payload.shippingCost = shippingCostValue;
       payload.shippingAddress = form.shippingAddress.trim() || undefined;
     }
-    if (form.transferOutlet && form.downPaymentAmount > 0) {
-      payload.payment = { method: paymentMethod, amount: form.downPaymentAmount };
+    const downPayment = form.downPaymentAmount;
+    if (form.transferOutlet && downPayment !== null && downPayment > 0) {
+      payload.payment = { method: paymentMethod, amount: downPayment };
     } else if (status === 'completed' && total > 0 && !isCreditTerm) {
       payload.payment = { method: paymentMethod, amount: total };
     }
@@ -925,8 +934,8 @@ export default function POSTransaksi() {
       ...prev,
       pelanggan: '', pelangganId: '', pelangganTierId: '', pelangganTierName: '', keterangan: '', keteranganStruk: '', termin: 'Tunai',
       sales: '', tipeCustomer: '', gudang: '', tanggalJatuhTempo: '',
-      barangDikirim: false, expeditionId: '', shippingBearer: '', shippingCost: '', trackingNumber: '', shippingAddress: '',
-      transferOutlet: false, targetWarehouseId: '', targetWarehouseName: '', downPaymentAmount: 0,
+      barangDikirim: false, expeditionId: '', shippingBearer: '', shippingCost: null, trackingNumber: '', shippingAddress: '',
+      transferOutlet: false, targetWarehouseId: '', targetWarehouseName: '', downPaymentAmount: null,
       manualFaktur: false,
     }));
     setSelectedCustomerLinkedBranchId(null);
@@ -948,8 +957,8 @@ export default function POSTransaksi() {
     try {
       // IGDERP-241 (D5): freeze display data for offline print-from-queue.
       const saleRows = rows.filter((r) => r.productId);
-      const subtotal = saleRows.reduce((s, r) => s + (r.quantity || 0) * (r.price || 0), 0);
-      const discountTotal = saleRows.reduce((s, r) => s + (r.discount || 0), 0);
+      const subtotal = saleRows.reduce((s, r) => s + (r.quantity ?? 0) * (r.price ?? 0), 0);
+      const discountTotal = saleRows.reduce((s, r) => s + (r.discount ?? 0), 0);
       await posOutbox.add({
         clientMutationId: saleKeyRef.current,
         payload,
@@ -965,9 +974,9 @@ export default function POSTransaksi() {
           items: saleRows.map((r) => ({
             name: r.productName || 'Item',
             sku: r.refCode || undefined,
-            quantity: r.quantity || 0,
-            unitPrice: r.price || 0,
-            discountAmount: r.discount || 0,
+            quantity: r.quantity ?? 0,
+            unitPrice: r.price ?? 0,
+            discountAmount: r.discount ?? 0,
           })),
           subtotal,
           discountAmount: discountTotal,
@@ -1013,7 +1022,7 @@ export default function POSTransaksi() {
       return;
     }
     if (form.transferOutlet) {
-      const dp = Number(form.downPaymentAmount) || 0;
+      const dp = form.downPaymentAmount ?? 0;
       if (dp < 0 || dp >= grandTotal) {
         toast.error('Uang Muka (DP) harus ≥ 0 dan lebih kecil dari total');
         return;
@@ -1048,7 +1057,7 @@ export default function POSTransaksi() {
     if (isCreditTerm && !need('tanggal_jatuh_tempo', computedDueDate, 'Tanggal Jatuh Tempo')) return;
     const items = rows.filter((r) => r.productId);
     if (required('daftar_barang') && items.length === 0) { toast.error('Minimal satu barang wajib diisi'); return; }
-    if (required('jumlah') && items.some((r) => (r.quantity || 0) < 1)) { toast.error('Jumlah wajib diisi (minimal 1)'); return; }
+    if (required('jumlah') && items.some((r) => (r.quantity ?? 0) < 1)) { toast.error('Jumlah wajib diisi (minimal 1)'); return; }
     if (required('harga') && items.some((r) => r.price === undefined || r.price === null)) { toast.error('Harga wajib diisi'); return; }
     if (form.barangDikirim && (!form.expeditionId || !form.shippingBearer)) {
       toast.error('Lengkapi data Pengiriman Barang terlebih dahulu');
@@ -1303,7 +1312,7 @@ export default function POSTransaksi() {
     selectedCustomerLinkedBranchName ||
     ((branches as any[]).find((b: any) => b.id === selectedCustomerLinkedBranchId)?.name ??
       '');
-  const transferDpActive = form.transferOutlet && Number(form.downPaymentAmount) > 0;
+  const transferDpActive = form.transferOutlet && (form.downPaymentAmount ?? 0) > 0;
 
   // Automatically uncheck Transfer Outlet when eligibility becomes false.
   useEffect(() => {
@@ -1316,7 +1325,7 @@ export default function POSTransaksi() {
         transferOutlet: false,
         targetWarehouseId: '',
         targetWarehouseName: '',
-        downPaymentAmount: 0,
+        downPaymentAmount: null,
       };
     });
     setTransferDialogOpen(false);
@@ -1464,7 +1473,7 @@ export default function POSTransaksi() {
         next.barangDikirim = false;
         next.expeditionId = '';
         next.shippingBearer = '';
-        next.shippingCost = '';
+        next.shippingCost = null;
         next.trackingNumber = '';
         next.shippingAddress = '';
       }
@@ -1615,10 +1624,7 @@ export default function POSTransaksi() {
     const shippingAddress = d.shippingAddress ?? d.shipping?.shippingAddress ?? '';
     const trackingNumber = d.trackingNumber ?? d.shipping?.trackingNumber ?? '';
     const shippingCostRaw = d.shippingCost ?? d.shipping?.shippingCost;
-    const shippingCost =
-      shippingCostRaw === undefined || shippingCostRaw === null
-        ? ''
-        : String(numValue(shippingCostRaw, 0));
+    const shippingCost = toNullableNumber(shippingCostRaw);
     const expeditionId =
       d.expeditionId ?? d.expedition?.id ?? d.shipping?.expeditionId ?? '';
 
@@ -1626,14 +1632,13 @@ export default function POSTransaksi() {
     const resumedRows: ItemRow[] = rawItems
       .filter((item: any) => item && (item.productId || item.product?.id))
       .map((item: any) => {
-        const quantity = numValue(item.quantity, 0);
-        const price = numValue(item.unitPrice ?? item.price, 0);
-        const discount = numValue(item.discountAmount ?? item.discount, 0);
+        const quantity = toNullableNumber(item.quantity);
+        const price = toNullableNumber(item.unitPrice ?? item.price);
+        const discount = toNullableNumber(item.discountAmount ?? item.discount);
         const product = item.product && typeof item.product === 'object' ? item.product : {};
         const subtotal =
-          item.subtotal !== undefined
-            ? numValue(item.subtotal, quantity * price - discount)
-            : quantity * price - discount;
+          toNullableNumber(item.subtotal) ??
+          ((quantity ?? 0) * (price ?? 0) - (discount ?? 0));
         return {
           id: crypto.randomUUID(),
           productId: String(item.productId ?? product.id ?? ''),
@@ -1653,10 +1658,11 @@ export default function POSTransaksi() {
     const targetWarehouseId = d.targetWarehouseId ?? targetWarehouse.id ?? '';
     const targetWarehouseName =
       d.targetWarehouseName ?? targetWarehouse.name ?? '';
-    const downPaymentAmount = Math.max(
-      0,
-      numValue(d.downPaymentAmount ?? d.downPayment ?? d.paymentAmount, 0),
+    const downPaymentRaw = toNullableNumber(
+      d.downPaymentAmount ?? d.downPayment ?? d.paymentAmount,
     );
+    const downPaymentAmount =
+      downPaymentRaw === null ? null : Math.max(0, downPaymentRaw);
     const draftNotes = d.internalNotes ?? d.keterangan ?? d.notes ?? '';
     const draftReceiptNotes = d.receiptNotes ?? d.keteranganStruk ?? '';
 
@@ -1681,11 +1687,11 @@ export default function POSTransaksi() {
       transferOutlet: Boolean(d.isTransferOutlet),
       targetWarehouseId: d.isTransferOutlet ? String(targetWarehouseId || '') : '',
       targetWarehouseName: d.isTransferOutlet ? String(targetWarehouseName || '') : '',
-      downPaymentAmount: d.isTransferOutlet ? downPaymentAmount : 0,
+      downPaymentAmount: d.isTransferOutlet ? downPaymentAmount : null,
       barangDikirim: isShipped,
       expeditionId: isShipped ? expeditionId : '',
       shippingBearer: isShipped ? shippingBearer : '',
-      shippingCost: isShipped ? shippingCost : '',
+      shippingCost: isShipped ? shippingCost : null,
       trackingNumber: isShipped ? trackingNumber : '',
       shippingAddress: isShipped ? shippingAddress : '',
       manualFaktur: Boolean(d.isManualNote ?? d.manualFaktur),
@@ -2092,7 +2098,7 @@ export default function POSTransaksi() {
                                   transferOutlet: false,
                                   targetWarehouseId: '',
                                   targetWarehouseName: '',
-                                  downPaymentAmount: 0,
+                                  downPaymentAmount: null,
                                 }
                               : {}),
                             ...(chosenTerm ? { termin: chosenTerm.name } : {}),
@@ -2152,7 +2158,7 @@ export default function POSTransaksi() {
                             transferOutlet: false,
                             targetWarehouseId: '',
                             targetWarehouseName: '',
-                            downPaymentAmount: 0,
+                            downPaymentAmount: null,
                           }));
                           return;
                         }
@@ -2185,7 +2191,7 @@ export default function POSTransaksi() {
                         if (Boolean(v)) {
                           openShippingModal();
                         } else {
-                          setForm((prev) => ({ ...prev, barangDikirim: false, shippingCost: '' }));
+                          setForm((prev) => ({ ...prev, barangDikirim: false, shippingCost: null }));
                         }
                       }}
                       disabled={locked('pengiriman')}
@@ -2363,36 +2369,34 @@ export default function POSTransaksi() {
 
                       {/* Qty */}
                       <td className="px-2 py-1.5">
-                        <input
-                          type="number"
-                          min="0"
-                          value={row.quantity || ''}
-                          onChange={(e) => updateRow(i, 'quantity', parseInt(e.target.value) || 0)}
+                        <NumberInput
+                          integer={true}
+                          value={row.quantity}
+                          onValueChange={(v) => updateRow(i, 'quantity', v)}
                           disabled={locked('jumlah')}
+                          placeholder="0"
                           className="w-full h-8 px-2 border border-gray-300 dark:border-gray-600 rounded text-xs text-center focus:ring-2 focus:ring-primary focus:border-primary"
                         />
                       </td>
 
                       {/* Price */}
                       <td className="px-2 py-1.5">
-                        <input
-                          type="number"
-                          min="0"
-                          value={row.price || ''}
-                          onChange={(e) => updateRow(i, 'price', parseInt(e.target.value) || 0)}
+                        <CurrencyInput
+                          value={row.price}
+                          onValueChange={(v) => updateRow(i, 'price', v)}
                           disabled={locked('harga')}
+                          placeholder="0"
                           className="w-full h-8 px-2 border border-gray-300 dark:border-gray-600 rounded text-xs text-right focus:ring-2 focus:ring-primary focus:border-primary"
                         />
                       </td>
 
                       {/* Discount */}
                       <td className="px-2 py-1.5">
-                        <input
-                          type="number"
-                          min="0"
-                          value={row.discount || ''}
-                          onChange={(e) => updateRow(i, 'discount', parseInt(e.target.value) || 0)}
+                        <CurrencyInput
+                          value={row.discount}
+                          onValueChange={(v) => updateRow(i, 'discount', v)}
                           disabled={locked('diskon')}
+                          placeholder="0"
                           className="w-full h-8 px-2 border border-gray-300 dark:border-gray-600 rounded text-xs text-right focus:ring-2 focus:ring-primary focus:border-primary"
                         />
                       </td>
@@ -2455,17 +2459,14 @@ export default function POSTransaksi() {
                   >
                     Uang Muka (DP)
                   </Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={form.downPaymentAmount || ''}
-                    onChange={(e) => {
-                      const raw = e.target.value;
+                  <CurrencyInput
+                    value={form.downPaymentAmount}
+                    onValueChange={(v) =>
                       setForm((prev) => ({
                         ...prev,
-                        downPaymentAmount: raw === '' ? 0 : Number(raw) || 0,
-                      }));
-                    }}
+                        downPaymentAmount: v,
+                      }))
+                    }
                     placeholder="0"
                     className="h-8 w-32 text-right text-xs"
                   />
@@ -2577,7 +2578,7 @@ export default function POSTransaksi() {
                   setShippingDraft((prev) => ({
                     ...prev,
                     shippingBearer: value,
-                    ...(value === 'NONE' ? { shippingCost: '' } : {}),
+                    ...(value === 'NONE' ? { shippingCost: null } : {}),
                   }));
                 }}
                 placeholder="Pilih Ongkir"
@@ -2592,12 +2593,10 @@ export default function POSTransaksi() {
                 <Label className="text-xs font-medium text-gray-700 dark:text-gray-300">
                   Nominal Ongkir (Rp)
                 </Label>
-                <Input
-                  type="number"
-                  min="0"
+                <CurrencyInput
                   value={shippingDraft.shippingCost}
-                  onChange={(e) =>
-                    setShippingDraft((prev) => ({ ...prev, shippingCost: e.target.value }))
+                  onValueChange={(v) =>
+                    setShippingDraft((prev) => ({ ...prev, shippingCost: v }))
                   }
                   placeholder="0 (opsional / COD kurir)"
                   className="h-9 text-sm"
@@ -2647,7 +2646,7 @@ export default function POSTransaksi() {
                   barangDikirim: true,
                   expeditionId: shippingDraft.expeditionId,
                   shippingBearer: bearer,
-                  shippingCost: bearer === 'BUYER' ? shippingDraft.shippingCost : '',
+                  shippingCost: bearer === 'BUYER' ? shippingDraft.shippingCost : null,
                   shippingAddress: shippingDraft.shippingAddress,
                   trackingNumber: '',
                 }));

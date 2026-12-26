@@ -60,6 +60,8 @@ import {
 } from '@/components/ui/dialog';
 import { FormSelect } from '@/components/ui/form-select';
 import { Input } from '@/components/ui/input';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 import { cn } from '@/lib/utils';
 
 type BranchCoaKey = 'BANK_SPP' | 'PETTY_CASH';
@@ -107,8 +109,8 @@ interface BranchFormState {
   type: BranchType;
   latitude: string;
   longitude: string;
-  attendanceRadiusM: string;
-  outletLevel: string;
+  attendanceRadiusM: number | null;
+  outletLevel: number | null;
   group: string;
   phone: string;
   email: string;
@@ -128,8 +130,8 @@ const emptyBranchForm: BranchFormState = {
   type: 'SALES',
   latitude: '',
   longitude: '',
-  attendanceRadiusM: '',
-  outletLevel: '1',
+  attendanceRadiusM: null,
+  outletLevel: 1,
   group: '',
   phone: '',
   email: '',
@@ -188,11 +190,6 @@ const parseOptionalNumber = (value: string): number | null => {
   if (trimmed === '') return null;
   const parsed = Number(trimmed);
   return Number.isFinite(parsed) ? parsed : null;
-};
-
-const parseOptionalInt = (value: string): number | null => {
-  const parsed = parseOptionalNumber(value);
-  return parsed === null ? null : Math.round(parsed);
 };
 
 const formatNumber = (value: number | null | undefined) =>
@@ -405,8 +402,8 @@ export default function BranchDetail() {
       type: branch.type || 'SALES',
       latitude: branch.latitude != null ? String(branch.latitude) : '',
       longitude: branch.longitude != null ? String(branch.longitude) : '',
-      attendanceRadiusM: branch.attendanceRadiusM != null ? String(branch.attendanceRadiusM) : '',
-      outletLevel: branch.outletLevel != null ? String(branch.outletLevel) : '1',
+      attendanceRadiusM: toNullableNumber(branch.attendanceRadiusM),
+      outletLevel: toNullableNumber(branch.outletLevel) ?? 1,
       group: branch.group || '',
       phone: branch.phone || '',
       email: branch.email || '',
@@ -569,8 +566,8 @@ export default function BranchDetail() {
       isActive: formData.isActive,
       latitude: parseOptionalNumber(formData.latitude),
       longitude: parseOptionalNumber(formData.longitude),
-      attendanceRadiusM: parseOptionalInt(formData.attendanceRadiusM),
-      outletLevel: Math.max(1, parseOptionalInt(formData.outletLevel) ?? 1),
+      attendanceRadiusM: formData.attendanceRadiusM,
+      outletLevel: Math.max(1, formData.outletLevel ?? 1),
     });
   };
 
@@ -778,7 +775,7 @@ export default function BranchDetail() {
             tone="emerald"
             icon={<MapPin className="h-4 w-4" />}
             value={
-              formData.attendanceRadiusM.trim() ? `${formData.attendanceRadiusM} m` : '—'
+              formData.attendanceRadiusM != null ? `${formData.attendanceRadiusM} m` : '—'
             }
             subtitle={
               formatCoordPair(formData.latitude, formData.longitude) ||
@@ -1057,14 +1054,14 @@ export default function BranchDetail() {
               <label htmlFor="branch-outlet-level" className={labelCls}>
                 Level Outlet
               </label>
-              <Input
+              <NumberInput
                 id="branch-outlet-level"
-                type="number"
+                integer={true}
                 min={1}
                 step={1}
                 value={formData.outletLevel}
-                onChange={(e) =>
-                  setFormData({ ...formData, outletLevel: e.target.value })
+                onValueChange={(outletLevel) =>
+                  setFormData({ ...formData, outletLevel })
                 }
                 placeholder="1"
                 className="font-mono"
@@ -1206,7 +1203,9 @@ export default function BranchDetail() {
           <LocationMapPicker
             latitude={formData.latitude}
             longitude={formData.longitude}
-            radiusM={formData.attendanceRadiusM}
+            radiusM={
+              formData.attendanceRadiusM != null ? String(formData.attendanceRadiusM) : ''
+            }
             label={formData.name || branch.name}
             onChange={({ latitude, longitude }) =>
               setFormData((prev) => ({ ...prev, latitude, longitude }))
@@ -1245,15 +1244,15 @@ export default function BranchDetail() {
               <label htmlFor="branch-radius" className={labelCls}>
                 Radius Absensi (meter)
               </label>
-              <Input
+              <NumberInput
                 id="branch-radius"
-                type="number"
+                integer={true}
                 min={10}
                 max={50000}
                 step={1}
                 value={formData.attendanceRadiusM}
-                onChange={(e) =>
-                  setFormData({ ...formData, attendanceRadiusM: e.target.value })
+                onValueChange={(attendanceRadiusM) =>
+                  setFormData({ ...formData, attendanceRadiusM })
                 }
                 placeholder="100"
                 className="font-mono"

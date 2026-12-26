@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
 import { useBranchStore } from '@/stores/branchStore';
 import { api } from '../../../services/api';
+import { CurrencyInput } from '@/components/ui/currency-input';
 import { FormSelect } from '@/components/ui/form-select';
 
 export default function PettyCashFundForm() {
@@ -16,10 +17,17 @@ export default function PettyCashFundForm() {
   const { availableBranches } = useBranchStore();
   const { branchId } = useBranchFilter({ defaultAll: false });
 
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<{
+    fund_number: string;
+    branch_id: string;
+    opening_balance: number | null;
+    custodian_id: string;
+    period_start: string;
+    period_end: string;
+  }>({
     fund_number: '',
     branch_id: branchId || '',
-    opening_balance: 0,
+    opening_balance: null,
     custodian_id: '',
     period_start: new Date().toISOString().split('T')[0],
     period_end: '',
@@ -82,7 +90,8 @@ export default function PettyCashFundForm() {
       return;
     }
 
-    if (formData.opening_balance <= 0) {
+    const openingBalance = formData.opening_balance;
+    if (openingBalance === null || openingBalance <= 0) {
       toast.error('Opening balance harus lebih dari 0');
       return;
     }
@@ -90,7 +99,7 @@ export default function PettyCashFundForm() {
     mutation.mutate({
       fund_number: formData.fund_number || undefined,
       branch_id: formData.branch_id,
-      opening_balance: formData.opening_balance,
+      opening_balance: openingBalance,
       custodian_id: formData.custodian_id,
       period_start: formData.period_start,
       period_end: formData.period_end || undefined,
@@ -141,19 +150,16 @@ export default function PettyCashFundForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Opening Balance <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <input
-                type="number"
-                value={formData.opening_balance || ''}
-                onChange={(e) =>
-                  setFormData({ ...formData, opening_balance: parseFloat(e.target.value) || 0 })
+              <CurrencyInput
+                value={formData.opening_balance}
+                onValueChange={(value) =>
+                  setFormData({ ...formData, opening_balance: value })
                 }
                 required
-                min="0"
-                step="0.01"
                 placeholder="0"
                 className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               />
-              {formData.opening_balance > 0 && (
+              {formData.opening_balance !== null && formData.opening_balance > 0 && (
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                   {formatCurrency(formData.opening_balance)}
                 </p>

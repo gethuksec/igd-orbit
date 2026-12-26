@@ -10,10 +10,19 @@ import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatDateTimeId } from "@/lib/utils";
+import { NumberInput } from "@/components/ui/number-input";
+import { toNullableNumber } from "@/utils/numberInput";
 
 type StatusFilter = "all" | "active" | "inactive";
 
 interface FormData {
+  name: string;
+  description: string;
+  level: number | null;
+  isActive: boolean;
+}
+
+interface TierPayload {
   name: string;
   description: string;
   level: string;
@@ -23,7 +32,7 @@ interface FormData {
 const defaultForm: FormData = {
   name: "",
   description: "",
-  level: "0",
+  level: null,
   isActive: true,
 };
 
@@ -63,7 +72,7 @@ export default function CustomerTierList() {
   }, [statusFilter]);
 
   const createMutation = useMutation({
-    mutationFn: (data: FormData) => customerTiersService.create(data),
+    mutationFn: (data: TierPayload) => customerTiersService.create(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["customer-tiers"] });
       toast.success("Tier berhasil dibuat");
@@ -73,7 +82,7 @@ export default function CustomerTierList() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: FormData }) => customerTiersService.update(id, data),
+    mutationFn: ({ id, data }: { id: string; data: TierPayload }) => customerTiersService.update(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["customer-tiers"] });
       toast.success("Tier berhasil diupdate");
@@ -104,7 +113,7 @@ export default function CustomerTierList() {
     setForm({
       name: tier.name,
       description: tier.description || "",
-      level: String(tier.level),
+      level: toNullableNumber(tier.level),
       isActive: tier.isActive,
     });
     setShowModal(true);
@@ -112,10 +121,15 @@ export default function CustomerTierList() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (form.level === null || form.level < 0) {
+      toast.error("Level wajib diisi dan minimal 0");
+      return;
+    }
+    const payload: TierPayload = { ...form, level: String(form.level) };
     if (editing) {
-      updateMutation.mutate({ id: editing.id, data: form });
+      updateMutation.mutate({ id: editing.id, data: payload });
     } else {
-      createMutation.mutate(form);
+      createMutation.mutate(payload);
     }
   };
 
@@ -381,12 +395,11 @@ export default function CustomerTierList() {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium mb-1">Level *</label>
-              <input
-                type="number"
-                required
-                min={0}
+              <NumberInput
+                integer={true}
                 value={form.level}
-                onChange={(e) => setForm({ ...form, level: e.target.value })}
+                onValueChange={(v) => setForm({ ...form, level: v })}
+                placeholder="0"
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500"
               />
             </div>

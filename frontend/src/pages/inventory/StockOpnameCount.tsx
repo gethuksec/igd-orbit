@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { BreadcrumbHeader, StatusDot } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 import {
   Dialog,
   DialogContent,
@@ -56,11 +58,11 @@ export default function StockOpnameCount() {
 
   const [scanQuery, setScanQuery] = useState('');
   const [activeProduct, setActiveProduct] = useState<ResolvedProduct | null>(null);
-  const [cardGood, setCardGood] = useState('');
-  const [cardDamaged, setCardDamaged] = useState('');
-  const [cardExpired, setCardExpired] = useState('');
+  const [cardGood, setCardGood] = useState<number | null>(null);
+  const [cardDamaged, setCardDamaged] = useState<number | null>(null);
+  const [cardExpired, setCardExpired] = useState<number | null>(null);
   const [cardNote, setCardNote] = useState('');
-  const [counts, setCounts] = useState<Record<string, string>>({});
+  const [counts, setCounts] = useState<Record<string, number | null>>({});
   const [conditions, setConditions] = useState<Record<string, Condition>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [showAddDialog, setShowAddDialog] = useState(false);
@@ -124,7 +126,7 @@ export default function StockOpnameCount() {
   // Initialize local inputs from server data — uncounted items stay EMPTY
   useEffect(() => {
     if (opname) {
-      const nextCounts: Record<string, string> = {};
+      const nextCounts: Record<string, number | null> = {};
       const nextConditions: Record<string, Condition> = {};
       const nextNotes: Record<string, string> = {};
       let draft: any = null;
@@ -136,10 +138,13 @@ export default function StockOpnameCount() {
       let restored = false;
       opname.items.forEach((item) => {
         if (item.physicalQuantity !== null && item.physicalQuantity !== undefined) {
-          nextCounts[item.id] = String(item.physicalQuantity);
-        } else if (draft?.counts?.[item.id] !== undefined && draft.counts[item.id] !== '') {
-          nextCounts[item.id] = draft.counts[item.id];
-          restored = true;
+          nextCounts[item.id] = toNullableNumber(item.physicalQuantity);
+        } else {
+          const draftCount = toNullableNumber(draft?.counts?.[item.id]);
+          if (draftCount !== null) {
+            nextCounts[item.id] = draftCount;
+            restored = true;
+          }
         }
         if (item.condition) {
           nextConditions[item.id] = item.condition as Condition;
@@ -186,11 +191,12 @@ export default function StockOpnameCount() {
       const localQty = counts[item.id];
       const serverQty =
         item.physicalQuantity !== null && item.physicalQuantity !== undefined
-          ? String(item.physicalQuantity)
-          : undefined;
-      if (localQty !== undefined && localQty !== '' && localQty !== serverQty) return true;
-      if ((conditions[item.id] || undefined) !== (item.condition || undefined) && localQty) return true;
-      if ((notes[item.id] || '') !== (item.notes || '') && localQty) return true;
+          ? toNullableNumber(item.physicalQuantity)
+          : null;
+      const hasLocalQty = localQty !== undefined && localQty !== null;
+      if (hasLocalQty && localQty !== serverQty) return true;
+      if ((conditions[item.id] || undefined) !== (item.condition || undefined) && hasLocalQty) return true;
+      if ((notes[item.id] || '') !== (item.notes || '') && hasLocalQty) return true;
       return false;
     }).length;
   }, [opname, counts, conditions, notes]);
@@ -308,9 +314,9 @@ export default function StockOpnameCount() {
 
   const openCard = (resolved: ResolvedProduct) => {
     setActiveProduct(resolved);
-    setCardGood('');
-    setCardDamaged('');
-    setCardExpired('');
+    setCardGood(null);
+    setCardDamaged(null);
+    setCardExpired(null);
     setCardNote('');
     setScopeNotice(null);
   };
@@ -385,30 +391,20 @@ export default function StockOpnameCount() {
     }
   };
 
-  const parseQty = (v: string): number | undefined => {
-    if (v === undefined || v === null || String(v).trim() === '') return undefined;
-    const n = parseInt(String(v), 10);
-    return Number.isNaN(n) || n < 0 ? NaN : n;
-  };
-
   const firstEnteredCond = (): Condition => {
-    if (cardGood.trim() !== '') return 'good';
-    if (cardDamaged.trim() !== '') return 'damaged';
+    if (cardGood !== null) return 'good';
+    if (cardDamaged !== null) return 'damaged';
     return 'expired';
   };
 
   // OP2: one scan saves GOOD/RUSAK/KADALUARSA together (empty = untouched)
   const saveCard = () => {
     if (!activeProduct || recordMutation.isPending) return;
-    const g = parseQty(cardGood);
-    const d = parseQty(cardDamaged);
-    const x = parseQty(cardExpired);
+    const g = cardGood ?? undefined;
+    const d = cardDamaged ?? undefined;
+    const x = cardExpired ?? undefined;
     if (g === undefined && d === undefined && x === undefined) {
       toast.error('Isi minimal satu jumlah (Baik, Rusak, atau Kadaluarsa)');
-      return;
-    }
-    if (g !== undefined && Number.isNaN(g) || d !== undefined && Number.isNaN(d as number) || x !== undefined && Number.isNaN(x as number)) {
-      toast.error('Masukkan jumlah yang valid');
       return;
     }
     recordMutation.mutate(
@@ -432,7 +428,7 @@ export default function StockOpnameCount() {
   const saveGridRow = (item: any, reason?: string) => {
     if (recordMutation.isPending) return;
     const q = counts[item.id];
-    const parsed = q !== undefined && q !== '' ? parseInt(q, 10) : NaN;
+    const parsed = q === undefined || q === null ? NaN : q;
     if (Number.isNaN(parsed) || parsed < 0) {
       toast.error('Masukkan jumlah yang valid');
       return;
@@ -472,10 +468,10 @@ export default function StockOpnameCount() {
   const handleSaveAll = (reason?: string) => {
     if (!opname || recordMutation.isPending) return;
     const itemsToSave = opname.items
-      .filter((i) => counts[i.id] !== undefined && counts[i.id] !== '')
+      .filter((i) => counts[i.id] !== undefined && counts[i.id] !== null)
       .map((i) => ({
         productId: i.productId,
-        physicalQuantity: parseInt(counts[i.id], 10),
+        physicalQuantity: counts[i.id] ?? 0,
         condition: (conditions[i.id] || i.condition || 'good') as Condition,
         notes: notes[i.id] || undefined,
         force: true,
@@ -763,12 +759,12 @@ export default function StockOpnameCount() {
             </div>
             <div className="text-center">
               <div className="text-[10px] font-medium text-gray-500 dark:text-gray-400">Baik</div>
-              <input
+              <NumberInput
                 ref={cardGoodRef}
-                type="number"
-                min="0"
+                integer={true}
+                min={0}
                 value={cardGood}
-                onChange={(e) => setCardGood(e.target.value)}
+                onValueChange={setCardGood}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
@@ -781,11 +777,11 @@ export default function StockOpnameCount() {
             </div>
             <div className="text-center">
               <div className="text-[10px] font-medium text-gray-500 dark:text-gray-400">Rusak</div>
-              <input
-                type="number"
-                min="0"
+              <NumberInput
+                integer={true}
+                min={0}
                 value={cardDamaged}
-                onChange={(e) => setCardDamaged(e.target.value)}
+                onValueChange={setCardDamaged}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
@@ -798,11 +794,11 @@ export default function StockOpnameCount() {
             </div>
             <div className="text-center">
               <div className="text-[10px] font-medium text-gray-500 dark:text-gray-400">Kadaluarsa</div>
-              <input
-                type="number"
-                min="0"
+              <NumberInput
+                integer={true}
+                min={0}
                 value={cardExpired}
-                onChange={(e) => setCardExpired(e.target.value)}
+                onValueChange={setCardExpired}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
@@ -963,7 +959,7 @@ export default function StockOpnameCount() {
             <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
               {opname.items.map((item) => {
                 const physRaw = counts[item.id];
-                const counted = physRaw !== undefined && physRaw !== '';
+                const counted = physRaw !== undefined && physRaw !== null;
                 return (
                   <tr key={item.id} id={`opname-row-${item.id}`} className="hover:bg-gray-50 dark:hover:bg-gray-800">
                     <td className="px-4 py-2.5">
@@ -976,11 +972,13 @@ export default function StockOpnameCount() {
                       </div>
                     </td>
                     <td className="px-4 py-2.5 text-right">
-                      <input
-                        type="number"
-                        min="0"
-                        value={physRaw ?? ''}
-                        onChange={(e) => setCounts({ ...counts, [item.id]: e.target.value })}
+                      <NumberInput
+                        integer={true}
+                        min={0}
+                        value={physRaw ?? null}
+                        onValueChange={(value) =>
+                          setCounts({ ...counts, [item.id]: value })
+                        }
                         placeholder="—"
                         className="w-20 rounded-lg border px-2 py-1 text-sm text-right outline-none border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 focus:border-primary-500"
                       />

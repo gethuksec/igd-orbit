@@ -14,8 +14,15 @@ import {
 } from 'lucide-react';
 import { financeService, type JournalLine } from '../../../services/finance.service';
 import { toast } from 'sonner';
+import { CurrencyInput } from '@/components/ui/currency-input';
 import { FormSelect } from '@/components/ui/form-select';
 import CoaSelect from '@/components/shared/CoaSelect';
+import { toNullableNumber } from '@/utils/numberInput';
+
+type JournalLineForm = Omit<JournalLine, 'debit_amount' | 'credit_amount'> & {
+  debit_amount: number | null;
+  credit_amount: number | null;
+};
 
 export default function JournalEntryForm() {
   const { id } = useParams<{ id: string }>();
@@ -30,9 +37,9 @@ export default function JournalEntryForm() {
     notes: '',
   });
 
-  const [lines, setLines] = useState<Array<JournalLine & { id?: string }>>([
-    { account_id: '', debit_amount: 0, credit_amount: 0, line_description: '' },
-    { account_id: '', debit_amount: 0, credit_amount: 0, line_description: '' },
+  const [lines, setLines] = useState<JournalLineForm[]>([
+    { account_id: '', debit_amount: null, credit_amount: null, line_description: '' },
+    { account_id: '', debit_amount: null, credit_amount: null, line_description: '' },
   ]);
 
   // Fetch existing entry if editing
@@ -51,15 +58,19 @@ export default function JournalEntryForm() {
         notes: existingEntry.notes || '',
       });
       setLines(
-        existingEntry.lines.map((line) => ({
-          id: line.id,
-          account_id: line.accountId || line.account_id || '',
-          debit_amount: line.debit_amount || 0,
-          credit_amount: line.credit_amount || 0,
-          line_description: line.line_description || '',
-          branch_id: line.branch_id,
-          department_id: line.department_id,
-        })),
+        existingEntry.lines.map((line) => {
+          const debit = toNullableNumber(line.debit_amount) ?? 0;
+          const credit = toNullableNumber(line.credit_amount) ?? 0;
+          return {
+            id: line.id,
+            account_id: line.accountId || line.account_id || '',
+            debit_amount: debit > 0 ? debit : null,
+            credit_amount: credit > 0 && debit <= 0 ? credit : null,
+            line_description: line.line_description || '',
+            branch_id: line.branch_id,
+            department_id: line.department_id,
+          };
+        }),
       );
     }
   }, [existingEntry]);
@@ -82,7 +93,10 @@ export default function JournalEntryForm() {
   });
 
   const addLine = () => {
-    setLines([...lines, { account_id: '', debit_amount: 0, credit_amount: 0, line_description: '' }]);
+    setLines([
+      ...lines,
+      { account_id: '', debit_amount: null, credit_amount: null, line_description: '' },
+    ]);
   };
 
   const removeLine = (index: number) => {
@@ -93,26 +107,26 @@ export default function JournalEntryForm() {
     }
   };
 
-  const updateLine = (index: number, field: keyof JournalLine, value: any) => {
+  const updateLine = (index: number, field: keyof JournalLineForm, value: any) => {
     const newLines = [...lines];
     newLines[index] = { ...newLines[index], [field]: value };
 
     // If updating debit, clear credit and vice versa
     if (field === 'debit_amount' && value > 0) {
-      newLines[index].credit_amount = 0;
+      newLines[index].credit_amount = null;
     } else if (field === 'credit_amount' && value > 0) {
-      newLines[index].debit_amount = 0;
+      newLines[index].debit_amount = null;
     }
 
     setLines(newLines);
   };
 
   const calculateTotalDebit = () => {
-    return lines.reduce((sum, line) => sum + (line.debit_amount || 0), 0);
+    return lines.reduce((sum, line) => sum + (line.debit_amount ?? 0), 0);
   };
 
   const calculateTotalCredit = () => {
-    return lines.reduce((sum, line) => sum + (line.credit_amount || 0), 0);
+    return lines.reduce((sum, line) => sum + (line.credit_amount ?? 0), 0);
   };
 
   const formatCurrency = (amount: number) => {
@@ -145,7 +159,7 @@ export default function JournalEntryForm() {
     }
 
     const hasEmptyAmounts = lines.some(
-      (line) => line.debit_amount === 0 && line.credit_amount === 0,
+      (line) => (line.debit_amount ?? 0) === 0 && (line.credit_amount ?? 0) === 0,
     );
     if (hasEmptyAmounts) {
       toast.error('Setiap baris harus memiliki debit atau credit');
@@ -153,7 +167,7 @@ export default function JournalEntryForm() {
     }
 
     const hasBothAmounts = lines.some(
-      (line) => line.debit_amount > 0 && line.credit_amount > 0,
+      (line) => (line.debit_amount ?? 0) > 0 && (line.credit_amount ?? 0) > 0,
     );
     if (hasBothAmounts) {
       toast.error('Setiap baris hanya boleh memiliki debit ATAU credit, tidak keduanya');
@@ -172,8 +186,8 @@ export default function JournalEntryForm() {
       notes: formData.notes || undefined,
       lines: lines.map((line) => ({
         account_id: line.account_id,
-        debit_amount: line.debit_amount || 0,
-        credit_amount: line.credit_amount || 0,
+        debit_amount: line.debit_amount ?? 0,
+        credit_amount: line.credit_amount ?? 0,
         line_description: line.line_description || undefined,
         branch_id: line.branch_id || undefined,
         department_id: line.department_id || undefined,
@@ -321,27 +335,17 @@ export default function JournalEntryForm() {
                         />
                       </td>
                       <td className="px-4 py-3">
-                        <input
-                          type="number"
-                          value={line.debit_amount || 0}
-                          onChange={(e) =>
-                            updateLine(index, 'debit_amount', parseFloat(e.target.value) || 0)
-                          }
-                          min="0"
-                          step="0.01"
+                        <CurrencyInput
+                          value={line.debit_amount}
+                          onValueChange={(value) => updateLine(index, 'debit_amount', value)}
                           placeholder="0"
                           className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent text-right"
                         />
                       </td>
                       <td className="px-4 py-3">
-                        <input
-                          type="number"
-                          value={line.credit_amount || 0}
-                          onChange={(e) =>
-                            updateLine(index, 'credit_amount', parseFloat(e.target.value) || 0)
-                          }
-                          min="0"
-                          step="0.01"
+                        <CurrencyInput
+                          value={line.credit_amount}
+                          onValueChange={(value) => updateLine(index, 'credit_amount', value)}
                           placeholder="0"
                           className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent text-right"
                         />

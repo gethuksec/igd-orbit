@@ -26,7 +26,10 @@ import {
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { NumberInput } from '@/components/ui/number-input';
 import { FormSelect } from '@/components/ui/form-select';
+import { toNullableNumber } from '@/utils/numberInput';
 // IGDERP-387: termin at the SR payment step
 import { paymentTermsService } from '../../services/payment-terms.service';
 import { paymentMethodsService } from '../../services/payment-methods.service';
@@ -118,7 +121,7 @@ export default function SmartRepairDetailPage() {
   const [lockReveal, setLockReveal] = useState<{ lockType: string; value: string | null } | null>(null);
   const [showLockValue, setShowLockValue] = useState(false);
   const [lockLoading, setLockLoading] = useState(false);
-  const [bayarAmount, setBayarAmount] = useState('');
+  const [bayarAmount, setBayarAmount] = useState<number | null>(null);
   const [bayarMethod, setBayarMethod] = useState('cash');
   const [bayarRef, setBayarRef] = useState('');
   const [bayarPickedUp, setBayarPickedUp] = useState('');
@@ -353,7 +356,7 @@ export default function SmartRepairDetailPage() {
       serviceOrdersService.processPayment(id!, payload),
     onSuccess: async () => {
       toast.success('Pembayaran tercatat');
-      setOpenBayar(false); setBayarAmount(''); setBayarRef(''); setBayarPickedUp('');
+      setOpenBayar(false); setBayarAmount(null); setBayarRef(''); setBayarPickedUp('');
       await queryClient.invalidateQueries({ queryKey: ['service-order', id] });
       await queryClient.invalidateQueries({ queryKey: ['sr-pos-faktur', id] });
       // IGDERP-171: faktur opens in a new tab (service + POS when cross-sold)
@@ -637,7 +640,7 @@ export default function SmartRepairDetailPage() {
                   {showBayar && (
                     <DropdownMenuItem
                       className="font-semibold"
-                      onClick={() => { setBayarAmount(String(sisaBayar)); setBayarMethod('cash'); setBayarRef(''); setOpenBayar(true); }}
+                      onClick={() => { setBayarAmount(sisaBayar); setBayarMethod('cash'); setBayarRef(''); setOpenBayar(true); }}
                     >
                       Terima Pembayaran {sisaBayar > 0 ? `(${formatCurrency(sisaBayar)})` : ''}
                     </DropdownMenuItem>
@@ -912,9 +915,9 @@ export default function SmartRepairDetailPage() {
                           {
                             productId: p.id,
                             name: p.name || 'Produk',
-                            quantity: '1',
-                            price: String(p.sellingPrice || p.price || 0),
-                            warrantyDays: String(p.warrantyDays ?? 90),
+                            quantity: 1,
+                            price: toNullableNumber(p.sellingPrice ?? p.price),
+                            warrantyDays: toNullableNumber(p.warrantyDays) ?? 90,
                             warehouseId: (order as any)?.warehouseId || '',
                           },
                         ]);
@@ -963,40 +966,39 @@ export default function SmartRepairDetailPage() {
                           </FormSelect>
                         </td>
                         <td className="text-center py-2">
-                          <Input
-                            inputMode="numeric"
+                          <NumberInput
+                            integer={true}
                             className="w-16 text-center"
                             placeholder="1"
-                            value={r.quantity}
-                            onChange={(e) =>
+                            value={toNullableNumber(r.quantity)}
+                            onValueChange={(quantity) =>
                               setBarangRows((rows) =>
-                                rows.map((x, i) => (i === idx ? { ...x, quantity: e.target.value.replace(/\D/g, '') } : x)),
+                                rows.map((x, i) => (i === idx ? { ...x, quantity } : x)),
                               )
                             }
                           />
                         </td>
                         <td className="text-right py-2">
-                          <Input
-                            inputMode="numeric"
+                          <CurrencyInput
                             className="w-28 text-right"
                             placeholder="0"
-                            value={r.price ? Number(r.price).toLocaleString('id-ID') : ''}
-                            onChange={(e) =>
+                            value={toNullableNumber(r.price)}
+                            onValueChange={(price) =>
                               setBarangRows((rows) =>
-                                rows.map((x, i) => (i === idx ? { ...x, price: e.target.value.replace(/\D/g, '') } : x)),
+                                rows.map((x, i) => (i === idx ? { ...x, price } : x)),
                               )
                             }
                           />
                         </td>
                         <td className="text-center py-2">
-                          <Input
-                            inputMode="numeric"
+                          <NumberInput
+                            integer={true}
                             className="w-20 text-center"
                             placeholder="90"
-                            value={r.warrantyDays}
-                            onChange={(e) =>
+                            value={toNullableNumber(r.warrantyDays)}
+                            onValueChange={(warrantyDays) =>
                               setBarangRows((rows) =>
-                                rows.map((x, i) => (i === idx ? { ...x, warrantyDays: e.target.value.replace(/\D/g, '') } : x)),
+                                rows.map((x, i) => (i === idx ? { ...x, warrantyDays } : x)),
                               )
                             }
                           />
@@ -1191,7 +1193,7 @@ export default function SmartRepairDetailPage() {
               </div>
             ) : (
               <>
-                <div><Label>Nominal (Rp)</Label><Input inputMode="numeric" value={bayarAmount ? Number(bayarAmount).toLocaleString('id-ID') : ''} onChange={(e) => setBayarAmount(e.target.value.replace(/\D/g, ''))} className="mt-1" /></div>
+                <div><Label>Nominal (Rp)</Label><CurrencyInput value={bayarAmount} onValueChange={setBayarAmount} placeholder="0" className="mt-1" /></div>
                 <div><Label>Metode</Label><div className="mt-1 grid grid-cols-3 gap-2">{srMethodOptions.map(({ code: v, name: l }) => (<button key={v} type="button" onClick={() => setBayarMethod(v)} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${srMethod === v ? 'border-primary bg-primary-50 dark:bg-primary-950 text-primary-700 dark:text-primary-300' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400'}`}>{l}</button>))}</div></div>
                 <div><Label>Referensi (opsional)</Label><Input value={bayarRef} onChange={(e) => setBayarRef(e.target.value)} placeholder="No. referensi transfer…" className="mt-1" /></div>
               </>
@@ -1211,7 +1213,7 @@ export default function SmartRepairDetailPage() {
                 paymentMutation.isPending ||
                 (srCredit
                   ? (order as any)?.status === 'ready' && !bayarPickedUp.trim()
-                  : !Number(bayarAmount) || Number(bayarAmount) <= 0)
+                  : bayarAmount === null || bayarAmount <= 0)
               }
               onClick={() => {
                 if (srCredit) {
@@ -1227,7 +1229,8 @@ export default function SmartRepairDetailPage() {
                   });
                   return;
                 }
-                const amount = Number(bayarAmount);
+                const amount = bayarAmount;
+                if (amount === null || amount <= 0) { toast.error('Nominal harus lebih dari 0'); return; }
                 if (amount > sisaBayar) { toast.error(`Maksimal sisa pembayaran ${formatCurrency(sisaBayar)}`); return; }
                 if ((order as any)?.status === 'ready' && amount >= sisaBayar && !bayarPickedUp.trim()) {
                   toast.error('Nama pengambil wajib diisi saat serah terima');

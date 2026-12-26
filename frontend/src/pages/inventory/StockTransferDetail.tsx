@@ -13,6 +13,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 import { inventoryService } from '../../services/inventory.service';
 import { toast } from 'sonner';
 
@@ -52,9 +54,9 @@ export default function StockTransferDetail({ backPath = '/inventory/transfer' }
   // IGDERP-173/174 dialog state
   const [sendOpen, setSendOpen] = useState(false);
   const [receiveOpen, setReceiveOpen] = useState(false);
-  const [sentQty, setSentQty] = useState<Record<string, string>>({});
-  const [recvQty, setRecvQty] = useState<Record<string, string>>({});
-  const [dmgQty, setDmgQty] = useState<Record<string, string>>({});
+  const [sentQty, setSentQty] = useState<Record<string, number | null>>({});
+  const [recvQty, setRecvQty] = useState<Record<string, number | null>>({});
+  const [dmgQty, setDmgQty] = useState<Record<string, number | null>>({});
   const [dmgPhoto, setDmgPhoto] = useState<Record<string, string>>({});
   const [dmgNotes, setDmgNotes] = useState<Record<string, string>>({});
 
@@ -142,20 +144,20 @@ export default function StockTransferDetail({ backPath = '/inventory/transfer' }
     doc.status === 'pending' || doc.status === 'sent' || doc.status === 'received';
 
   const openSend = () => {
-    const init: Record<string, string> = {};
+    const init: Record<string, number | null> = {};
     doc.items.forEach((i: any) => {
-      init[i.id] = String(i.quantitySent ?? i.quantityRequested);
+      init[i.id] = toNullableNumber(i.quantitySent ?? i.quantityRequested);
     });
     setSentQty(init);
     setSendOpen(true);
   };
 
   const openReceive = () => {
-    const r: Record<string, string> = {};
-    const d: Record<string, string> = {};
+    const r: Record<string, number | null> = {};
+    const d: Record<string, number | null> = {};
     doc.items.forEach((i: any) => {
-      r[i.id] = String(i.quantitySent ?? i.quantityRequested);
-      d[i.id] = '0';
+      r[i.id] = toNullableNumber(i.quantitySent ?? i.quantityRequested);
+      d[i.id] = null;
     });
     setRecvQty(r);
     setDmgQty(d);
@@ -168,7 +170,7 @@ export default function StockTransferDetail({ backPath = '/inventory/transfer' }
     sendMutation.mutate(
       doc.items.map((i: any) => ({
         itemId: i.id,
-        quantitySent: Math.max(0, parseInt(sentQty[i.id] ?? String(i.quantityRequested), 10) || 0),
+        quantitySent: Math.max(0, sentQty[i.id] ?? 0),
       })),
     );
   };
@@ -177,8 +179,8 @@ export default function StockTransferDetail({ backPath = '/inventory/transfer' }
     receiveMutation.mutate(
       doc.items.map((i: any) => ({
         itemId: i.id,
-        quantityReceived: Math.max(0, parseInt(recvQty[i.id] ?? '0', 10) || 0),
-        damageQuantity: Math.max(0, parseInt(dmgQty[i.id] ?? '0', 10) || 0),
+        quantityReceived: Math.max(0, recvQty[i.id] ?? 0),
+        damageQuantity: Math.max(0, dmgQty[i.id] ?? 0),
         damagePhotoUrl: dmgPhoto[i.id] || undefined,
         damageNotes: dmgNotes[i.id] || undefined,
       })),
@@ -366,12 +368,12 @@ export default function StockTransferDetail({ backPath = '/inventory/transfer' }
                 </div>
                 <div className="w-28">
                   <Label className="text-xs">Dikirim</Label>
-                  <Input
-                    type="number"
-                    min="0"
+                  <NumberInput
+                    integer={true}
+                    min={0}
                     max={Number(i.quantityRequested)}
-                    value={sentQty[i.id] ?? ''}
-                    onChange={(e) => setSentQty((s) => ({ ...s, [i.id]: e.target.value }))}
+                    value={sentQty[i.id] ?? null}
+                    onValueChange={(value) => setSentQty((s) => ({ ...s, [i.id]: value }))}
                     className="h-9 text-right"
                   />
                 </div>
@@ -402,8 +404,8 @@ export default function StockTransferDetail({ backPath = '/inventory/transfer' }
           <div className="space-y-4">
             {doc.items.map((i: any) => {
               const sent = Number(i.quantitySent ?? i.quantityRequested);
-              const recv = parseInt(recvQty[i.id] ?? '0', 10) || 0;
-              const dmg = parseInt(dmgQty[i.id] ?? '0', 10) || 0;
+              const recv = recvQty[i.id] ?? 0;
+              const dmg = dmgQty[i.id] ?? 0;
               const balanced = recv + dmg === sent;
               return (
                 <div key={i.id} className="rounded-lg border border-gray-200 dark:border-gray-700 p-3">
@@ -414,23 +416,24 @@ export default function StockTransferDetail({ backPath = '/inventory/transfer' }
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-2">
                     <div>
                       <Label className="text-xs">Diterima baik</Label>
-                      <Input
-                        type="number"
-                        min="0"
+                      <NumberInput
+                        integer={true}
+                        min={0}
                         max={sent}
-                        value={recvQty[i.id] ?? ''}
-                        onChange={(e) => setRecvQty((s) => ({ ...s, [i.id]: e.target.value }))}
+                        value={recvQty[i.id] ?? null}
+                        onValueChange={(value) => setRecvQty((s) => ({ ...s, [i.id]: value }))}
                         className="h-9 text-right"
                       />
                     </div>
                     <div>
                       <Label className="text-xs">Rusak</Label>
-                      <Input
-                        type="number"
-                        min="0"
+                      <NumberInput
+                        integer={true}
+                        min={0}
                         max={sent}
-                        value={dmgQty[i.id] ?? ''}
-                        onChange={(e) => setDmgQty((s) => ({ ...s, [i.id]: e.target.value }))}
+                        value={dmgQty[i.id] ?? null}
+                        onValueChange={(value) => setDmgQty((s) => ({ ...s, [i.id]: value }))}
+                        placeholder="0"
                         className="h-9 text-right"
                       />
                     </div>

@@ -6,6 +6,8 @@ import { api } from '../../services/api';
 import { toast } from 'sonner';
 import { BreadcrumbHeader } from '@/components/shared';
 import { FormSelect } from '@/components/ui/form-select';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { toNullableNumber } from '@/utils/numberInput';
 
 export default function CategoryForm() {
   const { id } = useParams();
@@ -17,7 +19,7 @@ export default function CategoryForm() {
     name: '',
     description: '',
     isActive: true,
-    tierMargins: {} as Record<string, number>,
+    tierMargins: {} as Record<string, number | null>,
   });
 
   const { data: customerTiers } = useQuery({
@@ -43,7 +45,9 @@ export default function CategoryForm() {
         name: category.name || '',
         description: category.description || '',
         isActive: category.isActive !== false,
-        tierMargins: (category as any).tierMargins || {},
+        tierMargins: Object.fromEntries(
+          Object.entries((category as any).tierMargins || {}).map(([k, v]) => [k, toNullableNumber(v)]),
+        ) as Record<string, number | null>,
       });
     }
   }, [category]);
@@ -75,7 +79,11 @@ export default function CategoryForm() {
       toast.error('Nama kategori minimal 5 karakter');
       return;
     }
-    mutation.mutate(formData);
+    const cleanedMargins: Record<string, number> = {};
+    for (const [k, v] of Object.entries(formData.tierMargins)) {
+      if (v !== null && v >= 0) cleanedMargins[k] = v;
+    }
+    mutation.mutate({ ...formData, tierMargins: cleanedMargins });
   };
 
   if (loadingCategory) {
@@ -184,22 +192,19 @@ export default function CategoryForm() {
                     </label>
                     <div className="flex items-center gap-2">
                       <span className="text-gray-500 dark:text-gray-400 text-sm">Rp</span>
-                      <input
-                        type="number"
-                        value={formData.tierMargins[tier.id] || ''}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
+                      <CurrencyInput
+                        value={formData.tierMargins[tier.id] ?? null}
+                        onValueChange={(v) =>
+                          setFormData((prev) => ({
+                            ...prev,
                             tierMargins: {
-                              ...formData.tierMargins,
-                              [tier.id]: e.target.value ? parseInt(e.target.value) : 0,
+                              ...prev.tierMargins,
+                              [tier.id]: v,
                             },
-                          })
+                          }))
                         }
                         className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                         placeholder="0"
-                        min="0"
-                        step="1000"
                       />
                     </div>
                   </div>

@@ -17,6 +17,7 @@ import { BreadcrumbHeader } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { NumberInput } from '@/components/ui/number-input';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import {
   Command,
@@ -40,7 +41,7 @@ interface LineItem {
   name: string;
   sku: string;
   barcode?: string;
-  quantity: number;
+  quantity: number | null;
   unitName: string;
   availableQuantity: number;
 }
@@ -137,7 +138,9 @@ export default function StockTransfer() {
       const existing = prev.find((l) => l.productId === product.id);
       if (existing) {
         return prev.map((l) =>
-          l.productId === product.id ? { ...l, quantity: l.quantity + quantity } : l,
+          l.productId === product.id
+            ? { ...l, quantity: (l.quantity ?? 0) + quantity }
+            : l,
         );
       }
       return [
@@ -175,7 +178,7 @@ export default function StockTransfer() {
   };
 
   const totalQty = useMemo(
-    () => items.reduce((sum, l) => sum + l.quantity, 0),
+    () => items.reduce((sum, l) => sum + (l.quantity ?? 0), 0),
     [items],
   );
 
@@ -216,11 +219,12 @@ export default function StockTransfer() {
       return;
     }
     for (const l of items) {
-      if (l.quantity <= 0) {
+      const quantity = l.quantity;
+      if (quantity === null || quantity <= 0) {
         toast.error(`Jumlah untuk "${l.name}" harus lebih dari nol`);
         return;
       }
-      if (l.quantity > l.availableQuantity) {
+      if (quantity > l.availableQuantity) {
         toast.error(
           `Jumlah untuk "${l.name}" melebihi stok tersedia (${l.availableQuantity})`,
         );
@@ -235,7 +239,7 @@ export default function StockTransfer() {
       notes: notes.trim() || undefined,
       items: items.map((l) => ({
         productId: l.productId,
-        quantity: l.quantity,
+        quantity: l.quantity ?? 0,
       })),
     });
   };
@@ -494,15 +498,11 @@ export default function StockTransfer() {
                         {line.availableQuantity}
                       </td>
                       <td className="px-4 py-3">
-                        <Input
-                          type="number"
-                          min={1}
-                          step="any"
+                        <NumberInput
+                          integer={false}
                           value={line.quantity}
-                          onChange={(e) =>
-                            updateLine(line.productId, {
-                              quantity: Number(e.target.value),
-                            })
+                          onValueChange={(value) =>
+                            updateLine(line.productId, { quantity: value })
                           }
                           className="w-24"
                         />

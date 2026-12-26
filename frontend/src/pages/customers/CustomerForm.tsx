@@ -16,6 +16,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { FormSelect } from '@/components/ui/form-select';
 import { Textarea } from '@/components/ui/textarea';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 import { customersService } from '../../services/customers.service';
 import { paymentTermsService } from '../../services/payment-terms.service';
 import { toast } from 'sonner';
@@ -49,8 +52,8 @@ export default function CustomerForm() {
     taxAddress: '',
     idTKU: '',
     taxTransactionDetail: '',
-    creditLimit: 0,
-    creditLimitNoteCount: 0,
+    creditLimit: null as number | null,
+    creditLimitNoteCount: null as number | null,
     paymentTermDays: 0,
     paymentTermId: '',
     tier: 'USER', // Will be converted to tierId
@@ -99,8 +102,8 @@ export default function CustomerForm() {
         taxAddress: (customer as any).taxAddress || '',
         idTKU: (customer as any).idTKU || '',
         taxTransactionDetail: (customer as any).taxTransactionDetail || '',
-        creditLimit: customer.creditLimit || 0,
-        creditLimitNoteCount: (customer as any).creditLimitNoteCount || 0,
+        creditLimit: toNullableNumber(customer.creditLimit),
+        creditLimitNoteCount: toNullableNumber((customer as any).creditLimitNoteCount),
         paymentTermDays: (customer as any).paymentTermDays || 0,
         paymentTermId: (customer as any).paymentTermId || '',
         tier:
@@ -136,8 +139,8 @@ export default function CustomerForm() {
         taxAddress: data.taxAddress || undefined,
         idTKU: data.idTKU || undefined,
         taxTransactionDetail: data.taxTransactionDetail || undefined,
-        creditLimit: data.creditLimit || 0,
-        creditLimitNoteCount: data.creditLimitNoteCount || 0,
+        creditLimit: data.creditLimit ?? undefined,
+        creditLimitNoteCount: data.creditLimitNoteCount ?? undefined,
         paymentTermDays: data.paymentTermDays || 0,
         paymentTermId: data.paymentTermId || '',
         notes: data.notes || undefined,
@@ -455,25 +458,20 @@ export default function CustomerForm() {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div>
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Plafon Nilai (Credit Limit)</Label>
-                    <Input
-                      type="number"
+                    <CurrencyInput
                       value={formData.creditLimit}
-                      onChange={(e) => setFormData({ ...formData, creditLimit: parseFloat(e.target.value) || 0 })}
+                      onValueChange={(v) => setFormData({ ...formData, creditLimit: v })}
                       placeholder="0"
-                      min={0}
                     />
                 </div>
 
                 <div>
                   <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Plafon Jumlah Nota</Label>
-                  <Input
-                    type="number"
+                  <NumberInput
                     value={formData.creditLimitNoteCount}
-                    onChange={(e) =>
-                      setFormData({ ...formData, creditLimitNoteCount: parseInt(e.target.value) || 0 })
-                    }
+                    onValueChange={(v) => setFormData({ ...formData, creditLimitNoteCount: v })}
+                    integer={true}
                     placeholder="0"
-                    min={0}
                   />
                 </div>
 

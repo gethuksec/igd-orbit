@@ -19,7 +19,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { FormSelect } from '@/components/ui/form-select';
-import { Input } from '@/components/ui/input';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { NumberInput } from '@/components/ui/number-input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -31,21 +32,22 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
+import { toNullableNumber } from '@/utils/numberInput';
 
 type PurchaseType = 'internal' | 'external';
 
 interface SparepartFormState {
   purchaseType: PurchaseType;
   productId: string;
-  qty: string;
-  harga: string;
+  qty: number | null;
+  harga: number | null;
 }
 
 const EMPTY_FORM: SparepartFormState = {
   purchaseType: 'internal',
   productId: '',
-  qty: '1',
-  harga: '',
+  qty: 1,
+  harga: null,
 };
 
 const LOCKED_STATUSES = ['done', 'cancelled', 'ready-cancel'];
@@ -220,7 +222,7 @@ export default function DetailNotaReportPage() {
     setForm((prev) => ({
       ...prev,
       productId,
-      harga: product ? String(product.costPrice ?? 0) : prev.harga,
+      harga: product ? toNullableNumber(product.costPrice) : prev.harga,
     }));
     setSelectedOption(
       product ? { value: product.id, label: product.name, sub: product.sku } : null,
@@ -233,13 +235,13 @@ export default function DetailNotaReportPage() {
       toast.error('Pilih produk terlebih dahulu');
       return;
     }
-    const quantity = Number(form.qty);
-    if (!Number.isFinite(quantity) || quantity < 1) {
+    const quantity = form.qty;
+    if (quantity === null || !Number.isFinite(quantity) || quantity < 1) {
       toast.error('Qty minimal 1');
       return;
     }
-    const unitCost = Number(form.harga);
-    if (!Number.isFinite(unitCost) || unitCost < 0) {
+    const unitCost = form.harga;
+    if (unitCost === null || !Number.isFinite(unitCost) || unitCost < 0) {
       toast.error('Harga tidak valid');
       return;
     }
@@ -943,24 +945,21 @@ export default function DetailNotaReportPage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="spp-qty">Qty</Label>
-                <Input
+                <NumberInput
                   id="spp-qty"
-                  type="number"
-                  min={1}
+                  integer={true}
                   value={form.qty}
-                  onChange={(event) => setForm((prev) => ({ ...prev, qty: event.target.value }))}
+                  onValueChange={(value) => setForm((prev) => ({ ...prev, qty: value }))}
                   className="font-mono tabular-nums"
                 />
               </div>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="spp-harga">Harga (Rp)</Label>
-                <Input
+                <CurrencyInput
                   id="spp-harga"
-                  type="number"
-                  min={0}
                   value={form.harga}
-                  onChange={(event) => setForm((prev) => ({ ...prev, harga: event.target.value }))}
-                  placeholder="150000"
+                  onValueChange={(value) => setForm((prev) => ({ ...prev, harga: value }))}
+                  placeholder="0"
                   className="font-mono tabular-nums"
                 />
               </div>

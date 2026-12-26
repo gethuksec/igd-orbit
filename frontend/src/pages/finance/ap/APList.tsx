@@ -24,8 +24,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { CurrencyInput } from '@/components/ui/currency-input';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { toNullableNumber } from '@/utils/numberInput';
 import { api } from '@/services/api';
 
 interface APRow {
@@ -110,7 +112,7 @@ export default function APList() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const [selected, setSelected] = useState<APRow | null>(null);
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState<number | null>(null);
   const [coaId, setCoaId] = useState('');
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0]);
   const [notes, setNotes] = useState('');
@@ -155,12 +157,11 @@ export default function APList() {
   const payMutation = useMutation({
     mutationFn: async () => {
       if (!selected) throw new Error('PO belum dipilih');
-      const value = Number(amount);
-      if (!Number.isFinite(value) || value <= 0) throw new Error('Jumlah pembayaran harus lebih dari 0');
-      if (value > selected.remaining) throw new Error('Jumlah pembayaran melebihi sisa hutang');
+      if (amount === null || amount <= 0) throw new Error('Jumlah pembayaran harus lebih dari 0');
+      if (amount > selected.remaining) throw new Error('Jumlah pembayaran melebihi sisa hutang');
       if (!coaId) throw new Error('Akun Kas/Bank wajib dipilih');
       const res = await api.post(`/purchasing/ap/${selected.id}/payment`, {
-        amount: value,
+        amount,
         coaId,
         paymentDate,
         notes: notes.trim() || undefined,
@@ -171,7 +172,7 @@ export default function APList() {
       queryClient.invalidateQueries({ queryKey: ['purchasing-ap'] });
       toast.success('Pembayaran hutang berhasil dicatat');
       setSelected(null);
-      setAmount('');
+      setAmount(null);
       setCoaId('');
       setNotes('');
     },
@@ -182,7 +183,7 @@ export default function APList() {
 
   const openPayment = (row: APRow) => {
     setSelected(row);
-    setAmount(String(row.remaining));
+    setAmount(toNullableNumber(row.remaining));
     setCoaId('');
     setPaymentDate(new Date().toISOString().split('T')[0]);
     setNotes('');
@@ -541,13 +542,11 @@ export default function APList() {
           <div className="space-y-3">
             <div className="space-y-1">
               <Label htmlFor="ap-amount">Jumlah</Label>
-              <Input
+              <CurrencyInput
                 id="ap-amount"
-                type="number"
-                min="0"
-                step="any"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onValueChange={setAmount}
+                placeholder="0"
               />
             </div>
             <div className="space-y-1">

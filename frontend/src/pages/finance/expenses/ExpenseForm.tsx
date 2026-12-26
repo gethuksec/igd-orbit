@@ -18,10 +18,12 @@ import { useBranchFilter } from '@/components/branch/BranchFilter';
 import SearchableSelect from '@/components/shared/SearchableSelect';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { CurrencyInput } from '@/components/ui/currency-input';
 import { FormSelect } from '@/components/ui/form-select';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { toNullableNumber } from '@/utils/numberInput';
 import {
   financeService,
   type CreateExpenseDto,
@@ -32,7 +34,7 @@ import { TambahAkunDialog } from './TambahAkunDialog';
 interface ExpenseLineRow {
   key: string;
   gl_account_id: string;
-  amount: number;
+  amount: number | null;
   description: string;
 }
 
@@ -64,7 +66,7 @@ const createBlankLine = (): ExpenseLineRow => {
   return {
     key: `line-${Date.now()}-${lineKeyCounter}`,
     gl_account_id: '',
-    amount: 0,
+    amount: null,
     description: '',
   };
 };
@@ -184,7 +186,7 @@ export default function ExpenseForm() {
         existingItems.map((item) => ({
           key: item.id || createBlankLine().key,
           gl_account_id: item.glAccountId || '',
-          amount: Number(item.amount) || 0,
+          amount: toNullableNumber(item.amount),
           description: item.description || '',
         })),
       );
@@ -193,7 +195,7 @@ export default function ExpenseForm() {
         {
           key: createBlankLine().key,
           gl_account_id: existingExpense.glAccountId,
-          amount: Number(existingExpense.amount) || 0,
+          amount: toNullableNumber(existingExpense.amount),
           description: existingExpense.description || '',
         },
       ]);
@@ -286,12 +288,6 @@ export default function ExpenseForm() {
     );
   };
 
-  const handleAmountChange = (key: string, raw: string) => {
-    const digits = raw.replace(/\D/g, '');
-    const amount = digits ? Number.parseInt(digits, 10) : 0;
-    updateLine(key, { amount: Number.isFinite(amount) ? amount : 0 });
-  };
-
   const handleReceiptChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) {
@@ -363,7 +359,7 @@ export default function ExpenseForm() {
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index];
       const hasAccount = !!line.gl_account_id;
-      const hasAmount = line.amount > 0;
+      const hasAmount = (line.amount ?? 0) > 0;
 
       if (!hasAccount && !hasAmount) continue;
 
@@ -382,7 +378,9 @@ export default function ExpenseForm() {
       }
     }
 
-    const populatedLines = lines.filter((line) => line.gl_account_id && line.amount > 0);
+    const populatedLines = lines.filter(
+      (line) => line.gl_account_id && (line.amount ?? 0) > 0,
+    );
     if (populatedLines.length === 0) {
       const message = 'Minimal 1 baris beban harus diisi';
       setFormError(message);
@@ -417,7 +415,7 @@ export default function ExpenseForm() {
       status,
       items: populatedLines.map((line) => ({
         gl_account_id: line.gl_account_id,
-        amount: line.amount,
+        amount: line.amount ?? 0,
         ...(itemDescription(line.description)
           ? { description: itemDescription(line.description) }
           : {}),
@@ -514,10 +512,7 @@ export default function ExpenseForm() {
     );
   }
 
-  const dpp = lines.reduce(
-    (sum, line) => sum + (Number.isFinite(line.amount) && line.amount > 0 ? line.amount : 0),
-    0,
-  );
+  const dpp = lines.reduce((sum, line) => sum + (line.amount ?? 0), 0);
   const ppnAmount = formData.ppn_rate > 0 ? Math.round(dpp * 0.11) : 0;
   const pph23Amount = formData.pph23_rate > 0 ? Math.round(dpp * 0.02) : 0;
   const totalPayment = Math.round(dpp + ppnAmount - pph23Amount);
@@ -789,11 +784,9 @@ export default function ExpenseForm() {
                         />
                       </td>
                       <td className="border-b border-border px-4 py-3">
-                        <Input
-                          type="text"
-                          inputMode="numeric"
-                          value={line.amount > 0 ? formatInteger(line.amount) : ''}
-                          onChange={(e) => handleAmountChange(line.key, e.target.value)}
+                        <CurrencyInput
+                          value={line.amount}
+                          onValueChange={(value) => updateLine(line.key, { amount: value })}
                           placeholder="0"
                           aria-label={`Jumlah baris ${index + 1}`}
                           className="text-right font-mono tabular-nums"
@@ -860,11 +853,9 @@ export default function ExpenseForm() {
                     className="h-9"
                   />
                   <div className="grid grid-cols-2 gap-2">
-                    <Input
-                      type="text"
-                      inputMode="numeric"
-                      value={line.amount > 0 ? formatInteger(line.amount) : ''}
-                      onChange={(e) => handleAmountChange(line.key, e.target.value)}
+                    <CurrencyInput
+                      value={line.amount}
+                      onValueChange={(value) => updateLine(line.key, { amount: value })}
                       placeholder="0"
                       aria-label={`Jumlah baris ${index + 1}`}
                       className="h-9 text-right font-mono tabular-nums"
