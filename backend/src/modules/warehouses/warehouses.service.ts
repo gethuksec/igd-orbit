@@ -69,6 +69,19 @@ export class WarehousesService {
   } as const;
 
   /**
+   * Outlet warehouses may only come from active SALES branches; branchless
+   * system warehouses (outletId null) stay visible.
+   */
+  private salesOutletScopeWhere(): Prisma.WarehouseWhereInput {
+    return {
+      OR: [
+        { outletId: null },
+        { outlet: { is: { type: 'SALES', isActive: true } } },
+      ],
+    };
+  }
+
+  /**
    * Find all warehouses with search and pagination
    * @param query - Query parameters
    * @returns Paginated list of warehouses (with outlet info)
@@ -80,7 +93,9 @@ export class WarehousesService {
     const limitNum = typeof limit === 'string' ? parseInt(limit, 10) : limit || 20;
 
     const skip = (pageNum - 1) * limitNum;
-    const where: Prisma.WarehouseWhereInput = {};
+    const where: Prisma.WarehouseWhereInput = {
+      ...this.salesOutletScopeWhere(),
+    };
 
     // Apply status filter
     if (status === 'active') {
@@ -145,7 +160,10 @@ export class WarehousesService {
    * @param includeSystem - Explicitly include the centralized BAD warehouse
    */
   async findActive(outletId?: string, includeSystem = false) {
-    const where: Prisma.WarehouseWhereInput = { isActive: true };
+    const where: Prisma.WarehouseWhereInput = {
+      isActive: true,
+      ...this.salesOutletScopeWhere(),
+    };
 
     if (outletId) {
       where.outletId = outletId;

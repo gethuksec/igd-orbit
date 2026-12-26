@@ -19,6 +19,7 @@ import { FormSelect } from '@/components/ui/form-select';
 import CoaSelect from '@/components/shared/CoaSelect';
 import { toast } from 'sonner';
 import { api } from '../../services/api';
+import { branchesService } from '../../services/branches.service';
 import {
   inventoryService,
 } from '../../services/inventory.service';
@@ -71,11 +72,8 @@ export default function StockOutForm({
 
   // ── Supporting lists ──
   const { data: branches = [] } = useQuery({
-    queryKey: ['branches'],
-    queryFn: async () => {
-      const res = await api.get('/branches');
-      return res.data.data || res.data;
-    },
+    queryKey: ['branches-active', { salesOnly: true }],
+    queryFn: () => branchesService.getActive({ salesOnly: true }),
   });
 
   // Source warehouses: outlet GOOD warehouses (filtered by outlet when chosen)

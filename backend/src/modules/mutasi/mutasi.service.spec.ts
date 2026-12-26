@@ -4,6 +4,7 @@ import { Decimal } from '@prisma/client/runtime/library';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { MutasiService } from './mutasi.service';
 import { CreateMutasiDto } from './dto/create-mutasi.dto';
+import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
 
 describe('MutasiService (IGDERP-140 — central ↔ outlet + outlet ↔ outlet)', () => {
   let service: MutasiService;
@@ -599,7 +600,10 @@ describe('MutasiService (IGDERP-140 — central ↔ outlet + outlet ↔ outlet)'
         expect.objectContaining({
           where: {
             isActive: true,
-            OR: [{ scope: 'SYSTEM' }, { type: 'GOOD', scope: 'OUTLET' }],
+            OR: [
+              { scope: 'SYSTEM' },
+              { type: 'GOOD', scope: 'OUTLET', outlet: { is: outletOnlyWhere() } },
+            ],
           },
         }),
       );

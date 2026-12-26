@@ -357,6 +357,58 @@ describe('PurchaseOrdersService IGDERP-82 flows (create->pending, reject, update
     expect(data.branchId).toBe('branch-2');
   });
 
+  it('rejects an explicit NON_SALES branch', async () => {
+    prisma.supplier.findUnique.mockResolvedValue({ id: 'sup-1', deletedAt: null });
+    prisma.branch.findUnique.mockResolvedValue({
+      id: 'branch-1',
+      isActive: true,
+      type: 'NON_SALES',
+    });
+
+    await expect(
+      service.create(
+        {
+          supplier_id: 'sup-1',
+          branch_id: 'branch-1',
+          invoice_number: 'INV-001',
+          invoice_date: '2026-09-05',
+          order_date: '2026-09-07',
+          expected_delivery_date: '2026-09-10',
+          items: [{ product_id: 'prod-1', quantity_ordered: 10, unit_price: 1000 }],
+        } as any,
+        'cso-1',
+      ),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.purchaseOrder.create).not.toHaveBeenCalled();
+  });
+
+  it('filters user branch fallback to active SALES outlets', async () => {
+    prisma.supplier.findUnique.mockResolvedValue({ id: 'sup-1', deletedAt: null });
+    prisma.userBranch.findFirst.mockResolvedValue({ branchId: 'branch-sales' });
+    prisma.product.findUnique.mockResolvedValue({ id: 'prod-1' });
+    prisma.purchaseOrder.create.mockResolvedValue({ id: 'po-1' });
+
+    await service.create(
+      {
+        supplier_id: 'sup-1',
+        invoice_number: 'INV-002',
+        invoice_date: '2026-09-05',
+        order_date: '2026-09-05',
+        expected_delivery_date: '2026-09-08',
+        items: [{ product_id: 'prod-1', quantity_ordered: 1, unit_price: 1000 }],
+      } as any,
+      'sodo-1',
+    );
+
+    expect(prisma.userBranch.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: 'sodo-1', branch: { isActive: true, type: 'SALES' } },
+      }),
+    );
+    expect(prisma.branch.findFirst).not.toHaveBeenCalled();
+    expect(prisma.purchaseOrder.create.mock.calls[0][0].data.branchId).toBe('branch-sales');
+  });
+
   // ---------- a4353fe9: mandatory invoice upload before approve ----------
   it('a4353fe9: blocks approve when invoice is not attached (default ON)', async () => {
     prisma.purchaseOrder.findUnique.mockResolvedValue({ ...poBase, totalAmount: new Decimal(3_000_000) });

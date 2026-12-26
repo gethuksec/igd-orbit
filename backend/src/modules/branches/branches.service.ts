@@ -602,13 +602,19 @@ export class BranchesService {
     if (updateBranchDto.type !== undefined) {
       if (updateBranchDto.type !== currentType) {
         if (updateBranchDto.type === 'NON_SALES') {
-          const [salesCount, serviceCount] = await Promise.all([
+          const [salesCount, serviceCount, warehouseCount] = await Promise.all([
             this.prisma.salesTransaction.count({ where: { branchId: id } }),
             this.prisma.serviceOrder.count({ where: { branchId: id } }),
+            this.prisma.warehouse.count({ where: { outletId: id } }),
           ]);
           if (salesCount > 0 || serviceCount > 0) {
             throw new BadRequestException(
               'Cabang yang sudah memiliki transaksi penjualan/servis tidak dapat diubah ke Non-Sales',
+            );
+          }
+          if (warehouseCount > 0) {
+            throw new BadRequestException(
+              'Cabang yang masih memiliki gudang tidak dapat diubah ke Non-Sales',
             );
           }
         } else if (updateBranchDto.type === 'SALES') {

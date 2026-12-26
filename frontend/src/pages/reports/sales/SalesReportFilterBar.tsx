@@ -363,6 +363,7 @@ export function SalesReportFilterBar({
       searchValue={filters.search ?? ''}
       onSearchChange={(value) => onChange({ search: value })}
       searchPlaceholder={searchPlaceholder}
+      branchScope="sales"
       branchFilter={{
         value: filters.branchId ?? '',
         onChange: (value) => onChange({ branchId: value }),

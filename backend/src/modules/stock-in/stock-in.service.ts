@@ -23,6 +23,7 @@ import {
 } from '../../shared/utils/stock-import-template';
 import { Decimal } from '@prisma/client/runtime/library';
 import { buildPerWordSearch, rankByPhrase } from '../../shared/services/search.utils';
+import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
 
 /** IGDERP-97 (I4) — one merged preview row (read-only, pre-confirm). */
 export interface ImportPreviewRow {
@@ -113,8 +114,10 @@ export class StockInService {
     const outlet = await this.prisma.branch.findUnique({
       where: { id: dto.outletId },
     });
-    if (!outlet) {
-      throw new NotFoundException('Outlet not found');
+    if (!outlet || outlet.isActive === false || outlet.type === 'NON_SALES') {
+      throw new BadRequestException(
+        'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk transaksi stok masuk',
+      );
     }
 
     // ── Warehouse: must belong to the selected outlet and be an active GOOD outlet warehouse ──
@@ -482,6 +485,7 @@ export class StockInService {
       type: 'GOOD',
       scope: 'OUTLET',
       isActive: true,
+      outlet: { is: outletOnlyWhere() },
     };
     if (outletId) where.outletId = outletId;
     return this.prisma.warehouse.findMany({
@@ -700,7 +704,11 @@ export class StockInService {
   /** REPLACE: set each listed SKU to the file quantity (same-warehouse only). */
   private async confirmReplace(dto: ConfirmImportDto, reason: string, userId: string) {
     const outlet = await this.prisma.branch.findUnique({ where: { id: dto.outletId } });
-    if (!outlet) throw new NotFoundException('Outlet not found');
+    if (!outlet || outlet.isActive === false || outlet.type === 'NON_SALES') {
+      throw new BadRequestException(
+        'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk transaksi stok masuk',
+      );
+    }
     const warehouse = await this.prisma.warehouse.findUnique({ where: { id: dto.warehouseId } });
     if (!warehouse) throw new NotFoundException('Warehouse not found');
     if (warehouse.outletId !== dto.outletId) {

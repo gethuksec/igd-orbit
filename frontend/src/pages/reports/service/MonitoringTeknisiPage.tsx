@@ -54,7 +54,7 @@ export function MonitoringTeknisiPage() {
   };
 
   const { data: branches = [] } = useQuery({
-    queryKey: ['branches-active'],
+    queryKey: ['branches-active', { salesOnly: true }],
     queryFn: () => branchesService.getActive({ salesOnly: true }),
   });
 

@@ -26,7 +26,7 @@ export default function StockMovementHistory() {
   const [endDate, setEndDate] = useState('');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
-  const { branchId, setBranchId } = useBranchFilter();
+  const { branchId, setBranchId } = useBranchFilter({ scope: 'sales' });
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: [
@@ -312,6 +312,7 @@ export default function StockMovementHistory() {
           mode === 'detail' ? 'Wajib: barcode / nama produk...' : 'Cari produk / SKU / barcode... (opsional)'
         }
         branchFilter={{ value: branchId, onChange: setBranchId, allowAll: true }}
+        branchScope="sales"
         fields={[
           {
             key: 'movementType',

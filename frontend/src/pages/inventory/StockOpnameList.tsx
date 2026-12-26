@@ -33,7 +33,7 @@ export default function StockOpnameList() {
   const [startOpen, setStartOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
-  const { branchId, setBranchId } = useBranchFilter();
+  const { branchId, setBranchId } = useBranchFilter({ scope: 'sales' });
   const queryClient = useQueryClient();
 
   const cancelMutation = useMutation({
@@ -354,6 +354,7 @@ export default function StockOpnameList() {
         onSearchChange={(v) => { setSearchTerm(v); setPage(1); }}
         searchPlaceholder="Cari nomor opname, cabang..."
         branchFilter={{ value: branchId, onChange: (v) => { setBranchId(v); setPage(1); }, allowAll: true }}
+        branchScope="sales"
         fields={[
           {
             key: 'status',

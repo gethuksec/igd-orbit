@@ -43,7 +43,7 @@ export default function WarehouseList() {
 
   // Active outlets (branches) for the filter dropdown — public endpoint (role-safe)
   const { data: outletsData } = useQuery({
-    queryKey: ["branches-active"],
+    queryKey: ["branches-active", { salesOnly: true }],
     queryFn: () => branchesService.getActive({ salesOnly: true }),
   });
   const outlets = outletsData || [];

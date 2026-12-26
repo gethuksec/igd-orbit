@@ -20,6 +20,7 @@ import {
   removeFromRacks,
 } from '../warehouses/rack-codegen';
 import { buildPerWordSearch, rankByPhrase } from '../../shared/services/search.utils';
+import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
 
 interface MergedLine {
   productId: string;
@@ -942,7 +943,7 @@ export class MutasiService {
         isActive: true,
         OR: [
           { scope: 'SYSTEM' },
-          { type: 'GOOD', scope: 'OUTLET' },
+          { type: 'GOOD', scope: 'OUTLET', outlet: { is: outletOnlyWhere() } },
         ],
       },
       select: {

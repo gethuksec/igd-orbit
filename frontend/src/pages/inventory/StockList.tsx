@@ -209,7 +209,7 @@ export default function StockList() {
   const [page, setPage] = useState(1);
   // IGDERP-88: cabang + threshold live in the filter popup (not inline).
   // stockStatus doubles as the IGDERP-104 drill-down target.
-  const { branchId: defaultBranchId } = useBranchFilter();
+  const { branchId: defaultBranchId } = useBranchFilter({ scope: 'sales' });
   const [popupBranchId, setPopupBranchId] = useState(defaultBranchId);
   const [hideZero, setHideZero] = useState(false);
   const [stockStatus, setStockStatus] = useState<string | undefined>(undefined);
@@ -465,6 +465,7 @@ export default function StockList() {
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder="Cari produk atau SKU..."
+        branchScope="sales"
         fields={[
           { key: 'branchId', label: 'Cabang', type: 'branch' },
           {
