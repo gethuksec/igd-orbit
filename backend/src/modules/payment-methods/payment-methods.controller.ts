@@ -12,8 +12,8 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { PaymentMethodsService } from './payment-methods.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
 import {
   CreatePaymentMethodDto,
   UpdatePaymentMethodDto,
@@ -25,7 +25,7 @@ import {
  * Canonical payment method master endpoints. Role sets mirror payment-terms.
  */
 @Controller('payment-methods')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class PaymentMethodsController {
   constructor(
     private readonly paymentMethodsService: PaymentMethodsService,
@@ -37,8 +37,7 @@ export class PaymentMethodsController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA, SODO
    */
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions('master_data.payment_method.view', 'master_data.customer.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work')
   async findAll(@Query() query: ListPaymentMethodsDto) {
     try {
       return await this.paymentMethodsService.findAll(query);
@@ -65,8 +64,7 @@ export class PaymentMethodsController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA, SODO
    */
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions('master_data.payment_method.view', 'master_data.customer.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work')
   async findById(@Param('id') id: string) {
     return this.paymentMethodsService.findById(id);
   }
@@ -77,8 +75,7 @@ export class PaymentMethodsController {
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.payment_method.view', 'master_data.customer.edit', 'master_data.attribute.create')
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() dto: CreatePaymentMethodDto) {
     return this.paymentMethodsService.create(dto);
@@ -90,8 +87,7 @@ export class PaymentMethodsController {
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
   @Put(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.payment_method.view', 'master_data.customer.edit', 'master_data.attribute.edit')
   async update(
     @Param('id') id: string,
     @Body() dto: UpdatePaymentMethodDto,
@@ -105,8 +101,7 @@ export class PaymentMethodsController {
    * Permissions: CSO, SPV
    */
   @Delete(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'SPV')
+  @Permissions('master_data.payment_method.view', 'master_data.customer.edit', 'master_data.attribute.delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(@Param('id') id: string) {
     await this.paymentMethodsService.delete(id);

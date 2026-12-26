@@ -20,8 +20,8 @@ import type { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Request as ExpressRequest } from 'express';
 import { ProductsService } from './products.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
 import { CreateProductDto, UpdateProductDto, ListProductsDto, ConfirmProductImportDto } from './dto';
 
 /**
@@ -29,7 +29,7 @@ import { CreateProductDto, UpdateProductDto, ListProductsDto, ConfirmProductImpo
  * Handles product management endpoints
  */
 @Controller('products')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class ProductsController {
   constructor(private readonly productsService: ProductsService) {}
 
@@ -39,8 +39,7 @@ export class ProductsController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get('statistics')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.product.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'inventory.stock.view', 'purchasing.po.view', 'purchasing.po.create')
   async getStatistics() {
     return this.productsService.getStatistics();
   }
@@ -51,8 +50,7 @@ export class ProductsController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.product.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'inventory.stock.view', 'purchasing.po.view', 'purchasing.po.create')
   async findAll(@Query() query: ListProductsDto) {
     try {
       return await this.productsService.findAll(query);
@@ -69,8 +67,7 @@ export class ProductsController {
    * NOTE: Must be before @Get(':id') to avoid route conflict
    */
   @Get('export')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.product.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'inventory.stock.view', 'purchasing.po.view', 'purchasing.po.create')
   async export(@Query() query: ListProductsDto, @Res() res: Response): Promise<void> {
     const csv = await this.productsService.exportToCSV(query);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -85,8 +82,7 @@ export class ProductsController {
    * NOTE: Must be before @Get(':id') to avoid route conflict
    */
   @Get('import/template')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.product.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'inventory.stock.view', 'purchasing.po.view', 'purchasing.po.create')
   async downloadImportTemplate(@Res() res: Response): Promise<void> {
     const buffer = await this.productsService.buildProductImportTemplate();
     res.setHeader(
@@ -103,8 +99,7 @@ export class ProductsController {
    * Permissions: CSO, CMO, SPV, ASA
    */
   @Post('import/preview')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'ASA')
+  @Permissions('master_data.product.create')
   @UseInterceptors(FileInterceptor('file'))
   @HttpCode(HttpStatus.OK)
   async previewImport(@UploadedFile() file: any) {
@@ -120,8 +115,7 @@ export class ProductsController {
    * Permissions: CSO, CMO, SPV, ASA
    */
   @Post('import/confirm')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'ASA')
+  @Permissions('master_data.product.create')
   @HttpCode(HttpStatus.OK)
   async confirmImport(
     @Body() dto: ConfirmProductImportDto,
@@ -137,8 +131,7 @@ export class ProductsController {
    * NOTE: Must be before @Get(':id') to avoid route conflict
    */
   @Get('import/export')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.product.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'inventory.stock.view', 'purchasing.po.view', 'purchasing.po.create')
   async exportImport(@Res() res: Response): Promise<void> {
     const buffer = await this.productsService.exportProductsToXlsx();
     res.setHeader(
@@ -155,8 +148,7 @@ export class ProductsController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get(':id/cost-origin')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.product.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'inventory.stock.view', 'purchasing.po.view', 'purchasing.po.create')
   async getCostOrigin(@Param('id') id: string) {
     return this.productsService.getCostOrigin(id);
   }
@@ -167,8 +159,7 @@ export class ProductsController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.product.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'inventory.stock.view', 'purchasing.po.view', 'purchasing.po.create')
   async findById(@Param('id') id: string) {
     return this.productsService.findById(id, true);
   }
@@ -179,8 +170,7 @@ export class ProductsController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get(':id/sales-stats')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.product.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'inventory.stock.view', 'purchasing.po.view', 'purchasing.po.create')
   async getSalesStats(@Param('id') id: string) {
     return this.productsService.getProductSalesStats(id);
   }
@@ -191,8 +181,7 @@ export class ProductsController {
    * Permissions: OWNER, CSO, CMO, SPV, HS, ASA
    */
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.product.create')
   @HttpCode(HttpStatus.CREATED)
   async create(
     @Body() createProductDto: CreateProductDto,
@@ -207,8 +196,7 @@ export class ProductsController {
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
   @Put(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.product.edit')
   async update(
     @Param('id') id: string,
     @Body() updateProductDto: UpdateProductDto,
@@ -223,8 +211,7 @@ export class ProductsController {
    * Permissions: CSO, SPV (with approval if has stock)
    */
   @Delete(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'SPV')
+  @Permissions('master_data.product.delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(
     @Param('id') id: string,
@@ -239,8 +226,7 @@ export class ProductsController {
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
   @Post(':id/duplicate')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.product.create')
   @HttpCode(HttpStatus.CREATED)
   async duplicate(
     @Param('id') id: string,
@@ -255,8 +241,7 @@ export class ProductsController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get(':id/stock')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.product.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'inventory.stock.view', 'purchasing.po.view', 'purchasing.po.create')
   async getStock(@Param('id') id: string) {
     return this.productsService.getStock(id);
   }
@@ -267,8 +252,7 @@ export class ProductsController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get(':id/activity')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.product.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'inventory.stock.view', 'purchasing.po.view', 'purchasing.po.create')
   async getActivityHistory(
     @Param('id') id: string,
     @Query('page') page?: string,
@@ -285,8 +269,7 @@ export class ProductsController {
    * Permissions: CSO, CMO, SPV, ASA
    */
   @Post('import')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'ASA')
+  @Permissions('master_data.product.create')
   @UseInterceptors(FileInterceptor('file'))
   @HttpCode(HttpStatus.OK)
   async import(

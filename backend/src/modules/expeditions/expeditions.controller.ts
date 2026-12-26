@@ -12,8 +12,8 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { ExpeditionsService } from './expeditions.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
 import { CreateExpeditionDto, UpdateExpeditionDto, ListExpeditionsDto } from './dto';
 
 /**
@@ -21,7 +21,7 @@ import { CreateExpeditionDto, UpdateExpeditionDto, ListExpeditionsDto } from './
  * Handles expedition management endpoints
  */
 @Controller('expeditions')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class ExpeditionsController {
   constructor(private readonly expeditionsService: ExpeditionsService) {}
 
@@ -31,8 +31,7 @@ export class ExpeditionsController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.expedition.view', 'master_data.supplier.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work')
   async findAll(@Query() query: ListExpeditionsDto) {
     try {
       return await this.expeditionsService.findAll(query);
@@ -48,8 +47,7 @@ export class ExpeditionsController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.expedition.view', 'master_data.supplier.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work')
   async findById(@Param('id') id: string) {
     return this.expeditionsService.findById(id);
   }
@@ -60,8 +58,7 @@ export class ExpeditionsController {
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.expedition.view', 'master_data.supplier.edit', 'master_data.attribute.create')
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() createExpeditionDto: CreateExpeditionDto) {
     return this.expeditionsService.create(createExpeditionDto);
@@ -73,8 +70,7 @@ export class ExpeditionsController {
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
   @Put(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.expedition.view', 'master_data.supplier.edit', 'master_data.attribute.edit')
   async update(
     @Param('id') id: string,
     @Body() updateExpeditionDto: UpdateExpeditionDto,
@@ -88,8 +84,7 @@ export class ExpeditionsController {
    * Permissions: CSO, SPV
    */
   @Delete(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'SPV')
+  @Permissions('master_data.expedition.view', 'master_data.supplier.edit', 'master_data.attribute.delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(@Param('id') id: string) {
     await this.expeditionsService.delete(id);
