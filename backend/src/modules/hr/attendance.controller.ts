@@ -15,7 +15,11 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../shared/guards/permissions.guard';
 import { Permissions } from '../../shared/decorators';
-import { resolveBranchFilter, isGlobalBranchUser } from '../../common/branch-access.util';
+import {
+  resolveBranchFilter,
+  isGlobalBranchUser,
+  BranchFilter,
+} from '../../common/branch-access.util';
 import { hasAnyUserPermission } from '../../shared/utils/permissions.util';
 import { AttendanceService } from './services/attendance.service';
 import { ClockInDto } from './dto/clock-in.dto';
@@ -99,7 +103,10 @@ export class AttendanceController {
       isGlobalBranchUser(req.user) ||
       hasAnyUserPermission(req.user, ['hr.attendance.view', 'hr.attendance.approve', 'hr.*.view']);
     const userId = canViewAll ? undefined : req.user.id;
-    const filter = resolveBranchFilter(req, branchId);
+    const filter: BranchFilter =
+      canViewAll || branchId
+        ? resolveBranchFilter(req, branchId)
+        : { all: false };
     const branchIds = filter.all ? undefined : filter.branchIds;
     return this.attendanceService.getRoster(date || new Date(), {
       userId,
@@ -133,7 +140,10 @@ export class AttendanceController {
     const userId = canViewAll ? undefined : req.user.id;
     // "Semua Cabang" default (22-Agu-2026): no branchId → restrict to user's branches.
     // Explicit branchId is validated for all roles (global roles always allowed).
-    const filter = resolveBranchFilter(req, branchId);
+    const filter: BranchFilter =
+      canViewAll || branchId
+        ? resolveBranchFilter(req, branchId)
+        : { all: false };
     const branchIds = filter.all ? undefined : filter.branchIds;
     return this.attendanceService.findAll(
       userId,
