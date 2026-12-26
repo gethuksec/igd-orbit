@@ -20,6 +20,7 @@ import { Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { FREEZE_BLOCKED_STATUSES } from '../inventory/opname-freeze.guard';
 import { buildPerWordSearch, splitSearchWords } from '../../shared/services/search.utils';
+import { normalizeWilayahPart } from '../../shared/utils/wilayah';
 
 /**
  * Warehouses Service
@@ -319,9 +320,9 @@ export class WarehousesService {
         showOnPos: dto.showOnPos ?? true,
         showOnSr: dto.showOnSr ?? true,
         sector: this.normalizeSector(dto.sector) ?? 'GENERAL',
-        subdistrict: dto.subdistrict,
-        city: dto.city,
-        province: dto.province,
+        subdistrict: normalizeWilayahPart(dto.subdistrict, 'district') || null,
+        city: normalizeWilayahPart(dto.city, 'city') || null,
+        province: normalizeWilayahPart(dto.province, 'province') || null,
         address: dto.address,
         phone: dto.phone,
         email: dto.email,
@@ -508,9 +509,15 @@ export class WarehousesService {
     if (dto.showOnPos !== undefined) updateData.showOnPos = dto.showOnPos;
     if (dto.showOnSr !== undefined) updateData.showOnSr = dto.showOnSr;
     if (dto.sector !== undefined) updateData.sector = this.normalizeSector(dto.sector);
-    if (dto.subdistrict !== undefined) updateData.subdistrict = dto.subdistrict;
-    if (dto.city !== undefined) updateData.city = dto.city;
-    if (dto.province !== undefined) updateData.province = dto.province;
+    if (dto.subdistrict !== undefined) {
+      updateData.subdistrict = normalizeWilayahPart(dto.subdistrict, 'district') || null;
+    }
+    if (dto.city !== undefined) {
+      updateData.city = normalizeWilayahPart(dto.city, 'city') || null;
+    }
+    if (dto.province !== undefined) {
+      updateData.province = normalizeWilayahPart(dto.province, 'province') || null;
+    }
     if (dto.address !== undefined) updateData.address = dto.address;
     if (dto.phone !== undefined) updateData.phone = dto.phone;
     if (dto.email !== undefined) updateData.email = dto.email;

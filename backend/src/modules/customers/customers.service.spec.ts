@@ -140,13 +140,46 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
       );
 
       expect(result).toMatchObject({
-        subdistrict: 'Kebayoran Baru',
-        city: 'Jakarta Selatan',
-        province: 'DKI Jakarta',
+        subdistrict: 'KEBAYORAN BARU',
+        city: 'JAKARTA SELATAN',
+        province: 'DKI JAKARTA',
         greeting: 'ibu',
         tierId: GOLD_TIER.id,
         kontak: baseDto.phone,
       });
+    });
+
+    it('normalizes wilayah fields to uppercase and strips admin prefixes on create', async () => {
+      const result = await service.create(
+        {
+          ...baseDto,
+          subdistrict: 'Kec. Patrang',
+          city: 'Kabupaten Jember',
+          province: 'Provinsi Jawa Timur',
+        } as CreateCustomerDto,
+        'user-1',
+      );
+
+      expect(prisma.customer.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            subdistrict: 'PATRANG',
+            city: 'JEMBER',
+            province: 'JAWA TIMUR',
+          }),
+        }),
+      );
+      expect(result).toMatchObject({
+        subdistrict: 'PATRANG',
+        city: 'JEMBER',
+        province: 'JAWA TIMUR',
+      });
+
+      const kotaResult = await service.create(
+        { ...baseDto, city: 'Kota Surabaya' } as CreateCustomerDto,
+        'user-1',
+      );
+      expect(kotaResult).toMatchObject({ city: 'KOTA SURABAYA' });
     });
 
     it('rejects a NON_SALES preferred branch on create', async () => {
@@ -330,6 +363,38 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
         'Cabang pilihan harus berupa cabang penjualan (sales) yang aktif',
       );
       expect(prisma.customer.update).not.toHaveBeenCalled();
+    });
+
+    it('normalizes wilayah fields on update and keeps Kota prefix', async () => {
+      await service.update(
+        'cust-1',
+        {
+          subdistrict: 'Kec. Patrang',
+          city: 'Kabupaten Jember',
+          province: 'Provinsi Jawa Timur',
+        } as UpdateCustomerDto,
+        'user-1',
+      );
+      expect(prisma.customer.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            subdistrict: 'PATRANG',
+            city: 'JEMBER',
+            province: 'JAWA TIMUR',
+          }),
+        }),
+      );
+
+      await service.update(
+        'cust-1',
+        { city: 'Kota Surabaya' } as UpdateCustomerDto,
+        'user-1',
+      );
+      expect(prisma.customer.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ city: 'KOTA SURABAYA' }),
+        }),
+      );
     });
   });
 

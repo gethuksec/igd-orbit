@@ -21,7 +21,11 @@ import {
   rankByPhrase,
 } from '../../shared/services/search.utils';
 import { WilayahService } from '../wilayah/wilayah.service';
-import { isLainLain, LAIN_LAIN } from '../../shared/utils/wilayah';
+import {
+  isLainLain,
+  LAIN_LAIN,
+  normalizeWilayahPart,
+} from '../../shared/utils/wilayah';
 
 /** Forward chain; REJECTED only from SUBMITTED, CANCELLED from any non-terminal. */
 const NEXT_STEP: Record<string, string> = {
@@ -286,8 +290,8 @@ export class StockRequestsService {
     const name = dto.name?.trim() || '';
     const phone = dto.phone?.trim() || '';
     const rawSubdistrict = dto.subdistrict?.trim() || '';
-    const city = dto.city?.trim() || null;
-    const province = dto.province?.trim() || null;
+    const city = normalizeWilayahPart(dto.city, 'city') || null;
+    const province = normalizeWilayahPart(dto.province, 'province') || null;
     if (!name) {
       throw new BadRequestException('Nama wajib diisi.');
     }
@@ -305,13 +309,17 @@ export class StockRequestsService {
     }
     let subdistrict: string;
     if (isLainLain(rawSubdistrict)) {
-      subdistrict = LAIN_LAIN;
+      subdistrict = normalizeWilayahPart(LAIN_LAIN, 'district');
     } else {
-      const district = await this.findIndonesiaDistrict(rawSubdistrict, city, province);
+      const district = await this.findIndonesiaDistrict(
+        normalizeWilayahPart(rawSubdistrict, 'district'),
+        city,
+        province,
+      );
       if (!district) {
         throw new BadRequestException('Kecamatan tidak valid.');
       }
-      subdistrict = district.name;
+      subdistrict = normalizeWilayahPart(district.name, 'district');
     }
     const customerCode = await this.generateIntakeCustomerCode();
     return this.prisma.customer.create({
@@ -346,10 +354,17 @@ export class StockRequestsService {
     if (!delegate || (typeof delegate.findFirst !== 'function' && typeof delegate.findMany !== 'function')) {
       return null;
     }
-    const where: any = { name: { equals: name, mode: 'insensitive' } };
+    const normalizedName = normalizeWilayahPart(name, 'district');
+    const where: any = {
+      name: { equals: normalizedName || name, mode: 'insensitive' },
+    };
     const regencyWhere: any = {};
-    if (city) regencyWhere.name = { contains: city, mode: 'insensitive' };
-    if (province) regencyWhere.province = { name: { contains: province, mode: 'insensitive' } };
+    const cityTerm = normalizeWilayahPart(city, 'city');
+    const provinceTerm = normalizeWilayahPart(province, 'province');
+    if (cityTerm) regencyWhere.name = { contains: cityTerm, mode: 'insensitive' };
+    if (provinceTerm) {
+      regencyWhere.province = { name: { contains: provinceTerm, mode: 'insensitive' } };
+    }
     if (Object.keys(regencyWhere).length > 0) where.regency = regencyWhere;
     if (typeof delegate.findFirst === 'function') {
       const row = await delegate.findFirst({

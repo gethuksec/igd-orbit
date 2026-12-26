@@ -12,6 +12,7 @@ import {
   rankByPhrase,
 } from '../../shared/services/search.utils';
 import { CreateSupplierDto, UpdateSupplierDto, ListSuppliersDto } from './dto';
+import { normalizeWilayahPart } from '../../shared/utils/wilayah';
 
 /**
  * Suppliers Service (IGDERP-381)
@@ -298,9 +299,9 @@ export class SuppliersService {
         alternatePhone: createSupplierDto.alternatePhone,
         email: createSupplierDto.email,
         address: createSupplierDto.address,
-        subdistrict: createSupplierDto.subdistrict,
-        city: createSupplierDto.city,
-        province: createSupplierDto.province,
+        subdistrict: normalizeWilayahPart(createSupplierDto.subdistrict, 'district') || null,
+        city: normalizeWilayahPart(createSupplierDto.city, 'city') || null,
+        province: normalizeWilayahPart(createSupplierDto.province, 'province') || null,
         postalCode: createSupplierDto.postalCode,
         country: createSupplierDto.country ?? 'Indonesia',
         idType: createSupplierDto.idType,
@@ -392,9 +393,15 @@ export class SuppliersService {
         ...(updateSupplierDto.alternatePhone !== undefined && { alternatePhone: updateSupplierDto.alternatePhone }),
         ...(updateSupplierDto.email !== undefined && { email: updateSupplierDto.email }),
         ...(updateSupplierDto.address !== undefined && { address: updateSupplierDto.address }),
-        ...(updateSupplierDto.subdistrict !== undefined && { subdistrict: updateSupplierDto.subdistrict }),
-        ...(updateSupplierDto.city !== undefined && { city: updateSupplierDto.city }),
-        ...(updateSupplierDto.province !== undefined && { province: updateSupplierDto.province }),
+        ...(updateSupplierDto.subdistrict !== undefined && {
+          subdistrict: normalizeWilayahPart(updateSupplierDto.subdistrict, 'district') || null,
+        }),
+        ...(updateSupplierDto.city !== undefined && {
+          city: normalizeWilayahPart(updateSupplierDto.city, 'city') || null,
+        }),
+        ...(updateSupplierDto.province !== undefined && {
+          province: normalizeWilayahPart(updateSupplierDto.province, 'province') || null,
+        }),
         ...(updateSupplierDto.postalCode !== undefined && { postalCode: updateSupplierDto.postalCode }),
         ...(updateSupplierDto.country !== undefined && { country: updateSupplierDto.country }),
         ...(updateSupplierDto.idType !== undefined && { idType: updateSupplierDto.idType }),
