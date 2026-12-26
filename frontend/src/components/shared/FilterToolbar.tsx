@@ -252,6 +252,7 @@ function SearchSelectInput({
         }}
         placeholder={placeholder ?? 'Ketik untuk mencari...'}
         className="h-9"
+        data-caps="off"
       />
       {open && (
         <div className="absolute z-50 mt-1 max-h-48 w-full overflow-y-auto rounded-md border bg-background shadow-lg">
@@ -368,6 +369,7 @@ export function FilterToolbar({
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder={searchPlaceholder}
             className="pl-9"
+            data-caps="off"
           />
         </div>
 
@@ -479,6 +481,7 @@ export function FilterToolbar({
                     onChange={(e) => setDraft((d) => ({ ...d, [field.key]: e.target.value }))}
                     placeholder={field.placeholder}
                     className="h-9"
+                    data-caps="off"
                   />
                 )}
                 {field.type === 'branch' && (

@@ -5,6 +5,8 @@ import { Loader2, Save, Lock, KeyRound } from 'lucide-react';
 import { rolesService, type Role } from '../../../services/roles.service';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
+import { Input } from '../../../components/ui/input';
+import { Textarea } from '../../../components/ui/textarea';
 import { FormSelect } from '@/components/ui/form-select';
 
 interface RoleFormModalProps {
@@ -116,6 +118,7 @@ export function RoleFormModal({ open, role, onClose }: RoleFormModalProps) {
               pattern="[A-Z0-9_]+"
               placeholder="CR, HS, SPV, etc"
               className="w-full px-3 py-2 border-2 border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-all font-mono text-sm disabled:bg-gray-100 dark:disabled:bg-gray-800 disabled:text-gray-500 dark:disabled:text-gray-400 disabled:cursor-not-allowed"
+              data-caps="off"
             />
             {isEdit && (
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Kode tidak bisa diubah setelah role dibuat</p>
@@ -129,7 +132,7 @@ export function RoleFormModal({ open, role, onClose }: RoleFormModalProps) {
             <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
               Nama Role <span className="text-red-500 dark:text-red-400">*</span>
             </label>
-            <input
+            <Input
               type="text"
               value={formData.name}
               onChange={(e) => setFormData({ ...formData, name: e.target.value })}
@@ -192,7 +195,7 @@ export function RoleFormModal({ open, role, onClose }: RoleFormModalProps) {
 
         <div>
           <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Deskripsi</label>
-          <textarea
+          <Textarea
             value={formData.description}
             onChange={(e) => setFormData({ ...formData, description: e.target.value })}
             rows={3}

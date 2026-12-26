@@ -118,6 +118,7 @@ export default function LockModal({ open, onOpenChange, initialType = 'none', in
                   onChange={(e) => setText(e.target.value)}
                   placeholder="Password HP customer"
                   className="flex-1"
+                  data-caps="off"
                 />
                 <Button type="button" variant="outline" size="sm" onClick={() => setShowText((v) => !v)}>
                   {showText ? 'Sembunyikan' : 'Tampilkan'}
@@ -134,6 +135,7 @@ export default function LockModal({ open, onOpenChange, initialType = 'none', in
                 onChange={(e) => setText(e.target.value.replace(/\D/g, '').slice(0, 8))}
                 placeholder="Mis. 290171"
                 className="mt-1 tracking-[0.3em]"
+                data-caps="off"
               />
             </div>
           )}

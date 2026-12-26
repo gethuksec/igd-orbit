@@ -5,6 +5,7 @@ import { shiftsService, type Shift } from "@/services/shifts.service";
 import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
@@ -379,11 +380,12 @@ export default function ShiftMasterPage() {
                   onChange={(e) => setFormData({ ...formData, code: e.target.value.toUpperCase() })}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm font-mono"
                   placeholder="otomatis mis. SHF-AB12"
+                  data-caps="off"
                 />
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">Nama Shift</label>
-                <input
+                <Input
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm"
@@ -399,6 +401,7 @@ export default function ShiftMasterPage() {
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm font-mono"
                   placeholder="08:00"
                   required
+                  data-caps="off"
                 />
               </div>
               <div>
@@ -409,6 +412,7 @@ export default function ShiftMasterPage() {
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm font-mono"
                   placeholder="17:00"
                   required
+                  data-caps="off"
                 />
               </div>
               <div>
