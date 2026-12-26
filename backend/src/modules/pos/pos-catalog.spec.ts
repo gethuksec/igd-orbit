@@ -38,6 +38,8 @@ describe('PosService.getCatalog (IGDERP-244)', () => {
       alternatePhone: '0822',
       email: null,
       subdistrict: 'Kalisat',
+      city: 'Jember',
+      province: 'Jawa Timur',
       tierId: 't-silver',
       depositBalance: { toNumber: () => 150000 },
       tier: { id: 't-silver', code: 'SILVER', name: 'Silver' },
@@ -75,6 +77,8 @@ describe('PosService.getCatalog (IGDERP-244)', () => {
     // D2/D3: tier name (DB name) + kontak fallback + deposit number
     expect(res.customers[0]).toMatchObject({
       id: 'c1',
+      city: 'Jember',
+      province: 'Jawa Timur',
       tierName: 'Silver',
       kontak: '0811',
       deposit: 150000,
@@ -112,6 +116,9 @@ describe('PosService.getCatalog (IGDERP-244)', () => {
     const cArgs = prisma.customer.findMany.mock.calls[0][0];
     expect(pArgs.where).toEqual({ isActive: true });
     expect(cArgs.where).toEqual({ isActive: true });
+    expect(cArgs.select).toEqual(
+      expect.objectContaining({ city: true, province: true }),
+    );
     expect(pArgs.take).toBe(5000);
     expect(cArgs.take).toBe(5000);
   });
@@ -202,6 +209,8 @@ describe('PosService.searchCustomers (D2/D3)', () => {
       alternatePhone: '0822',
       email: null,
       subdistrict: 'Kalisat',
+      city: 'Jember',
+      province: 'Jawa Timur',
       tierId: 't-gold',
       depositBalance: { toNumber: () => 1250000 },
       tier: { id: 't-gold', code: 'GOLD', name: 'Gold' },
@@ -211,9 +220,20 @@ describe('PosService.searchCustomers (D2/D3)', () => {
     };
     const service = new PosService(prisma);
     const res: any = await service.searchCustomers('budi');
-    expect(res[0]).toMatchObject({ tierName: 'Gold', kontak: '0822', deposit: 1250000 });
+    expect(res[0]).toMatchObject({
+      city: 'Jember',
+      province: 'Jawa Timur',
+      tierName: 'Gold',
+      kontak: '0822',
+      deposit: 1250000,
+    });
     // alternatePhone is searchable (IGDERP-392 token-AND shape)
-    const where = prisma.customer.findMany.mock.calls[0][0].where;
-    expect(where.OR).toContainEqual({ alternatePhone: { contains: 'budi', mode: 'insensitive' } });
+    const args = prisma.customer.findMany.mock.calls[0][0];
+    expect(args.select).toEqual(
+      expect.objectContaining({ city: true, province: true }),
+    );
+    expect(args.where.OR).toContainEqual({
+      alternatePhone: { contains: 'budi', mode: 'insensitive' },
+    });
   });
 });

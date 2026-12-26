@@ -13,10 +13,15 @@ import { CreateStockRequestDto } from './dto/create-stock-request.dto';
 import { UpdateStockRequestStatusDto } from './dto/update-stock-request-status.dto';
 import {
   INTAKE_WA_PATTERN,
-  KECAMATAN_INTAKE,
   QuickAddIntakeCustomerDto,
 } from './dto/intake-customer.dto';
-import { buildPerWordSearch, rankByPhrase } from '../../shared/services/search.utils';
+import {
+  buildPerWordOrSearch,
+  buildPerWordSearch,
+  rankByPhrase,
+} from '../../shared/services/search.utils';
+import { WilayahService } from '../wilayah/wilayah.service';
+import { isLainLain, LAIN_LAIN } from '../../shared/utils/wilayah';
 
 /** Forward chain; REJECTED only from SUBMITTED, CANCELLED from any non-terminal. */
 const NEXT_STEP: Record<string, string> = {
@@ -40,6 +45,7 @@ export class StockRequestsService {
     private readonly prisma: PrismaService,
     @Optional() private readonly notifications?: NotificationsService,
     @Optional() private readonly recipientResolver?: RecipientResolverService,
+    @Optional() private readonly wilayah?: WilayahService,
   ) {}
 
   private async notifyStockRequestCreated(
@@ -216,7 +222,37 @@ export class StockRequestsService {
     return { id: member.id, name: member.name, customerCode: member.customerCode };
   }
 
-  /** Name/WA search across all active customers (PII-light: id/name/phone/subdistrict only). */
+  /** Public token-gated district search across all Indonesia (multi-field). */
+  async searchIntakeDistricts(token: string, query?: string, limit = 20) {
+    await this.requireBranchByToken(token);
+    const q = (query || '').trim();
+    if (q.length < 2) return [];
+    if (this.wilayah) {
+      return this.wilayah.searchDistricts(q, limit);
+    }
+    const take = Math.min(Math.max(limit || 20, 1), 50);
+    const rows = await this.prisma.district.findMany({
+      where:
+        buildPerWordOrSearch(q, (word) => [
+          { name: { contains: word, mode: 'insensitive' } },
+          { regency: { name: { contains: word, mode: 'insensitive' } } },
+          { regency: { province: { name: { contains: word, mode: 'insensitive' } } } },
+        ]) ?? {},
+      include: { regency: { include: { province: true } } },
+      orderBy: { name: 'asc' },
+      take,
+    });
+    const hits = rows.map((d: any) => ({
+      code: d.code,
+      name: d.name,
+      regencyCode: d.regency.code,
+      regencyName: d.regency.name,
+      provinceName: d.regency.province.name,
+    }));
+    return rankByPhrase(hits, q, (h) => [h.name, h.regencyName, h.provinceName]);
+  }
+
+  /** Name/WA search across all active customers (PII-light: id/name/phone/subdistrict + city/province). */
   async searchIntakeCustomers(token: string, query?: string, limit = 15) {
     await this.requireBranchByToken(token);
     const q = (query || '').trim();
@@ -228,7 +264,14 @@ export class StockRequestsService {
         deletedAt: null,
         ...(buildPerWordSearch(q, ['name', 'phone']) ?? {}),
       },
-      select: { id: true, name: true, phone: true, subdistrict: true },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        subdistrict: true,
+        city: true,
+        province: true,
+      },
       orderBy: { name: 'asc' },
       take,
     });
@@ -242,7 +285,9 @@ export class StockRequestsService {
     const { normalizeGreeting } = require('../../shared/utils/customer-import-template');
     const name = dto.name?.trim() || '';
     const phone = dto.phone?.trim() || '';
-    const subdistrict = dto.subdistrict?.trim() || '';
+    const rawSubdistrict = dto.subdistrict?.trim() || '';
+    const city = dto.city?.trim() || null;
+    const province = dto.province?.trim() || null;
     if (!name) {
       throw new BadRequestException('Nama wajib diisi.');
     }
@@ -258,14 +303,72 @@ export class StockRequestsService {
     if (phone && !INTAKE_WA_PATTERN.test(phone)) {
       throw new BadRequestException('No. WA tidak valid. Format: 08… atau +62…');
     }
-    if (!(KECAMATAN_INTAKE as readonly string[]).includes(subdistrict)) {
-      throw new BadRequestException('Kecamatan tidak valid.');
+    let subdistrict: string;
+    if (isLainLain(rawSubdistrict)) {
+      subdistrict = LAIN_LAIN;
+    } else {
+      const district = await this.findIndonesiaDistrict(rawSubdistrict, city, province);
+      if (!district) {
+        throw new BadRequestException('Kecamatan tidak valid.');
+      }
+      subdistrict = district.name;
     }
     const customerCode = await this.generateIntakeCustomerCode();
     return this.prisma.customer.create({
-      data: { customerCode, greeting, name, phone: phone || null, subdistrict },
-      select: { id: true, greeting: true, name: true, phone: true, subdistrict: true },
+      data: {
+        customerCode,
+        greeting,
+        name,
+        phone: phone || null,
+        subdistrict,
+        city,
+        province,
+      },
+      select: {
+        id: true,
+        greeting: true,
+        name: true,
+        phone: true,
+        subdistrict: true,
+        city: true,
+        province: true,
+      },
     });
+  }
+
+  private async findIndonesiaDistrict(
+    name: string,
+    city: string | null,
+    province: string | null,
+  ): Promise<{ name: string } | null> {
+    if (!name) return null;
+    const delegate = (this.prisma as any).district;
+    if (!delegate || (typeof delegate.findFirst !== 'function' && typeof delegate.findMany !== 'function')) {
+      return null;
+    }
+    const where: any = { name: { equals: name, mode: 'insensitive' } };
+    const regencyWhere: any = {};
+    if (city) regencyWhere.name = { contains: city, mode: 'insensitive' };
+    if (province) regencyWhere.province = { name: { contains: province, mode: 'insensitive' } };
+    if (Object.keys(regencyWhere).length > 0) where.regency = regencyWhere;
+    if (typeof delegate.findFirst === 'function') {
+      const row = await delegate.findFirst({
+        where,
+        select: { name: true },
+        orderBy: { name: 'asc' },
+      });
+      if (row) return row;
+    }
+    if (typeof delegate.findMany === 'function') {
+      const rows = await delegate.findMany({
+        where,
+        select: { name: true },
+        orderBy: { name: 'asc' },
+        take: 1,
+      });
+      return rows?.[0] ?? null;
+    }
+    return null;
   }
 
   private async generateIntakeCustomerCode(): Promise<string> {

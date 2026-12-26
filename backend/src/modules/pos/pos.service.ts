@@ -1757,6 +1757,8 @@ export class PosService {
         email: true,
         address: true,
         subdistrict: true,
+        city: true,
+        province: true,
         tierId: true, // IGDERP-187: satu nota follows customer tier
         depositBalance: true,
         linkedBranchId: true,
@@ -1779,6 +1781,8 @@ export class PosService {
       const { linkedBranch, ...rest } = r;
       return {
         ...rest,
+        city: (r as any).city ?? null,
+        province: (r as any).province ?? null,
         linkedBranchId: r.linkedBranchId ?? null,
         linkedBranchName: linkedBranch?.name ?? null,
         tierName: r.tier?.name ?? null,
@@ -1997,6 +2001,8 @@ export class PosService {
         email: true,
         address: true,
         subdistrict: true,
+        city: true,
+        province: true,
         tierId: true,
         depositBalance: true,
         linkedBranchId: true,
@@ -2023,6 +2029,8 @@ export class PosService {
         const { linkedBranch, ...rest } = r;
         return {
           ...rest,
+          city: (r as any).city ?? null,
+          province: (r as any).province ?? null,
           linkedBranchId: r.linkedBranchId ?? null,
           linkedBranchName: linkedBranch?.name ?? null,
           tierName: r.tier?.name ?? null,

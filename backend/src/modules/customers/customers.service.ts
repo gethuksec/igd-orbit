@@ -41,6 +41,50 @@ function canonicalKecamatan(raw: string): string | null {
 }
 
 /**
+ * Resolve districts not present in the bundled Jatim list against the
+ * national `districts` master (case-insensitive, canonical DB spelling).
+ */
+async function resolveNationalDistricts(
+  prisma: PrismaService,
+  names: string[],
+): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  if (!names.length) return map;
+  const delegate = (prisma as any).district;
+  if (!delegate) return map;
+  const rows: Array<{ name: string }> = [];
+  if (typeof delegate.findMany === 'function') {
+    const found = await delegate.findMany({
+      where: {
+        OR: names.map((name) => ({
+          name: { equals: name, mode: 'insensitive' },
+        })),
+      },
+      select: { name: true },
+    });
+    if (Array.isArray(found)) rows.push(...found);
+  }
+  if (rows.length === 0 && typeof delegate.findFirst === 'function') {
+    for (const name of names) {
+      const row = await delegate.findFirst({
+        where: { name: { equals: name, mode: 'insensitive' } },
+        select: { name: true },
+      });
+      if (row?.name) rows.push(row);
+    }
+  }
+  const byLower = new Map<string, string>();
+  for (const row of rows) {
+    if (row?.name) byLower.set(row.name.toLowerCase(), row.name);
+  }
+  for (const name of names) {
+    const canon = byLower.get(name.toLowerCase());
+    if (canon) map.set(name.toLowerCase(), canon);
+  }
+  return map;
+}
+
+/**
  * LEVEL -> tier code. USER is the base rank (level 0); legacy REGULAR spells USER.
  * Returns tier code, null when blank, or undefined when unknown (caller errors).
  */
@@ -1905,6 +1949,18 @@ export class CustomersService {
       for (const c of found) byCode.set(c.customerCode, c);
     }
 
+    const unknownDistrictNames = [
+      ...new Set(
+        raw
+          .map((r) => r.subdistrictRaw?.trim())
+          .filter((v): v is string => !!v && canonicalKecamatan(v) === null),
+      ),
+    ];
+    const nationalDistricts = await resolveNationalDistricts(
+      this.prisma,
+      unknownDistrictNames,
+    );
+
     // Static enum validation for the whole file; the per-row loop is sync.
     const built: CustomerImportPreviewRow[] = raw.map((r) => {
       const errors: string[] = [];
@@ -1953,10 +2009,15 @@ export class CustomersService {
         }
       }
 
-      // Kecamatan: blank allowed (legacy files), filled must be Jember-scoped (strict).
+      // Kecamatan: blank allowed (legacy files), filled must be a known
+      // Jatim/national district or the Lain-lain sentinel.
       let subdistrict: string | undefined;
       if (r.subdistrictRaw) {
-        const canon = canonicalKecamatan(r.subdistrictRaw);
+        const trimmedDistrict = r.subdistrictRaw.trim();
+        const canon =
+          canonicalKecamatan(r.subdistrictRaw) ??
+          nationalDistricts.get(trimmedDistrict.toLowerCase()) ??
+          null;
         if (!canon) {
           errors.push(
             `Baris ${r.rowNumber}: Kecamatan "${r.subdistrictRaw.trim()}" tidak dikenal (gunakan Lain-lain untuk luar Jember)`,
@@ -2110,6 +2171,18 @@ export class CustomersService {
     const customerIds: string[] = [];
     const duplicateMode = dto.duplicateMode ?? 'overwrite';
 
+    const unknownDistrictNames = [
+      ...new Set(
+        dto.rows
+          .map((row) => row.subdistrict?.trim())
+          .filter((v): v is string => !!v && canonicalKecamatan(v) === null),
+      ),
+    ];
+    const nationalDistricts = await resolveNationalDistricts(
+      this.prisma,
+      unknownDistrictNames,
+    );
+
     for (const row of dto.rows) {
       try {
         const name = row.name?.trim();
@@ -2135,7 +2208,11 @@ export class CustomersService {
         }
         let subdistrict: string | undefined;
         if (row.subdistrict) {
-          const canon = canonicalKecamatan(row.subdistrict);
+          const trimmedDistrict = row.subdistrict.trim();
+          const canon =
+            canonicalKecamatan(row.subdistrict) ??
+            nationalDistricts.get(trimmedDistrict.toLowerCase()) ??
+            null;
           if (!canon) {
             throw new BadRequestException(
               `Kecamatan "${row.subdistrict.trim()}" tidak dikenal (gunakan Lain-lain untuk luar Jember)`,
