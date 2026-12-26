@@ -2,18 +2,45 @@ import { ForbiddenException } from '@nestjs/common';
 import { ServiceOrdersController } from './service-orders.controller';
 import { ServiceOrdersService } from './service-orders.service';
 
-describe('ServiceOrdersController access hardening', () => {
+describe('ServiceOrdersController permission-first access', () => {
   let controller: ServiceOrdersController;
   let service: any;
 
   const makeReq = (user: any) => ({ user }) as any;
-  const mockScope = (over: Partial<{ id: string; branchId: string | null; technicianId: string | null }> = {}) =>
+  const mockScope = (
+    over: Partial<{
+      id: string;
+      branchId: string | null;
+      technicianId: string | null;
+      createdById: string | null;
+    }> = {},
+  ) =>
     service.getOrderAccessScope.mockResolvedValue({
       id: 'so-1',
       branchId: 'br-1',
       technicianId: 'tech-1',
+      createdById: 'cs-1',
       ...over,
     });
+
+  const createOnlyUser = {
+    id: 'cs-1',
+    roles: ['CS'],
+    branchIds: ['br-1'],
+    permissions: ['action.service.smart_repair.create'],
+  };
+  const workOnlyUser = {
+    id: 'tech-1',
+    roles: ['TC'],
+    branchIds: ['br-1'],
+    permissions: ['action.service.smart_repair.work'],
+  };
+  const queueAllOnlyUser = {
+    id: 'spv-1',
+    roles: ['SPV'],
+    branchIds: ['br-1'],
+    permissions: ['action.service.smart_repair.queue_all'],
+  };
 
   beforeEach(() => {
     service = {
@@ -30,88 +57,112 @@ describe('ServiceOrdersController access hardening', () => {
       updateLayananTags: jest.fn().mockResolvedValue({ id: 'so-1' }),
       addParts: jest.fn().mockResolvedValue({ id: 'so-1' }),
       removePart: jest.fn().mockResolvedValue({ id: 'so-1' }),
+      updateWarranty: jest.fn().mockResolvedValue({ id: 'so-1' }),
+      updatePartWarranty: jest.fn().mockResolvedValue({ id: 'so-1' }),
       uploadPhotos: jest.fn().mockResolvedValue({ id: 'so-1' }),
       uploadPhotoFiles: jest.fn().mockResolvedValue({ id: 'so-1' }),
       processPayment: jest.fn().mockResolvedValue({ id: 'so-1' }),
       voidPayment: jest.fn().mockResolvedValue({ id: 'so-1' }),
       revealLock: jest.fn().mockResolvedValue({ lockType: 'none', value: null }),
+      suggestTags: jest.fn().mockResolvedValue([]),
+      suggestDeviceUnits: jest.fn().mockResolvedValue([]),
+      exportQueue: jest.fn().mockResolvedValue({
+        buffer: Buffer.from('xlsx'),
+        filename: 'antrian-service-2026-12-26.xlsx',
+      }),
     };
     controller = new ServiceOrdersController(service as ServiceOrdersService);
   });
 
-  describe('branch isolation', () => {
-    const csUser = {
-      id: 'cs-1',
-      roles: ['CS'],
-      branchIds: ['br-1'],
-      permissions: [],
-    };
+  describe('create-only user', () => {
+    it('can create a Smart Repair order in their branch', async () => {
+      const dto = { branchId: 'br-1', serviceSubType: 'quick' } as any;
+      await controller.create(dto, makeReq(createOnlyUser));
+      expect(service.create).toHaveBeenCalledWith(dto, 'cs-1', 'br-1');
+    });
 
-    const crossBranchCases: Array<[string, (req: any) => Promise<any>, string]> = [
-      ['findById', (req) => controller.findById('so-1', req), 'findById'],
-      ['revealLock', (req) => controller.revealLock('so-1', req), 'revealLock'],
-      [
-        'updateStatus',
-        (req) => controller.updateStatus('so-1', { status: 'in-progress' } as any, req),
-        'updateStatus',
-      ],
-      [
-        'addParts',
-        (req) => controller.addParts('so-1', { parts: [] } as any, req),
-        'addParts',
-      ],
-      [
-        'processPayment',
-        (req) => controller.processPayment('so-1', { amount: 1 } as any, req),
-        'processPayment',
-      ],
-      [
-        'voidPayment',
-        (req) => controller.voidPayment('so-1', { reason: 'x' } as any, req),
-        'voidPayment',
-      ],
-    ];
-
-    it.each(crossBranchCases)(
-      'rejects cross-branch %s with 403',
-      async (_label, invoke, serviceMethodName) => {
-        mockScope({ branchId: 'br-2', technicianId: 'tech-1' });
-        await expect(invoke(makeReq(csUser))).rejects.toThrow(
-          'Anda tidak memiliki akses ke cabang order ini',
-        );
-        expect(service[serviceMethodName]).not.toHaveBeenCalled();
-      },
-    );
-
-    it('rejects falsy order.branchId for non-global user with 403', async () => {
-      mockScope({ branchId: null });
-      await expect(controller.findById('so-1', makeReq(csUser))).rejects.toThrow(ForbiddenException);
-      await expect(controller.findById('so-1', makeReq(csUser))).rejects.toThrow(
-        'Anda tidak memiliki akses ke cabang order ini',
+    it('scopes list/export to orders they created and ignores technician filter', async () => {
+      await controller.findAll(
+        makeReq(createOnlyUser),
+        undefined,
+        undefined,
+        'tech-2',
+        'searchterm',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        'other-creator',
       );
+      expect(service.findAll).toHaveBeenCalledWith(
+        { branchIds: ['br-1'], all: false },
+        undefined,
+        undefined,
+        'searchterm',
+        expect.objectContaining({ createdBy: 'cs-1' }),
+      );
+
+      const res = { setHeader: jest.fn(), send: jest.fn() } as any;
+      await controller.exportQueue(
+        makeReq(createOnlyUser),
+        res,
+        undefined,
+        'active',
+        'tech-2',
+      );
+      expect(service.exportQueue).toHaveBeenCalledWith(
+        { branchIds: ['br-1'], all: false },
+        'active',
+        undefined,
+        undefined,
+        expect.objectContaining({ createdBy: 'cs-1' }),
+      );
+    });
+
+    it('can read detail only when they created the order', async () => {
+      mockScope({ createdById: 'cs-1', technicianId: 'tech-2' });
+      await controller.findById('so-1', makeReq(createOnlyUser));
+      expect(service.findById).toHaveBeenCalledWith('so-1', false);
+
+      service.findById.mockClear();
+      mockScope({ createdById: 'other-cs', technicianId: 'tech-2' });
+      await expect(
+        controller.findById('so-1', makeReq(createOnlyUser)),
+      ).rejects.toThrow(ForbiddenException);
       expect(service.findById).not.toHaveBeenCalled();
     });
 
-    it('rejects empty user.branchIds for non-global user with 403', async () => {
-      mockScope({ branchId: 'br-1' });
-      const userWithoutBranches = { ...csUser, branchIds: [] };
-      await expect(controller.findById('so-1', makeReq(userWithoutBranches))).rejects.toThrow(
-        'Anda tidak memiliki akses ke cabang order ini',
-      );
-      expect(service.findById).not.toHaveBeenCalled();
+    it('is read-only for mutation endpoints', async () => {
+      mockScope({ branchId: 'br-1', createdById: 'cs-1' });
+      await expect(
+        controller.updateStatus(
+          'so-1',
+          { status: 'in-progress' } as any,
+          makeReq(createOnlyUser),
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(service.updateStatus).not.toHaveBeenCalled();
+
+      await expect(
+        controller.processPayment(
+          'so-1',
+          { amount: 1 } as any,
+          makeReq(createOnlyUser),
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(service.processPayment).not.toHaveBeenCalled();
     });
   });
 
-  describe('technician ownership and forced my-orders scoping', () => {
-    const tcUser = {
-      id: 'tech-1',
-      roles: ['TC'],
-      branchIds: ['br-1'],
-      permissions: [],
-    };
-
-    it('findAll forces technicianId to req.user.id when TC lacks queue_all', async () => {
-      await controller.findAll(makeReq(tcUser), undefined, undefined, 'tech-2', 'searchterm');
+  describe('work-only user (mine)', () => {
+    it('forces list/export technician scoping to self', async () => {
+      await controller.findAll(
+        makeReq(workOnlyUser),
+        undefined,
+        undefined,
+        'tech-2',
+        'searchterm',
+      );
       expect(service.findAll).toHaveBeenCalledWith(
         { branchIds: ['br-1'], all: false },
         undefined,
@@ -119,11 +170,35 @@ describe('ServiceOrdersController access hardening', () => {
         'searchterm',
         expect.any(Object),
       );
+
+      const res = { setHeader: jest.fn(), send: jest.fn() } as any;
+      await controller.exportQueue(
+        makeReq(workOnlyUser),
+        res,
+        undefined,
+        'active',
+        'tech-2',
+        'Ahmad',
+      );
+      expect(service.exportQueue).toHaveBeenCalledWith(
+        { branchIds: ['br-1'], all: false },
+        'active',
+        'tech-1',
+        'Ahmad',
+        expect.any(Object),
+      );
     });
 
-    it('updateStatus succeeds on own order and throws 403 on another technician order', async () => {
+    it('can read and mutate only their own assigned order', async () => {
       mockScope({ technicianId: 'tech-1' });
-      await controller.updateStatus('so-1', { status: 'in-progress' } as any, makeReq(tcUser));
+      await controller.findById('so-1', makeReq(workOnlyUser));
+      expect(service.findById).toHaveBeenCalledWith('so-1', true);
+
+      await controller.updateStatus(
+        'so-1',
+        { status: 'in-progress' } as any,
+        makeReq(workOnlyUser),
+      );
       expect(service.updateStatus).toHaveBeenCalledWith(
         'so-1',
         { status: 'in-progress' },
@@ -133,201 +208,139 @@ describe('ServiceOrdersController access hardening', () => {
       service.updateStatus.mockClear();
       mockScope({ technicianId: 'tech-2' });
       await expect(
-        controller.updateStatus('so-1', { status: 'in-progress' } as any, makeReq(tcUser)),
-      ).rejects.toThrow('Order ini tidak ditugaskan kepada Anda');
+        controller.updateStatus(
+          'so-1',
+          { status: 'in-progress' } as any,
+          makeReq(workOnlyUser),
+        ),
+      ).rejects.toThrow(ForbiddenException);
       expect(service.updateStatus).not.toHaveBeenCalled();
     });
 
-    it('revealLock succeeds on own order and throws 403 on another technician order', async () => {
-      mockScope({ technicianId: 'tech-1' });
-      await controller.revealLock('so-1', makeReq(tcUser));
-      expect(service.revealLock).toHaveBeenCalledWith('so-1', 'tech-1');
-
-      service.revealLock.mockClear();
-      mockScope({ technicianId: 'tech-2' });
-      await expect(controller.revealLock('so-1', makeReq(tcUser))).rejects.toThrow(
-        'Order ini tidak ditugaskan kepada Anda',
-      );
-      expect(service.revealLock).not.toHaveBeenCalled();
-    });
-
-    it('revealLock still denies TC without elevated role on another technician order even with queue_all', async () => {
-      const tcQueueUser = {
-        ...tcUser,
-        permissions: [
-          'action.service.smart_repair.queue_all',
-          'action.service.smart_repair.work',
-        ],
-      };
-      mockScope({ technicianId: 'tech-2' });
-      await expect(controller.revealLock('so-1', makeReq(tcQueueUser))).rejects.toThrow(
-        'Order ini tidak ditugaskan kepada Anda',
-      );
-      expect(service.revealLock).not.toHaveBeenCalled();
-    });
-
-    it('findById includes password only for TC own order', async () => {
-      mockScope({ technicianId: 'tech-1' });
-      await controller.findById('so-1', makeReq(tcUser));
-      expect(service.findById).toHaveBeenCalledWith('so-1', true);
-
-      service.findById.mockClear();
-      const tcQueueUser = {
-        ...tcUser,
-        permissions: ['action.service.smart_repair.queue_all'],
-      };
-      mockScope({ technicianId: 'tech-2' });
-      await controller.findById('so-1', makeReq(tcQueueUser));
-      expect(service.findById).toHaveBeenCalledWith('so-1', false);
+    it('cannot create Smart Repair orders', async () => {
+      await expect(
+        controller.create(
+          { branchId: 'br-1', serviceSubType: 'quick' } as any,
+          makeReq(workOnlyUser),
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(service.create).not.toHaveBeenCalled();
     });
   });
 
-  describe('queue_all and operational roles', () => {
-    it('CS with queue_all is allowed on any order in their branch, 403 on other branch', async () => {
-      const csUser = {
+  describe('queue_all-only user (read-only)', () => {
+    it('can read the full branch queue and any order detail in branch', async () => {
+      await controller.findAll(
+        makeReq(queueAllOnlyUser),
+        'br-1',
+        undefined,
+        'tech-2',
+      );
+      expect(service.findAll).toHaveBeenCalledWith(
+        { branchId: 'br-1', all: false },
+        undefined,
+        'tech-2',
+        undefined,
+        expect.any(Object),
+      );
+
+      mockScope({ branchId: 'br-1', technicianId: 'tech-2' });
+      await controller.findById('so-1', makeReq(queueAllOnlyUser));
+      expect(service.findById).toHaveBeenCalledWith('so-1', false);
+    });
+
+    it('is rejected on every mutation endpoint', async () => {
+      mockScope({ branchId: 'br-1', technicianId: 'tech-2' });
+      await expect(
+        controller.updateStatus(
+          'so-1',
+          { status: 'ready' } as any,
+          makeReq(queueAllOnlyUser),
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        controller.revealLock('so-1', makeReq(queueAllOnlyUser)),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        controller.addParts('so-1', { parts: [] } as any, makeReq(queueAllOnlyUser)),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        controller.voidPayment(
+          'so-1',
+          { reason: 'x' } as any,
+          makeReq(queueAllOnlyUser),
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(service.updateStatus).not.toHaveBeenCalled();
+      expect(service.revealLock).not.toHaveBeenCalled();
+      expect(service.addParts).not.toHaveBeenCalled();
+      expect(service.voidPayment).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('cross-branch and zero-contract fail-closed', () => {
+    it('rejects cross-branch detail and mutations with 403', async () => {
+      mockScope({ branchId: 'br-2', technicianId: 'tech-1' });
+      await expect(
+        controller.findById('so-1', makeReq(workOnlyUser)),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        controller.updateStatus(
+          'so-1',
+          { status: 'in-progress' } as any,
+          makeReq(workOnlyUser),
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(service.findById).not.toHaveBeenCalled();
+      expect(service.updateStatus).not.toHaveBeenCalled();
+
+      await expect(
+        controller.findAll(makeReq(workOnlyUser), 'br-2'),
+      ).rejects.toThrow(ForbiddenException);
+      expect(service.findAll).not.toHaveBeenCalled();
+    });
+
+    it('rejects users without an active branch contract', async () => {
+      const zeroContractUser = {
         id: 'cs-1',
         roles: ['CS'],
-        branchIds: ['br-1'],
-        permissions: ['action.service.smart_repair.queue_all'],
-      };
-      mockScope({ branchId: 'br-1', technicianId: 'tech-2' });
-      await controller.findById('so-1', makeReq(csUser));
-      expect(service.findById).toHaveBeenCalledWith('so-1', false);
-
-      service.findById.mockClear();
-      mockScope({ branchId: 'br-2', technicianId: 'tech-2' });
-      await expect(controller.findById('so-1', makeReq(csUser))).rejects.toThrow(
-        'Anda tidak memiliki akses ke cabang order ini',
-      );
-      expect(service.findById).not.toHaveBeenCalled();
-    });
-
-    it('HS with queue_all and work permission is allowed on any order in their branch, 403 on other branch', async () => {
-      const hsUser = {
-        id: 'hs-1',
-        roles: ['HS'],
-        branchIds: ['br-1'],
+        branchIds: [],
         permissions: [
+          'action.service.smart_repair.create',
           'action.service.smart_repair.queue_all',
-          'action.service.smart_repair.work',
         ],
       };
-      mockScope({ branchId: 'br-1', technicianId: 'tech-2' });
-      await controller.updateStatus('so-1', { status: 'ready' } as any, makeReq(hsUser));
-      expect(service.updateStatus).toHaveBeenCalledWith(
-        'so-1',
-        { status: 'ready' },
-        'hs-1',
-      );
-
-      service.updateStatus.mockClear();
-      mockScope({ branchId: 'br-2', technicianId: 'tech-2' });
       await expect(
-        controller.updateStatus('so-1', { status: 'ready' } as any, makeReq(hsUser)),
-      ).rejects.toThrow('Anda tidak memiliki akses ke cabang order ini');
-      expect(service.updateStatus).not.toHaveBeenCalled();
+        controller.findAll(makeReq(zeroContractUser)),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        controller.suggestTags(makeReq(zeroContractUser)),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        controller.suggestDeviceUnits(makeReq(zeroContractUser)),
+      ).rejects.toThrow(ForbiddenException);
+      expect(service.findAll).not.toHaveBeenCalled();
+      expect(service.suggestTags).not.toHaveBeenCalled();
+      expect(service.suggestDeviceUnits).not.toHaveBeenCalled();
     });
-  });
 
-  describe('global role bypass', () => {
-    it('allows OWNER across branches and ownership without permissions', async () => {
-      const owner = { id: 'owner-1', roles: ['OWNER'], branchIds: [], permissions: [] };
+    it('allows global roles across branches without explicit permissions', async () => {
+      const owner = {
+        id: 'owner-1',
+        roles: ['OWNER'],
+        branchIds: [],
+        permissions: [],
+      };
       mockScope({ branchId: 'br-9', technicianId: 'tech-2' });
-      await controller.updateStatus('so-1', { status: 'ready' } as any, makeReq(owner));
+      await controller.updateStatus(
+        'so-1',
+        { status: 'ready' } as any,
+        makeReq(owner),
+      );
       expect(service.updateStatus).toHaveBeenCalledWith(
         'so-1',
         { status: 'ready' },
         'owner-1',
-      );
-    });
-
-    it('allows SUPERADMIN across branches and ownership', async () => {
-      const superadmin = {
-        id: 'sa-1',
-        roles: ['SUPERADMIN'],
-        branchIds: [],
-        permissions: [],
-      };
-      mockScope({ branchId: 'br-9', technicianId: 'tech-2' });
-      await controller.updateStatus('so-1', { status: 'ready' } as any, makeReq(superadmin));
-      expect(service.updateStatus).toHaveBeenCalledWith(
-        'so-1',
-        { status: 'ready' },
-        'sa-1',
-      );
-    });
-
-    it('recognizes global role from singular role.code', async () => {
-      const superadmin = {
-        id: 'sa-2',
-        role: { code: 'SUPERADMIN' },
-        branchIds: [],
-        permissions: [],
-      };
-      mockScope({ branchId: 'br-9', technicianId: 'tech-2' });
-      await controller.update('so-1', {} as any, makeReq(superadmin));
-      expect(service.update).toHaveBeenCalledWith('so-1', {}, 'sa-2');
-    });
-  });
-
-  describe('Smart Repair permission enforcement', () => {
-    it('rejects smart-repair create when user has only work permission', async () => {
-      const user = {
-        id: 'cs-1',
-        roles: ['CS'],
-        branchIds: ['br-1'],
-        permissions: ['action.service.smart_repair.work'],
-      };
-      const dto = { branchId: 'br-1', serviceSubType: 'quick' } as any;
-      await expect(controller.create(dto, makeReq(user))).rejects.toThrow(
-        'Anda tidak memiliki izin Smart Repair untuk aksi ini',
-      );
-      expect(service.create).not.toHaveBeenCalled();
-    });
-
-    it('does not enforce smart-repair create permission when serviceSubType is omitted', async () => {
-      const user = {
-        id: 'cs-1',
-        roles: ['CS'],
-        branchIds: ['br-1'],
-        permissions: ['action.service.smart_repair.work'],
-      };
-      const dto = { branchId: 'br-1' } as any;
-      await controller.create(dto, makeReq(user));
-      expect(service.create).toHaveBeenCalledWith(dto, 'cs-1', 'br-1');
-    });
-
-    it('rejects status update when user has only create permission', async () => {
-      const user = {
-        id: 'cs-1',
-        roles: ['CS'],
-        branchIds: ['br-1'],
-        permissions: ['action.service.smart_repair.create'],
-      };
-      mockScope({ branchId: 'br-1', technicianId: 'tech-2' });
-      await expect(
-        controller.updateStatus('so-1', { status: 'in-progress' } as any, makeReq(user)),
-      ).rejects.toThrow('Anda tidak memiliki izin Smart Repair untuk aksi ini');
-      expect(service.updateStatus).not.toHaveBeenCalled();
-    });
-
-    it('falls back cleanly when no smart_repair permissions are configured (Option-1 rollout)', async () => {
-      const user = {
-        id: 'cs-1',
-        roles: ['CS'],
-        branchIds: ['br-1'],
-        permissions: ['service.order.view'],
-      };
-      const dto = { branchId: 'br-1', serviceSubType: 'quick' } as any;
-      await controller.create(dto, makeReq(user));
-      expect(service.create).toHaveBeenCalledWith(dto, 'cs-1', 'br-1');
-
-      mockScope({ branchId: 'br-1', technicianId: 'tech-2' });
-      await controller.updateStatus('so-1', { status: 'in-progress' } as any, makeReq(user));
-      expect(service.updateStatus).toHaveBeenCalledWith(
-        'so-1',
-        { status: 'in-progress' },
-        'cs-1',
       );
     });
   });

@@ -11,11 +11,17 @@ import {
   Request,
   HttpCode,
   HttpStatus,
+  ForbiddenException,
 } from '@nestjs/common';
 import { Request as ExpressRequest } from 'express';
 import { UsersService } from './users.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import {
+  JwtAuthGuard,
+  PermissionsGuard,
+  RolesGuard,
+} from '../../shared/guards';
+import { Permissions, Roles } from '../../shared/decorators';
+import { resolveBranchFilter } from '../../common/branch-access.util';
 import {
   UpdateUserDto,
   ListUsersDto,
@@ -44,19 +50,59 @@ export class UsersController {
     return this.usersService.findAll(query, req.user);
   }
 
+  private async queryBranchScoped<T extends { id: string }>(
+    req: ExpressRequest & { user: any },
+    branchId: string | undefined,
+    loader: (resolvedBranchId: string | undefined) => Promise<T[]>,
+  ): Promise<T[]> {
+    const branchFilter = resolveBranchFilter(req, branchId);
+    if (branchFilter.all || branchFilter.branchId) {
+      return loader(branchFilter.branchId);
+    }
+    const branchIds = branchFilter.branchIds ?? [];
+    if (branchIds.length === 0) {
+      throw new ForbiddenException('You do not have any branch access.');
+    }
+    if (branchIds.length === 1) {
+      return loader(branchIds[0]);
+    }
+    const batches = await Promise.all(branchIds.map((id) => loader(id)));
+    const byId = new Map<string, T>();
+    for (const batch of batches) {
+      for (const row of batch) {
+        byId.set(row.id, row);
+      }
+    }
+    return [...byId.values()];
+  }
+
   /**
    * List technicians (users with TC role)
    * GET /api/v1/users/technicians?branchId=X
-   * Permissions: All service-related roles
    */
   @Get('technicians')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'TC', 'CS', 'SODO', 'ASA', 'AR', 'AS', 'SMO', 'CR')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions(
+    'action.service.smart_repair.create',
+    'action.service.smart_repair.work',
+    'action.service.smart_repair.queue_all',
+    'service.order.view',
+    'action.pos.create',
+    'action.pos.edit',
+    'users.user.view',
+    'hr.employee.view',
+  )
   async findTechnicians(
+    @Request() req: ExpressRequest & { user: any },
     @Query('branchId') branchId?: string,
     @Query('search') search?: string,
   ) {
-    return this.usersService.findTechnicians({ branchId, search });
+    return this.queryBranchScoped(req, branchId, (resolvedBranchId) =>
+      this.usersService.findTechnicians({
+        branchId: resolvedBranchId,
+        search,
+      }),
+    );
   }
 
   /**
@@ -65,18 +111,30 @@ export class UsersController {
    * GET /api/v1/users/staff-picker?branchId=X&usage=pos|sr
    */
   @Get('staff-picker')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'TC', 'CS', 'SODO', 'ASA', 'AR', 'AS', 'SMO', 'CR', 'SE')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions(
+    'action.service.smart_repair.create',
+    'action.service.smart_repair.work',
+    'action.service.smart_repair.queue_all',
+    'service.order.view',
+    'action.pos.create',
+    'action.pos.edit',
+    'users.user.view',
+    'hr.employee.view',
+  )
   async findStaff(
+    @Request() req: ExpressRequest & { user: any },
     @Query('branchId') branchId?: string,
     @Query('usage') usage?: 'pos' | 'sr',
     @Query('search') search?: string,
   ) {
-    return this.usersService.findStaff({
-      branchId,
-      usage: usage === 'sr' ? 'sr' : 'pos',
-      search,
-    });
+    return this.queryBranchScoped(req, branchId, (resolvedBranchId) =>
+      this.usersService.findStaff({
+        branchId: resolvedBranchId,
+        usage: usage === 'sr' ? 'sr' : 'pos',
+        search,
+      }),
+    );
   }
 
   /**

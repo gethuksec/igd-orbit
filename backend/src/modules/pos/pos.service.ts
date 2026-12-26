@@ -13,6 +13,10 @@ import { recordOpenOpnameMovements } from '../inventory/opname-movement.recorder
 import type { OpenMovementEntry } from '../inventory/opname-movement.recorder';
 import { CreatePosTransactionDto } from './dto/create-pos-transaction.dto';
 import { PosTransferOutletService } from './pos-transfer-outlet.service';
+import {
+  BranchFilter,
+  toPrismaBranchWhere,
+} from '../../common/branch-access.util';
 import { randomBytes } from 'crypto';
 import { MandatoryRulesService } from '../mandatory-rules/mandatory-rules.service';
 import { resolvePaymentMethodOrThrow } from '../payment-methods/payment-methods.service';
@@ -859,11 +863,38 @@ export class PosService {
   // TRUE POS DRAFTS
   // ════════════════════════════════════════════
 
-  async listDrafts(branchId?: string) {
+  private branchScopeWhere(
+    branchFilter?: BranchFilter,
+  ): string | { in: string[] } | undefined {
+    if (!branchFilter) return undefined;
+    return branchFilter.branchId ?? toPrismaBranchWhere(branchFilter);
+  }
+
+  async getDraftAccessScope(
+    id: string,
+  ): Promise<{ id: string; branchId: string | null }> {
+    const draft = await this.prisma.salesTransaction.findUnique({
+      where: { id },
+      select: { id: true, branchId: true },
+    });
+    if (!draft) throw new NotFoundException('Draft transaksi tidak ditemukan');
+    return { id: draft.id, branchId: draft.branchId ?? null };
+  }
+
+  async getWarehouseBranchId(warehouseId: string): Promise<string | null> {
+    const warehouse = await this.prisma.warehouse.findUnique({
+      where: { id: warehouseId },
+      select: { outletId: true },
+    });
+    return warehouse?.outletId ?? null;
+  }
+
+  async listDrafts(branchFilter?: BranchFilter) {
+    const branchWhere = this.branchScopeWhere(branchFilter);
     const drafts = await this.prisma.salesTransaction.findMany({
       where: {
         status: 'draft',
-        ...(branchId ? { branchId } : {}),
+        ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
       include: {
         items: true,
@@ -1828,7 +1859,11 @@ export class PosService {
     });
   }
 
-  async listWarehouses(outletId?: string, usage?: 'pos' | 'sr') {
+  async listWarehouses(
+    outletId?: string,
+    usage?: 'pos' | 'sr',
+    branchFilter?: BranchFilter,
+  ) {
     // D1: warehouses now live in their own table (were branches with isWarehouse=true)
     // D5: optional outlet filter — per-page explicit branch model (no global context)
     // Outlet BAD warehouses are stored stock classification only — PoS/Smart
@@ -1838,12 +1873,16 @@ export class PosService {
     // (client Q4). Sector is exposed for the HS sector-first flow.
     const usageFilter =
       usage === 'pos' ? { showOnPos: true } : usage === 'sr' ? { showOnSr: true } : {};
+    const outletBranchWhere =
+      outletId ?? this.branchScopeWhere(branchFilter);
     const list = await this.prisma.warehouse.findMany({
       where: {
         isActive: true,
         type: 'GOOD',
         ...usageFilter,
-        ...(outletId ? { outletId } : {}),
+        ...(outletBranchWhere !== undefined
+          ? { outletId: outletBranchWhere }
+          : {}),
         OR: [
           { outletId: null },
           { outlet: { is: { type: 'SALES', isActive: true } } },
@@ -1901,13 +1940,18 @@ export class PosService {
     return ((user as any).userBranches ?? []).some((ub: any) => ub.role?.showOnPos === true);
   }
 
-  async listSalesPersons(outletId?: string) {
+  async listSalesPersons(outletId?: string, branchFilter?: BranchFilter) {
     // IGDERP-393: jabatan-level eligibility (Position.showOnPosPicker, client Q2)
     // replaces the role.showOnPos trigger for the PoS Sales picker — the client
     // wants CS-side staff, not SE. Users without an employee row fall back to
     // the legacy role.showOnPos trigger (IGDERP-383) so nobody vanishes.
     // Outlet scoping (D5: UserBranch filter) is unchanged.
-    const outletFilter = outletId ? { branchId: outletId } : {};
+    const outletBranchWhere =
+      outletId ?? this.branchScopeWhere(branchFilter);
+    const outletFilter =
+      outletBranchWhere !== undefined
+        ? { branchId: outletBranchWhere }
+        : {};
     return this.prisma.user.findMany({
       where: {
         isActive: true,
@@ -1985,9 +2029,13 @@ export class PosService {
     });
   }
 
-  async listBranches() {
+  async listBranches(branchFilter?: BranchFilter) {
+    const branchWhere = this.branchScopeWhere(branchFilter);
     const rows: any[] = await this.prisma.branch.findMany({
-      where: outletOnlyWhere(),
+      where: {
+        ...outletOnlyWhere(),
+        ...(branchWhere !== undefined ? { id: branchWhere } : {}),
+      },
       select: {
         id: true,
         name: true,
