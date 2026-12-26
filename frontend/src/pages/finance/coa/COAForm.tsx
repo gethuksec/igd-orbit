@@ -557,6 +557,7 @@ export default function COAForm() {
                   disabled={structureLocked || submitting || loadingCode}
                   className="font-mono tabular-nums"
                   autoComplete="off"
+                  data-caps="off"
                 />
                 {loadingCode && (
                   <Loader2
@@ -705,6 +706,7 @@ export default function COAForm() {
                     placeholder="Contoh: 6100"
                     className="font-mono tabular-nums"
                     autoComplete="off"
+                    data-caps="off"
                   />
                   {groupLoadingCode && (
                     <Loader2

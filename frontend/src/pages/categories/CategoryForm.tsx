@@ -5,6 +5,8 @@ import { Save, Loader2, Tag, DollarSign } from 'lucide-react';
 import { api } from '../../services/api';
 import { toast } from 'sonner';
 import { BreadcrumbHeader } from '@/components/shared';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { FormSelect } from '@/components/ui/form-select';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { toNullableNumber } from '@/utils/numberInput';
@@ -118,7 +120,7 @@ export default function CategoryForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Nama Kategori <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <input
+              <Input
                 type="text"
                 required
                 minLength={5}
@@ -140,6 +142,7 @@ export default function CategoryForm() {
                   disabled
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-gray-50 dark:bg-gray-950 text-gray-500 dark:text-gray-400 cursor-not-allowed"
                   placeholder="Kode kategori (auto-generated)"
+                  data-caps="off"
                 />
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Kode kategori dibuat otomatis dan tidak dapat diubah</p>
               </div>
@@ -148,7 +151,7 @@ export default function CategoryForm() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Deskripsi
               </label>
-              <textarea
+              <Textarea
                 value={formData.description}
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                 rows={4}

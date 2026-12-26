@@ -15,6 +15,8 @@ import { serviceTypesService } from '../../services/service-types.service';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { CurrencyInput } from '@/components/ui/currency-input';
@@ -510,7 +512,7 @@ export default function ServiceTypeList() {
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
               Nama Layanan <span className="text-red-500 dark:text-red-400">*</span>
             </label>
-            <input
+            <Input
               type="text"
               required
               value={formData.name}
@@ -530,13 +532,14 @@ export default function ServiceTypeList() {
               onChange={(e) => setFormData({ ...formData, code: e.target.value })}
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               placeholder="Kode layanan"
+              data-caps="off"
             />
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
               Deskripsi
             </label>
-            <textarea
+            <Textarea
               value={formData.description}
               onChange={(e) => setFormData({ ...formData, description: e.target.value })}
               rows={2}

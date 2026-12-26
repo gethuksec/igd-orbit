@@ -13,10 +13,11 @@ import {
   UploadedFiles,
   BadRequestException,
   Request,
+  Res,
   ForbiddenException,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
-import { Request as ExpressRequest } from 'express';
+import type { Request as ExpressRequest, Response } from 'express';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
 import { RolesGuard } from '../../shared/guards/roles.guard';
 import { Roles } from '../../shared/decorators/roles.decorator';
@@ -44,6 +45,10 @@ import { AssignTechnicianDto } from './dto/assign-technician.dto';
 import { UploadPhotosDto } from './dto/upload-photos.dto';
 import { ProcessPaymentDto } from './dto/payment.dto';
 import { VoidPaymentDto } from './dto/void-payment.dto';
+import {
+  UpdateOrderWarrantyDto,
+  UpdatePartWarrantyDto,
+} from './dto/update-warranty.dto';
 
 @Controller('service-orders')
 export class ServiceOrdersController {
@@ -193,6 +198,69 @@ export class ServiceOrdersController {
     return this.serviceOrdersService.suggestTags(q, take ? Number(take) : 5);
   }
 
+  @Get('suggest/device-units')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('CS', 'TC', 'HS', 'SPV', 'CMO', 'CFO', 'CHR', 'OWNER', 'SUPERADMIN')
+  async suggestDeviceUnits(@Query('q') q?: string, @Query('take') take?: string) {
+    return this.serviceOrdersService.suggestDeviceUnits(
+      q,
+      take ? Number(take) : 20,
+    );
+  }
+
+  @Get('export')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('CS', 'TC', 'HS', 'SPV', 'CMO', 'CFO', 'CHR', 'OWNER', 'SUPERADMIN')
+  async exportQueue(
+    @Request() req: ExpressRequest & { user: any },
+    @Res() res: Response,
+    @Query('branchId') branchId?: string,
+    @Query('status') status?: string,
+    @Query('technicianId') technicianId?: string,
+    @Query('search') search?: string,
+    @Query('scope') scope?: string,
+    @Query('code') code?: string,
+    @Query('customerId') customerId?: string,
+    @Query('penerima') penerima?: string,
+    @Query('deviceUnit') deviceUnit?: string,
+    @Query('createdBy') createdBy?: string,
+    @Query('partSearch') partSearch?: string,
+    @Query('serial') serial?: string,
+    @Query('receivedFrom') receivedFrom?: string,
+    @Query('receivedTo') receivedTo?: string,
+  ): Promise<void> {
+    const branchFilter = resolveBranchFilter(req, branchId);
+    const canQueueAll = this.canAccessAllQueue(req.user);
+    const effectiveTechnicianId =
+      !canQueueAll || scope === 'mine' ? req.user.id : technicianId;
+    const { buffer, filename } = await this.serviceOrdersService.exportQueue(
+      branchFilter,
+      status,
+      effectiveTechnicianId,
+      search,
+      {
+        code,
+        customerId,
+        penerima,
+        createdBy,
+        deviceUnit,
+        partSearch,
+        serial,
+        receivedFrom,
+        receivedTo,
+      },
+    );
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${filename}"`,
+    );
+    res.send(buffer);
+  }
+
   // IGDERP-185: lock credential reveal — TC/HS/SPV only (parity with findById password gate).
   // Detail page already passed the branch check; audit line lands in status history.
   @Get(':id/lock')
@@ -312,6 +380,40 @@ export class ServiceOrdersController {
       requireSmartRepairPerm: 'action.service.smart_repair.work',
     });
     return this.serviceOrdersService.addParts(id, dto, req.user.id);
+  }
+
+  @Patch(':id/warranty')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('CS', 'HS', 'SPV', 'OWNER', 'SUPERADMIN')
+  async updateWarranty(
+    @Param('id') id: string,
+    @Body() dto: UpdateOrderWarrantyDto,
+    @Request() req: any,
+  ) {
+    await this.assertOrderAccess(req, id, {
+      requireSmartRepairPerm: 'action.service.smart_repair.work',
+    });
+    return this.serviceOrdersService.updateWarranty(id, dto, req.user.id);
+  }
+
+  @Patch(':id/parts/:partId/warranty')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('CS', 'HS', 'SPV', 'OWNER', 'SUPERADMIN')
+  async updatePartWarranty(
+    @Param('id') id: string,
+    @Param('partId') partId: string,
+    @Body() dto: UpdatePartWarrantyDto,
+    @Request() req: any,
+  ) {
+    await this.assertOrderAccess(req, id, {
+      requireSmartRepairPerm: 'action.service.smart_repair.work',
+    });
+    return this.serviceOrdersService.updatePartWarranty(
+      id,
+      partId,
+      dto,
+      req.user.id,
+    );
   }
 
   @Delete(':id/parts/:partId')

@@ -604,6 +604,7 @@ export default function CustomerDetail() {
                       onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                       className="font-mono tabular-nums"
                       placeholder="08xx-xxxx-xxxx"
+                      data-caps="off"
                     />
                   </div>
                   <div className="sm:col-span-2">
@@ -613,6 +614,7 @@ export default function CustomerDetail() {
                       value={formData.email}
                       onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                       placeholder="email@example.com"
+                      data-caps="off"
                     />
                   </div>
                   <div>
@@ -633,6 +635,7 @@ export default function CustomerDetail() {
                       onChange={(e) => setFormData({ ...formData, idNumber: e.target.value })}
                       className="font-mono tabular-nums"
                       placeholder="Masukkan nomor identitas"
+                      data-caps="off"
                     />
                   </div>
                 </div>

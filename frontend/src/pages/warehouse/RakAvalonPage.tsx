@@ -37,6 +37,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { FormSelect } from '@/components/ui/form-select';
+import { Textarea } from '@/components/ui/textarea';
 import { NumberInput } from '@/components/ui/number-input';
 import { toNullableNumber } from '@/utils/numberInput';
 
@@ -778,7 +779,7 @@ export default function RakAvalonPage() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Catatan {correctReason === "Lainnya" && <span className="text-red-500">*</span>}
               </label>
-              <textarea
+              <Textarea
                 value={correctNotes}
                 onChange={(e) => setCorrectNotes(e.target.value)}
                 rows={2}

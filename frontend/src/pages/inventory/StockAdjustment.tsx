@@ -16,6 +16,8 @@ import { useBranchFilter } from '@/components/branch/BranchFilter';
 import { toast } from 'sonner';
 import { api } from '@/services/api';
 import { FormSelect } from '@/components/ui/form-select';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { NumberInput } from '@/components/ui/number-input';
 
 export default function StockAdjustment() {
@@ -155,6 +157,7 @@ export default function StockAdjustment() {
               </label>
               <div className="relative">
                 <input
+                  data-caps="off"
                   type="text"
                   value={productSearch}
                   onChange={(e) => setProductSearch(e.target.value)}
@@ -266,8 +269,7 @@ export default function StockAdjustment() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Alasan <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <input
-                type="text"
+              <Input
                 value={formData.reason}
                 onChange={(e) => setFormData({ ...formData, reason: e.target.value })}
                 placeholder="Contoh: Stok ditemukan di gudang, Stok rusak, dll"
@@ -277,7 +279,7 @@ export default function StockAdjustment() {
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Catatan</label>
-              <textarea
+              <Textarea
                 value={formData.notes}
                 onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
                 rows={3}
@@ -289,6 +291,7 @@ export default function StockAdjustment() {
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Batch Number</label>
                 <input
+                  data-caps="off"
                   type="text"
                   value={formData.batchNumber}
                   onChange={(e) => setFormData({ ...formData, batchNumber: e.target.value })}
@@ -298,6 +301,7 @@ export default function StockAdjustment() {
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Serial Number</label>
                 <input
+                  data-caps="off"
                   type="text"
                   value={formData.serialNumber}
                   onChange={(e) => setFormData({ ...formData, serialNumber: e.target.value })}

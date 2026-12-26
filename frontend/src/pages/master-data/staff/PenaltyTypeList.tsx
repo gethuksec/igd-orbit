@@ -7,6 +7,7 @@ import { api } from "@/services/api";
 import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
@@ -473,7 +474,7 @@ export default function PenaltyTypeList() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Nama Denda <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <input
+              <Input
                 type="text"
                 required
                 value={formData.name}
@@ -538,6 +539,7 @@ export default function PenaltyTypeList() {
                   value={formData.approverRole}
                   onChange={(e) => setFormData({ ...formData, approverRole: e.target.value })}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                  data-caps="off"
                 />
               )}
             </div>

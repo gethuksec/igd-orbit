@@ -5,6 +5,7 @@ import { deviceTypesService } from "../../services/device-types.service";
 import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { toast } from "sonner";
@@ -383,7 +384,7 @@ export default function DeviceTypeList() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Nama Tipe <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <input
+              <Input
                 type="text" required
                 value={formData.name}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}

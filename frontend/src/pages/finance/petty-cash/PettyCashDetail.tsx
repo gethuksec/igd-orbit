@@ -30,6 +30,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { CurrencyInput } from '@/components/ui/currency-input';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { toNullableNumber } from '@/utils/numberInput';
 
@@ -603,7 +605,7 @@ export default function PettyCashDetail() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                   Deskripsi <span className="text-red-500 dark:text-red-400">*</span>
                 </label>
-                <textarea
+                <Textarea
                   value={transactionForm.description}
                   onChange={(e) =>
                     setTransactionForm({ ...transactionForm, description: e.target.value })
@@ -615,7 +617,7 @@ export default function PettyCashDetail() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Kategori</label>
-                <input
+                <Input
                   type="text"
                   value={transactionForm.category}
                   onChange={(e) =>
@@ -635,6 +637,7 @@ export default function PettyCashDetail() {
                   }
                   placeholder="https://..."
                   className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                  data-caps="off"
                 />
               </div>
               <div className="flex items-center justify-end gap-3 pt-4">
@@ -727,7 +730,7 @@ export default function PettyCashDetail() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Variance Explanation</label>
-                <textarea
+                <Textarea
                   value={reconcileForm.variance_explanation}
                   onChange={(e) => setReconcileForm({ ...reconcileForm, variance_explanation: e.target.value })}
                   rows={3}

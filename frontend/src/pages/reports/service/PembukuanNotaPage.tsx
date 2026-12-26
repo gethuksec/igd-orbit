@@ -371,7 +371,7 @@ export default function PembukuanNotaPage() {
     },
     {
       key: 'complaint',
-      header: 'Nama Kerusakan',
+      header: 'Vonis',
       cell: (row) => (
         <span className="whitespace-nowrap text-sm text-foreground">{row.complaint}</span>
       ),
@@ -459,6 +459,7 @@ export default function PembukuanNotaPage() {
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Cari nomor nota, customer, unit..."
             className="pl-9"
+            data-caps="off"
             aria-label="Cari nomor nota, customer, unit"
           />
         </div>

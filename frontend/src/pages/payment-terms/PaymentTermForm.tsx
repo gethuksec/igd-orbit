@@ -5,6 +5,7 @@ import { Save, Loader2, ArrowLeft } from "lucide-react";
 import { paymentTermsService } from "../../services/payment-terms.service";
 import { BreadcrumbHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { toNullableNumber } from "@/utils/numberInput";
 import { toast } from "sonner";
@@ -97,7 +98,7 @@ export default function PaymentTermForm() {
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
               Nama Termin <span className="text-red-500 dark:text-red-400">*</span>
             </label>
-            <input
+            <Input
               type="text"
               required
               value={formData.name}

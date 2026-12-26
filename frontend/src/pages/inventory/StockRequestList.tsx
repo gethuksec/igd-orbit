@@ -155,7 +155,7 @@ function IntakeLinksCard() {
               </div>
               {url ? (
                 <>
-                  <Input readOnly value={url} className="flex-1 min-h-[38px] text-xs" onFocus={(e) => e.target.select()} />
+                  <Input data-caps="off" readOnly value={url} className="flex-1 min-h-[38px] text-xs" onFocus={(e) => e.target.select()} />
                   <div className="flex gap-2 shrink-0">
                     <Button variant="outline" size="sm" onClick={() => copy(url, l.branchName)}>
                       Salin
@@ -335,6 +335,7 @@ function DetailDrawer({ id, onClose }: { id: string | null; onClose: () => void 
                 </Label>
                 <div className="flex gap-2 mt-1.5">
                   <Input
+                    data-caps="off"
                     placeholder="cth: PO-2026-09-0118"
                     value={poNumber || doc.poNumber || ''}
                     onChange={(e) => setPoNumber(e.target.value)}

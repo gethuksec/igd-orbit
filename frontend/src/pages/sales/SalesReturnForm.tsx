@@ -1031,6 +1031,7 @@ export default function SalesReturnForm() {
                   value={productSearch}
                   onChange={(e) => setProductSearch(e.target.value)}
                   placeholder="Cari produk... klik hasil untuk menambah"
+                  data-caps="off"
                 />
                 {productSearch.trim().length > 1 && manualProducts.length > 0 && (
                   <div className="absolute z-10 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-900">
@@ -1245,6 +1246,7 @@ export default function SalesReturnForm() {
                   value={referenceNumber}
                   onChange={(e) => setReferenceNumber(e.target.value)}
                   placeholder="Opsional"
+                  data-caps="off"
                 />
               </div>
               <div>

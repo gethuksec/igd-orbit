@@ -322,6 +322,7 @@ export default function StockInForm({
               No. PO / Invoice Supplier (opsional)
             </Label>
             <Input
+              data-caps="off"
               value={poNumber}
               onChange={(e) => setPoNumber(e.target.value)}
               placeholder="cth. PO-2026-0091"
@@ -363,6 +364,7 @@ export default function StockInForm({
                 <Search className="h-5 w-5 text-gray-400 dark:text-gray-500" />
               </div>
               <Input
+                data-caps="off"
                 value={productSearch}
                 onChange={(e) => setProductSearch(e.target.value)}
                 placeholder="Cari produk (nama, SKU, atau barcode)..."
@@ -729,6 +731,7 @@ function AddProductDialog({
           <div>
             <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Barcode</Label>
             <Input
+              data-caps="off"
               value={form.barcode}
               onChange={(e) => setForm({ ...form, barcode: e.target.value })}
               placeholder="Opsional"

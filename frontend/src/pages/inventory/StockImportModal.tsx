@@ -341,6 +341,7 @@ export default function StockImportModal({
                     No. PO / Invoice Supplier (opsional)
                   </Label>
                   <Input
+                    data-caps="off"
                     value={poNumber}
                     onChange={(e) => setPoNumber(e.target.value)}
                     placeholder="cth. PO-2026-0091"

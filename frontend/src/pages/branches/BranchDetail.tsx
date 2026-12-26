@@ -1142,6 +1142,7 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
                   disabled
                   value={branch.code}
                   className="bg-gray-50 dark:bg-gray-950 font-mono text-xs text-gray-500 dark:text-gray-400"
+                  data-caps="off"
                 />
               </div>
               <div className="w-full min-w-0 sm:flex-1 sm:min-w-[200px]">
@@ -1302,6 +1303,7 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
                   value={formData.mobilePhone}
                   onChange={(e) => updateForm({ mobilePhone: e.target.value })}
                   placeholder="081234567890"
+                  data-caps="off"
                 />
               </div>
             </div>
@@ -1352,6 +1354,7 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
                   value={formData.phone}
                   onChange={(e) => updateForm({ phone: e.target.value })}
                   placeholder="081234567890"
+                  data-caps="off"
                 />
               </div>
               <div>
@@ -1364,6 +1367,7 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
                   value={formData.email}
                   onChange={(e) => updateForm({ email: e.target.value })}
                   placeholder="cabang@example.com"
+                  data-caps="off"
                 />
               </div>
             </div>
@@ -1406,6 +1410,7 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
                   placeholder="-8.172400, 113.700700"
                   spellCheck={false}
                   className="font-mono text-xs"
+                  data-caps="off"
                 />
               </div>
               <div>
@@ -1587,6 +1592,7 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
                     value={intakeUrl}
                     className="font-mono text-xs"
                     onFocus={(e) => e.target.select()}
+                    data-caps="off"
                   />
                 </div>
                 <div className="flex flex-wrap gap-2">

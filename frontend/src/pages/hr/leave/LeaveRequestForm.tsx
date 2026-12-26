@@ -7,6 +7,7 @@ import { hrService } from '@/services/hr.service';
 import { leaveTypesService, type LeaveType } from '@/services/leave-types.service';
 import { toast } from 'sonner';
 import { FormSelect } from '@/components/ui/form-select';
+import { Textarea } from '@/components/ui/textarea';
 
 export default function LeaveRequestForm() {
   const navigate = useNavigate();
@@ -176,7 +177,7 @@ export default function LeaveRequestForm() {
           <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
             Alasan <span className="text-red-500 dark:text-red-400">*</span>
           </label>
-          <textarea
+          <Textarea
             value={formData.reason}
             onChange={(e) => setFormData({ ...formData, reason: e.target.value })}
             rows={4}

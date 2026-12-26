@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../shared/services';
 import {
+  buildPerWordOrSearch,
   buildPerWordSearch,
   rankByPhrase,
 } from '../../shared/services/search.utils';
@@ -56,7 +57,12 @@ export class WilayahService {
     const q = (query || '').trim();
     if (q.length < 2) return [];
     const rows = await this.prisma.district.findMany({
-      where: buildPerWordSearch(q, ['name']) ?? {},
+      where:
+        buildPerWordOrSearch(q, (word) => [
+          { name: { contains: word, mode: 'insensitive' } },
+          { regency: { name: { contains: word, mode: 'insensitive' } } },
+          { regency: { province: { name: { contains: word, mode: 'insensitive' } } } },
+        ]) ?? {},
       include: { regency: { include: { province: true } } },
       orderBy: { name: 'asc' },
       take: Math.min(Math.max(limit, 1), 50),

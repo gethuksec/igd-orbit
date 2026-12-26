@@ -34,6 +34,7 @@ export interface CompletenessItem {
   checkpointId?: string;
   name: string;
   checked: boolean;
+  status?: 'ok' | 'issue' | 'unchecked';
   conditionNote?: string;
 }
 

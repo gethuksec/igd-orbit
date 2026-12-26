@@ -244,6 +244,7 @@ export default function CustomerForm() {
                       onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                       required
                       placeholder="08xx-xxxx-xxxx"
+                      data-caps="off"
                     />
                 </div>
 
@@ -254,6 +255,7 @@ export default function CustomerForm() {
                       value={formData.email}
                       onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                       placeholder="email@example.com"
+                      data-caps="off"
                     />
                 </div>
 
@@ -378,6 +380,7 @@ export default function CustomerForm() {
                     value={formData.idNumber}
                     onChange={(e) => setFormData({ ...formData, idNumber: e.target.value })}
                     placeholder="Masukkan nomor identitas"
+                    data-caps="off"
                   />
                 </div>
 
@@ -410,6 +413,7 @@ export default function CustomerForm() {
                     value={formData.taxId}
                     onChange={(e) => setFormData({ ...formData, taxId: e.target.value })}
                     placeholder="Masukkan nomor NPWP/KTP"
+                    data-caps="off"
                   />
                 </div>
 
@@ -420,6 +424,7 @@ export default function CustomerForm() {
                     value={formData.idTKU}
                     onChange={(e) => setFormData({ ...formData, idTKU: e.target.value })}
                     placeholder="Masukkan IDTKU"
+                    data-caps="off"
                   />
                 </div>
 
@@ -430,6 +435,7 @@ export default function CustomerForm() {
                     value={formData.taxTransactionDetail}
                     onChange={(e) => setFormData({ ...formData, taxTransactionDetail: e.target.value })}
                     placeholder="01/02/03..dst"
+                    data-caps="off"
                   />
                 </div>
 

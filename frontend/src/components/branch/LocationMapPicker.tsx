@@ -415,6 +415,7 @@ export default function LocationMapPicker({
             placeholder="Cari alamat atau tempel link Google Maps / koordinat..."
             aria-label="Cari alamat atau koordinat"
             className="h-8 pr-8 text-xs"
+            data-caps="off"
           />
           {searching && (
             <Loader2 className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-muted-foreground" />

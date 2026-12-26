@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { usePermissions } from "@/hooks/usePermissions";
 import { toast } from "sonner";
 import { FormSelect } from '@/components/ui/form-select';
+import { Textarea } from '@/components/ui/textarea';
 
 function statusPill(status: string) {
   if (status === "approved") return <StatusDot tone="ok">Disetujui</StatusDot>;
@@ -433,7 +434,7 @@ export default function ApprovalCutiPage() {
           <div className="space-y-4">
             <div>
               <label className="block text-sm font-medium mb-1">Alasan penolakan</label>
-              <textarea
+              <Textarea
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
                 rows={3}
@@ -500,7 +501,7 @@ export default function ApprovalCutiPage() {
             </div>
             <div>
               <label className="block text-sm font-medium mb-1">Alasan</label>
-              <textarea
+              <Textarea
                 value={fReason}
                 onChange={(e) => setFReason(e.target.value)}
                 rows={3}

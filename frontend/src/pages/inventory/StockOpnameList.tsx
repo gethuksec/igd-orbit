@@ -320,6 +320,7 @@ export default function StockOpnameList() {
       >
         <span className="text-sm font-bold text-gray-900 dark:text-gray-100 px-1">Gabung sesi hitung</span>
         <input
+          data-caps="off"
           value={joinCode}
           onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
           placeholder="Kode sesi, mis. OPN-7K2QD"
