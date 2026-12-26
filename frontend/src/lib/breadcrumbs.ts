@@ -26,6 +26,8 @@ const TRAILS: Record<string, Crumb[]> = {
   '/customers/:id': [{ label: 'Master Data' }, { label: 'Pelanggan', href: '/customers' }],
   '/customers/:id/edit': [{ label: 'Master Data' }, { label: 'Pelanggan', href: '/customers' }],
   '/customer-tiers': [{ label: 'Master Data' }, { label: 'Customer Tiers' }],
+  '/customer-tiers/:id': [{ label: 'Master Data' }, { label: 'Customer Tiers', href: '/customer-tiers' }],
+  '/customer-tiers/:id/edit': [{ label: 'Master Data' }, { label: 'Customer Tiers', href: '/customer-tiers' }],
   '/products': [{ label: 'Master Data' }, { label: 'Produk' }],
   '/products/new': [{ label: 'Master Data' }, { label: 'Produk', href: '/products' }],
   '/products/:id': [{ label: 'Master Data' }, { label: 'Produk', href: '/products' }],
