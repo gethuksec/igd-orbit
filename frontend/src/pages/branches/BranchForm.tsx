@@ -164,7 +164,7 @@ export default function BranchForm() {
   }
 
   return (
-    <div className="w-full max-w-5xl space-y-3">
+    <div className="w-full space-y-3">
       {/* Header */}
       <div className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
         <div className="flex items-center gap-3">

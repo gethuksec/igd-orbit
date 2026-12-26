@@ -640,12 +640,15 @@ export default function POSTransaksi() {
     };
   }, [refreshPending]);
 
-  // Draft persistence — form survives reload (queue in IndexedDB survives too)
+  // Draft persistence — restore only an actively-opened server draft.
+  // A fresh PoS open always starts clean; stale local form/cart is discarded.
   useEffect(() => {
     try {
       const raw = localStorage.getItem('pos-draft');
-      if (raw) {
-        const d = JSON.parse(raw);
+      const d = raw ? JSON.parse(raw) : null;
+      const hasActiveDraft =
+        typeof d?.activeDraftId === 'string' && d.activeDraftId.trim().length > 0;
+      if (d && hasActiveDraft) {
         if (d.form) {
           setForm((prev) => {
             const next = { ...prev, ...d.form };
@@ -707,9 +710,16 @@ export default function POSTransaksi() {
               : null,
           );
         }
+      } else if (raw) {
+        localStorage.removeItem('pos-draft');
       }
     } catch {
-      // corrupt draft — ignore
+      // corrupt draft — discard and start clean
+      try {
+        localStorage.removeItem('pos-draft');
+      } catch {
+        // ignore
+      }
     }
     draftLoadedRef.current = true;
     setDraftHydrated(true);

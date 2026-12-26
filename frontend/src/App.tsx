@@ -765,7 +765,7 @@ function App() {
               element={
                 <ProtectedRoute>
                   <DashboardLayout>
-                    <BranchDetail />
+                    <BranchDetail mode="view" />
                   </DashboardLayout>
                 </ProtectedRoute>
               }
@@ -775,7 +775,7 @@ function App() {
               element={
                 <ProtectedRoute>
                   <DashboardLayout>
-                    <BranchForm />
+                    <BranchDetail mode="edit" />
                   </DashboardLayout>
                 </ProtectedRoute>
               }
