@@ -183,7 +183,7 @@ export class StockRequestsService {
       products.map(async (p: any) => {
         const agg = await this.prisma.productStock.aggregate({
           _sum: { quantityAvailable: true },
-          where: { productId: p.id, branchId: branch.id },
+          where: { productId: p.id, warehouse: { outletId: branch.id } },
         });
         return {
           id: p.id,

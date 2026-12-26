@@ -284,7 +284,7 @@ export function InventoryDashboard() {
                   </button>
                 </div>
                 <div className="text-sm text-gray-600 dark:text-gray-400 space-y-1">
-                  <p>Stok saat ini: {alert.currentQty} (Reorder: {alert.reorderPoint})</p>
+                  <p>Stok saat ini: {alert.currentQty} (Min Stok: {alert.minStock})</p>
                   <p>Pesanan terakhir: {alert.lastOrderDate}</p>
                   <p>Disarankan: {alert.suggestedQty} unit</p>
                 </div>

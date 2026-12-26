@@ -46,14 +46,14 @@ export default function LowStockAlerts() {
     }
 
     const csv = [
-      ['Produk', 'SKU', 'Cabang', 'Stok Tersedia', 'Reorder Point', 'Saran Order', 'Estimasi Biaya'].join(','),
+      ['Produk', 'SKU', 'Cabang', 'Stok Tersedia', 'Min Stock', 'Saran Order', 'Estimasi Biaya'].join(','),
       ...alerts.items.map((item: any) =>
         [
           `"${item.product?.name || ''}"`,
           `"${item.product?.sku || ''}"`,
-          `"${item.branch?.name || ''}"`,
+          `"${item.branch?.name || item.warehouse?.outlet?.name || item.warehouse?.name || ''}"`,
           item.quantityAvailable,
-          item.reorderPoint,
+          item.minStock ?? item.reorderPoint ?? 0,
           item.suggestedOrderQuantity,
           item.estimatedCost,
         ].join(','),
@@ -94,12 +94,12 @@ export default function LowStockAlerts() {
       ),
     },
     {
-      key: 'reorderPoint',
-      header: 'Reorder point',
+      key: 'minStock',
+      header: 'Min stock',
       headerClassName: 'text-right',
       className: 'text-right',
       cell: (item) => (
-        <div className="text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100">{item.reorderPoint}</div>
+        <div className="text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100">{item.minStock ?? 0}</div>
       ),
     },
     {
@@ -129,7 +129,7 @@ export default function LowStockAlerts() {
   return (
     <div className="w-full space-y-3">
       {/* Page Header */}
-      <BreadcrumbHeader title="Peringatan Stok Rendah" subtitle="Produk dengan stok di bawah reorder point">
+      <BreadcrumbHeader title="Peringatan Stok Rendah" subtitle="Produk dengan stok di bawah min stock">
         {alerts && alerts.items.length > 0 && (
           <button
             onClick={handleExport}

@@ -6,6 +6,7 @@ import { StockService } from './stock.service';
 describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
   let service: StockService;
   let prisma: {
+    product: { findUnique: jest.Mock };
     productStock: { findMany: jest.Mock; count: jest.Mock };
     customerTier: { findMany: jest.Mock };
     stockMovement: { findMany: jest.Mock; count: jest.Mock; groupBy: jest.Mock };
@@ -99,6 +100,7 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
 
   beforeEach(async () => {
     prisma = {
+      product: { findUnique: jest.fn() },
       productStock: { findMany: jest.fn(), count: jest.fn() },
       customerTier: { findMany: jest.fn() },
       stockMovement: { findMany: jest.fn(), count: jest.fn(), groupBy: jest.fn() },
@@ -131,15 +133,28 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
     );
   });
 
-  it('branchId filter matches both ProductStock.branchId and warehouse outletId', async () => {
+  it('branchId filter scopes strictly via warehouse.outletId', async () => {
     await service.getStockSummary({ branchId: 'branch-1' } as any);
     expect(prisma.productStock.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          OR: [
-            { branchId: 'branch-1' },
-            { warehouse: { outletId: 'branch-1' } },
-          ],
+          warehouse: { outletId: 'branch-1' },
+        }),
+      }),
+    );
+    expect(prisma.productStock.findMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ OR: expect.anything() }),
+      }),
+    );
+  });
+
+  it('branchIds filter scopes strictly via warehouse.outletId in', async () => {
+    await service.getStockSummary({ branchIds: ['branch-1', 'branch-2'] } as any);
+    expect(prisma.productStock.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          warehouse: { outletId: { in: ['branch-1', 'branch-2'] } },
         }),
       }),
     );
@@ -153,13 +168,21 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
     ]);
   });
 
-  it('attaches ageDays from first positive movement, null without history (91)', async () => {
+  it('attaches ageDays from first positive movement grouped by warehouseId, null without history (91)', async () => {
     const tenDaysAgo = new Date(Date.now() - 10 * 86400000).toISOString();
     prisma.stockMovement.groupBy.mockResolvedValue([
-      { productId: 'prod-1', branchId: 'branch-1', _min: { createdAt: tenDaysAgo } },
+      { productId: 'prod-1', warehouseId: 'wh-1', _min: { createdAt: tenDaysAgo } },
     ]);
     const res: any = await service.getStockSummary({});
     expect(res.data[0].ageDays).toBe(10);
+    expect(prisma.stockMovement.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        by: ['productId', 'warehouseId'],
+        where: expect.objectContaining({
+          warehouseId: { in: ['wh-1'] },
+        }),
+      }),
+    );
 
     prisma.stockMovement.groupBy.mockResolvedValue([]);
     const res2: any = await service.getStockSummary({});
@@ -183,16 +206,28 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
     );
   });
 
-  it('null branchId rows are excluded from the age lookup (central stock)', async () => {
+  it('queries age lookup by warehouseId so null-branch central rows get ageDays', async () => {
     prisma.productStock.findMany.mockResolvedValue([
       stockRow(),
-      stockRow({ id: 's-sys', productId: 'prod-sys', branchId: null, branch: null }),
+      stockRow({
+        id: 's-sys',
+        productId: 'prod-sys',
+        branchId: null,
+        branch: null,
+        warehouseId: 'wh-sys',
+        warehouse: { id: 'wh-sys', name: 'Gudang Sistem', outletId: null },
+      }),
+    ]);
+    const fiveDaysAgo = new Date(Date.now() - 5 * 86400000).toISOString();
+    prisma.stockMovement.groupBy.mockResolvedValue([
+      { productId: 'prod-sys', warehouseId: 'wh-sys', _min: { createdAt: fiveDaysAgo } },
     ]);
     const res: any = await service.getStockSummary({});
     expect(prisma.stockMovement.groupBy).toHaveBeenCalledTimes(1);
     const groupByWhere = prisma.stockMovement.groupBy.mock.calls[0][0].where;
-    expect(groupByWhere.branchId.in).not.toContain(null);
-    expect(res.data[1].ageDays).toBeNull();
+    expect(groupByWhere.warehouseId.in).toEqual(expect.arrayContaining(['wh-1', 'wh-sys']));
+    expect(groupByWhere.warehouseId.in).not.toContain(null);
+    expect(res.data[1].ageDays).toBe(5);
   });
 
   it('export honors column subset and drops unknown keys (106)', async () => {
@@ -207,6 +242,297 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
     const csv = await service.exportStockCsv({} as any);
     expect(csv.split('\n')[0].split(',').length).toBe(Object.keys(StockService.EXPORT_COLUMNS).length);
     expect(csv).toContain('"A, B"');
+  });
+
+  describe('warehouse-outlet scoping, pre-pagination status, and lowStockCount', () => {
+    const summaryRow = (over: any = {}) => ({
+      id: 'stock-1',
+      productId: 'prod-1',
+      branchId: 'branch-1',
+      warehouseId: 'wh-1',
+      quantityAvailable: 5,
+      minStock: 10,
+      warehouse: { outletId: 'branch-1' },
+      ...over,
+    });
+
+    it('stockStatus=low filters before pagination and returns matches beyond raw page 1', async () => {
+      prisma.productStock.findMany
+        .mockResolvedValueOnce([
+          summaryRow({ id: 's-avail', productId: 'prod-avail', quantityAvailable: 50, minStock: 10 }),
+          summaryRow({ id: 's-low-1', productId: 'prod-low-1', quantityAvailable: 5, minStock: 10 }),
+          summaryRow({ id: 's-low-2', productId: 'prod-low-2', quantityAvailable: 2, minStock: 10 }),
+        ])
+        .mockResolvedValueOnce([
+          stockRow({ id: 's-low-1', productId: 'prod-low-1', quantityAvailable: 5, minStock: 10 }),
+        ]);
+
+      const res: any = await service.getStockSummary({ stockStatus: 'low', page: 1, limit: 1 } as any);
+
+      expect(res.data).toHaveLength(1);
+      expect(res.data[0].id).toBe('s-low-1');
+      expect(res.meta.total).toBe(2);
+      expect(res.meta.totalPages).toBe(2);
+      expect(res.meta.summary.lowStockCount).toBe(2);
+      expect(prisma.productStock.findMany.mock.calls[1][0]).toEqual(
+        expect.objectContaining({
+          where: { id: { in: ['s-low-1'] } },
+          include: expect.objectContaining({ warehouse: { include: { outlet: true } } }),
+        }),
+      );
+    });
+
+    it('stockStatus=out filters before pagination and returns out rows beyond raw page 1', async () => {
+      prisma.productStock.findMany
+        .mockResolvedValueOnce([
+          summaryRow({ id: 's-avail', productId: 'prod-avail', quantityAvailable: 50, minStock: 10 }),
+          summaryRow({ id: 's-out-1', productId: 'prod-out-1', quantityAvailable: 0, minStock: 0 }),
+          summaryRow({ id: 's-out-2', productId: 'prod-out-2', quantityAvailable: 0, minStock: 5 }),
+        ])
+        .mockResolvedValueOnce([
+          stockRow({ id: 's-out-1', productId: 'prod-out-1', quantityAvailable: 0, minStock: 0 }),
+        ]);
+
+      const res: any = await service.getStockSummary({ stockStatus: 'out', page: 1, limit: 1 } as any);
+
+      expect(res.data).toHaveLength(1);
+      expect(res.data[0].id).toBe('s-out-1');
+      expect(res.meta.total).toBe(2);
+      expect(res.meta.totalPages).toBe(2);
+      expect(res.meta.summary.lowStockCount).toBe(0);
+      const summaryCall = prisma.productStock.findMany.mock.calls[0][0];
+      expect(summaryCall.where.AND).toEqual(
+        expect.arrayContaining([{ quantityAvailable: { equals: 0 } }]),
+      );
+    });
+
+    it('stockStatus=available filters before pagination and returns available rows beyond raw page 1', async () => {
+      prisma.productStock.findMany
+        .mockResolvedValueOnce([
+          summaryRow({ id: 's-out', productId: 'prod-out', quantityAvailable: 0, minStock: 5 }),
+          summaryRow({ id: 's-avail-1', productId: 'prod-avail-1', quantityAvailable: 50, minStock: 10 }),
+          summaryRow({ id: 's-avail-2', productId: 'prod-avail-2', quantityAvailable: 20, minStock: 10 }),
+        ])
+        .mockResolvedValueOnce([
+          stockRow({ id: 's-avail-1', productId: 'prod-avail-1', quantityAvailable: 50, minStock: 10 }),
+        ]);
+
+      const res: any = await service.getStockSummary({ stockStatus: 'available', page: 1, limit: 1 } as any);
+
+      expect(res.data).toHaveLength(1);
+      expect(res.data[0].id).toBe('s-avail-1');
+      expect(res.meta.total).toBe(2);
+      expect(res.meta.totalPages).toBe(2);
+    });
+
+    it('hideZero=true with stockStatus=out returns empty data and total=0', async () => {
+      prisma.productStock.findMany.mockResolvedValueOnce([]);
+
+      const res: any = await service.getStockSummary({ hideZero: true, stockStatus: 'out' } as any);
+
+      expect(res.data).toEqual([]);
+      expect(res.meta.total).toBe(0);
+      expect(res.meta.totalPages).toBe(0);
+      expect(res.meta.summary.lowStockCount).toBe(0);
+      expect(prisma.productStock.findMany).toHaveBeenCalledTimes(1);
+      expect(prisma.productStock.count).not.toHaveBeenCalled();
+      const summaryCall = prisma.productStock.findMany.mock.calls[0][0];
+      expect(summaryCall.where.quantityAvailable).toEqual({ gt: 0 });
+      expect(summaryCall.where.AND).toEqual(
+        expect.arrayContaining([{ quantityAvailable: { equals: 0 } }]),
+      );
+    });
+
+    it('meta.summary.lowStockCount reflects full filtered dataset, not only current page, using minStock', async () => {
+      prisma.productStock.findMany
+        .mockResolvedValueOnce([
+          summaryRow({ id: 's-low-1', productId: 'prod-low-1', quantityAvailable: 1, minStock: 10 }),
+          summaryRow({ id: 's-low-2', productId: 'prod-low-2', quantityAvailable: 2, minStock: 10 }),
+          summaryRow({ id: 's-low-3', productId: 'prod-low-3', quantityAvailable: 3, minStock: 10 }),
+          summaryRow({ id: 's-avail', productId: 'prod-avail', quantityAvailable: 20, minStock: 10 }),
+        ])
+        .mockResolvedValueOnce([
+          stockRow({ id: 's-low-1', productId: 'prod-low-1', quantityAvailable: 1, minStock: 10 }),
+        ]);
+      prisma.productStock.count.mockResolvedValue(4);
+
+      const res: any = await service.getStockSummary({ page: 1, limit: 1 } as any);
+
+      expect(res.data).toHaveLength(1);
+      expect(res.meta.total).toBe(4);
+      expect(res.meta.totalPages).toBe(4);
+      expect(res.meta.summary.lowStockCount).toBe(3);
+    });
+
+    it('hydrates branch and branchId from warehouse.outlet in getStockSummary', async () => {
+      prisma.productStock.findMany.mockResolvedValue([
+        stockRow({
+          id: 's-outlet',
+          branchId: null,
+          branch: null,
+          warehouseId: 'wh-out',
+          warehouse: {
+            id: 'wh-out',
+            name: 'Outlet WH',
+            outletId: 'branch-1',
+            outlet: { id: 'branch-1', name: 'Outlet 1' },
+          },
+        }),
+      ]);
+
+      const res: any = await service.getStockSummary({});
+
+      expect(res.data[0].branch).toEqual({ id: 'branch-1', name: 'Outlet 1' });
+      expect(res.data[0].branchId).toBe('branch-1');
+    });
+
+    it('getProductStock hydrates branch from warehouse.outlet and omits reorderPoint', async () => {
+      prisma.product.findUnique.mockResolvedValue({ id: 'prod-1', name: 'P' });
+      prisma.productStock.findMany.mockResolvedValue([
+        stockRow({
+          branchId: null,
+          branch: null,
+          warehouseId: 'wh-out',
+          reorderPoint: 9,
+          warehouse: {
+            id: 'wh-out',
+            name: 'Outlet WH',
+            outletId: 'branch-1',
+            outlet: { id: 'branch-1', name: 'Outlet 1' },
+          },
+        }),
+      ]);
+
+      const res: any = await service.getProductStock('prod-1');
+
+      expect(prisma.productStock.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          include: expect.objectContaining({
+            warehouse: { include: { outlet: true } },
+          }),
+        }),
+      );
+      expect(res.stocks[0].branch).toEqual({ id: 'branch-1', name: 'Outlet 1' });
+      expect(res.stocks[0].branchId).toBe('branch-1');
+      expect(res.stocks[0]).not.toHaveProperty('reorderPoint');
+    });
+
+    it('getLowStockAlerts scopes by warehouse.outletId, uses minStock, and hydrates branch', async () => {
+      prisma.productStock.findMany.mockResolvedValue([
+        stockRow({
+          id: 's-low',
+          branchId: null,
+          branch: null,
+          warehouseId: 'wh-out',
+          quantityAvailable: 3,
+          minStock: 5,
+          reorderPoint: 99,
+          product: { id: 'prod-1', name: 'P', costPrice: 1000 },
+          warehouse: {
+            id: 'wh-out',
+            name: 'Outlet WH',
+            outletId: 'branch-1',
+            outlet: { id: 'branch-1', name: 'Outlet 1' },
+          },
+        }),
+      ]);
+
+      const res: any = await service.getLowStockAlerts('branch-1');
+
+      expect(prisma.productStock.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            warehouse: { outletId: 'branch-1' },
+            minStock: { gt: 0 },
+          }),
+          include: expect.objectContaining({
+            warehouse: { include: { outlet: true } },
+          }),
+        }),
+      );
+      expect(res.items[0]).toMatchObject({
+        branch: { id: 'branch-1', name: 'Outlet 1' },
+        branchId: 'branch-1',
+        minStock: 5,
+        isLowStock: true,
+        suggestedOrderQuantity: 7,
+        estimatedCost: 7000,
+      });
+      expect(res.items[0]).not.toHaveProperty('reorderPoint');
+
+      await service.getLowStockAlerts(undefined, ['branch-1', 'branch-2']);
+      expect(prisma.productStock.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            warehouse: { outletId: { in: ['branch-1', 'branch-2'] } },
+          }),
+        }),
+      );
+    });
+
+    it('getStockMovementHistory scopes by warehouse.outletId and hydrates branch from outlet', async () => {
+      prisma.stockMovement.findMany.mockResolvedValue([
+        {
+          id: 'm1',
+          productId: 'prod-1',
+          branchId: null,
+          branch: null,
+          warehouseId: 'wh-out',
+          quantityChange: 5,
+          quantityBefore: 0,
+          quantityAfter: 5,
+          product: { id: 'prod-1', name: 'P' },
+          warehouse: {
+            id: 'wh-out',
+            name: 'Outlet WH',
+            outletId: 'branch-1',
+            outlet: { id: 'branch-1', name: 'Outlet 1' },
+          },
+        },
+      ]);
+
+      const res: any = await service.getStockMovementHistory({ branchId: 'branch-1' } as any);
+
+      expect(prisma.stockMovement.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ warehouse: { outletId: 'branch-1' } }),
+          include: expect.objectContaining({
+            warehouse: { include: { outlet: true } },
+          }),
+        }),
+      );
+      expect(res.data[0]).toMatchObject({
+        branch: { id: 'branch-1', name: 'Outlet 1' },
+        branchId: 'branch-1',
+      });
+
+      await service.getStockMovementHistory({ branchIds: ['branch-1', 'branch-2'] } as any);
+      expect(prisma.stockMovement.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            warehouse: { outletId: { in: ['branch-1', 'branch-2'] } },
+          }),
+        }),
+      );
+    });
+
+    it('CSV branch column falls back to warehouse name for SYSTEM rows', async () => {
+      prisma.productStock.findMany.mockResolvedValue([
+        stockRow({
+          id: 's-sys',
+          branchId: null,
+          branch: null,
+          warehouseId: 'wh-sys',
+          warehouse: { id: 'wh-sys', name: 'Gudang Pusat', outletId: null },
+        }),
+      ]);
+
+      const csv = await service.exportStockCsv({} as any, 'branch');
+      const [header, body] = csv.split('\n');
+
+      expect(header).toBe('Cabang');
+      expect(body).toBe('Gudang Pusat');
+    });
   });
 
   describe('net total sold', () => {
@@ -232,7 +558,7 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       expect(res.data[0]).toMatchObject({ soldQty: 3, soldAmount: 300000 });
       expect(res.data[1]).toMatchObject({ soldQty: 0, soldAmount: 0 });
       expect(res.data[2]).toMatchObject({ soldQty: 0, soldAmount: 0 }); // fully returned
-      expect(res.meta.summary).toEqual({ totalSoldQty: 3, totalSoldAmount: 300000 });
+      expect(res.meta.summary).toEqual({ totalSoldQty: 3, totalSoldAmount: 300000, lowStockCount: 0 });
     });
 
     it('queries gross completed/retur non-transfer sales and returns joined to transactions', async () => {
@@ -266,13 +592,13 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       expect(res.data).toHaveLength(2);
       expect(res.data[0]).toMatchObject({ soldQty: 4, soldAmount: 400000 });
       expect(res.data[1]).toMatchObject({ soldQty: 4, soldAmount: 400000 });
-      expect(res.meta.summary).toEqual({ totalSoldQty: 4, totalSoldAmount: 400000 });
+      expect(res.meta.summary).toEqual({ totalSoldQty: 4, totalSoldAmount: 400000, lowStockCount: 0 });
     });
 
     it('meta.summary only includes pairs matching stockStatus filter', async () => {
       prisma.productStock.findMany.mockResolvedValue([
-        stockRow({ id: 's-low', productId: 'prod-low', branchId: 'branch-1', quantityAvailable: 5, reorderPoint: 10 }),
-        stockRow({ id: 's-ok', productId: 'prod-ok', branchId: 'branch-1', quantityAvailable: 50, reorderPoint: 10 }),
+        stockRow({ id: 's-low', productId: 'prod-low', branchId: 'branch-1', quantityAvailable: 5, minStock: 10 }),
+        stockRow({ id: 's-ok', productId: 'prod-ok', branchId: 'branch-1', quantityAvailable: 50, minStock: 10 }),
       ]);
       mockRawSales(
         [soldRow('prod-low', 'branch-1', 5, 500), soldRow('prod-ok', 'branch-1', 7, 700)],
@@ -283,7 +609,7 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
 
       expect(res.data).toHaveLength(1);
       expect(res.data[0]).toMatchObject({ productId: 'prod-low', soldQty: 4, soldAmount: 400 });
-      expect(res.meta.summary).toEqual({ totalSoldQty: 4, totalSoldAmount: 400 });
+      expect(res.meta.summary).toEqual({ totalSoldQty: 4, totalSoldAmount: 400, lowStockCount: 1 });
     });
 
     it('resolves sold totals and meta.summary from warehouse.outletId when stock branchId is null', async () => {
@@ -312,7 +638,7 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       expect(res.data).toHaveLength(2);
       expect(res.data[0]).toMatchObject({ soldQty: 3, soldAmount: 300000 });
       expect(res.data[1]).toMatchObject({ soldQty: 3, soldAmount: 300000 });
-      expect(res.meta.summary).toEqual({ totalSoldQty: 3, totalSoldAmount: 300000 });
+      expect(res.meta.summary).toEqual({ totalSoldQty: 3, totalSoldAmount: 300000, lowStockCount: 0 });
     });
 
     it('gives branchId null central rows zero sold totals and never passes null branch params to SQL', async () => {
@@ -336,7 +662,7 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       for (const arr of collectLeafArrays(prisma.$queryRaw.mock.calls)) {
         expect(arr).not.toContain(null);
       }
-      expect(res.meta.summary).toEqual({ totalSoldQty: 2, totalSoldAmount: 200 });
+      expect(res.meta.summary).toEqual({ totalSoldQty: 2, totalSoldAmount: 200, lowStockCount: 0 });
     });
 
     it('passes dateFrom/dateTo bounds through to the sales queries', async () => {

@@ -286,6 +286,13 @@ export class ProductsService {
     const stocks = await this.prisma.productStock.findMany({
       where: { productId },
       include: {
+        warehouse: {
+          include: {
+            outlet: {
+              select: { id: true, name: true, code: true },
+            },
+          },
+        },
         branch: {
           select: {
             id: true,
@@ -314,18 +321,21 @@ export class ProductsService {
       totalReserved,
       totalDamaged,
       totalStock: totalAvailable - totalReserved,
-      branches: stocks.map((stock) => ({
-        warehouseId: stock.warehouseId,
-        branchId: stock.branchId,
-        branchCode: stock.branch?.code || 'SYSTEM',
-        branchName: stock.branch?.name || (stock as any).warehouse?.name || 'Gudang Pusat',
-        available: stock.quantityAvailable.toNumber(),
-        reserved: stock.quantityReserved.toNumber(),
-        damaged: stock.quantityDamaged.toNumber(),
-        minStock: stock.minStock?.toNumber() || null,
-        maxStock: stock.maxStock?.toNumber() || null,
-        reorderPoint: stock.reorderPoint?.toNumber() || null,
-      })),
+      branches: stocks.map((stock) => {
+        const effectiveBranch = stock.warehouse?.outlet ?? stock.branch ?? null;
+        return {
+          warehouseId: stock.warehouseId,
+          branchId: stock.warehouse?.outletId ?? stock.branchId ?? null,
+          branchCode: effectiveBranch?.code || 'SYSTEM',
+          branchName:
+            effectiveBranch?.name || stock.warehouse?.name || 'Gudang Pusat',
+          available: stock.quantityAvailable.toNumber(),
+          reserved: stock.quantityReserved.toNumber(),
+          damaged: stock.quantityDamaged.toNumber(),
+          minStock: stock.minStock?.toNumber() || null,
+          maxStock: stock.maxStock?.toNumber() || null,
+        };
+      }),
     };
   }
 
@@ -1578,6 +1588,15 @@ export class ProductsService {
             code: true,
           },
         },
+        warehouse: {
+          select: {
+            id: true,
+            name: true,
+            outlet: {
+              select: { id: true, name: true, code: true },
+            },
+          },
+        },
       },
     });
 
@@ -1666,7 +1685,7 @@ export class ProductsService {
         id: movement.id,
         type: activityType,
         description,
-        branch: movement.branch,
+        branch: movement.warehouse?.outlet ?? movement.branch ?? null,
         quantityBefore: movement.quantityBefore.toNumber(),
         quantityAfter: movement.quantityAfter.toNumber(),
         quantityChange: qtyChange,

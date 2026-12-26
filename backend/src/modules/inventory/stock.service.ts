@@ -258,7 +258,17 @@ export class StockService {
     const { branchId, warehouseId, categoryId, brandId, stockStatus, search, hideZero, page = 1, limit = 20 } = query;
     const skip = (page - 1) * limit;
     const effectiveBranchId = (stock: any) =>
-      stock.branchId ?? stock.warehouse?.outletId ?? null;
+      stock.warehouse?.outletId ?? stock.branchId ?? null;
+    const getStockStatus = (
+      quantityAvailable: any,
+      minStock: any,
+    ): 'low' | 'out' | 'available' => {
+      const totalStock = Number(quantityAvailable);
+      const min = minStock ? Number(minStock) : 0;
+      if (totalStock === 0) return 'out';
+      if (min > 0 && totalStock <= min) return 'low';
+      return 'available';
+    };
 
     this.parseSalesDateBounds(query.dateFrom, query.dateTo);
 
@@ -278,12 +288,16 @@ export class StockService {
     if (warehouseId) {
       where.warehouseId = warehouseId;
     } else if (branchId) {
-      where.OR = [{ branchId }, { warehouse: { outletId: branchId } }];
+      where.warehouse = { outletId: branchId };
     } else if (query.branchIds?.length) {
       // "Semua Cabang" → user's accessible branches only
-      where.OR = [
-        { branchId: { in: query.branchIds } },
-        { warehouse: { outletId: { in: query.branchIds } } },
+      where.warehouse = { outletId: { in: query.branchIds } };
+    }
+
+    if (stockStatus === 'out') {
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
+        { quantityAvailable: { equals: 0 } },
       ];
     }
 
@@ -315,43 +329,42 @@ export class StockService {
       }
     }
 
-    // Get all product stocks + total + active tiers (tier list drives per-tier
-    // member pricing on the client; single query, shared across the page)
-    const [stocks, summaryRowsRaw, total, tiers] = await Promise.all([
-      this.prisma.productStock.findMany({
-        where,
+    const orderBy: any[] = [{ product: { name: 'asc' } }, { id: 'asc' }];
+    const stockInclude: any = {
+      product: {
         include: {
-          product: {
-            include: {
-              category: true,
-              brand: true,
-              tierPrices: {
-                select: {
-                  tierId: true,
-                  price: true,
-                  warrantyDays: true,
-                  tier: { select: { id: true, code: true, level: true } },
-                },
-              },
+          category: true,
+          brand: true,
+          tierPrices: {
+            select: {
+              tierId: true,
+              price: true,
+              warrantyDays: true,
+              tier: { select: { id: true, code: true, level: true } },
             },
           },
-          branch: true,
-          warehouse: true,
         },
-        skip,
-        take: limit,
-      }),
+      },
+      branch: true,
+      warehouse: { include: { outlet: true } },
+    };
+
+    // Summary rows are filtered before pagination so stockStatus pages/counts
+    // stay accurate even when matches sit beyond the raw first page.
+    const [summaryRowsRaw, tiers] = await Promise.all([
       this.prisma.productStock.findMany({
         where,
+        orderBy,
         select: {
+          id: true,
           productId: true,
           branchId: true,
+          warehouseId: true,
           quantityAvailable: true,
-          reorderPoint: true,
+          minStock: true,
           warehouse: { select: { outletId: true } },
         },
       }),
-      this.prisma.productStock.count({ where }),
       this.prisma.customerTier.findMany({
         where: { isActive: true },
         orderBy: { level: 'asc' },
@@ -359,80 +372,128 @@ export class StockService {
       }),
     ]);
 
-    // IGDERP-91 product age: earliest date each (product, branch) pair first
-    // held stock > 0 (first positive stockMovement). One aggregate query
-    // for the whole page; rows without history get ageDays: null.
+    const lowStockCount = summaryRowsRaw.reduce(
+      (count: number, stock: any) =>
+        count + (getStockStatus(stock.quantityAvailable, stock.minStock) === 'low' ? 1 : 0),
+      0,
+    );
+
+    const summaryRows = summaryRowsRaw
+      .map((stock: any) => ({
+        id: stock.id,
+        productId: stock.productId,
+        branchId: effectiveBranchId(stock),
+        warehouseId: stock.warehouseId,
+        stockStatus: getStockStatus(stock.quantityAvailable, stock.minStock),
+      }))
+      .filter((stock: any) => !stockStatus || stock.stockStatus === stockStatus);
+
+    let stocks: any[];
+    let total: number;
+    if (stockStatus) {
+      total = summaryRows.length;
+      const pageSlice = summaryRows.slice(skip, skip + limit);
+      const pageIds = pageSlice.map((row: any) => row.id);
+      if (pageIds.length === 0) {
+        stocks = [];
+      } else {
+        const pageRows = await this.prisma.productStock.findMany({
+          where: { id: { in: pageIds } },
+          include: stockInclude,
+          orderBy,
+        });
+        const rowsById = new Map(pageRows.map((row: any) => [row.id, row]));
+        stocks = pageIds
+          .map((id: string) => rowsById.get(id))
+          .filter((row: any): row is any => Boolean(row));
+      }
+    } else {
+      const [pageRows, count] = await Promise.all([
+        this.prisma.productStock.findMany({
+          where,
+          include: stockInclude,
+          orderBy,
+          skip,
+          take: limit,
+        }),
+        this.prisma.productStock.count({ where }),
+      ]);
+      stocks = pageRows;
+      total = count as number;
+    }
+
+    // IGDERP-91 product age: earliest date each (product, warehouse/branch)
+    // pair first held stock > 0 (first positive stockMovement). Movement
+    // branchId is null in production, so group by warehouseId and map both
+    // warehouse and effective-branch fallbacks, taking the earliest createdAt.
     const ageByPair = new Map<string, number | null>();
-    // System-scoped rows (central-good/bad) carry branchId null, which Prisma
-    // rejects inside `in: [...]` — exclude them; they keep ageDays null.
     const ageProductIds = [...new Set(stocks.map((s: any) => s.productId).filter(Boolean))];
-    const ageBranchIds = [
-      ...new Set(stocks.map((s: any) => effectiveBranchId(s)).filter((v: any) => !!v)),
+    const ageWarehouseIds = [
+      ...new Set(stocks.map((s: any) => s.warehouseId).filter((v: any) => !!v)),
     ];
-    if (ageProductIds.length && ageBranchIds.length) {
+    const branchByWarehouse = new Map<string, string>();
+    for (const stock of stocks as any[]) {
+      const branchId = effectiveBranchId(stock);
+      if (stock.warehouseId && branchId && !branchByWarehouse.has(stock.warehouseId)) {
+        branchByWarehouse.set(stock.warehouseId, branchId);
+      }
+    }
+    if (ageProductIds.length && ageWarehouseIds.length) {
       const firstPositive = await this.prisma.stockMovement.groupBy({
-        by: ['productId', 'branchId'],
+        by: ['productId', 'warehouseId'],
         where: {
           productId: { in: ageProductIds },
-          branchId: { in: ageBranchIds },
+          warehouseId: { in: ageWarehouseIds },
           quantityAfter: { gt: 0 },
         },
         _min: { createdAt: true },
       });
-      const now = Date.now();
+      const earliestByPair = new Map<string, number>();
       for (const row of firstPositive) {
         const minDate = row._min.createdAt ? new Date(row._min.createdAt).getTime() : null;
-        ageByPair.set(
-          `${row.productId}::${row.branchId}`,
-          minDate === null ? null : Math.max(0, Math.floor((now - minDate) / 86400000)),
-        );
+        if (minDate === null) continue;
+        const keys = [`${row.productId}::${row.warehouseId}`];
+        const fallbackBranchId = row.warehouseId
+          ? branchByWarehouse.get(row.warehouseId)
+          : undefined;
+        if (fallbackBranchId) {
+          keys.push(`${row.productId}::${fallbackBranchId}`);
+        }
+        for (const key of keys) {
+          const prev = earliestByPair.get(key);
+          if (prev === undefined || minDate < prev) {
+            earliestByPair.set(key, minDate);
+          }
+        }
+      }
+      const now = Date.now();
+      for (const [key, minDate] of earliestByPair) {
+        ageByPair.set(key, Math.max(0, Math.floor((now - minDate) / 86400000)));
       }
     }
 
-    // Calculate stock status and filter
+    // Hydrate effective branch, calculate stock status, and filter
     const processedStocks = stocks
       .map((stock) => {
         const totalStock = Number(stock.quantityAvailable);
-        const reorderPoint = stock.reorderPoint ? Number(stock.reorderPoint) : null;
-        let status: 'low' | 'out' | 'available' = 'available';
-
-        if (totalStock === 0) {
-          status = 'out';
-        } else if (reorderPoint && totalStock <= reorderPoint) {
-          status = 'low';
-        }
+        const minStock = stock.minStock ? Number(stock.minStock) : null;
+        const branch = stock.warehouse?.outlet ?? stock.branch ?? null;
+        const branchId = effectiveBranchId(stock);
+        const status = getStockStatus(totalStock, minStock);
 
         return {
           ...stock,
+          branch,
+          branchId,
           stockStatus: status,
           totalStock,
-          ageDays: ageByPair.get(`${stock.productId}::${effectiveBranchId(stock)}`) ?? null,
+          ageDays:
+            ageByPair.get(`${stock.productId}::${stock.warehouseId}`) ??
+            ageByPair.get(`${stock.productId}::${effectiveBranchId(stock)}`) ??
+            null,
         };
       })
       .filter((stock) => {
-        if (!stockStatus) return true;
-        return stock.stockStatus === stockStatus;
-      });
-
-    const summaryRows = (summaryRowsRaw ?? [])
-      .map((stock: any) => {
-        const totalStock = Number(stock.quantityAvailable);
-        const reorderPoint = stock.reorderPoint ? Number(stock.reorderPoint) : null;
-        let status: 'low' | 'out' | 'available' = 'available';
-
-        if (totalStock === 0) {
-          status = 'out';
-        } else if (reorderPoint && totalStock <= reorderPoint) {
-          status = 'low';
-        }
-
-        return {
-          productId: stock.productId,
-          branchId: effectiveBranchId(stock),
-          stockStatus: status,
-        };
-      })
-      .filter((stock: any) => {
         if (!stockStatus) return true;
         return stock.stockStatus === stockStatus;
       });
@@ -494,6 +555,7 @@ export class StockService {
         summary: {
           totalSoldQty: Number(sumQty.toFixed(3)),
           totalSoldAmount: Math.round(sumAmount * 100) / 100,
+          lowStockCount,
         },
       },
     };
@@ -516,21 +578,26 @@ export class StockService {
       where: { productId },
       include: {
         branch: true,
-        warehouse: true,
+        warehouse: { include: { outlet: true } },
       },
     });
 
     return {
       product,
-      stocks: stocks.map((stock) => ({
-        ...stock,
-        quantityAvailable: Number(stock.quantityAvailable),
-        quantityReserved: Number(stock.quantityReserved),
-        quantityDamaged: Number(stock.quantityDamaged),
-        minStock: stock.minStock ? Number(stock.minStock) : null,
-        maxStock: stock.maxStock ? Number(stock.maxStock) : null,
-        reorderPoint: stock.reorderPoint ? Number(stock.reorderPoint) : null,
-      })),
+      stocks: stocks.map((stock) => {
+        const sanitized = { ...stock } as any;
+        delete sanitized.reorderPoint;
+        return {
+          ...sanitized,
+          branch: stock.warehouse?.outlet ?? stock.branch ?? null,
+          branchId: stock.warehouse?.outletId ?? stock.branchId ?? null,
+          quantityAvailable: Number(stock.quantityAvailable),
+          quantityReserved: Number(stock.quantityReserved),
+          quantityDamaged: Number(stock.quantityDamaged),
+          minStock: stock.minStock ? Number(stock.minStock) : null,
+          maxStock: stock.maxStock ? Number(stock.maxStock) : null,
+        };
+      }),
     };
   }
 
@@ -703,17 +770,17 @@ export class StockService {
     };
 
     if (branchId) {
-      where.branchId = branchId;
+      where.warehouse = { outletId: branchId };
     } else if (branchIds?.length) {
       // "Semua Cabang" → user's accessible branches only
-      where.branchId = { in: branchIds };
+      where.warehouse = { outletId: { in: branchIds } };
     }
 
-    // Get stocks with reorder point set
+    // Get stocks with minStock configured
     const stocks = await this.prisma.productStock.findMany({
       where: {
         ...where,
-        reorderPoint: { not: null },
+        minStock: { gt: 0 },
       },
       include: {
         product: {
@@ -723,24 +790,29 @@ export class StockService {
           },
         },
         branch: true,
-        warehouse: true,
+        warehouse: { include: { outlet: true } },
       },
     });
 
-    // Filter stocks where quantity <= reorder_point
+    // Filter stocks where quantity <= min_stock
     const lowStockItems = stocks
       .map((stock) => {
         const available = Number(stock.quantityAvailable);
-        const reorderPoint = Number(stock.reorderPoint!);
+        const minStock = Number(stock.minStock);
         const costPrice = Number(stock.product.costPrice);
+        const suggestedOrderQuantity = Math.max(0, minStock * 2 - available);
+        const sanitized = { ...stock } as any;
+        delete sanitized.reorderPoint;
 
         return {
-          ...stock,
+          ...sanitized,
+          branch: stock.warehouse?.outlet ?? stock.branch ?? null,
+          branchId: stock.warehouse?.outletId ?? stock.branchId ?? null,
           quantityAvailable: available,
-          reorderPoint,
-          isLowStock: available <= reorderPoint,
-          suggestedOrderQuantity: reorderPoint * 2 - available, // Order up to 2x reorder point
-          estimatedCost: (reorderPoint * 2 - available) * costPrice,
+          minStock,
+          isLowStock: available <= minStock,
+          suggestedOrderQuantity,
+          estimatedCost: suggestedOrderQuantity * costPrice,
         };
       })
       .filter((item) => item.isLowStock)
@@ -796,10 +868,10 @@ export class StockService {
     if (warehouseId) {
       where.warehouseId = warehouseId;
     } else if (branchId) {
-      where.branchId = branchId;
+      where.warehouse = { outletId: branchId };
     } else if (query.branchIds?.length) {
       // "Semua Cabang" → user's accessible branches only
-      where.branchId = { in: query.branchIds };
+      where.warehouse = { outletId: { in: query.branchIds } };
     }
 
     if (movementType) {
@@ -831,7 +903,7 @@ export class StockService {
             },
           },
           branch: true,
-        warehouse: true,
+          warehouse: { include: { outlet: true } },
         },
         orderBy: { createdAt: 'desc' },
         skip,
@@ -843,6 +915,8 @@ export class StockService {
     return {
       data: movements.map((movement) => ({
         ...movement,
+        branch: movement.warehouse?.outlet ?? movement.branch ?? null,
+        branchId: movement.warehouse?.outletId ?? movement.branchId ?? null,
         quantityChange: Number(movement.quantityChange),
         quantityBefore: Number(movement.quantityBefore),
         quantityAfter: Number(movement.quantityAfter),
@@ -865,11 +939,13 @@ export class StockService {
     sku: { header: 'SKU', pick: (r) => r.product?.sku ?? '' },
     product: { header: 'Produk', pick: (r) => r.product?.name ?? '' },
     barcode: { header: 'Barcode', pick: (r) => r.product?.barcode ?? '' },
-    branch: { header: 'Cabang', pick: (r) => r.branch?.name ?? '' },
+    branch: {
+      header: 'Cabang',
+      pick: (r) => r.branch?.name || r.warehouse?.outlet?.name || r.warehouse?.name || '',
+    },
     warehouse: { header: 'Gudang', pick: (r) => r.warehouse?.name ?? '' },
     available: { header: 'Stok Tersedia', pick: (r) => String(r.totalStock ?? r.quantityAvailable ?? 0) },
     minStock: { header: 'Min Stock', pick: (r) => String(r.minStock ?? 0) },
-    reorderPoint: { header: 'Reorder Point', pick: (r) => (r.reorderPoint ?? '') as string },
     regularPrice: {
       header: 'Harga Reguler',
       pick: (r) => String(resolveProductPriceView(r.product).sellingPrice),
