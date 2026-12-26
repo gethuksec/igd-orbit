@@ -91,6 +91,9 @@ export default function SmartRepairDetailPage() {
   const canRemoveParts = hasRole(['HS', 'SPV']);
   const canUploadPhotos = hasRole(['CS', 'TC', 'HS', 'SPV']);
   const canRevealLock = hasRole(['TC', 'HS', 'SPV']);
+  const canWork =
+    hasPermission('action.service.smart_repair.work') ||
+    hasRole(['CS', 'TC', 'HS', 'SPV']);
   const canProcessPayment = hasRole(['CS', 'HS', 'SPV', 'CMO', 'CFO', 'OWNER']);
   const canVoidPayment = hasRole(['CS', 'TC', 'HS', 'SPV', 'CMO', 'CFO', 'OWNER']);
   const canCreateReturn = hasPermission('service.return.create');
@@ -116,6 +119,11 @@ export default function SmartRepairDetailPage() {
   const [openBayar, setOpenBayar] = useState(false);
   // IGDERP-168: QC popup state
   const [openQc, setOpenQc] = useState(false);
+  const [openOrderWarranty, setOpenOrderWarranty] = useState(false);
+  const [orderWarrantyDays, setOrderWarrantyDays] = useState<number | null>(null);
+  const [orderWarrantyReason, setOrderWarrantyReason] = useState('');
+  const [warrantyPart, setWarrantyPart] = useState<any | null>(null);
+  const [partWarrantyDays, setPartWarrantyDays] = useState<number | null>(null);
   // IGDERP-185: lock viewer state (reveal gated server-side, audit logged)
   const [openLockView, setOpenLockView] = useState(false);
   const [lockReveal, setLockReveal] = useState<{ lockType: string; value: string | null } | null>(null);
@@ -395,12 +403,40 @@ export default function SmartRepairDetailPage() {
     onError: (err: any) => toast.error(err.response?.data?.message || 'Gagal mengunggah foto'),
   });
 
+  const orderWarrantyMutation = useMutation({
+    mutationFn: (payload: { warrantyDays: number; reason?: string }) =>
+      serviceOrdersService.updateWarranty(id!, payload),
+    onSuccess: () => {
+      toast.success('Masa garansi order berhasil diubah');
+      setOpenOrderWarranty(false);
+      setOrderWarrantyDays(null);
+      setOrderWarrantyReason('');
+      queryClient.invalidateQueries({ queryKey: ['service-order', id] });
+    },
+    onError: (err: any) => toast.error(err.response?.data?.message || 'Gagal mengubah masa garansi order'),
+  });
+
+  const partWarrantyMutation = useMutation({
+    mutationFn: ({ partId, warrantyDays }: { partId: string; warrantyDays: number }) =>
+      serviceOrdersService.updatePartWarranty(id!, partId, warrantyDays),
+    onSuccess: () => {
+      toast.success('Masa garansi barang berhasil diubah');
+      setWarrantyPart(null);
+      setPartWarrantyDays(null);
+      queryClient.invalidateQueries({ queryKey: ['service-order', id] });
+    },
+    onError: (err: any) => toast.error(err.response?.data?.message || 'Gagal mengubah masa garansi barang'),
+  });
+
   if (isLoading) return <div className="p-10 text-center text-gray-500 dark:text-gray-400">Memuat…</div>;
   if (!order) return <div className="p-10 text-center text-gray-500 dark:text-gray-400">Service order tidak ditemukan</div>;
 
   const status = String(order.status || 'pending').toLowerCase();
   const currentIndex = SR_FLOW.indexOf(status as any);
   const isCancelled = status === 'cancelled';
+  const canEditWarranty =
+    !['done', 'cancelled', 'ready-cancel'].includes(status) &&
+    (canWork || canManageLayanan || canAddParts || canAdvanceStatus);
 
   const totalFee = Number(order.finalPrice ?? order.estimatedCost ?? 0) || 0;
   const paidSoFar = Number(order.downPayment || 0);
@@ -723,6 +759,23 @@ export default function SmartRepairDetailPage() {
               )
             : undefined
         }
+        onEditOrderWarranty={
+          canEditWarranty
+            ? () => {
+                setOrderWarrantyDays(Number(order.warrantyDays ?? 0));
+                setOrderWarrantyReason('');
+                setOpenOrderWarranty(true);
+              }
+            : undefined
+        }
+        onEditPartWarranty={
+          canEditWarranty
+            ? (part) => {
+                setPartWarrantyDays(Number(part.warrantyDays ?? 0));
+                setWarrantyPart(part);
+              }
+            : undefined
+        }
       />
 
       {/* ─── Batal modal (alasan wajib) ─── */}
@@ -901,6 +954,7 @@ export default function SmartRepairDetailPage() {
                 value={barangSearch}
                 onChange={(e) => setBarangSearch(e.target.value)}
                 placeholder="Cari produk (nama/barcode)"
+                data-caps="off"
               />
               {barangSearch.length >= 2 && barangResults.length > 0 && (
                 <div className="absolute z-20 mt-1 w-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg max-h-48 overflow-auto">
@@ -1134,7 +1188,17 @@ export default function SmartRepairDetailPage() {
       <QcModal
         open={openQc}
         onOpenChange={setOpenQc}
-        items={((order as any)?.completenessItems || []).filter((x: any) => x.checked).map((x: any) => ({ name: x.name, conditionNote: x.conditionNote }))}
+        items={((order as any)?.completenessItems || [])
+          .map((x: any) => ({
+            ...x,
+            status: x.status || (x.checked ? 'ok' : 'unchecked'),
+          }))
+          .filter((x: any) => x.status === 'ok' || x.status === 'issue')
+          .map((x: any) => ({
+            name: x.name,
+            conditionNote: x.conditionNote,
+            status: x.status,
+          }))}
         busy={statusMutation.isPending}
         onPass={(notes) => {
           setOpenQc(false);
@@ -1195,7 +1259,7 @@ export default function SmartRepairDetailPage() {
               <>
                 <div><Label>Nominal (Rp)</Label><CurrencyInput value={bayarAmount} onValueChange={setBayarAmount} placeholder="0" className="mt-1" /></div>
                 <div><Label>Metode</Label><div className="mt-1 grid grid-cols-3 gap-2">{srMethodOptions.map(({ code: v, name: l }) => (<button key={v} type="button" onClick={() => setBayarMethod(v)} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${srMethod === v ? 'border-primary bg-primary-50 dark:bg-primary-950 text-primary-700 dark:text-primary-300' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400'}`}>{l}</button>))}</div></div>
-                <div><Label>Referensi (opsional)</Label><Input value={bayarRef} onChange={(e) => setBayarRef(e.target.value)} placeholder="No. referensi transfer…" className="mt-1" /></div>
+                <div><Label>Referensi (opsional)</Label><Input value={bayarRef} onChange={(e) => setBayarRef(e.target.value)} placeholder="No. referensi transfer…" className="mt-1" data-caps="off" /></div>
               </>
             )}
             {(order as any)?.status === 'ready' && (
@@ -1240,6 +1304,107 @@ export default function SmartRepairDetailPage() {
               }}
             >
               Simpan Pembayaran
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={openOrderWarranty} onOpenChange={setOpenOrderWarranty}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader><DialogTitle>Ubah Masa Garansi</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <div>
+              <Label>Masa garansi (hari)</Label>
+              <NumberInput
+                integer
+                min={0}
+                className="mt-1 h-8 w-24"
+                value={orderWarrantyDays}
+                onValueChange={setOrderWarrantyDays}
+              />
+            </div>
+            <div>
+              <Label>Alasan</Label>
+              <Textarea
+                rows={2}
+                className="mt-1"
+                value={orderWarrantyReason}
+                onChange={(e) => setOrderWarrantyReason(e.target.value)}
+                placeholder="Alasan perubahan masa garansi (opsional)"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpenOrderWarranty(false)}>Batal</Button>
+            <Button
+              disabled={
+                orderWarrantyDays === null ||
+                orderWarrantyDays < 0 ||
+                orderWarrantyMutation.isPending
+              }
+              onClick={() =>
+                orderWarrantyMutation.mutate({
+                  warrantyDays: Number(orderWarrantyDays),
+                  reason: orderWarrantyReason.trim() || undefined,
+                })
+              }
+            >
+              Simpan
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!warrantyPart}
+        onOpenChange={(open) => {
+          if (!open) {
+            setWarrantyPart(null);
+            setPartWarrantyDays(null);
+          }
+        }}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader><DialogTitle>Ubah Garansi Barang</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">{warrantyPart?.product?.name || 'Barang'}</p>
+            <div>
+              <Label>Masa garansi (hari)</Label>
+              <NumberInput
+                integer
+                min={0}
+                className="mt-1 h-8 w-24"
+                value={partWarrantyDays}
+                onValueChange={setPartWarrantyDays}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setWarrantyPart(null);
+                setPartWarrantyDays(null);
+              }}
+            >
+              Batal
+            </Button>
+            <Button
+              disabled={
+                !warrantyPart ||
+                partWarrantyDays === null ||
+                partWarrantyDays < 0 ||
+                partWarrantyMutation.isPending
+              }
+              onClick={() => {
+                if (!warrantyPart || partWarrantyDays === null) return;
+                partWarrantyMutation.mutate({
+                  partId: warrantyPart.id,
+                  warrantyDays: Number(partWarrantyDays),
+                });
+              }}
+            >
+              Simpan
             </Button>
           </DialogFooter>
         </DialogContent>

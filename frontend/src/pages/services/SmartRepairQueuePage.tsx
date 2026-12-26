@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Loader2, Search, Wrench } from 'lucide-react';
 import { serviceOrdersService } from '@/services/service-orders.service';
 import { useBranchFilter, BranchFilterSelect } from '@/components/branch/BranchFilter';
-import { RowsPerPageSelect, StatusDot } from '@/components/shared';
+import { ExportButton, RowsPerPageSelect, StatusDot, datedFilename } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -180,32 +180,46 @@ export default function SmartRepairQueuePage() {
             <h1 className="text-xl font-medium text-gray-900 dark:text-gray-100">Antrian Smart Repair</h1>
             <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">Daftar tugas servis untuk dikerjakan</p>
           </div>
-          {canQueueAll ? (
-            <div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5">
-              {(['mine', 'all'] as const).map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => {
-                    setScope(s);
-                    resetPage();
-                  }}
-                  className={cn(
-                    'rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap',
-                    effectiveScope === s
-                      ? 'bg-primary-50 text-primary-700 dark:bg-primary-950 dark:text-primary-300 shadow-sm'
-                      : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-                  )}
-                >
-                  {s === 'mine' ? 'Tugas Saya' : 'Semua Outlet'}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <span className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
-              Tugas Saya
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            <ExportButton
+              label="Download"
+              filename={() => datedFilename('antrian-service')}
+              onExport={() =>
+                serviceOrdersService.exportOrders({
+                  scope: effectiveScope,
+                  status,
+                  branchId: branchId || undefined,
+                  search: searchInput.trim() || undefined,
+                } as any)
+              }
+            />
+            {canQueueAll ? (
+              <div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5">
+                {(['mine', 'all'] as const).map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => {
+                      setScope(s);
+                      resetPage();
+                    }}
+                    className={cn(
+                      'rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap',
+                      effectiveScope === s
+                        ? 'bg-primary-50 text-primary-700 dark:bg-primary-950 dark:text-primary-300 shadow-sm'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                    )}
+                  >
+                    {s === 'mine' ? 'Tugas Saya' : 'Semua Outlet'}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+                Tugas Saya
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -219,6 +233,7 @@ export default function SmartRepairQueuePage() {
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="Cari no. service, pelanggan, perangkat, serial..."
                 className="h-9 pl-9"
+                data-caps="off"
               />
             </div>
             <BranchFilterSelect
