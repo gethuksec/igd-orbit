@@ -48,7 +48,6 @@ export default function CustomerTierList() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const [showModal, setShowModal] = useState(false);
-  const [editing, setEditing] = useState<CustomerTier | null>(null);
   const [form, setForm] = useState<FormData>(defaultForm);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [tierToDelete, setTierToDelete] = useState<{ id: string; name: string } | null>(null);
@@ -61,7 +60,7 @@ export default function CustomerTierList() {
         page,
         limit,
         search: searchTerm || undefined,
-        ...(statusFilter !== "all" ? { 'filter[isActive]': statusFilter === "active" } : {}),
+        status: statusFilter,
       }),
   });
 
@@ -81,20 +80,12 @@ export default function CustomerTierList() {
     mutationFn: (data: TierPayload) => customerTiersService.create(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["customer-tiers"] });
+      queryClient.invalidateQueries({ queryKey: ["customer-tiers-active"] });
+      queryClient.invalidateQueries({ queryKey: ["sales-report-filter-customer-tiers"] });
       toast.success("Tier berhasil dibuat");
-      closeModal();
+      closeCreateModal();
     },
     onError: (err: any) => toast.error(err?.response?.data?.message || "Gagal membuat tier"),
-  });
-
-  const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: TierPayload }) => customerTiersService.update(id, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["customer-tiers"] });
-      toast.success("Tier berhasil diupdate");
-      closeModal();
-    },
-    onError: (err: any) => toast.error(err?.response?.data?.message || "Gagal mengupdate tier"),
   });
 
   const deleteMutation = useMutation({
@@ -104,26 +95,21 @@ export default function CustomerTierList() {
       setDeleteModalOpen(false);
       setTierToDelete(null);
       queryClient.invalidateQueries({ queryKey: ["customer-tiers"] });
+      queryClient.invalidateQueries({ queryKey: ["customer-tiers-active"] });
+      queryClient.invalidateQueries({ queryKey: ["sales-report-filter-customer-tiers"] });
+      queryClient.invalidateQueries({ queryKey: ["products"] });
+      queryClient.invalidateQueries({ queryKey: ["product"] });
     },
     onError: (err: any) => toast.error(err?.response?.data?.message || "Gagal menghapus tier"),
   });
 
-  const closeModal = () => {
+  const closeCreateModal = () => {
     setShowModal(false);
-    setEditing(null);
     setForm(defaultForm);
   };
 
-  const openEdit = (tier: CustomerTier) => {
-    const minPurchaseAmount = toNullableNumber(tier.minPurchaseAmount);
-    setEditing(tier);
-    setForm({
-      name: tier.name,
-      description: tier.description || "",
-      level: toNullableNumber(tier.level),
-      minPurchaseAmount: minPurchaseAmount && minPurchaseAmount > 0 ? minPurchaseAmount : null,
-      isActive: tier.isActive,
-    });
+  const openCreate = () => {
+    setForm(defaultForm);
     setShowModal(true);
   };
 
@@ -142,11 +128,7 @@ export default function CustomerTierList() {
       level: String(form.level),
       minPurchaseAmount: form.minPurchaseAmount && form.minPurchaseAmount > 0 ? form.minPurchaseAmount : null,
     };
-    if (editing) {
-      updateMutation.mutate({ id: editing.id, data: payload });
-    } else {
-      createMutation.mutate(payload);
-    }
+    createMutation.mutate(payload);
   };
 
   const tiers = data?.data || [];
@@ -171,20 +153,19 @@ export default function CustomerTierList() {
   const renderTierActions = (tier: CustomerTier) => (
     <div className="flex items-center justify-end gap-2">
       <Link
-        to={`/master-data/customer-tiers/${tier.id}`}
+        to={`/customer-tiers/${tier.id}`}
         title="Lihat Detail"
         className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
       >
         <Eye className="h-4 w-4" />
       </Link>
-      <button
-        type="button"
-        onClick={() => openEdit(tier)}
+      <Link
+        to={`/customer-tiers/${tier.id}/edit`}
         title="Edit"
         className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
       >
         <Edit className="h-4 w-4" />
-      </button>
+      </Link>
       <button
         type="button"
         title="Hapus"
@@ -260,7 +241,7 @@ export default function CustomerTierList() {
     <div className="w-full space-y-3">
       <BreadcrumbHeader title="Manajemen Tier Pelanggan" subtitle="Kelola level tier pelanggan">
         <Button
-          onClick={() => setShowModal(true)}
+          onClick={openCreate}
           className="flex items-center gap-2 bg-white dark:bg-gray-900 text-primary-600 dark:text-primary-400 border border-gray-200 dark:border-gray-700 hover:bg-primary-50 dark:hover:bg-primary-950"
         >
           <Plus className="w-5 h-5" />
@@ -415,16 +396,16 @@ export default function CustomerTierList() {
         </div>
       )}
 
-      {/* Create/Edit Modal */}
+      {/* Create Modal */}
       <Dialog
         open={showModal}
         onOpenChange={(open) => {
-          if (!open) closeModal();
+          if (!open) closeCreateModal();
         }}
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{editing ? "Edit Tier" : "Tambah Tier"}</DialogTitle>
+            <DialogTitle>Tambah Tier</DialogTitle>
           </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
@@ -485,9 +466,9 @@ export default function CustomerTierList() {
             </div>
           </div>
           <div className="flex gap-2 pt-2">
-            <Button type="button" variant="outline" className="flex-1" onClick={closeModal}>Batal</Button>
-            <Button type="submit" className="flex-1" disabled={createMutation.isPending || updateMutation.isPending}>
-              {createMutation.isPending || updateMutation.isPending ? "Menyimpan..." : "Simpan"}
+            <Button type="button" variant="outline" className="flex-1" onClick={closeCreateModal}>Batal</Button>
+            <Button type="submit" className="flex-1" disabled={createMutation.isPending}>
+              {createMutation.isPending ? "Menyimpan..." : "Simpan"}
             </Button>
           </div>
         </form>

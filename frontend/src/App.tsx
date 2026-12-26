@@ -110,6 +110,7 @@ import GradeList from './pages/master-data/staff/GradeList';
 import PositionList from './pages/master-data/staff/PositionList';
 // Master Data - Service Types
 import CustomerTierList from "./pages/master-data/customer-tiers/CustomerTierList";
+import CustomerTierDetail from "./pages/master-data/customer-tiers/CustomerTierDetail";
 import ServiceTypeList from './pages/service-types/ServiceTypeList';
 import ServiceTypeForm from './pages/service-types/ServiceTypeForm';
 import ServiceTypeDetail from './pages/service-types/ServiceTypeDetail';
@@ -692,6 +693,26 @@ function App() {
                 <ProtectedRoute>
                   <DashboardLayout>
                     <CustomerTierList />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/customer-tiers/:id"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <CustomerTierDetail mode="view" />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/customer-tiers/:id/edit"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <CustomerTierDetail mode="edit" />
                   </DashboardLayout>
                 </ProtectedRoute>
               }
