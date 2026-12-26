@@ -73,7 +73,6 @@ describe('Warehouse-scoped stock persistence (integration boundary)', () => {
       id: 'stock-bad',
       productId: 'product-1',
       warehouseId: badWarehouse.id,
-      branchId: null,
       quantityAvailable: new Decimal(0),
       quantityReserved: new Decimal(0),
       quantityDamaged: new Decimal(0),
@@ -111,9 +110,9 @@ describe('Warehouse-scoped stock persistence (integration boundary)', () => {
       data: expect.objectContaining({
         productId: 'product-1',
         warehouseId: badWarehouse.id,
-        branchId: null,
       }),
     });
+    expect(prisma.productStock.create.mock.calls[0][0].data).not.toHaveProperty('branchId');
     expect(transactionClient.productStock.update).toHaveBeenCalledWith({
       where: {
         productId_warehouseId: {
@@ -131,10 +130,10 @@ describe('Warehouse-scoped stock persistence (integration boundary)', () => {
       expect.objectContaining({
         productId: 'product-1',
         warehouseId: badWarehouse.id,
-        branchId: null,
         quantityChange: new Decimal(3),
       }),
     );
+    expect(movement).not.toHaveProperty('branchId');
   });
 
   it('resolves a legacy branch caller to the outlet GOOD warehouse', async () => {
@@ -149,7 +148,6 @@ describe('Warehouse-scoped stock persistence (integration boundary)', () => {
       id: 'stock-good',
       productId: 'product-1',
       warehouseId: goodWarehouse.id,
-      branchId: 'branch-1',
       quantityAvailable: new Decimal(10),
       quantityReserved: new Decimal(0),
       quantityDamaged: new Decimal(0),
@@ -199,10 +197,10 @@ describe('Warehouse-scoped stock persistence (integration boundary)', () => {
     expect(movement).toEqual(
       expect.objectContaining({
         warehouseId: goodWarehouse.id,
-        branchId: 'branch-1',
         quantityChange: new Decimal(-2),
       }),
     );
+    expect(movement).not.toHaveProperty('branchId');
   });
 
   it('uses warehouseId instead of branchId when both read filters are supplied', async () => {

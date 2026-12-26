@@ -216,7 +216,6 @@ export class StockCorrectionsService {
           data: {
             productId: product.id,
             warehouseId: warehouse.id,
-            branchId: warehouse.outletId ?? null,
             quantityAvailable: new Decimal(Math.max(newQty, 0)),
             quantityReserved: new Decimal(0),
             quantityDamaged: new Decimal(0),
@@ -227,7 +226,6 @@ export class StockCorrectionsService {
         data: {
           productId: product.id,
           warehouseId: warehouse.id,
-          branchId: warehouse.outletId ?? null,
           movementType: 'ADJUSTMENT',
           referenceType: 'CORRECTION',
           referenceId: corr.id,
@@ -266,7 +264,6 @@ export class StockCorrectionsService {
       data: {
         productId: product.id,
         warehouseId: warehouse.id,
-        branchId: warehouse.outletId ?? null,
         movementType: 'ADJUSTMENT',
         referenceType: 'CORRECTION',
         referenceId: corr.id,
@@ -292,7 +289,6 @@ export class StockCorrectionsService {
         data: {
           productId: product.id,
           warehouseId: badWarehouse.id,
-          branchId: null,
           quantityAvailable: new Decimal(0),
           quantityReserved: new Decimal(0),
           quantityDamaged: new Decimal(0),
@@ -308,7 +304,6 @@ export class StockCorrectionsService {
       data: {
         productId: product.id,
         warehouseId: badWarehouse.id,
-        branchId: null,
         movementType: 'ADJUSTMENT',
         referenceType: 'CORRECTION',
         referenceId: corr.id,

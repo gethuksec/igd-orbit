@@ -571,7 +571,6 @@ export class GoodsReceiptsService {
             data: {
               productId: item.productId,
               warehouseId: warehouse.id,
-              branchId: null,
               quantityAvailable: new Decimal(0),
               quantityReserved: new Decimal(0),
               quantityDamaged: new Decimal(0),
@@ -600,7 +599,6 @@ export class GoodsReceiptsService {
           data: {
             productId: item.productId,
             warehouseId: warehouse.id,
-            branchId: null,
             movementType: 'IN',
             referenceType: 'PURCHASE',
             referenceId: gr.id,
@@ -721,7 +719,6 @@ export class GoodsReceiptsService {
               data: {
                 productId: item.productId,
                 warehouseId: badWarehouse.id,
-                branchId: null,
                 quantityAvailable: new Decimal(0),
                 quantityReserved: new Decimal(0),
                 quantityDamaged: new Decimal(0),
@@ -743,7 +740,6 @@ export class GoodsReceiptsService {
             data: {
               productId: item.productId,
               warehouseId: badWarehouse.id,
-              branchId: null,
               movementType: 'IN',
               referenceType: 'PURCHASE',
               referenceId: gr.id,

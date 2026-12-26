@@ -99,8 +99,6 @@ describe('TransferStockService (v2 — intra-outlet, IGDERP-139)', () => {
     transferNumber: 'TRF-20260821-123456',
     fromWarehouseId: 'wh-a',
     toWarehouseId: 'wh-a2',
-    fromBranchId: 'outlet-a',
-    toBranchId: 'outlet-a',
     transferType: 'transfer',
     status: 'completed',
     requestedBy: 'user-1',
@@ -122,10 +120,8 @@ describe('TransferStockService (v2 — intra-outlet, IGDERP-139)', () => {
         updatedAt: new Date('2026-08-21T10:00:00Z'),
       },
     ],
-    fromWarehouse: whA,
-    toWarehouse: whA2,
-    fromBranch: outletA,
-    toBranch: outletA,
+    fromWarehouse: { ...whA, outlet: outletA },
+    toWarehouse: { ...whA2, outlet: outletA },
   };
 
   beforeEach(async () => {
@@ -298,8 +294,8 @@ describe('TransferStockService (v2 — intra-outlet, IGDERP-139)', () => {
       expect(createdData.transferType).toBe('transfer');
       expect(createdData.fromWarehouseId).toBe('wh-a');
       expect(createdData.toWarehouseId).toBe('wh-a2');
-      expect(createdData.fromBranchId).toBe('outlet-a');
-      expect(createdData.toBranchId).toBe('outlet-a');
+      expect(createdData).not.toHaveProperty('fromBranchId');
+      expect(createdData).not.toHaveProperty('toBranchId');
 
       const createdItems = createdData.items.create;
       expect(createdItems).toHaveLength(1);
@@ -316,7 +312,7 @@ describe('TransferStockService (v2 — intra-outlet, IGDERP-139)', () => {
 
       expect(outMovement.movementType).toBe('OUT');
       expect(outMovement.warehouseId).toBe('wh-a');
-      expect(outMovement.branchId).toBe('outlet-a');
+      expect(outMovement).not.toHaveProperty('branchId');
       expect(Number(outMovement.quantityChange)).toBe(-2);
       expect(Number(outMovement.quantityBefore)).toBe(10);
       expect(Number(outMovement.quantityAfter)).toBe(8);
@@ -325,7 +321,7 @@ describe('TransferStockService (v2 — intra-outlet, IGDERP-139)', () => {
 
       expect(inMovement.movementType).toBe('IN');
       expect(inMovement.warehouseId).toBe('wh-a2');
-      expect(inMovement.branchId).toBe('outlet-a');
+      expect(inMovement).not.toHaveProperty('branchId');
       expect(Number(inMovement.quantityChange)).toBe(2);
       expect(Number(inMovement.quantityBefore)).toBe(10);
       expect(Number(inMovement.quantityAfter)).toBe(12);
@@ -351,7 +347,7 @@ describe('TransferStockService (v2 — intra-outlet, IGDERP-139)', () => {
       const created = tx.productStock.create.mock.calls[0][0].data;
       expect(created.productId).toBe('prod-1');
       expect(created.warehouseId).toBe('wh-a2');
-      expect(created.branchId).toBe('outlet-a');
+      expect(created).not.toHaveProperty('branchId');
       expect(Number(created.quantityAvailable)).toBe(2);
     });
 
@@ -421,6 +417,10 @@ describe('TransferStockService (v2 — intra-outlet, IGDERP-139)', () => {
 
       expect(result.meta).toEqual({ total: 1, page: 1, limit: 20, totalPages: 1 });
       expect(result.data[0].picName).toBe('Budi');
+      expect(result.data[0].fromBranchId).toBe('outlet-a');
+      expect(result.data[0].toBranchId).toBe('outlet-a');
+      expect(result.data[0].fromBranch).toEqual(outletA);
+      expect(result.data[0].toBranch).toEqual(outletA);
       expect(Number(result.data[0].items[0].quantityRequested)).toBe(2);
       expect(prisma.stockTransfer.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ skip: 0, take: 20 }),
@@ -432,7 +432,10 @@ describe('TransferStockService (v2 — intra-outlet, IGDERP-139)', () => {
       expect(prisma.stockTransfer.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
-            OR: [{ fromBranchId: 'outlet-b' }, { toBranchId: 'outlet-b' }],
+            OR: [
+              { fromWarehouse: { outletId: 'outlet-b' } },
+              { toWarehouse: { outletId: 'outlet-b' } },
+            ],
           },
         }),
       );

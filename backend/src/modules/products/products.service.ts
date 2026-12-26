@@ -283,25 +283,24 @@ export class ProductsService {
    * @returns Stock summary object
    */
   async calculateStockSummary(productId: string) {
-    const stocks = await this.prisma.productStock.findMany({
-      where: { productId },
-      include: {
-        warehouse: {
-          include: {
-            outlet: {
-              select: { id: true, name: true, code: true },
+    const [stocks, product] = await Promise.all([
+      this.prisma.productStock.findMany({
+        where: { productId },
+        include: {
+          warehouse: {
+            include: {
+              outlet: {
+                select: { id: true, name: true, code: true },
+              },
             },
           },
         },
-        branch: {
-          select: {
-            id: true,
-            name: true,
-            code: true,
-          },
-        },
-      },
-    });
+      }),
+      this.prisma.product.findUnique({
+        where: { id: productId },
+        select: { minStock: true },
+      }),
+    ]);
 
     const totalAvailable = stocks.reduce(
       (sum, stock) => sum + stock.quantityAvailable.toNumber(),
@@ -315,6 +314,12 @@ export class ProductsService {
       (sum, stock) => sum + stock.quantityDamaged.toNumber(),
       0,
     );
+    const minStock =
+      typeof (product?.minStock as any)?.toNumber === 'function'
+        ? (product?.minStock as any).toNumber()
+        : product?.minStock != null
+          ? Number(product?.minStock)
+          : null;
 
     return {
       totalAvailable,
@@ -322,17 +327,17 @@ export class ProductsService {
       totalDamaged,
       totalStock: totalAvailable - totalReserved,
       branches: stocks.map((stock) => {
-        const effectiveBranch = stock.warehouse?.outlet ?? stock.branch ?? null;
+        const effectiveBranch = stock.warehouse?.outlet ?? null;
         return {
           warehouseId: stock.warehouseId,
-          branchId: stock.warehouse?.outletId ?? stock.branchId ?? null,
+          branchId: stock.warehouse?.outletId ?? null,
           branchCode: effectiveBranch?.code || 'SYSTEM',
           branchName:
             effectiveBranch?.name || stock.warehouse?.name || 'Gudang Pusat',
           available: stock.quantityAvailable.toNumber(),
           reserved: stock.quantityReserved.toNumber(),
           damaged: stock.quantityDamaged.toNumber(),
-          minStock: stock.minStock?.toNumber() || null,
+          minStock,
           maxStock: stock.maxStock?.toNumber() || null,
         };
       }),
@@ -533,7 +538,6 @@ export class ProductsService {
         select: {
           id: true,
           warehouseId: true,
-          branchId: true,
           quantityAvailable: true,
           quantityReserved: true,
           quantityDamaged: true,
@@ -545,13 +549,6 @@ export class ProductsService {
               type: true,
               scope: true,
               outletId: true,
-            },
-          },
-          branch: {
-            select: {
-              id: true,
-              name: true,
-              code: true,
             },
           },
         },
@@ -915,13 +912,6 @@ export class ProductsService {
                     outletId: true,
                   },
                 },
-                branch: {
-                  select: {
-                    id: true,
-                    name: true,
-                    code: true,
-                  },
-                },
               },
             }
           : false,
@@ -1195,6 +1185,14 @@ export class ProductsService {
       brandId: createProductDto.brandId || null,
       supplierId: createProductDto.supplierId || null,
       costPrice: createProductDto.costPrice,
+      ...(createProductDto.minStock !== undefined
+        ? {
+            minStock:
+              createProductDto.minStock === null
+                ? null
+                : new Prisma.Decimal(createProductDto.minStock),
+          }
+        : {}),
       unitId: createProductDto.unitId,
       sizeId: createProductDto.sizeId || null,
       colorId: createProductDto.colorId || null,
@@ -1340,6 +1338,12 @@ export class ProductsService {
     if (updateProductDto.costPrice !== undefined) {
       updateData.costPrice = updateProductDto.costPrice;
     }
+    if (updateProductDto.minStock !== undefined) {
+      updateData.minStock =
+        updateProductDto.minStock === null
+          ? null
+          : new Prisma.Decimal(updateProductDto.minStock);
+    }
     if (updateProductDto.unitId !== undefined) {
       updateData.unitId = updateProductDto.unitId;
     }
@@ -1423,13 +1427,6 @@ export class ProductsService {
                 type: true,
                 scope: true,
                 outletId: true,
-              },
-            },
-            branch: {
-              select: {
-                id: true,
-                name: true,
-                code: true,
               },
             },
           },
@@ -1581,13 +1578,6 @@ export class ProductsService {
         notes: true,
         createdAt: true,
         createdBy: true,
-        branch: {
-          select: {
-            id: true,
-            name: true,
-            code: true,
-          },
-        },
         warehouse: {
           select: {
             id: true,
@@ -1685,7 +1675,7 @@ export class ProductsService {
         id: movement.id,
         type: activityType,
         description,
-        branch: movement.warehouse?.outlet ?? movement.branch ?? null,
+        branch: movement.warehouse?.outlet ?? null,
         quantityBefore: movement.quantityBefore.toNumber(),
         quantityAfter: movement.quantityAfter.toNumber(),
         quantityChange: qtyChange,
@@ -1836,7 +1826,6 @@ export class ProductsService {
           select: {
             quantityAvailable: true,
             quantityReserved: true,
-            minStock: true,
           },
         },
       },
@@ -1901,13 +1890,14 @@ export class ProductsService {
       const effModal = avgModalById.get(product.id) ?? product.costPrice.toNumber();
       totalStockValue += effModal * totalStock;
 
-      // Check if low stock (minStock is in ProductStock, use the minimum minStock across all branches)
-      const minStocks = product.productStocks
-        .map((stock) => stock.minStock?.toNumber() || 0)
-        .filter((min) => min > 0);
-      const minStock = minStocks.length > 0 ? Math.min(...minStocks) : 0;
-      
-      if (totalStock < minStock) {
+      // Check if low stock against the global Product.minStock threshold
+      const minStock =
+        typeof (product.minStock as any)?.toNumber === 'function'
+          ? (product.minStock as any).toNumber()
+          : product.minStock != null
+            ? Number(product.minStock)
+            : 0;
+      if (minStock > 0 && totalStock < minStock) {
         lowStockCount++;
       }
 
@@ -1963,13 +1953,6 @@ export class ProductsService {
                 type: true,
                 scope: true,
                 outletId: true,
-              },
-            },
-            branch: {
-              select: {
-                id: true,
-                name: true,
-                code: true,
               },
             },
           },
@@ -2068,7 +2051,7 @@ export class ProductsService {
       // Get stock per branch
       const branchStocks: Record<string, number> = {};
       product.productStocks.forEach((stock) => {
-        const branchName = stock.branch?.name || stock.warehouse?.name || 'Gudang Pusat';
+        const branchName = stock.warehouse?.name || 'Gudang Pusat';
         branchStocks[branchName] = stock.quantityAvailable.toNumber() - stock.quantityReserved.toNumber();
       });
 
@@ -2453,8 +2436,13 @@ export class ProductsService {
           tierPrices: { include: { tier: { select: { id: true, code: true } } } },
           productStocks: {
             include: {
-              warehouse: { select: { id: true, name: true } },
-              branch: { select: { id: true, name: true } },
+              warehouse: {
+                select: {
+                  id: true,
+                  name: true,
+                  outlet: { select: { name: true } },
+                },
+              },
             },
           },
         },
@@ -2494,8 +2482,8 @@ export class ProductsService {
       );
       const branchPriceByBranch = new Map(
         (p.productStocks || [])
-          .filter((s: any) => s.branch?.name && s.branchPrice !== null && s.branchPrice !== undefined)
-          .map((s: any) => [String(s.branch.name).toLowerCase(), num(s.branchPrice)]),
+          .filter((s: any) => s.warehouse?.outlet?.name && s.branchPrice !== null && s.branchPrice !== undefined)
+          .map((s: any) => [String(s.warehouse.outlet.name).toLowerCase(), num(s.branchPrice)]),
       );
       const rec: Record<string, any> = {
         Barcode: p.barcode ?? '',

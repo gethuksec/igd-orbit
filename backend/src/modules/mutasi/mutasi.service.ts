@@ -177,8 +177,6 @@ export class MutasiService {
           transferNumber: documentNumber,
           fromWarehouseId: fromWarehouse.id,
           toWarehouseId: toWarehouse.id,
-          fromBranchId: fromWarehouse.outletId,
-          toBranchId: toWarehouse.outletId,
           transferType: 'mutasi',
           status: 'pending',
           requestedBy: userId,
@@ -199,10 +197,8 @@ export class MutasiService {
         where: { id: transfer.id },
         include: {
           items: { include: { product: true } },
-          fromWarehouse: true,
-          toWarehouse: true,
-          fromBranch: true,
-          toBranch: true,
+          fromWarehouse: { include: { outlet: true } },
+          toWarehouse: { include: { outlet: true } },
         },
       });
       return this.serialize(doc);
@@ -273,7 +269,6 @@ export class MutasiService {
       data: {
         productId,
         warehouseId: fromWarehouse.id,
-        branchId: fromWarehouse.outletId,
         movementType: 'OUT',
         referenceType: args.referenceType,
         referenceId: args.referenceId,
@@ -332,7 +327,6 @@ export class MutasiService {
         data: {
           productId,
           warehouseId: toWarehouse.id,
-          branchId: toWarehouse.outletId,
           quantityAvailable: new Decimal(dstAfter),
           quantityReserved: new Decimal(0),
           quantityDamaged: new Decimal(0),
@@ -343,7 +337,6 @@ export class MutasiService {
       data: {
         productId,
         warehouseId: toWarehouse.id,
-        branchId: toWarehouse.outletId,
         movementType: 'IN',
         referenceType: args.referenceType,
         referenceId: args.referenceId,
@@ -396,10 +389,8 @@ export class MutasiService {
       where: { id },
       include: {
         items: { include: { product: true } },
-        fromWarehouse: true,
-        toWarehouse: true,
-        fromBranch: true,
-        toBranch: true,
+        fromWarehouse: { include: { outlet: true } },
+        toWarehouse: { include: { outlet: true } },
       },
     });
     if (!doc || doc.transferType !== 'mutasi') {
@@ -462,7 +453,6 @@ export class MutasiService {
             data: {
               productId: item.productId,
               warehouseId: doc.fromWarehouseId,
-              branchId: doc.fromBranchId,
               movementType: 'OUT',
               referenceType: 'TRANSFER',
               referenceId: doc.id,
@@ -494,10 +484,8 @@ export class MutasiService {
         where: { id: doc.id },
         include: {
           items: { include: { product: true } },
-          fromWarehouse: true,
-          toWarehouse: true,
-          fromBranch: true,
-          toBranch: true,
+          fromWarehouse: { include: { outlet: true } },
+          toWarehouse: { include: { outlet: true } },
         },
       });
       return this.serialize(updated);
@@ -527,6 +515,7 @@ export class MutasiService {
     if (doc.status !== 'sent') {
       throw new BadRequestException(`Only sent documents can be received (status: ${doc.status})`);
     }
+    const toOutletId = doc.toWarehouse?.outletId ?? null;
     if (!dto.items || dto.items.length === 0) {
       throw new BadRequestException('Receive lines are required');
     }
@@ -608,7 +597,6 @@ export class MutasiService {
               data: {
                 productId: item.productId,
                 warehouseId: doc.toWarehouseId,
-                branchId: doc.toBranchId,
                 quantityAvailable: new Decimal(dstAfter),
                 quantityReserved: new Decimal(0),
                 quantityDamaged: new Decimal(0),
@@ -619,7 +607,6 @@ export class MutasiService {
             data: {
               productId: item.productId,
               warehouseId: doc.toWarehouseId,
-              branchId: doc.toBranchId,
               movementType: 'IN',
               referenceType: 'TRANSFER',
               referenceId: doc.id,
@@ -664,8 +651,6 @@ export class MutasiService {
             transferNumber: damageNumber,
             fromWarehouseId: doc.toWarehouseId,
             toWarehouseId: centralBad!.id,
-            fromBranchId: doc.toBranchId,
-            toBranchId: centralBad!.outletId,
             transferType: 'mutasi',
             status: 'completed',
             requestedBy: userId,
@@ -694,7 +679,7 @@ export class MutasiService {
               name: doc.toWarehouse.name,
               type: doc.toWarehouse.type,
               scope: doc.toWarehouse.scope,
-              outletId: doc.toBranchId,
+              outletId: toOutletId,
               isActive: true,
             },
             toWarehouse: {
@@ -722,10 +707,8 @@ export class MutasiService {
         where: { id: doc.id },
         include: {
           items: { include: { product: true } },
-          fromWarehouse: true,
-          toWarehouse: true,
-          fromBranch: true,
-          toBranch: true,
+          fromWarehouse: { include: { outlet: true } },
+          toWarehouse: { include: { outlet: true } },
         },
       });
       return this.serialize(updated);
@@ -768,7 +751,6 @@ export class MutasiService {
               data: {
                 productId: item.productId,
                 warehouseId: doc.fromWarehouseId,
-                branchId: doc.fromBranchId,
                 quantityAvailable: new Decimal(srcAfter),
                 quantityReserved: new Decimal(0),
                 quantityDamaged: new Decimal(0),
@@ -779,7 +761,6 @@ export class MutasiService {
             data: {
               productId: item.productId,
               warehouseId: doc.fromWarehouseId,
-              branchId: doc.fromBranchId,
               movementType: 'IN',
               referenceType: 'TRANSFER',
               referenceId: doc.id,
@@ -811,10 +792,8 @@ export class MutasiService {
         where: { id: doc.id },
         include: {
           items: { include: { product: true } },
-          fromWarehouse: true,
-          toWarehouse: true,
-          fromBranch: true,
-          toBranch: true,
+          fromWarehouse: { include: { outlet: true } },
+          toWarehouse: { include: { outlet: true } },
         },
       });
       return this.serialize(updated);
@@ -837,7 +816,10 @@ export class MutasiService {
       where.status = query.status;
     }
     if (query.outletId) {
-      where.OR = [{ fromBranchId: query.outletId }, { toBranchId: query.outletId }];
+      where.OR = [
+        { fromWarehouse: { outletId: query.outletId } },
+        { toWarehouse: { outletId: query.outletId } },
+      ];
     }
     if (query.warehouseId) {
       where.OR = [
@@ -852,10 +834,8 @@ export class MutasiService {
         where,
         include: {
           items: { include: { product: true } },
-          fromWarehouse: true,
-          toWarehouse: true,
-          fromBranch: true,
-          toBranch: true,
+          fromWarehouse: { include: { outlet: true } },
+          toWarehouse: { include: { outlet: true } },
         },
         orderBy: { createdAt: 'desc' },
         skip,
@@ -894,10 +874,8 @@ export class MutasiService {
       where: { id },
       include: {
         items: { include: { product: true } },
-        fromWarehouse: true,
-        toWarehouse: true,
-        fromBranch: true,
-        toBranch: true,
+        fromWarehouse: { include: { outlet: true } },
+        toWarehouse: { include: { outlet: true } },
       },
     });
     if (!doc || doc.transferType !== 'mutasi') {
@@ -919,6 +897,10 @@ export class MutasiService {
   private serialize(doc: any) {
     return {
       ...doc,
+      fromBranchId: doc.fromWarehouse?.outletId ?? null,
+      toBranchId: doc.toWarehouse?.outletId ?? null,
+      fromBranch: doc.fromWarehouse?.outlet ?? null,
+      toBranch: doc.toWarehouse?.outlet ?? null,
       items: (doc.items || []).map((item: any) => ({
         ...item,
         quantityRequested: Number(item.quantityRequested),

@@ -241,35 +241,31 @@ describe('NotificationsProcessor', () => {
       prisma.productStock.findMany.mockResolvedValue([
         {
           id: 's-1',
-          branchId: 'branch-1',
           productId: 'p-1',
           quantityAvailable: 1,
-          minStock: 5,
-          product: { name: 'Produk A', sku: 'A' },
+          warehouse: { outletId: 'branch-1', name: 'Gudang A' },
+          product: { id: 'p-1', name: 'Produk A', sku: 'A', minStock: 5 },
         },
         {
           id: 's-2',
-          branchId: 'branch-1',
           productId: 'p-2',
           quantityAvailable: 2,
-          minStock: 3,
-          product: { name: 'Produk B', sku: 'B' },
+          warehouse: { outletId: 'branch-1', name: 'Gudang A' },
+          product: { id: 'p-2', name: 'Produk B', sku: 'B', minStock: 3 },
         },
         {
           id: 's-3',
-          branchId: 'branch-1',
           productId: 'p-3',
           quantityAvailable: 10,
-          minStock: 5,
-          product: { name: 'Produk C', sku: 'C' },
+          warehouse: { outletId: 'branch-1', name: 'Gudang A' },
+          product: { id: 'p-3', name: 'Produk C', sku: 'C', minStock: 5 },
         },
         {
           id: 's-4',
-          branchId: 'branch-2',
           productId: 'p-4',
           quantityAvailable: 0,
-          minStock: 2,
-          product: { name: 'Produk D', sku: 'D' },
+          warehouse: { outletId: 'branch-2', name: 'Gudang B' },
+          product: { id: 'p-4', name: 'Produk D', sku: 'D', minStock: 2 },
         },
       ]);
       recipientResolver.resolveUsersByRoles.mockImplementation(
@@ -283,7 +279,19 @@ describe('NotificationsProcessor', () => {
       const result = await processor.sweepLowStock();
 
       expect(prisma.productStock.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { minStock: { gt: 0 } } }),
+        expect.objectContaining({
+          where: {
+            product: { minStock: { gt: 0 }, isActive: true, deletedAt: null },
+          },
+          select: {
+            id: true,
+            productId: true,
+            warehouseId: true,
+            warehouse: { select: { outletId: true, name: true } },
+            quantityAvailable: true,
+            product: { select: { id: true, name: true, minStock: true } },
+          },
+        }),
       );
       expect(recipientResolver.resolveUsersByRoles).toHaveBeenCalledTimes(2);
       const expectedRoles = ['SODO', 'HS', 'SPV-SC', 'MP', 'SPV', 'CSO', 'ASA', 'MGR'];

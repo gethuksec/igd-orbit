@@ -82,6 +82,7 @@ describe('MutasiService (IGDERP-140 — central ↔ outlet + outlet ↔ outlet)'
     sku: 'IP15-128',
     unitId: 'unit-1',
   };
+  const outletA = { id: 'outlet-a', name: 'Kalisat', code: 'KLS' };
 
   const stockRow = {
     id: 'ps-1',
@@ -104,8 +105,6 @@ describe('MutasiService (IGDERP-140 — central ↔ outlet + outlet ↔ outlet)'
     transferNumber: 'MUT-20260906-123456',
     fromWarehouseId: 'wh-a',
     toWarehouseId: centralGood.id,
-    fromBranchId: 'outlet-a',
-    toBranchId: null,
     transferType: 'mutasi',
     status: 'completed',
     requestedBy: 'user-1',
@@ -127,10 +126,8 @@ describe('MutasiService (IGDERP-140 — central ↔ outlet + outlet ↔ outlet)'
         updatedAt: new Date('2026-09-06T10:00:00Z'),
       },
     ],
-    fromWarehouse: whA,
-    toWarehouse: centralGood,
-    fromBranch: { id: 'outlet-a', name: 'Kalisat', code: 'KLS' },
-    toBranch: null,
+    fromWarehouse: { ...whA, outlet: outletA },
+    toWarehouse: { ...centralGood, outlet: null },
   };
 
   beforeEach(async () => {
@@ -284,8 +281,8 @@ describe('MutasiService (IGDERP-140 — central ↔ outlet + outlet ↔ outlet)'
       expect(createdData.transferType).toBe('mutasi');
       expect(createdData.fromWarehouseId).toBe('wh-a');
       expect(createdData.toWarehouseId).toBe(centralGood.id);
-      expect(createdData.fromBranchId).toBe('outlet-a');
-      expect(createdData.toBranchId).toBeNull();
+      expect(createdData).not.toHaveProperty('fromBranchId');
+      expect(createdData).not.toHaveProperty('toBranchId');
       expect(createdData.items.create[0].quantityRequested.toString()).toBe('2');
       expect(createdData.items.create[0].quantitySent).toBeUndefined();
       expect(createdData.items.create[0].quantityReceived).toBeUndefined();
@@ -311,8 +308,8 @@ describe('MutasiService (IGDERP-140 — central ↔ outlet + outlet ↔ outlet)'
       expect(createdData.status).toBe('pending');
       expect(createdData.fromWarehouseId).toBe(centralBad.id);
       expect(createdData.toWarehouseId).toBe('wh-a');
-      expect(createdData.fromBranchId).toBeNull();
-      expect(createdData.toBranchId).toBe('outlet-a');
+      expect(createdData).not.toHaveProperty('fromBranchId');
+      expect(createdData).not.toHaveProperty('toBranchId');
     });
 
     it('merges duplicate product lines', async () => {
@@ -346,8 +343,8 @@ describe('MutasiService (IGDERP-140 — central ↔ outlet + outlet ↔ outlet)'
       const createdData = tx.stockTransfer.create.mock.calls[0][0].data;
       expect(createdData.fromWarehouseId).toBe('wh-a');
       expect(createdData.toWarehouseId).toBe('wh-b');
-      expect(createdData.fromBranchId).toBe('outlet-a');
-      expect(createdData.toBranchId).toBe('outlet-b');
+      expect(createdData).not.toHaveProperty('fromBranchId');
+      expect(createdData).not.toHaveProperty('toBranchId');
     });
   });
 
@@ -575,6 +572,10 @@ describe('MutasiService (IGDERP-140 — central ↔ outlet + outlet ↔ outlet)'
       const result = await service.findById('mutasi-1');
       expect(result.transferNumber).toBe('MUT-20260906-123456');
       expect(result.picName).toBe('Aizkan');
+      expect(result.fromBranchId).toBe('outlet-a');
+      expect(result.toBranchId).toBeNull();
+      expect(result.fromBranch).toEqual(outletA);
+      expect(result.toBranch).toBeNull();
     });
 
     it('rejects a non-mutasi document by id', async () => {

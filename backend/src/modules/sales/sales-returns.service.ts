@@ -281,7 +281,6 @@ export class SalesReturnsService {
         data: {
           productId: item.productId,
           warehouseId: targetWarehouseId,
-          branchId: targetBranchId,
           movementType: 'OUT',
           referenceType: 'PURCHASE_RETURN',
           referenceId: transferPurchaseReturn?.id ?? null,
@@ -319,7 +318,6 @@ export class SalesReturnsService {
             data: {
               productId: item.productId,
               warehouseId: sourceWarehouseId,
-              branchId: transaction.branchId ?? null,
               quantityAvailable: new Decimal(sourceAfter),
               quantityReserved: new Decimal(0),
               quantityDamaged: new Decimal(0),
@@ -336,7 +334,6 @@ export class SalesReturnsService {
             create: {
               productId: item.productId,
               warehouseId: sourceWarehouseId,
-              branchId: transaction.branchId ?? null,
               quantityAvailable: new Decimal(sourceAfter),
             },
             update: { quantityAvailable: new Decimal(sourceAfter) },
@@ -350,7 +347,6 @@ export class SalesReturnsService {
           data: {
             productId: item.productId,
             warehouseId: sourceWarehouseId,
-            branchId: transaction.branchId,
             movementType: 'IN',
             referenceType: 'SALES_RETURN',
             referenceId: retur.id,
@@ -1275,10 +1271,6 @@ export class SalesReturnsService {
           }
 
           // Inventory destination + FIFO lot + racks + open opname capture.
-          const stockBranchId =
-            targetWarehouse.scope === 'SYSTEM'
-              ? null
-              : targetWarehouse.outletId ?? null;
           const openMovements: OpenMovementEntry[] = [];
 
           for (const line of returnedLines) {
@@ -1303,7 +1295,6 @@ export class SalesReturnsService {
               create: {
                 productId: line.productId,
                 warehouseId: targetWarehouse.id,
-                branchId: stockBranchId,
                 quantityAvailable: new Decimal(after),
               },
               update: { quantityAvailable: new Decimal(after) },
@@ -1313,7 +1304,6 @@ export class SalesReturnsService {
               data: {
                 productId: line.productId,
                 warehouseId: targetWarehouse.id,
-                branchId: stockBranchId,
                 movementType: 'IN',
                 referenceType: 'SALES_RETURN',
                 referenceId: retur.id,

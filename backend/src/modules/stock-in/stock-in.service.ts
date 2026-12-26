@@ -262,7 +262,6 @@ export class StockInService {
             data: {
               productId: line.productId,
               warehouseId: warehouse.id,
-              branchId: warehouse.outletId,
               quantityAvailable: new Decimal(quantityAfter),
               quantityReserved: new Decimal(0),
               quantityDamaged: new Decimal(0),
@@ -274,7 +273,6 @@ export class StockInService {
           data: {
             productId: line.productId,
             warehouseId: warehouse.id,
-            branchId: warehouse.outletId,
             movementType: 'IN',
             referenceType: 'STOCK_IN',
             referenceId: stockIn.id,
@@ -800,7 +798,6 @@ export class StockInService {
             data: {
               productId: line.productId,
               warehouseId: warehouse.id,
-              branchId: warehouse.outletId,
               quantityAvailable: new Decimal(quantityAfter),
               quantityReserved: new Decimal(0),
               quantityDamaged: new Decimal(0),
@@ -811,7 +808,6 @@ export class StockInService {
           data: {
             productId: line.productId,
             warehouseId: warehouse.id,
-            branchId: warehouse.outletId,
             movementType: 'IN',
             referenceType: 'STOCK_IN',
             referenceId: stockIn.id,

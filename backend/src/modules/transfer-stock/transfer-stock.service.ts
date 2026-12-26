@@ -126,7 +126,6 @@ export class TransferStockService {
       );
     }
     const toWarehouse = dest;
-    const toOutletId = dest.outletId;
 
     // IGDERP-233 (OP1): strict FREEZE — transfers blocked while a FREEZE opname covers either side
     await assertNoFreezeOpname(this.prisma, fromWarehouse.id, 'transfer stock');
@@ -160,8 +159,6 @@ export class TransferStockService {
           transferNumber: documentNumber,
           fromWarehouseId: fromWarehouse.id,
           toWarehouseId: toWarehouse.id,
-          fromBranchId: outlet.id,
-          toBranchId: toOutletId,
           transferType: 'transfer',
           status: 'completed',
           requestedBy: userId,
@@ -215,7 +212,6 @@ export class TransferStockService {
           data: {
             productId: line.productId,
             warehouseId: fromWarehouse.id,
-            branchId: outlet.id,
             movementType: 'OUT',
             referenceType: 'TRANSFER',
             referenceId: transfer.id,
@@ -265,7 +261,6 @@ export class TransferStockService {
             data: {
               productId: line.productId,
               warehouseId: toWarehouse.id,
-              branchId: toOutletId,
               quantityAvailable: new Decimal(dstAfter),
               quantityReserved: new Decimal(0),
               quantityDamaged: new Decimal(0),
@@ -276,7 +271,6 @@ export class TransferStockService {
           data: {
             productId: line.productId,
             warehouseId: toWarehouse.id,
-            branchId: toOutletId,
             movementType: 'IN',
             referenceType: 'TRANSFER',
             referenceId: transfer.id,
@@ -304,10 +298,8 @@ export class TransferStockService {
         where: { id: transfer.id },
         include: {
           items: { include: { product: true } },
-          fromWarehouse: true,
-          toWarehouse: true,
-          fromBranch: true,
-          toBranch: true,
+          fromWarehouse: { include: { outlet: true } },
+          toWarehouse: { include: { outlet: true } },
         },
       });
       return this.serialize(doc);
@@ -330,7 +322,10 @@ export class TransferStockService {
       where.transferType = query.transferType;
     }
     if (query.outletId) {
-      where.OR = [{ fromBranchId: query.outletId }, { toBranchId: query.outletId }];
+      where.OR = [
+        { fromWarehouse: { outletId: query.outletId } },
+        { toWarehouse: { outletId: query.outletId } },
+      ];
     }
     if (query.warehouseId) {
       where.OR = [
@@ -344,10 +339,8 @@ export class TransferStockService {
         where,
         include: {
           items: { include: { product: true } },
-          fromWarehouse: true,
-          toWarehouse: true,
-          fromBranch: true,
-          toBranch: true,
+          fromWarehouse: { include: { outlet: true } },
+          toWarehouse: { include: { outlet: true } },
         },
         orderBy: { createdAt: 'desc' },
         skip,
@@ -386,10 +379,8 @@ export class TransferStockService {
       where: { id },
       include: {
         items: { include: { product: true } },
-        fromWarehouse: true,
-        toWarehouse: true,
-        fromBranch: true,
-        toBranch: true,
+        fromWarehouse: { include: { outlet: true } },
+        toWarehouse: { include: { outlet: true } },
       },
     });
     if (!doc) {
@@ -411,6 +402,10 @@ export class TransferStockService {
   private serialize(doc: any) {
     return {
       ...doc,
+      fromBranchId: doc.fromWarehouse?.outletId ?? null,
+      toBranchId: doc.toWarehouse?.outletId ?? null,
+      fromBranch: doc.fromWarehouse?.outlet ?? null,
+      toBranch: doc.toWarehouse?.outlet ?? null,
       items: (doc.items || []).map((item: any) => ({
         ...item,
         quantityRequested: Number(item.quantityRequested),

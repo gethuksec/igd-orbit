@@ -979,17 +979,15 @@ export class ServiceReturnsService {
         create: {
           productId: part.productId,
           warehouseId: badWarehouse.id,
-          branchId: null,
           quantityAvailable: new Decimal(after),
         },
-        update: { quantityAvailable: new Decimal(after), branchId: null },
+        update: { quantityAvailable: new Decimal(after) },
       });
 
       await tx.stockMovement.create({
         data: {
           productId: part.productId,
           warehouseId: badWarehouse.id,
-          branchId: null,
           movementType: 'IN',
           referenceType: 'SERVICE_RETURN',
           referenceId: serviceReturn.id,

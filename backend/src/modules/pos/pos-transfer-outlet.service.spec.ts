@@ -373,13 +373,11 @@ describe('PosTransferOutletService.executeOnFinalize', () => {
           },
         },
         update: expect.objectContaining({
-          branchId: TARGET_BRANCH_ID,
           quantityAvailable: { increment: 2 },
         }),
         create: expect.objectContaining({
           productId: PRODUCT_ID,
           warehouseId: TARGET_WAREHOUSE_ID,
-          branchId: TARGET_BRANCH_ID,
           quantityAvailable: 2,
         }),
       }),
@@ -389,7 +387,6 @@ describe('PosTransferOutletService.executeOnFinalize', () => {
         data: expect.objectContaining({
           productId: PRODUCT_ID,
           warehouseId: TARGET_WAREHOUSE_ID,
-          branchId: TARGET_BRANCH_ID,
           movementType: 'IN',
           referenceType: 'TRANSFER_OUTLET',
           referenceId: sale.id,

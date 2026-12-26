@@ -109,4 +109,45 @@ describe('ProductsService — tier ladder guard (IGDERP-385)', () => {
     await service.update('p1', { memberPricing: { 'tier-user': 14000000 } } as any, 'user-1');
     expect(prisma.product.update).toHaveBeenCalled();
   });
+
+  it('create persists minStock as Decimal and hydrates it as a number', async () => {
+    const p = await service.create(baseDto({ minStock: 12 }) as any, 'user-1');
+    const data = prisma.product.create.mock.calls[0][0].data;
+    expect(Number(data.minStock)).toBe(12);
+    expect(p.minStock).toBe(12);
+  });
+
+  it('create persists null minStock when explicitly cleared', async () => {
+    const p = await service.create(baseDto({ minStock: null }) as any, 'user-1');
+    const data = prisma.product.create.mock.calls[0][0].data;
+    expect(Object.prototype.hasOwnProperty.call(data, 'minStock')).toBe(true);
+    expect(data.minStock).toBeNull();
+    expect(p.minStock).toBeNull();
+  });
+
+  it('create omits minStock when undefined', async () => {
+    const p = await service.create(baseDto() as any, 'user-1');
+    const data = prisma.product.create.mock.calls[0][0].data;
+    expect(Object.prototype.hasOwnProperty.call(data, 'minStock')).toBe(false);
+    expect(p.minStock).toBeNull();
+  });
+
+  it('update persists minStock, clears it with null, and leaves it untouched when undefined', async () => {
+    const existing = { id: 'p1', sku: 'PROD-003', costPrice: 10000000 };
+
+    prisma.product.findUnique.mockResolvedValueOnce(existing);
+    const updated = await service.update('p1', { minStock: 8 } as any, 'user-1');
+    expect(Number(prisma.product.update.mock.calls[0][0].data.minStock)).toBe(8);
+    expect(updated.minStock).toBe(8);
+
+    prisma.product.findUnique.mockResolvedValueOnce(existing);
+    const cleared = await service.update('p1', { minStock: null } as any, 'user-1');
+    expect(prisma.product.update.mock.calls[1][0].data.minStock).toBeNull();
+    expect(cleared.minStock).toBeNull();
+
+    prisma.product.findUnique.mockResolvedValueOnce(existing);
+    const unchanged = await service.update('p1', { name: 'Renamed' } as any, 'user-1');
+    expect(Object.prototype.hasOwnProperty.call(prisma.product.update.mock.calls[2][0].data, 'minStock')).toBe(false);
+    expect(unchanged.minStock).toBeNull();
+  });
 });

@@ -40,7 +40,7 @@ export interface Product {
   weightGrams?: number;
   packageWeightGrams?: number;
   stock?: number;
-  minStock?: number;
+  minStock?: number | null;
   status?: string;
   isActive?: boolean;
   isService?: boolean;
@@ -57,6 +57,19 @@ export interface Product {
   supplier?: { id: string; name: string };
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CreateProductInput {
+  name: string;
+  categoryId: string;
+  costPrice: number;
+  minStock?: number | null;
+  [key: string]: any;
+}
+
+export interface UpdateProductInput {
+  minStock?: number | null;
+  [key: string]: any;
 }
 
 export interface ProductListResponse {
@@ -126,12 +139,12 @@ export const productsService = {
     return response.data.data || response.data;
   },
 
-  async create(data: any): Promise<Product> {
+  async create(data: CreateProductInput): Promise<Product> {
     const response = await api.post('/products', data);
     return response.data.data || response.data;
   },
 
-  async update(id: string, data: any): Promise<Product> {
+  async update(id: string, data: UpdateProductInput): Promise<Product> {
     const response = await api.put(`/products/${id}`, data);
     return response.data.data || response.data;
   },

@@ -161,8 +161,9 @@ describe('ProductsService — list annotations (IGDERP-310)', () => {
           id: 'prod-1',
           costPrice: { toNumber: () => 1000 },
           isActive: true,
+          minStock: null,
           productStocks: [
-            { quantityAvailable: { toNumber: () => 5 }, quantityReserved: { toNumber: () => 0 }, minStock: null },
+            { quantityAvailable: { toNumber: () => 5 }, quantityReserved: { toNumber: () => 0 } },
           ],
         },
       ]);
@@ -186,8 +187,9 @@ describe('ProductsService — list annotations (IGDERP-310)', () => {
           id: 'prod-1',
           costPrice: { toNumber: () => 1000 },
           isActive: true,
+          minStock: null,
           productStocks: [
-            { quantityAvailable: { toNumber: () => 5 }, quantityReserved: { toNumber: () => 0 }, minStock: null },
+            { quantityAvailable: { toNumber: () => 5 }, quantityReserved: { toNumber: () => 0 } },
           ],
         },
       ]);
@@ -195,6 +197,32 @@ describe('ProductsService — list annotations (IGDERP-310)', () => {
 
       const stats = await service.getStatistics();
       expect(stats.totalStockValue).toBe(5000);
+    });
+
+    it('counts low stock using the global Product.minStock', async () => {
+      prisma.product.findMany.mockResolvedValue([
+        {
+          id: 'prod-low',
+          costPrice: { toNumber: () => 1000 },
+          isActive: true,
+          minStock: { toNumber: () => 10 },
+          productStocks: [
+            { quantityAvailable: { toNumber: () => 5 }, quantityReserved: { toNumber: () => 0 } },
+          ],
+        },
+        {
+          id: 'prod-ok',
+          costPrice: { toNumber: () => 1000 },
+          isActive: true,
+          minStock: { toNumber: () => 10 },
+          productStocks: [
+            { quantityAvailable: { toNumber: () => 50 }, quantityReserved: { toNumber: () => 0 } },
+          ],
+        },
+      ]);
+
+      const stats = await service.getStatistics();
+      expect(stats.lowStockCount).toBe(1);
     });
   });
 });

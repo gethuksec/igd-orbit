@@ -309,7 +309,6 @@ describe('Service CoA journal posting', () => {
           create: expect.objectContaining({
             productId: 'prod-1',
             warehouseId: 'wh-bad',
-            branchId: null,
           }),
         }),
       );
@@ -317,7 +316,6 @@ describe('Service CoA journal posting', () => {
         expect.objectContaining({
           data: expect.objectContaining({
             warehouseId: 'wh-bad',
-            branchId: null,
             movementType: 'IN',
             referenceType: 'SERVICE_RETURN',
           }),

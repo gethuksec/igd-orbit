@@ -312,12 +312,10 @@ export class PosTransferOutletService {
         },
         update: {
           quantityAvailable: { increment: quantity },
-          branchId: targetBranch.id,
         },
         create: {
           productId: item.productId,
           warehouseId: targetWarehouse.id,
-          branchId: targetBranch.id,
           quantityAvailable: quantity,
         },
       });
@@ -329,7 +327,6 @@ export class PosTransferOutletService {
         data: {
           productId: item.productId,
           warehouseId: targetWarehouse.id,
-          branchId: targetBranch.id,
           movementType: 'IN',
           referenceType: 'TRANSFER_OUTLET',
           referenceId: sale.id,

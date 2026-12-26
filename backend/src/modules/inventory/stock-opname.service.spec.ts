@@ -5,16 +5,17 @@ import { PrismaService } from '../../shared/services/prisma.service';
 import { StockOpnameService } from './stock-opname.service';
 import { assertNoFreezeOpname } from './opname-freeze.guard';
 
-type Mock<T> = { [K in keyof T]: jest.Mock };
-
 describe('StockOpnameService', () => {
   let service: StockOpnameService;
   let prisma: any;
   let tx: any;
 
+  const outlet = { id: 'branch-1', name: 'Cabang 1', code: 'BR-1' };
+
   const warehouse = {
     id: 'wh-outlet-1',
     outletId: 'branch-1',
+    outlet,
     type: 'GOOD',
     scope: 'OUTLET',
     isActive: true,
@@ -35,7 +36,7 @@ describe('StockOpnameService', () => {
     id: 'op-1',
     opnameNumber: 'OP-20260821-123456',
     warehouseId: 'wh-outlet-1',
-    branchId: 'branch-1',
+    warehouse: { outletId: 'branch-1', outlet },
     status: 'counting',
     startedBy: 'user-1',
     ...overrides,
@@ -162,9 +163,13 @@ describe('StockOpnameService', () => {
         { productId: 'prod-2', quantityAvailable: new Decimal(5) },
       ]);
       tx.stockOpname.create.mockResolvedValue({ id: 'op-1' });
-      tx.stockOpname.update.mockResolvedValue({ id: 'op-1', status: 'counting' });
+      tx.stockOpname.update.mockResolvedValue({
+        id: 'op-1',
+        status: 'counting',
+        warehouse: { outletId: 'branch-1', outlet },
+      });
 
-      await service.startOpname(
+      const result: any = await service.startOpname(
         { warehouseId: 'wh-outlet-1', opnameDate: '2026-08-21' },
         'user-1',
       );
@@ -176,14 +181,20 @@ describe('StockOpnameService', () => {
         },
         include: expect.anything(),
       });
-      const createData = tx.stockOpname.create.mock.calls[0][0].data;
+      const createArgs = tx.stockOpname.create.mock.calls[0][0];
+      const createData = createArgs.data;
+      expect(createData).not.toHaveProperty('branchId');
       expect(createData.items.create).toHaveLength(2);
       expect(createData.items.create[0].systemQuantity.toString()).toBe('10');
       expect(createData.items.create[0].physicalQuantity).toBeNull();
       expect(createData.status).toBe('draft');
+      expect(createArgs.include).not.toHaveProperty('branch');
+      expect(createArgs.include.warehouse).toEqual({ include: { outlet: true } });
       expect(tx.stockOpname.update).toHaveBeenCalledWith(
         expect.objectContaining({ data: { status: 'counting' } }),
       );
+      expect(result.branchId).toBe('branch-1');
+      expect(result.branch).toEqual(outlet);
     });
 
     it('resolves the GOOD OUTLET warehouse from a legacy branchId', async () => {
@@ -494,14 +505,20 @@ describe('StockOpnameService', () => {
   describe('cancelOpname', () => {
     it('cancels an active opname with user + timestamp', async () => {
       prisma.stockOpname.findUnique.mockResolvedValue(opname());
-      prisma.stockOpname.update.mockResolvedValue({ id: 'op-1', status: 'cancelled' });
+      prisma.stockOpname.update.mockResolvedValue({
+        id: 'op-1',
+        status: 'cancelled',
+        warehouse: { outletId: 'branch-1', outlet },
+      });
 
-      await service.cancelOpname('op-1', 'user-2');
+      const result: any = await service.cancelOpname('op-1', 'user-2');
 
       const data = prisma.stockOpname.update.mock.calls[0][0].data;
       expect(data.status).toBe('cancelled');
       expect(data.cancelledBy).toBe('user-2');
       expect(data.cancelledAt).toBeInstanceOf(Date);
+      expect(result.branchId).toBe('branch-1');
+      expect(result.branch).toEqual(outlet);
     });
 
     it('rejects cancelling an approved opname', async () => {
@@ -696,6 +713,45 @@ describe('StockOpnameService', () => {
   });
 
   describe('completeOpname', () => {
+    it('notifies approvers with branchId derived from warehouse.outletId', async () => {
+      const notifications = { dispatch: jest.fn().mockResolvedValue(undefined) };
+      const recipientResolver = {
+        resolveOpnameApprovers: jest.fn().mockResolvedValue(['spv-1']),
+      };
+      const svc = new StockOpnameService(
+        prisma,
+        undefined,
+        undefined,
+        undefined,
+        notifications as any,
+        recipientResolver as any,
+      );
+      prisma.stockOpname.findUnique.mockResolvedValue(
+        opname({
+          status: 'counting',
+          items: [
+            { physicalQuantity: new Decimal(1), discrepancyValue: new Decimal(0) },
+          ],
+        }),
+      );
+      prisma.stockOpname.update.mockResolvedValue({
+        id: 'op-1',
+        status: 'completed',
+        warehouse: { outletId: 'branch-1', outlet },
+      });
+
+      await svc.completeOpname('op-1', 'user-1');
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(recipientResolver.resolveOpnameApprovers).toHaveBeenCalledWith('branch-1');
+      expect(notifications.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventType: 'inventory.opname.completed',
+          branchId: 'branch-1',
+        }),
+      );
+    });
+
     it('rejects when items remain uncounted', async () => {
       prisma.stockOpname.findUnique.mockResolvedValue(
         opname({
@@ -720,14 +776,20 @@ describe('StockOpnameService', () => {
           ],
         }),
       );
-      prisma.stockOpname.update.mockResolvedValue({ id: 'op-1', status: 'completed' });
+      prisma.stockOpname.update.mockResolvedValue({
+        id: 'op-1',
+        status: 'completed',
+        warehouse: { outletId: 'branch-1', outlet },
+      });
 
-      await service.completeOpname('op-1', 'user-1');
+      const result: any = await service.completeOpname('op-1', 'user-1');
 
       const data = prisma.stockOpname.update.mock.calls[0][0].data;
       expect(data.status).toBe('completed');
       expect(data.totalDiscrepancyValue.toString()).toBe('2500');
       expect(data.completedBy).toBe('user-1');
+      expect(result.branchId).toBe('branch-1');
+      expect(result.branch).toEqual(outlet);
     });
   });
 
@@ -795,6 +857,8 @@ describe('StockOpnameService', () => {
       expect(updateData.quantityAvailable.toString()).toBe('7');
       const movement = tx.stockMovement.create.mock.calls[0][0].data;
       expect(movement.quantityChange.toString()).toBe('-3');
+      expect(movement).not.toHaveProperty('branchId');
+      expect(movement.warehouseId).toBe('wh-outlet-1');
     });
 
     it('falls back to physical when systemQuantityAtCount is null (legacy data)', async () => {
@@ -885,6 +949,7 @@ describe('StockOpnameService', () => {
           data: expect.objectContaining({ productId: 'prod-new' }),
         }),
       );
+      expect(tx.productStock.create.mock.calls[0][0].data).not.toHaveProperty('branchId');
       expect(tx.productStock.update.mock.calls[0][0].data.quantityAvailable.toString()).toBe('4');
     });
 
@@ -919,10 +984,12 @@ describe('StockOpnameService', () => {
         { productId: 'prod-1', quantityAvailable: new Decimal(3) },
       ]);
 
-      const result = await service.findById('op-1');
+      const result: any = await service.findById('op-1');
 
       expect(result.items[0].liveQuantity.toString()).toBe('3');
       expect(result.items[1].liveQuantity.toString()).toBe('0');
+      expect(result.branchId).toBe('branch-1');
+      expect(result.branch).toEqual(outlet);
     });
 
     it('throws when not found', async () => {
@@ -1477,7 +1544,6 @@ describe('StockOpnameService', () => {
   describe('approval + corrections + soft delete (IGDERP-236)', () => {
     const completedOpname = (overrides: any = {}) => opname({
       status: 'completed',
-      branchId: 'branch-1',
       approverId: 'spv-1',
       items: [
         {
@@ -1500,13 +1566,17 @@ describe('StockOpnameService', () => {
       });
       tx.productStock.update.mockResolvedValue({});
       tx.stockMovement.create.mockResolvedValue({});
-      tx.stockOpname.update.mockResolvedValue({ id: 'op-1', status: 'approved' });
+      tx.stockOpname.update.mockResolvedValue({
+        id: 'op-1',
+        status: 'approved',
+        warehouse: { outletId: 'branch-1', outlet },
+      });
     });
 
     it('assigned approver approves and writes the approval log', async () => {
       prisma.stockOpname.findUnique.mockResolvedValue(completedOpname());
 
-      await service.approveOpname('op-1', 'spv-1', ['SPV']);
+      const result: any = await service.approveOpname('op-1', 'spv-1', ['SPV']);
 
       expect(tx.opnameApproval.create).toHaveBeenCalledWith({
         data: { opnameId: 'op-1', approverId: 'spv-1', decision: 'APPROVED', note: null },
@@ -1514,6 +1584,8 @@ describe('StockOpnameService', () => {
       expect(tx.stockOpname.update).toHaveBeenCalledWith(
         expect.objectContaining({ where: { id: 'op-1' } }),
       );
+      expect(result.branchId).toBe('branch-1');
+      expect(result.branch).toEqual(outlet);
     });
 
     it('non-approver approve is a 403 and posts nothing', async () => {
@@ -1678,6 +1750,33 @@ describe('StockOpnameService', () => {
       await service.startOpname({ warehouseId: 'wh-outlet-1', opnameDate: '2026-11-06' }, 'user-1');
 
       expect(tx.stockOpname.create.mock.calls[0][0].data.approverId).toBe('spv-prefill');
+    });
+
+    it('findAll filters by warehouse outlet and hydrates branch fields', async () => {
+      prisma.stockOpname.findMany.mockResolvedValue([
+        opname({ items: [], warehouse: { outletId: 'branch-1', outlet } }),
+      ]);
+
+      const result: any = await service.findAll(
+        'branch-1',
+        undefined,
+        undefined,
+        { roles: ['OWNER'] },
+      );
+
+      const args = prisma.stockOpname.findMany.mock.calls[0][0];
+      expect(args.where).toEqual({ warehouse: { outletId: 'branch-1' } });
+      expect(args.include).not.toHaveProperty('branch');
+      expect(args.include.warehouse).toEqual({ include: { outlet: true } });
+      expect(result[0].branchId).toBe('branch-1');
+      expect(result[0].branch).toEqual(outlet);
+
+      await service.findAll(undefined, undefined, ['branch-1', 'branch-2'], {
+        roles: ['OWNER'],
+      });
+      expect(prisma.stockOpname.findMany.mock.calls[1][0].where).toEqual({
+        warehouse: { outletId: { in: ['branch-1', 'branch-2'] } },
+      });
     });
 
     it('findAll filters by opname-date range (inclusive full days)', async () => {

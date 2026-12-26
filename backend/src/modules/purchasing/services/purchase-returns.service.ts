@@ -301,7 +301,6 @@ export class PurchaseReturnsService {
           data: {
             productId: line.productId,
             warehouseId: goodWarehouse.id,
-            branchId: null,
             movementType: 'OUT',
             referenceType: 'PURCHASE_RETURN',
             referenceId: created.id,
@@ -339,7 +338,6 @@ export class PurchaseReturnsService {
             data: {
               productId: line.productId,
               warehouseId: badWarehouse.id,
-              branchId: null,
               quantityAvailable: new Decimal(0),
               quantityReserved: new Decimal(0),
               quantityDamaged: new Decimal(0),
@@ -361,7 +359,6 @@ export class PurchaseReturnsService {
           data: {
             productId: line.productId,
             warehouseId: badWarehouse.id,
-            branchId: null,
             movementType: 'IN',
             referenceType: 'PURCHASE_RETURN',
             referenceId: created.id,
@@ -563,7 +560,6 @@ export class PurchaseReturnsService {
           data: {
             productId: item.productId,
             warehouseId: badWarehouse.id,
-            branchId: null,
             movementType: 'OUT',
             referenceType: 'PURCHASE_RETURN',
             referenceId: ret.id,

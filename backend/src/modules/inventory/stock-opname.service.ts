@@ -131,6 +131,19 @@ export class StockOpnameService {
     }
   }
 
+  /**
+   * Phase 2 schema: branch lives on warehouse.outlet. Hydrate the legacy
+   * branchId / branch shape for frontend backwards compatibility.
+   */
+  private hydrateOpnameBranch(opname: any) {
+    if (!opname) return opname;
+    return {
+      ...opname,
+      branchId: opname.warehouse?.outletId ?? null,
+      branch: opname.warehouse?.outlet ?? null,
+    };
+  }
+
   private generateOpnameNumber(): string {
     const date = new Date();
     const dateStr = date.toISOString().slice(0, 10).replace(/-/g, '');
@@ -397,7 +410,6 @@ export class StockOpnameService {
           opnameType,
           approverId: resolvedApproverId ?? null,
           warehouseId: warehouse.id,
-          branchId: effectiveBranchId,
           opnameDate: new Date(opnameDate),
           status: 'draft',
           startedBy: userId,
@@ -424,8 +436,7 @@ export class StockOpnameService {
               },
             },
           },
-          branch: true,
-          warehouse: true,
+          warehouse: { include: { outlet: true } },
         },
       });
 
@@ -465,8 +476,7 @@ export class StockOpnameService {
               },
             },
           },
-          branch: true,
-          warehouse: true,
+          warehouse: { include: { outlet: true } },
         },
       });
     });
@@ -477,22 +487,22 @@ export class StockOpnameService {
       {
         id: result?.id,
         opnameNumber: result?.opnameNumber ?? code,
-        branchId: result?.branchId ?? effectiveBranchId,
+        branchId: result?.warehouse?.outletId ?? effectiveBranchId,
       },
       counterUserIds,
       userId,
     );
-    return result;
+    return this.hydrateOpnameBranch(result);
   }
 
   async findAll(branchId?: string, status?: string, branchIds?: string[], viewer?: { roles?: string[] }, startDate?: string, endDate?: string) {
     const where: any = {};
 
     if (branchId) {
-      where.branchId = branchId;
+      where.warehouse = { outletId: branchId };
     } else if (branchIds?.length) {
       // "Semua Cabang" → user's accessible branches only
-      where.branchId = { in: branchIds };
+      where.warehouse = { outletId: { in: branchIds } };
     }
 
     if (status) {
@@ -519,15 +529,16 @@ export class StockOpnameService {
             },
           },
         },
-        branch: true,
-        warehouse: true,
+        warehouse: { include: { outlet: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
 
     // IGDERP-234 (OP2): counters get blind list rows (no system/variance).
     const blind = !this.canSeeVariance(viewer?.roles);
-    const withLive = await Promise.all(opnames.map((o) => this.attachLiveQuantities(o)));
+    const withLive = await Promise.all(
+      opnames.map(async (o) => this.hydrateOpnameBranch(await this.attachLiveQuantities(o))),
+    );
     return blind ? withLive.map((o) => this.stripBlindView(o)) : withLive;
   }
 
@@ -546,8 +557,7 @@ export class StockOpnameService {
             },
           },
         },
-        branch: true,
-        warehouse: true,
+        warehouse: { include: { outlet: true } },
       },
     });
 
@@ -556,7 +566,7 @@ export class StockOpnameService {
     }
 
     // IGDERP-234 (OP2): blind view for counters (API-level enforcement).
-    const withLive = await this.attachLiveQuantities(opname);
+    const withLive = this.hydrateOpnameBranch(await this.attachLiveQuantities(opname));
     return this.canSeeVariance(viewer?.roles) ? withLive : this.stripBlindView(withLive);
   }
 
@@ -1031,8 +1041,7 @@ export class StockOpnameService {
       include: {
         items: { where: { deletedAt: null }, include: { product: { include: { category: true } } } },
         movements: { orderBy: { createdAt: 'asc' } },
-        branch: true,
-        warehouse: true,
+        warehouse: { include: { outlet: true } },
       },
     });
     if (!opname) {
@@ -1119,7 +1128,7 @@ export class StockOpnameService {
       opnameType: opname.opnameType,
       status: opname.status,
       warehouseId: opname.warehouseId,
-      branch: opname.branch,
+      branch: opname.warehouse?.outlet ?? null,
       opnameDate: opname.opnameDate,
       summary: {
         products: products.length,
@@ -1319,6 +1328,7 @@ export class StockOpnameService {
   async cancelOpname(opnameId: string, userId: string) {
     const opname = await this.prisma.stockOpname.findUnique({
       where: { id: opnameId },
+      include: { warehouse: { include: { outlet: true } } },
     });
 
     if (!opname) {
@@ -1352,21 +1362,21 @@ export class StockOpnameService {
             },
           },
         },
-        branch: true,
-        warehouse: true,
+        warehouse: { include: { outlet: true } },
       },
     });
     void this.notifyOpnameDecided(
       {
         id: updated?.id ?? opname.id,
         opnameNumber: updated?.opnameNumber ?? opname.opnameNumber,
-        branchId: updated?.branchId ?? opname.branchId ?? null,
+        branchId:
+          updated?.warehouse?.outletId ?? opname.warehouse?.outletId ?? null,
         startedBy: updated?.startedBy ?? opname.startedBy,
       },
       userId,
       'dibatalkan',
     );
-    return updated;
+    return this.hydrateOpnameBranch(updated);
   }
 
   async recordCount(opnameId: string, dto: RecordCountDto, userId: string, userRoles?: string[]) {
@@ -1576,6 +1586,7 @@ export class StockOpnameService {
       where: { id: opnameId },
       include: {
         items: { where: { deletedAt: null } },
+        warehouse: { include: { outlet: true } },
       },
     });
 
@@ -1621,19 +1632,19 @@ export class StockOpnameService {
             },
           },
         },
-        branch: true,
-        warehouse: true,
+        warehouse: { include: { outlet: true } },
       },
     });
     void this.notifyOpnameCompleted(
       {
         id: updated?.id ?? opname.id,
         opnameNumber: updated?.opnameNumber ?? opname.opnameNumber,
-        branchId: updated?.branchId ?? opname.branchId ?? null,
+        branchId:
+          updated?.warehouse?.outletId ?? opname.warehouse?.outletId ?? null,
       },
       userId,
     );
-    return updated;
+    return this.hydrateOpnameBranch(updated);
   }
 
   /**
@@ -1662,8 +1673,7 @@ export class StockOpnameService {
             product: true,
           },
         },
-        branch: true,
-        warehouse: true,
+        warehouse: { include: { outlet: true } },
       },
     });
 
@@ -1678,7 +1688,9 @@ export class StockOpnameService {
     // IGDERP-236 (OP4): approver enforcement — the assigned approver (or an
     // OWNER/SUPERADMIN override) approves. Sessions without any resolvable
     // approver keep the legacy SPV/CSO role gate from the controller.
-    const assignedApprover = opname.approverId ?? (await this.resolveOutletApprover(opname.branchId));
+    const assignedApprover =
+      opname.approverId ??
+      (await this.resolveOutletApprover(opname.warehouse?.outletId ?? null));
     const isSuper = (userRoles ?? []).some((r) => r === 'OWNER' || r === 'SUPERADMIN');
     if (assignedApprover && userId !== assignedApprover && !isSuper) {
       throw new ForbiddenException('Hanya approver yang ditetapkan untuk sesi ini yang dapat menyetujui');
@@ -1712,7 +1724,6 @@ export class StockOpnameService {
             data: {
               productId: item.productId,
               warehouseId: opname.warehouseId,
-              branchId: opname.branchId,
               quantityAvailable: new Decimal(0),
               quantityReserved: new Decimal(0),
               quantityDamaged: new Decimal(0),
@@ -1765,7 +1776,6 @@ export class StockOpnameService {
             data: {
               productId: item.productId,
               warehouseId: opname.warehouseId,
-              branchId: opname.branchId,
               movementType: 'ADJUSTMENT',
               referenceType: 'OPNAME',
               referenceId: opnameId,
@@ -1793,7 +1803,7 @@ export class StockOpnameService {
       }
 
       if (!netVarianceValue.equals(0) && this.coaResolver && this.journalEntries) {
-        const branchId = opname.branchId;
+        const branchId = opname.warehouse?.outletId ?? null;
         const inventoryAccount = await this.coaResolver.resolve(tx, 'INVENTORY', { branchId });
         const varianceAccount = await this.coaResolver.resolve(tx, 'STOCK_OPNAME_VARIANCE', {
           branchId,
@@ -1871,8 +1881,7 @@ export class StockOpnameService {
               },
             },
           },
-          branch: true,
-          warehouse: true,
+          warehouse: { include: { outlet: true } },
         },
       });
     });
@@ -1880,12 +1889,13 @@ export class StockOpnameService {
       {
         id: updated?.id ?? opname.id,
         opnameNumber: updated?.opnameNumber ?? opname.opnameNumber,
-        branchId: updated?.branchId ?? opname.branchId ?? null,
+        branchId:
+          updated?.warehouse?.outletId ?? opname.warehouse?.outletId ?? null,
         startedBy: updated?.startedBy ?? opname.startedBy,
       },
       userId,
       'disetujui',
     );
-    return updated;
+    return this.hydrateOpnameBranch(updated);
   }
 }

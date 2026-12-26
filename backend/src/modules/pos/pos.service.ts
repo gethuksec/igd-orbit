@@ -550,7 +550,6 @@ export class PosService {
         data: {
           productId: item.productId,
           warehouseId: stock.warehouseId,
-          branchId: stock.branchId, // actual row's outlet, not dto.branchId
           movementType: 'OUT',
           referenceType: 'SALE',
           referenceId: transaction.id,

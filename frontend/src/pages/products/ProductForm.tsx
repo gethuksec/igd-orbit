@@ -317,7 +317,7 @@ export default function ProductForm() {
       heightCm: formData.heightCm ?? undefined,
       weightGrams: formData.weightGrams ?? undefined,
       packageWeightGrams: formData.packageWeightGrams ?? undefined,
-      minStock: formData.minStock ?? undefined,
+      minStock: formData.minStock ?? (isEdit ? null : undefined),
       expiryReturnLimitDays: formData.expiryReturnLimitDays ?? undefined,
       memberPricing: Object.keys(cleanedPricing).length > 0 ? cleanedPricing : null,
       warrantyByTier: Object.keys(cleanedWarranty).length > 0 ? cleanedWarranty : null,

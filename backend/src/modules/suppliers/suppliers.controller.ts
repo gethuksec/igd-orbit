@@ -88,17 +88,7 @@ export class SuppliersController {
             code: true,
           },
         },
-        productStocks: {
-          include: {
-            branch: {
-              select: {
-                id: true,
-                name: true,
-                code: true,
-              },
-            },
-          },
-        },
+        productStocks: true,
       },
       orderBy: {
         createdAt: 'desc',
@@ -174,11 +164,17 @@ export class SuppliersController {
               sku: true,
             },
           },
-          branch: {
+          warehouse: {
             select: {
               id: true,
               name: true,
-              code: true,
+              outlet: {
+                select: {
+                  id: true,
+                  name: true,
+                  code: true,
+                },
+              },
             },
           },
         },
@@ -203,7 +199,7 @@ export class SuppliersController {
       data: movements.map((m) => ({
         id: m.id,
         product: m.product,
-        branch: m.branch,
+        branch: m.warehouse?.outlet ?? null,
         movementType: m.movementType,
         referenceType: m.referenceType,
         quantity: m.quantityChange.toNumber(),

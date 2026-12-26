@@ -159,7 +159,7 @@ function WarehouseBreakdown({ productId }: { productId: string }) {
 function StockQtyCell({ stock }: { stock: any }) {
   const [open, setOpen] = useState(false);
   const qty = Number(stock.quantityAvailable || 0);
-  const minStock = Number(stock.minStock || 0);
+  const minStock = Number(stock.minStock ?? stock.product?.minStock ?? 0);
   const isLow = stock.stockStatus
     ? stock.stockStatus === 'low'
     : minStock > 0 && qty > 0 && qty <= minStock;
@@ -353,7 +353,11 @@ export default function StockList() {
     {
       key: 'minStock',
       header: 'Min Stock',
-      cell: (stock) => <div className="text-sm text-foreground">{stock.minStock || 0}</div>,
+      cell: (stock) => (
+        <div className="text-sm text-foreground">
+          {stock.minStock ?? stock.product?.minStock ?? 0}
+        </div>
+      ),
     },
     {
       // IGDERP-88: reguler inline; member per tier lives in the hover tooltip

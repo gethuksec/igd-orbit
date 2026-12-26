@@ -575,7 +575,6 @@ export class SalesTransactionsService {
             data: {
               productId: itemDto.productId,
               warehouseId: warehouse.id,
-              branchId: (warehouse as any).outletId ?? branchId,
               quantityAvailable: 0,
               quantityReserved: 0,
             },
@@ -611,7 +610,6 @@ export class SalesTransactionsService {
           data: {
             productId: itemDto.productId,
             warehouseId: (stock as any).warehouseId,
-            branchId: (stock as any).branchId,
             movementType: 'OUT',
             referenceType: 'SALE',
             referenceId: transaction.id,
@@ -1357,7 +1355,6 @@ export class SalesTransactionsService {
 
         // Guard 2 — stock sufficiency at target warehouse
         const targetWarehouseId = (transaction as any).targetWarehouseId;
-        const targetBranchId = (transaction as any).targetBranchId ?? null;
         const sourceWarehouseId = transaction.warehouseId;
         if (!targetWarehouseId) {
           throw new BadRequestException(
@@ -1413,7 +1410,6 @@ export class SalesTransactionsService {
             data: {
               productId: item.productId,
               warehouseId: targetWarehouseId,
-              branchId: targetBranchId,
               movementType: 'OUT',
               referenceType: 'TRANSFER_OUTLET_VOID',
               referenceId: transactionId,
@@ -1451,7 +1447,6 @@ export class SalesTransactionsService {
                 data: {
                   productId: item.productId,
                   warehouseId: sourceWarehouseId,
-                  branchId: transaction.branchId ?? null,
                   quantityAvailable: new Decimal(sourceAfter),
                   quantityReserved: new Decimal(0),
                   quantityDamaged: new Decimal(0),
@@ -1468,7 +1463,6 @@ export class SalesTransactionsService {
                 create: {
                   productId: item.productId,
                   warehouseId: sourceWarehouseId,
-                  branchId: transaction.branchId ?? null,
                   quantityAvailable: new Decimal(sourceAfter),
                 },
                 update: { quantityAvailable: new Decimal(sourceAfter) },
@@ -1482,7 +1476,6 @@ export class SalesTransactionsService {
               data: {
                 productId: item.productId,
                 warehouseId: sourceWarehouseId,
-                branchId: transaction.branchId,
                 movementType: 'IN',
                 referenceType: 'TRANSFER_OUTLET_VOID',
                 referenceId: transactionId,
@@ -1692,7 +1685,6 @@ export class SalesTransactionsService {
               data: {
                 productId: item.productId,
                 warehouseId: stock.warehouseId,
-                branchId: stock.branchId,
                 movementType: 'DAMAGED',
                 referenceType: 'VOID',
                 referenceId: transactionId,
@@ -1890,7 +1882,7 @@ export class SalesTransactionsService {
         where: { id: item.productId },
         include: {
           productStocks: {
-            where: { branchId: heldTransaction.branchId },
+            where: { warehouse: { outletId: heldTransaction.branchId } },
           },
         },
       });

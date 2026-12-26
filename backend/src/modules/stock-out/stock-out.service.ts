@@ -271,7 +271,6 @@ export class StockOutService {
           data: {
             productId: line.productId,
             warehouseId: warehouse.id,
-            branchId: outletId,
             movementType: 'OUT',
             referenceType: 'STOCK_OUT',
             referenceId: stockOut.id,
@@ -887,7 +886,6 @@ export class StockOutService {
           data: {
             productId: line.productId,
             warehouseId: warehouse.id,
-            branchId: outletId,
             movementType: 'OUT',
             referenceType: 'STOCK_OUT',
             referenceId: stockOut.id,
