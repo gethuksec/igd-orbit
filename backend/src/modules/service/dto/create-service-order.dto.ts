@@ -29,6 +29,10 @@ export class CompletenessItemDto {
   @IsBoolean()
   checked!: boolean;
 
+  @IsOptional()
+  @IsIn(['ok', 'issue', 'unchecked'])
+  status?: 'ok' | 'issue' | 'unchecked';
+
   @IsString()
   @IsOptional()
   conditionNote?: string;
