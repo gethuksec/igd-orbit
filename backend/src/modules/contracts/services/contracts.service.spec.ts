@@ -17,13 +17,14 @@ function mockDelegate(extra: any = {}) {
     count: jest.fn(),
     create: jest.fn(),
     update: jest.fn(),
+    updateMany: jest.fn(async () => ({ count: 0 })),
     delete: jest.fn(),
     findUniqueOrThrow: jest.fn(),
     ...extra,
   };
 }
 
-async function boot(overrides: any = {}) {
+async function boot(overrides: any = {}, redis?: any) {
   const delegates: any = {
     contract: mockDelegate(),
     employee: mockDelegate(),
@@ -45,14 +46,14 @@ async function boot(overrides: any = {}) {
     hashPassword: jest.fn(async () => 'hashed'),
     generateStrongPassword: jest.fn(() => 'Unused#1234'),
   };
-  const module: TestingModule = await Test.createTestingModule({
-    providers: [
-      ContractsService,
-      { provide: PrismaService, useValue: delegates },
-      { provide: PasswordService, useValue: passwordService },
-    ],
-  }).compile();
-  return { service: module.get(ContractsService), prisma: delegates, passwordService };
+  const providers: any[] = [
+    ContractsService,
+    { provide: PrismaService, useValue: delegates },
+    { provide: PasswordService, useValue: passwordService },
+  ];
+  if (redis) providers.push({ provide: 'REDIS_CLIENT', useValue: redis });
+  const module: TestingModule = await Test.createTestingModule({ providers }).compile();
+  return { service: module.get(ContractsService), prisma: delegates, passwordService, redis };
 }
 
 const EMP = 'emp-1';
@@ -1322,5 +1323,164 @@ describe('ContractsService single draft/active invariant', () => {
       );
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('ContractsService active-contract permVer sync + expiry', () => {
+  it('bumps permVer when creating an active contract', async () => {
+    const redis = { incr: jest.fn().mockResolvedValue(1) };
+    const { service, prisma }: any = await boot({}, redis);
+    prisma.employee.findUnique.mockImplementation(async (a: any) => {
+      if (a.where?.id === EMP) return { id: EMP, userId: 'user-1' };
+      return { id: EMP };
+    });
+    prisma.contract.count.mockResolvedValue(0);
+    prisma.contract.findUnique.mockResolvedValue(null);
+    prisma.contract.findFirst.mockResolvedValue(null);
+    prisma.contract.create.mockImplementation(async ({ data }: any) => ({
+      id: 'c-1',
+      status: 'active',
+      ...data,
+    }));
+
+    await service.create({
+      employeeId: EMP,
+      type: 'pkwtt',
+      startDate: '2026-01-01',
+      status: 'active',
+    } as any);
+
+    expect(redis.incr).toHaveBeenCalledWith('auth:ver:user-1');
+  });
+
+  it('bumps permVer when an active contract leaves active status', async () => {
+    const redis = { incr: jest.fn().mockResolvedValue(1) };
+    const { service, prisma }: any = await boot({}, redis);
+    prisma.contract.findUnique.mockResolvedValue({
+      id: 'c-1',
+      status: 'active',
+      employeeId: EMP,
+      type: 'pkwt',
+    });
+    prisma.employee.findUnique.mockResolvedValue({ id: EMP, userId: 'user-1' });
+    prisma.contract.update.mockImplementation(async (a: any) => ({
+      id: a.where.id,
+      status: 'terminated',
+    }));
+
+    await service.update('c-1', { status: 'terminated' } as any);
+
+    expect(redis.incr).toHaveBeenCalledWith('auth:ver:user-1');
+  });
+
+  it('bumps permVer when activating a draft', async () => {
+    const redis = { incr: jest.fn().mockResolvedValue(1) };
+    const { service, prisma }: any = await boot({}, redis);
+    const existing = {
+      id: 'c-draft',
+      status: 'draft',
+      employeeId: EMP,
+      type: 'pkwt',
+      startDate: new Date('2020-01-01'),
+      endDate: new Date('2020-12-01'),
+      positionId: 'pos-wh',
+      gradeId: 'g3',
+      basicSalary: 3000000,
+      contractWorkingLocations: [{ workingLocationId: 'wl-1' }],
+      contractBranches: [{ branchId: 'b-1' }],
+    };
+    prisma.contract.findUnique.mockResolvedValue(existing);
+    prisma.contract.count.mockResolvedValue(0);
+    prisma.positionGrade.findFirst.mockResolvedValue({ positionId: 'pos-wh', gradeId: 'g3' });
+    prisma.employee.findUnique.mockResolvedValue({ id: EMP, userId: 'user-1' });
+    const tx: any = {
+      contractWorkingLocation: mockDelegate(),
+      contractBranch: mockDelegate(),
+      contract: {
+        ...mockDelegate(),
+        findFirst: jest.fn(async () => null),
+        update: jest.fn(async (a: any) => ({ id: a.where.id, ...a.data })),
+      },
+    };
+    prisma.$transaction.mockImplementation(async (cb: any) => cb(tx));
+
+    await service.update('c-draft', { status: 'active' } as any);
+
+    expect(redis.incr).toHaveBeenCalledWith('auth:ver:user-1');
+  });
+
+  it('bumps permVer when intake creates an active contract', async () => {
+    const redis = { incr: jest.fn().mockResolvedValue(1) };
+    const tx: any = {
+      user: mockDelegate(),
+      employee: mockDelegate(),
+      contract: mockDelegate(),
+      userBranch: mockDelegate(),
+    };
+    const { service, prisma }: any = await boot({}, redis);
+    prisma.$transaction.mockImplementation(async (cb: any) => cb(tx));
+    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.position.findUnique.mockResolvedValue({
+      id: 'pos-1',
+      isActive: true,
+      defaultRoleId: 'role-cashier',
+      divisionId: null,
+    });
+    prisma.role.findUnique.mockResolvedValue({ id: 'role-cashier', isActive: true });
+    prisma.branch.findMany.mockResolvedValue([{ id: 'b-1', isActive: true }]);
+    prisma.contract.findUnique.mockResolvedValue(null);
+    prisma.employee.findUnique.mockResolvedValue({ id: 'emp-9', userId: 'user-1' });
+    tx.user.create.mockImplementation(async ({ data }: any) => ({ id: 'u-1', ...data }));
+    tx.employee.findUniqueOrThrow.mockResolvedValue({ id: 'emp-9', userId: 'u-1' });
+    tx.contract.create.mockImplementation(async ({ data }: any) => ({ id: 'c-9', ...data }));
+    tx.user.findUniqueOrThrow.mockResolvedValue({ id: 'u-1', employee: { id: 'emp-9' } });
+
+    await service.intake({
+      fullName: 'Eka Putri',
+      email: 'eka@igdgroup.com',
+      type: 'trial',
+      startDate: '2026-12-01',
+      endDate: '2026-12-31',
+      positionId: 'pos-1',
+      branchIds: ['b-1'],
+    } as any);
+
+    expect(redis.incr).toHaveBeenCalledWith('auth:ver:user-1');
+  });
+
+  it('expireOverdueContracts expires active contracts ended before Jakarta today and bumps permVer', async () => {
+    const redis = { incr: jest.fn().mockResolvedValue(1) };
+    const { service, prisma }: any = await boot({}, redis);
+    prisma.contract.findMany.mockResolvedValue([
+      { id: 'c-1', employeeId: 'emp-1', employee: { userId: 'user-1' } },
+    ]);
+    prisma.contract.updateMany.mockResolvedValue({ count: 1 });
+
+    // 18:00 UTC = next day in Asia/Jakarta (2026-12-24).
+    const expired = await service.expireOverdueContracts(
+      new Date('2026-12-23T18:00:00Z'),
+    );
+
+    expect(expired).toBe(1);
+    expect(prisma.contract.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          status: 'active',
+          endDate: { lt: new Date('2026-12-24T00:00:00Z') },
+        },
+      }),
+    );
+    expect(prisma.contract.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['c-1'] }, status: 'active' },
+      data: { status: 'expired' },
+    });
+    expect(redis.incr).toHaveBeenCalledWith('auth:ver:user-1');
+  });
+
+  it('expireOverdueContracts returns 0 when nothing is overdue', async () => {
+    const { service, prisma }: any = await boot();
+    prisma.contract.findMany.mockResolvedValue([]);
+    await expect(service.expireOverdueContracts()).resolves.toBe(0);
+    expect(prisma.contract.updateMany).not.toHaveBeenCalled();
   });
 });

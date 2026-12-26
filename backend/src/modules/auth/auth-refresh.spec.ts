@@ -59,11 +59,16 @@ function harness(redis?: FakeRedis) {
         userBranches: [],
       }),
     },
+    employee: { findUnique: jest.fn().mockResolvedValue(null) },
+    contract: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
   };
   const jwtService: any = { sign: jest.fn().mockReturnValue('new-access') };
   const configService: any = { get: (k: string) => (k === 'jwt.expiresIn' ? '1h' : undefined) };
   const service = new AuthService(prisma, {} as any, jwtService, configService, r as any);
-  return { service, prisma, redis: r };
+  return { service, prisma, redis: r, jwtService };
 }
 
 describe('AuthService refresh tokens — multi-device (IGDERP-241/D4)', () => {
@@ -107,6 +112,89 @@ describe('AuthService refresh tokens — multi-device (IGDERP-241/D4)', () => {
     expect(await redis.hgetall('refresh_tokens:user-1')).toEqual({});
     expect(await redis.get('refresh_token:user-1')).toBeNull();
   });
+
+  it('preserves empty active-contract branchIds as [] in refreshed JWT', async () => {
+    const { service, redis, jwtService, prisma } = harness();
+    await redis.hset('refresh_tokens:user-1', 'token-A', '1000');
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'user-1',
+      email: 'staff@igd.test',
+      isActive: true,
+      deletedAt: null,
+      userBranches: [
+        {
+          role: { code: 'STAFF', isActive: true, defaultPermissions: [] },
+          branchId: 'b-old',
+          deniedPermissions: [],
+          grantedPermissions: [],
+        },
+      ],
+    });
+    prisma.contract.findMany.mockResolvedValue([]);
+
+    await service.refreshToken('token-A');
+
+    expect(jwtService.sign.mock.calls[0][0].branchIds).toEqual([]);
+  });
+
+  it('resolves active contract branchIds and filters inactive roles on refresh', async () => {
+    const { service, redis, jwtService, prisma } = harness();
+    await redis.hset('refresh_tokens:user-1', 'token-A', '1000');
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'user-1',
+      email: 'staff@igd.test',
+      isActive: true,
+      deletedAt: null,
+      userBranches: [
+        {
+          role: { code: 'STAFF', isActive: true, defaultPermissions: ['dashboard.view'] },
+          branchId: 'b-old',
+          deniedPermissions: [],
+          grantedPermissions: [],
+        },
+        {
+          role: { code: 'MANAGER', isActive: false, defaultPermissions: ['finance.coa.view'] },
+          branchId: 'b-1',
+          deniedPermissions: [],
+          grantedPermissions: [],
+        },
+      ],
+    });
+    prisma.contract.findMany.mockResolvedValue([
+      { contractBranches: [{ branchId: 'b-1' }] },
+    ]);
+
+    await service.refreshToken('token-A');
+
+    const payload = jwtService.sign.mock.calls[0][0];
+    expect(payload.roles).toEqual(['STAFF']);
+    expect(payload.permissions).toEqual(['dashboard.view']);
+    expect(payload.branchIds).toEqual(['b-1']);
+  });
+
+  it('rejects refresh when the employee has no active contract', async () => {
+    const { service, redis, prisma } = harness();
+    await redis.hset('refresh_tokens:user-1', 'token-A', '1000');
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'user-1',
+      isActive: true,
+      deletedAt: null,
+      userBranches: [
+        {
+          role: { code: 'STAFF', isActive: true, defaultPermissions: [] },
+          branchId: 'b-1',
+          deniedPermissions: [],
+          grantedPermissions: [],
+        },
+      ],
+      employee: { id: 'emp-1' },
+    });
+    prisma.contract.findFirst.mockResolvedValue(null);
+
+    await expect(service.refreshToken('token-A')).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+  });
 });
 
 // IGDERP-347: Redis failures (down, NOAUTH, …) must surface as 401, never 500.
@@ -119,7 +207,7 @@ class NoAuthRedis extends FakeRedis {
 }
 
 class MidScanFailingRedis extends FakeRedis {
-  async hexists(_key: string, _field: string): Promise<number> {
+  async hexists(_key: string, _field: string): Promise<1 | 0> {
     throw new Error('connect ECONNREFUSED');
   }
 }

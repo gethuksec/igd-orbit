@@ -4,7 +4,9 @@ import {
   computeEffectivePermissions,
   GRANTABLE_PERMISSIONS,
   PERMISSION_CATALOG,
+  LEGACY_PERMISSION_KEYS,
   hasUserPermission,
+  hasAnyUserPermission,
 } from './permissions.util';
 
 describe('patternMatchesKey (wildcard-aware matching)', () => {
@@ -84,6 +86,32 @@ describe('computeEffectivePermissions', () => {
       expect.arrayContaining(['purchasing.*.view', 'sales.history.view', 'service.order.view']),
     );
   });
+
+  it('expands a wildcard and removes only the denied leaf (wildcard-before-deny)', () => {
+    const roles = [
+      {
+        role: { code: 'MGR', defaultPermissions: ['master_data.*.view'] },
+        deniedPermissions: ['master_data.customer.view'],
+      },
+    ];
+    const effective = computeEffectivePermissions(roles as any);
+    expect(effective).not.toContain('master_data.*.view');
+    expect(effective).not.toContain('master_data.customer.view');
+    expect(effective).toContain('master_data.product.view');
+    expect(effective).toContain('master_data.supplier.view');
+    expect(effective).toContain('master_data.category.view');
+  });
+
+  it('removes all keys covered by a denied wildcard pattern', () => {
+    const roles = [
+      {
+        role: { code: 'MGR', defaultPermissions: ['master_data.*.view'] },
+        deniedPermissions: ['master_data.*.view'],
+      },
+    ];
+    const effective = computeEffectivePermissions(roles as any);
+    expect(effective.filter((perm) => perm.startsWith('master_data.'))).toEqual([]);
+  });
 });
 
 describe('computeEffectivePermissions — feature grants (IGDERP-141)', () => {
@@ -145,19 +173,34 @@ describe('computeEffectivePermissions — feature grants (IGDERP-141)', () => {
 });
 
 describe('PERMISSION_CATALOG vocabulary', () => {
-  it('contains the new sidebar-restructure placeholder keys', () => {
+  it('contains the canonical keys across modules', () => {
     for (const key of [
+      'dashboard.view',
+      'dashboard.sales.view',
       'master_data.branch.view',
       'master_data.warehouse.view',
-      'purchasing.invoice.view',
+      'master_data.customer_type.view',
+      'purchasing.po.view',
+      'purchasing.goods_receipt.view',
       'purchasing.return.view',
       'inventory.request.view',
       'inventory.request.approve',
+      'inventory.mutasi.view',
       'finance.ap.view',
       'finance.asset.view',
       'finance.prive.view',
-      'hr.kasbon.view',
+      'finance.journal.view',
+      'hr.shift_swap.approve',
+      'hr.leave_type.view',
       'hr.division.view',
+      'report.sales.view',
+      'report.staff.view',
+      'admin.audit_log.view',
+      'admin.sync.platform.view',
+      'users.user.view',
+      'roles.mandatory.view',
+      'action.employee.access',
+      'service.checkpoint.view',
     ]) {
       expect(PERMISSION_CATALOG).toContain(key);
     }
@@ -173,6 +216,15 @@ describe('PERMISSION_CATALOG vocabulary', () => {
     ]) {
       expect(PERMISSION_CATALOG).toContain(key);
     }
+  });
+
+  it('has no dead menu.* keys in active catalog; keeps them in legacy export', () => {
+    expect(PERMISSION_CATALOG.some((key) => key.startsWith('menu.'))).toBe(false);
+    expect(LEGACY_PERMISSION_KEYS).toContain('menu.dashboard');
+  });
+
+  it('has no duplicate keys', () => {
+    expect(new Set(PERMISSION_CATALOG).size).toBe(PERMISSION_CATALOG.length);
   });
 });
 
@@ -214,5 +266,46 @@ describe('hasUserPermission', () => {
     expect(hasUserPermission(undefined, 'service.order.view')).toBe(false);
     expect(hasUserPermission({ permissions: [] }, 'service.order.view')).toBe(false);
     expect(hasUserPermission({}, 'service.order.view')).toBe(false);
+  });
+
+  it('supports 2-, 3-, and 4-segment keys', () => {
+    expect(hasUserPermission({ permissions: ['dashboard.view'] }, 'dashboard.view')).toBe(true);
+    expect(
+      hasUserPermission({ permissions: ['action.service.smart_repair.work'] }, 'action.service.smart_repair.work'),
+    ).toBe(true);
+    expect(
+      hasUserPermission({ permissions: ['action.service.smart_repair.*'] }, 'action.service.smart_repair.queue_all'),
+    ).toBe(true);
+  });
+
+  it('matches decorator-held wildcards against concrete user permissions', () => {
+    expect(
+      hasUserPermission({ permissions: ['sales.pos.create'] }, 'sales.*.create'),
+    ).toBe(true);
+    expect(
+      hasUserPermission({ permissions: ['sales.pos.create'] }, 'sales.pos.*'),
+    ).toBe(true);
+    expect(
+      hasUserPermission({ permissions: ['sales.pos.create'] }, 'sales.*.view'),
+    ).toBe(false);
+  });
+});
+
+describe('hasAnyUserPermission', () => {
+  it('applies OR logic across required permissions', () => {
+    const user = { permissions: ['sales.retur.create'] };
+    expect(hasAnyUserPermission(user, ['sales.history.view', 'sales.retur.create'])).toBe(true);
+    expect(hasAnyUserPermission(user, ['sales.history.view', 'finance.coa.view'])).toBe(false);
+  });
+
+  it('supports wildcards and SUPERADMIN bypass', () => {
+    expect(
+      hasAnyUserPermission({ permissions: ['action.service.smart_repair.*'] }, ['action.service.smart_repair.work']),
+    ).toBe(true);
+    expect(hasAnyUserPermission({ roles: ['SUPERADMIN'] }, ['admin.audit_log.view'])).toBe(true);
+  });
+
+  it('returns true for empty requiredPermissions', () => {
+    expect(hasAnyUserPermission({ permissions: [] }, [])).toBe(true);
   });
 });

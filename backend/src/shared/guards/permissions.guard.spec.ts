@@ -3,7 +3,6 @@ import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { PermissionsGuard } from './permissions.guard';
-import { PERMISSIONS_KEY } from '../decorators';
 
 describe('PermissionsGuard', () => {
   let guard: PermissionsGuard;
@@ -37,7 +36,7 @@ describe('PermissionsGuard', () => {
         {
           provide: ConfigService,
           useValue: {
-            get: jest.fn().mockReturnValue('false'), // Default: disabled
+            get: jest.fn().mockReturnValue(undefined), // unset => active by default
           },
         },
       ],
@@ -48,22 +47,30 @@ describe('PermissionsGuard', () => {
     configService = module.get<ConfigService>(ConfigService);
   });
 
-  describe('Feature Flag Disabled (Default - Safe Mode)', () => {
-    it('should allow access when feature flag is disabled', () => {
+  describe('Active by default', () => {
+    it('enforces permissions when USE_PERMISSION_GUARD is unset', () => {
+      jest.spyOn(configService, 'get').mockReturnValue(undefined);
+      guard = new PermissionsGuard(reflector, configService);
+      jest
+        .spyOn(reflector, 'getAllAndOverride')
+        .mockReturnValue(['sales.retur.create']);
+      const context = mockExecutionContext({ permissions: ['sales.history.view'] });
+
+      expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
+    });
+
+    it('opt-out only when USE_PERMISSION_GUARD is explicitly false', () => {
       jest.spyOn(configService, 'get').mockReturnValue('false');
+      guard = new PermissionsGuard(reflector, configService);
       const context = mockExecutionContext({ id: 'user-1' });
 
-      const result = guard.canActivate(context);
-
-      expect(result).toBe(true);
+      expect(guard.canActivate(context)).toBe(true);
     });
   });
 
   describe('Feature Flag Enabled', () => {
     beforeEach(() => {
-      // Create new guard instance with feature flag enabled for these tests
       jest.spyOn(configService, 'get').mockReturnValue('true');
-      // Re-instantiate guard to pick up new config
       guard = new PermissionsGuard(reflector, configService);
     });
 
@@ -71,9 +78,7 @@ describe('PermissionsGuard', () => {
       jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(undefined);
       const context = mockExecutionContext({ id: 'user-1' });
 
-      const result = guard.canActivate(context);
-
-      expect(result).toBe(true);
+      expect(guard.canActivate(context)).toBe(true);
     });
 
     it('should allow access when user has required permission', () => {
@@ -85,9 +90,7 @@ describe('PermissionsGuard', () => {
         permissions: ['sales.pos.create'],
       });
 
-      const result = guard.canActivate(context);
-
-      expect(result).toBe(true);
+      expect(guard.canActivate(context)).toBe(true);
     });
 
     it('should throw ForbiddenException when user does not have required permission', () => {
@@ -96,10 +99,28 @@ describe('PermissionsGuard', () => {
         .mockReturnValue(['sales.pos.create']);
       const context = mockExecutionContext({
         id: 'user-1',
-        permissions: ['inventory.stock.view'], // Completely different, no match
+        permissions: ['inventory.stock.view'],
       });
 
       expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
+    });
+
+    it('attaches requiredPermissions to the ForbiddenException', () => {
+      jest
+        .spyOn(reflector, 'getAllAndOverride')
+        .mockReturnValue(['finance.coa.create', 'admin.audit_log.view']);
+      const context = mockExecutionContext({ permissions: [] });
+
+      try {
+        guard.canActivate(context);
+        throw new Error('expected ForbiddenException');
+      } catch (err: any) {
+        expect(err).toBeInstanceOf(ForbiddenException);
+        expect(err.requiredPermissions).toEqual([
+          'finance.coa.create',
+          'admin.audit_log.view',
+        ]);
+      }
     });
 
     it('should allow access when user has any of multiple required permissions (OR logic)', () => {
@@ -108,40 +129,55 @@ describe('PermissionsGuard', () => {
         .mockReturnValue(['sales.pos.create', 'sales.pos.view']);
       const context = mockExecutionContext({
         id: 'user-1',
-        permissions: ['sales.pos.view'], // Has one of the required
+        permissions: ['sales.pos.view'],
       });
 
-      const result = guard.canActivate(context);
-
-      expect(result).toBe(true);
+      expect(guard.canActivate(context)).toBe(true);
     });
 
-    it('should support wildcard module permission', () => {
+    it('supports 4-segment smart-repair keys', () => {
+      jest
+        .spyOn(reflector, 'getAllAndOverride')
+        .mockReturnValue(['action.service.smart_repair.queue_all']);
+      const context = mockExecutionContext({
+        permissions: ['action.service.smart_repair.queue_all'],
+      });
+
+      expect(guard.canActivate(context)).toBe(true);
+    });
+
+    it('supports wildcard permission matching', () => {
       jest
         .spyOn(reflector, 'getAllAndOverride')
         .mockReturnValue(['sales.*.create']);
       const context = mockExecutionContext({
-        id: 'user-1',
-        permissions: ['sales.pos.create'], // Matches wildcard
+        permissions: ['sales.pos.create'],
       });
 
-      const result = guard.canActivate(context);
-
-      expect(result).toBe(true);
+      expect(guard.canActivate(context)).toBe(true);
     });
 
-    it('should support wildcard submodule permission', () => {
+    it('supports wildcard submodule permission', () => {
       jest
         .spyOn(reflector, 'getAllAndOverride')
         .mockReturnValue(['sales.pos.*']);
       const context = mockExecutionContext({
-        id: 'user-1',
-        permissions: ['sales.pos.create'], // Matches wildcard
+        permissions: ['sales.pos.create'],
       });
 
-      const result = guard.canActivate(context);
+      expect(guard.canActivate(context)).toBe(true);
+    });
 
-      expect(result).toBe(true);
+    it('bypasses all checks for SUPERADMIN', () => {
+      jest
+        .spyOn(reflector, 'getAllAndOverride')
+        .mockReturnValue(['admin.audit_log.view']);
+      const context = mockExecutionContext({
+        roles: ['SUPERADMIN'],
+        permissions: [],
+      });
+
+      expect(guard.canActivate(context)).toBe(true);
     });
 
     it('should throw ForbiddenException when user is not authenticated', () => {
@@ -150,7 +186,7 @@ describe('PermissionsGuard', () => {
         .mockReturnValue(['sales.pos.create']);
       const context = {
         switchToHttp: () => ({
-          getRequest: () => ({ user: null }), // No user
+          getRequest: () => ({ user: null }),
         }),
         getHandler: () => ({}),
         getClass: () => ({}),
@@ -161,4 +197,3 @@ describe('PermissionsGuard', () => {
     });
   });
 });
-
