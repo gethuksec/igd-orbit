@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services';
 import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
+import { isGlobalBranchUser } from '../../common/branch-access.util';
 import { buildPerWordSearch } from '../../shared/services/search.utils';
 import { PasswordService } from '../../shared/services';
 import {
@@ -225,19 +226,29 @@ export class UsersService {
       };
     }
 
-    // Branch access restriction (non-admin users)
-    if (
-      !currentUser.roles.includes('SUPERADMIN') &&
-      !currentUser.roles.includes('CHR')
-    ) {
-      if (currentUser.branchIds && currentUser.branchIds.length > 0) {
-        where.userBranches = {
-          ...where.userBranches,
-          some: {
-            branchId: { in: currentUser.branchIds },
+    // Branch access restriction (non-global users) — fail closed when the
+    // caller has no active contract branch.
+    if (!isGlobalBranchUser(currentUser)) {
+      const branchIds = currentUser?.branchIds;
+      if (!Array.isArray(branchIds) || branchIds.length === 0) {
+        return {
+          data: [],
+          meta: {
+            total: 0,
+            page: pageNum,
+            limit: limitNum,
+            totalPages: 0,
           },
         };
       }
+      const existingSome = (where.userBranches as any)?.some ?? {};
+      where.userBranches = {
+        ...where.userBranches,
+        some: {
+          ...existingSome,
+          branchId: { in: branchIds },
+        },
+      };
     }
 
     const [users, total] = await Promise.all([
@@ -398,25 +409,26 @@ export class UsersService {
       throw new NotFoundException('User not found');
     }
 
-    // Permission check: non-admin can only view users in their branch
-    if (
-      !currentUser.roles.includes('SUPERADMIN') &&
-      !currentUser.roles.includes('CHR')
-    ) {
-      if (currentUser.branchIds && currentUser.branchIds.length > 0) {
+    // Permission check: non-global users can only view users in their active
+    // contract branches (fail closed when the caller has no branch scope).
+    if (!isGlobalBranchUser(currentUser)) {
+      const branchIds = currentUser?.branchIds;
+      if (!Array.isArray(branchIds) || branchIds.length === 0) {
+        if (currentUser.id !== id) {
+          throw new ForbiddenException('Access denied to this user');
+        }
+      } else {
         const userBranchIds = user.userBranches
           .map((ur) => ur.branchId)
           .filter((id): id is string => id !== null);
 
         const hasAccess = userBranchIds.some((bid) =>
-          currentUser.branchIds.includes(bid),
+          branchIds.includes(bid),
         );
 
         if (!hasAccess && currentUser.id !== id) {
           throw new ForbiddenException('Access denied to this user');
         }
-      } else if (currentUser.id !== id) {
-        throw new ForbiddenException('Access denied to this user');
       }
     }
 

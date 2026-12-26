@@ -10,6 +10,8 @@ import { NotificationsService, RecipientResolverService } from '../../notificati
 import { CreateAttendanceCorrectionDto } from '../dto/attendance-correction.dto';
 import { wibDateOnly } from '../utils/wib-time.util';
 import { computeTotalHours } from './attendance.service';
+import { isGlobalBranchUser } from '../../../common/branch-access.util';
+import { hasAnyUserPermission } from '../../../shared/utils/permissions.util';
 
 /**
  * IGDERP-373: presensi correction requests.
@@ -250,8 +252,15 @@ export class AttendanceCorrectionService {
     return updated;
   }
 
-  assertManager(roles: string[] = []) {
-    const ok = ['OWNER', 'CFO', 'CHR', 'HS', 'SPV', 'SUPERADMIN'].some((r) => roles.includes(r));
+  assertManager(
+    userOrRoles:
+      | { roles?: string[]; permissions?: string[]; role?: { code?: string } }
+      | string[] = [],
+  ) {
+    const user = Array.isArray(userOrRoles) ? { roles: userOrRoles } : userOrRoles;
+    const ok =
+      isGlobalBranchUser(user) ||
+      hasAnyUserPermission(user, ['hr.attendance.approve']);
     if (!ok) throw new ForbiddenException('Hanya atasan yang dapat memproses koreksi');
   }
 }

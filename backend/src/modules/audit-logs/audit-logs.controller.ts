@@ -7,8 +7,9 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators';
 import { AuditLogsService } from './audit-logs.service';
 import {
   QueryAuditLogsDto,
@@ -16,12 +17,12 @@ import {
 } from './dto/query-audit-logs.dto';
 
 /**
- * Audit log read/export endpoints (SUPERADMIN only).
+ * Audit log read/export endpoints.
  * Strictly append-only: no POST, PUT, PATCH, or DELETE routes.
  */
 @Controller('audit-logs')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('SUPERADMIN')
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+@Permissions('admin.audit_log.view')
 export class AuditLogsController {
   constructor(private readonly auditLogsService: AuditLogsService) {}
 

@@ -12,9 +12,12 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { PenaltyTypesService } from './penalty-types.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators';
 import { CreatePenaltyTypeDto, UpdatePenaltyTypeDto, ListPenaltyTypesDto } from './dto';
+
+const PENALTY_TYPE_PERMISSIONS = ['hr.penalty_type.view', 'hr.*.view'] as const;
 
 /**
  * Penalty Types Controller (IGDERP-261)
@@ -26,8 +29,8 @@ export class PenaltyTypesController {
   constructor(private readonly svc: PenaltyTypesService) {}
 
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'MS', 'HS')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...PENALTY_TYPE_PERMISSIONS)
   async findAll(@Query() query: ListPenaltyTypesDto) {
     try {
       return await this.svc.findAll(query);
@@ -38,30 +41,30 @@ export class PenaltyTypesController {
   }
 
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'MS', 'HS')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...PENALTY_TYPE_PERMISSIONS)
   async findById(@Param('id') id: string) {
     return this.svc.findById(id);
   }
 
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'MS')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...PENALTY_TYPE_PERMISSIONS)
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() dto: CreatePenaltyTypeDto) {
     return this.svc.create(dto);
   }
 
   @Put(':id')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'MS')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...PENALTY_TYPE_PERMISSIONS)
   async update(@Param('id') id: string, @Body() dto: UpdatePenaltyTypeDto) {
     return this.svc.update(id, dto);
   }
 
   @Delete(':id')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'MS')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...PENALTY_TYPE_PERMISSIONS)
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(@Param('id') id: string) {
     await this.svc.delete(id);

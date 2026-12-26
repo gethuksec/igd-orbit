@@ -8,8 +8,8 @@ import {
   Request,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators';
 import { ShiftSwapService } from './services/shift-swap.service';
 import { ShiftSwapRequestDto } from './dto/shift-swap-request.dto';
 import { RejectShiftSwapDto } from './dto/reject-shift-swap.dto';
@@ -55,7 +55,6 @@ export class ShiftSwapController {
    * POST /api/v1/shift-swap/approve?id=
    */
   @Post('approve')
-  @UseGuards(RolesGuard)
   // N+1: service enforces the direct-atasan check; gate stays open.
   async approve(@Request() req: ExpressRequest, @Query('id') swapId: string) {
     return this.shiftSwapService.approve(swapId, req.user.id, req.user.roles);
@@ -66,8 +65,8 @@ export class ShiftSwapController {
    * POST /api/v1/shift-swap/approve-hr?id=
    */
   @Post('approve-hr')
-  @UseGuards(RolesGuard)
-  @Roles('CHR')
+  @UseGuards(PermissionsGuard)
+  @Permissions('hr.shift_swap.approve')
   async approveHr(@Request() req: ExpressRequest, @Query('id') swapId: string) {
     return this.shiftSwapService.approveHr(swapId, req.user.id, req.user.roles);
   }
@@ -77,7 +76,6 @@ export class ShiftSwapController {
    * POST /api/v1/shift-swap/reject?id=
    */
   @Post('reject')
-  @UseGuards(RolesGuard)
   // N+1: pending rejects are atasan-only (service-enforced); gate stays open.
   async reject(
     @Request() req: ExpressRequest,

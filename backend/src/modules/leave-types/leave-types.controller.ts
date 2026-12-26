@@ -12,9 +12,16 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { LeaveTypesService } from './leave-types.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators';
 import { CreateLeaveTypeDto, UpdateLeaveTypeDto, ListLeaveTypesDto } from './dto';
+
+const LEAVE_TYPE_PERMISSIONS = [
+  'hr.leave_type.view',
+  'hr.leave.view',
+  'hr.*.view',
+] as const;
 
 /**
  * Leave Types Controller (IGDERP-261)
@@ -26,8 +33,8 @@ export class LeaveTypesController {
   constructor(private readonly svc: LeaveTypesService) {}
 
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'MS', 'HS')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...LEAVE_TYPE_PERMISSIONS)
   async findAll(@Query() query: ListLeaveTypesDto) {
     try {
       return await this.svc.findAll(query);
@@ -49,30 +56,30 @@ export class LeaveTypesController {
   }
 
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'MS', 'HS')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...LEAVE_TYPE_PERMISSIONS)
   async findById(@Param('id') id: string) {
     return this.svc.findById(id);
   }
 
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'MS')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...LEAVE_TYPE_PERMISSIONS)
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() dto: CreateLeaveTypeDto) {
     return this.svc.create(dto);
   }
 
   @Put(':id')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'MS')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...LEAVE_TYPE_PERMISSIONS)
   async update(@Param('id') id: string, @Body() dto: UpdateLeaveTypeDto) {
     return this.svc.update(id, dto);
   }
 
   @Delete(':id')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'MS')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...LEAVE_TYPE_PERMISSIONS)
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(@Param('id') id: string) {
     await this.svc.delete(id);

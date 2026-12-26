@@ -12,8 +12,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators';
 import { NotificationsService } from './notifications.service';
 import {
   ListDeliveryLogsQueryDto,
@@ -24,10 +24,10 @@ import {
   UpdateNotificationRuleDto,
 } from './dto';
 
-const ADMIN_ROLES = ['SUPERADMIN', 'OWNER', 'CHR'];
+const ADMIN_NOTIFICATION_PERMISSIONS = ['admin.general.notifications.view'] as const;
 
 @Controller('notifications')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard)
 export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
 
@@ -92,13 +92,15 @@ export class NotificationsController {
   // ── Admin routes ──
 
   @Get('rules')
-  @Roles(...ADMIN_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...ADMIN_NOTIFICATION_PERMISSIONS)
   listRules() {
     return this.notificationsService.listRules();
   }
 
   @Put('rules/:eventType')
-  @Roles(...ADMIN_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...ADMIN_NOTIFICATION_PERMISSIONS)
   updateRulePut(
     @Param('eventType') eventType: string,
     @Body() dto: UpdateNotificationRuleDto,
@@ -108,7 +110,8 @@ export class NotificationsController {
   }
 
   @Patch('rules/:eventType')
-  @Roles(...ADMIN_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...ADMIN_NOTIFICATION_PERMISSIONS)
   updateRulePatch(
     @Param('eventType') eventType: string,
     @Body() dto: UpdateNotificationRuleDto,
@@ -118,19 +121,22 @@ export class NotificationsController {
   }
 
   @Get('delivery-logs')
-  @Roles(...ADMIN_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...ADMIN_NOTIFICATION_PERMISSIONS)
   listDeliveryLogs(@Query() query: ListDeliveryLogsQueryDto) {
     return this.notificationsService.listDeliveryLogs(query);
   }
 
   @Get('channel-status')
-  @Roles(...ADMIN_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...ADMIN_NOTIFICATION_PERMISSIONS)
   getChannelStatus() {
     return this.notificationsService.getChannelStatus();
   }
 
   @Get('channels/status')
-  @Roles(...ADMIN_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...ADMIN_NOTIFICATION_PERMISSIONS)
   getChannelsStatus() {
     return this.notificationsService.getChannelStatus();
   }
