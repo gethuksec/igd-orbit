@@ -5,7 +5,7 @@ import { ArrowLeft, Check, Download, Loader2, ScrollText, X } from "lucide-react
 import { toast } from "sonner";
 import { warehousesService, type StockCorrection } from "../../services/warehouses.service";
 import { usePermissions } from "../../hooks/usePermissions";
-import { BreadcrumbHeader, DataTable, FilterToolbar, StatusDot, RowsPerPageSelect } from "@/components/shared";
+import { BreadcrumbHeader, DataTable, FilterToolbar, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { formatDateTimeId } from "@/lib/utils";
@@ -128,6 +128,35 @@ export default function CorrectionLogPage() {
     }
     return result;
   };
+
+  const renderCorrectionActions = (c: StockCorrection) =>
+    canReview && c.status === "PENDING" ? (
+      <div className="flex items-center justify-end gap-2">
+        <button
+          type="button"
+          title="Setujui dan terapkan"
+          aria-label="Setujui dan terapkan"
+          disabled={review.isPending}
+          onClick={() => review.mutate({ id: c.id, action: "approve" })}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-green-600 transition-colors hover:bg-green-50 dark:hover:bg-green-950 disabled:opacity-50"
+        >
+          <Check className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          title="Tolak"
+          aria-label="Tolak"
+          disabled={review.isPending}
+          onClick={() => {
+            const notes = window.prompt("Alasan penolakan (opsional):") ?? undefined;
+            review.mutate({ id: c.id, action: "reject", notes: notes || undefined });
+          }}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-red-600 transition-colors hover:bg-red-50 dark:hover:bg-red-950 disabled:opacity-50"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+    ) : undefined;
 
   const columns: Column<StockCorrection>[] = [
     {
@@ -252,6 +281,8 @@ export default function CorrectionLogPage() {
         onReset={resetFilters}
       />
 
+      {/* Desktop table (>=lg). Mobile uses MobileRecordCards below. */}
+      <div className="hidden lg:block">
       <DataTable
         columns={columns}
         data={rows}
@@ -261,35 +292,33 @@ export default function CorrectionLogPage() {
         emptyIcon={<ScrollText className="w-16 h-16" />}
         actionsPosition="left"
         scrollHeightClass="max-h-[68vh]"
-        actions={(c) =>
-          canReview && c.status === "PENDING" ? (
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                title="Setujui dan terapkan"
-                aria-label="Setujui dan terapkan"
-                disabled={review.isPending}
-                onClick={() => review.mutate({ id: c.id, action: "approve" })}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-green-600 transition-colors hover:bg-green-50 dark:hover:bg-green-950 disabled:opacity-50"
-              >
-                <Check className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                title="Tolak"
-                aria-label="Tolak"
-                disabled={review.isPending}
-                onClick={() => {
-                  const notes = window.prompt("Alasan penolakan (opsional):") ?? undefined;
-                  review.mutate({ id: c.id, action: "reject", notes: notes || undefined });
-                }}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-red-600 transition-colors hover:bg-red-50 dark:hover:bg-red-950 disabled:opacity-50"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          ) : undefined
-        }
+        actions={renderCorrectionActions}
+      />
+      </div>
+
+      {/* Mobile cards (<lg) — same data and actions as the desktop table. */}
+      <MobileRecordCards
+        data={rows}
+        keyExtractor={(c) => c.id}
+        isLoading={isLoading}
+        emptyMessage={status === "PENDING" ? "Tidak ada koreksi menunggu persetujuan" : "Belum ada koreksi"}
+        emptyIcon={<ScrollText className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(c) => (
+          <MobileRecordCard
+            icon={<ScrollText className="h-5 w-5" />}
+            title={c.productName || c.productId}
+            subtitle={c.rackCode || undefined}
+            status={<StatusDot tone={statusTone(c.status)}>{statusLabel(c.status)}</StatusDot>}
+            meta={[
+              { label: "Gudang", value: c.warehouseName || "-" },
+              { label: "Jenis", value: c.kind === "DAMAGE_FOUND" ? "Rusak ditemukan" : "Salah hitung" },
+              { label: "Alasan", value: c.notes ? `${c.reason} — ${c.notes}` : c.reason },
+              { label: "Lama → Baru", value: `${c.oldQuantity} → ${c.newQuantity}` },
+            ]}
+            actions={renderCorrectionActions(c)}
+            footer={formatDateTimeId(c.createdAt)}
+          />
+        )}
       />
 
       {!isLoading && rows.length > 0 && (
