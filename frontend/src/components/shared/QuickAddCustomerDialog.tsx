@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { FormSelect } from '@/components/ui/form-select';
-import KecamatanSearch, { LAIN_LAIN } from '@/components/KecamatanSearch';
+import KecamatanSearch from '@/components/KecamatanSearch';
 import { api } from '@/services/api';
 
 export interface QuickAddCustomerDialogProps {
@@ -165,7 +165,7 @@ export function QuickAddCustomerDialog({
                 setForm((prev) => ({
                   ...prev,
                   subdistrict,
-                  ...(subdistrict === LAIN_LAIN || !subdistrict ? { city: '', province: '' } : {}),
+                  ...(subdistrict.trim().toUpperCase() === 'LAIN-LAIN' || !subdistrict ? { city: '', province: '' } : {}),
                 }))
               }
               onPick={(hit) =>

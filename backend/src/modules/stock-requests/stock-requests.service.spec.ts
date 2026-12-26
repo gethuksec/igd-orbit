@@ -614,12 +614,91 @@ describe('StockRequestsService', () => {
       expect(prisma.customer.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
-            subdistrict: 'Menteng',
-            city: 'Jakarta Pusat',
-            province: 'DKI Jakarta',
+            subdistrict: 'MENTENG',
+            city: 'JAKARTA PUSAT',
+            province: 'DKI JAKARTA',
           }),
         }),
       );
+    });
+
+    it('normalizes wilayah fields to uppercase and strips admin prefixes on save', async () => {
+      mockBranchOk();
+      prisma.district.findFirst.mockImplementation(async ({ where }: any) => {
+        const row = { name: 'Patrang', regencyName: 'Kabupaten Jember' };
+        const name = String(where?.name?.equals ?? '').toLowerCase();
+        const cityTerm = String(where?.regency?.name?.contains ?? '').toLowerCase();
+        return row.name.toLowerCase() === name &&
+          (!cityTerm || row.regencyName.toLowerCase().includes(cityTerm))
+          ? { name: row.name }
+          : null;
+      });
+      prisma.customer.findUnique.mockResolvedValue(null);
+      prisma.customer.create.mockImplementation(async ({ data }: any) => ({ id: 'c13', ...data }));
+
+      const res = await service.quickAddIntakeCustomer('tok', {
+        name: 'Ibu Patrang',
+        phone: '081234567890',
+        subdistrict: 'Kec. Patrang',
+        city: 'Kabupaten Jember',
+        province: 'Provinsi Jawa Timur',
+      } as any);
+
+      expect(prisma.district.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            name: { equals: 'PATRANG', mode: 'insensitive' },
+            regency: expect.objectContaining({
+              name: { contains: 'JEMBER', mode: 'insensitive' },
+              province: { name: { contains: 'JAWA TIMUR', mode: 'insensitive' } },
+            }),
+          }),
+        }),
+      );
+      expect(prisma.customer.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            subdistrict: 'PATRANG',
+            city: 'JEMBER',
+            province: 'JAWA TIMUR',
+          }),
+        }),
+      );
+      expect(res).toMatchObject({
+        subdistrict: 'PATRANG',
+        city: 'JEMBER',
+        province: 'JAWA TIMUR',
+      });
+    });
+
+    it('matches normalized city JEMBER against DB regency Kabupaten Jember', async () => {
+      mockBranchOk();
+      prisma.district.findFirst.mockImplementation(async ({ where }: any) => {
+        const rows = [{ name: 'Patrang', regency: 'Kabupaten Jember' }];
+        const name = String(where?.name?.equals ?? '').toLowerCase();
+        const city = String(where?.regency?.name?.contains ?? '').toLowerCase();
+        const hit = rows.find(
+          (r) =>
+            r.name.toLowerCase() === name &&
+            (!city || r.regency.toLowerCase().includes(city)),
+        );
+        return hit ? { name: hit.name } : null;
+      });
+      prisma.customer.findUnique.mockResolvedValue(null);
+      prisma.customer.create.mockImplementation(async ({ data }: any) => ({ id: 'c14', ...data }));
+
+      const res = await service.quickAddIntakeCustomer('tok', {
+        name: 'Ibu Jember',
+        phone: '081234567890',
+        subdistrict: 'Patrang',
+        city: 'JEMBER',
+      } as any);
+
+      expect(res).toMatchObject({
+        subdistrict: 'PATRANG',
+        city: 'JEMBER',
+      });
+      expect(prisma.customer.create).toHaveBeenCalled();
     });
 
     it('accepts Lain-lain without a district master match', async () => {
@@ -635,7 +714,7 @@ describe('StockRequestsService', () => {
       expect(prisma.district.findFirst).not.toHaveBeenCalled();
       expect(prisma.customer.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ subdistrict: 'Lain-lain' }),
+          data: expect.objectContaining({ subdistrict: 'LAIN-LAIN' }),
         }),
       );
     });

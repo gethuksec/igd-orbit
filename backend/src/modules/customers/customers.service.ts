@@ -28,6 +28,7 @@ import {
   RawCustomerImportRow,
 } from '../../shared/utils/customer-import-template';
 import { ConfirmCustomerImportDto } from './dto/confirm-customer-import.dto';
+import { normalizeWilayahPart } from '../../shared/utils/wilayah';
 import { findLowestActiveTierId } from '../../shared/utils/tier-pricing';
 
 const CUSTOMER_PHONE_REGEX = /^(\+62|0)[0-9]{9,12}$/;
@@ -804,16 +805,22 @@ export class CustomersService {
       customerData.address = createCustomerDto.address;
     }
     if (createCustomerDto.subdistrict) {
-      customerData.subdistrict = createCustomerDto.subdistrict;
+      customerData.subdistrict = normalizeWilayahPart(
+        createCustomerDto.subdistrict,
+        'district',
+      );
     }
     if (createCustomerDto.kelurahan) {
       customerData.kelurahan = createCustomerDto.kelurahan;
     }
     if (createCustomerDto.city) {
-      customerData.city = createCustomerDto.city;
+      customerData.city = normalizeWilayahPart(createCustomerDto.city, 'city');
     }
     if (createCustomerDto.province) {
-      customerData.province = createCustomerDto.province;
+      customerData.province = normalizeWilayahPart(
+        createCustomerDto.province,
+        'province',
+      );
     }
     if (createCustomerDto.postalCode) {
       customerData.postalCode = createCustomerDto.postalCode;
@@ -1056,16 +1063,22 @@ export class CustomersService {
       updateData.address = updateCustomerDto.address || null;
     }
     if (updateCustomerDto.subdistrict !== undefined) {
-      updateData.subdistrict = updateCustomerDto.subdistrict || null;
+      updateData.subdistrict = updateCustomerDto.subdistrict
+        ? normalizeWilayahPart(updateCustomerDto.subdistrict, 'district') || null
+        : null;
     }
     if (updateCustomerDto.kelurahan !== undefined) {
       updateData.kelurahan = updateCustomerDto.kelurahan || null;
     }
     if (updateCustomerDto.city !== undefined) {
-      updateData.city = updateCustomerDto.city || null;
+      updateData.city = updateCustomerDto.city
+        ? normalizeWilayahPart(updateCustomerDto.city, 'city') || null
+        : null;
     }
     if (updateCustomerDto.province !== undefined) {
-      updateData.province = updateCustomerDto.province || null;
+      updateData.province = updateCustomerDto.province
+        ? normalizeWilayahPart(updateCustomerDto.province, 'province') || null
+        : null;
     }
     if (updateCustomerDto.postalCode !== undefined) {
       updateData.postalCode = updateCustomerDto.postalCode || null;

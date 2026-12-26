@@ -361,9 +361,9 @@ describe('CustomersService customer XLSX import', () => {
           data: expect.objectContaining({
             name: 'Budi',
             kelurahan: 'Kepatihan',
-            subdistrict: 'Kaliwates',
-            city: 'Jember',
-            province: 'Jawa Timur',
+            subdistrict: 'KALIWATES',
+            city: 'JEMBER',
+            province: 'JAWA TIMUR',
             occupation: 'Wiraswasta',
             religion: 'Islam',
             tierId: 'tier-silver',
@@ -453,9 +453,9 @@ describe('CustomersService customer XLSX import', () => {
       expect(prisma.customer.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
-            subdistrict: 'Menteng',
-            city: 'Jakarta Pusat',
-            province: 'DKI Jakarta',
+            subdistrict: 'MENTENG',
+            city: 'JAKARTA PUSAT',
+            province: 'DKI JAKARTA',
           }),
         }),
       );
@@ -480,7 +480,7 @@ describe('CustomersService customer XLSX import', () => {
       );
       expect(prisma.customer.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ city: 'Banyuwangi', province: 'Jawa Timur' }),
+          data: expect.objectContaining({ city: 'BANYUWANGI', province: 'JAWA TIMUR' }),
         }),
       );
     });

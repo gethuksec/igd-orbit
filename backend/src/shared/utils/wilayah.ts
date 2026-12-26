@@ -45,6 +45,29 @@ export function loadSharedDataJson<T>(fileName: string): T | null {
 /** Luar-Jember sentinel shown in PoS / Smart Repair (IGDERP-361). */
 export const LAIN_LAIN = 'Lain-lain';
 
+export type WilayahPartKind = 'province' | 'city' | 'district';
+
+/**
+ * Normalize a wilayah name part for storage: trim, collapse whitespace,
+ * strip the administrative prefix (keeping KOTA), then uppercase.
+ */
+export function normalizeWilayahPart(
+  raw: string | null | undefined,
+  kind: WilayahPartKind,
+): string {
+  if (raw == null) return '';
+  let value = String(raw).trim().replace(/\s+/g, ' ');
+  if (!value) return '';
+  if (kind === 'province') {
+    value = value.replace(/^(?:provinsi|prov\.?)\s+/i, '');
+  } else if (kind === 'city') {
+    value = value.replace(/^(?:kabupaten|kab\.?)\s+/i, '');
+  } else if (kind === 'district') {
+    value = value.replace(/^(?:kecamatan|kec\.?)\s+/i, '');
+  }
+  return value.toUpperCase();
+}
+
 export interface WilayahRow {
   kode: string;
   kecamatan: string;

@@ -11,6 +11,7 @@ import { UpdateBranchDto } from './dto/update-branch.dto';
 import { LinkInternalEntitiesDto } from './dto/link-internal-entities.dto';
 import { randomBytes } from 'crypto';
 import { buildPerWordSearch } from '../../shared/services/search.utils';
+import { normalizeWilayahPart } from '../../shared/utils/wilayah';
 
 /** URL-safe base slug from a branch name, e.g. "Jember Pusat" -> "jember-pusat". */
 export function slugifyBranchName(name: string): string {
@@ -517,9 +518,15 @@ export class BranchesService {
         phone: createBranchDto.phone || null,
         email: createBranchDto.email || null,
         address: createBranchDto.address || null,
-        subdistrict: createBranchDto.subdistrict || null,
-        city: createBranchDto.city || null,
-        province: createBranchDto.province || null,
+        subdistrict: createBranchDto.subdistrict
+          ? normalizeWilayahPart(createBranchDto.subdistrict, 'district') || null
+          : null,
+        city: createBranchDto.city
+          ? normalizeWilayahPart(createBranchDto.city, 'city') || null
+          : null,
+        province: createBranchDto.province
+          ? normalizeWilayahPart(createBranchDto.province, 'province') || null
+          : null,
         director: createBranchDto.director || null,
         contactPerson: createBranchDto.contactPerson || null,
         mobilePhone: createBranchDto.mobilePhone || null,
@@ -697,13 +704,19 @@ export class BranchesService {
       updateData.address = updateBranchDto.address || null;
     }
     if (updateBranchDto.subdistrict !== undefined) {
-      updateData.subdistrict = updateBranchDto.subdistrict || null;
+      updateData.subdistrict = updateBranchDto.subdistrict
+        ? normalizeWilayahPart(updateBranchDto.subdistrict, 'district') || null
+        : null;
     }
     if (updateBranchDto.city !== undefined) {
-      updateData.city = updateBranchDto.city || null;
+      updateData.city = updateBranchDto.city
+        ? normalizeWilayahPart(updateBranchDto.city, 'city') || null
+        : null;
     }
     if (updateBranchDto.province !== undefined) {
-      updateData.province = updateBranchDto.province || null;
+      updateData.province = updateBranchDto.province
+        ? normalizeWilayahPart(updateBranchDto.province, 'province') || null
+        : null;
     }
     if (updateBranchDto.director !== undefined) {
       updateData.director = updateBranchDto.director || null;

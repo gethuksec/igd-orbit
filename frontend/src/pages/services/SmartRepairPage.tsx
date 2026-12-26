@@ -3,7 +3,7 @@ import { useHotkeys } from 'react-hotkeys-hook';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import KecamatanSearch, { LAIN_LAIN } from '@/components/KecamatanSearch';
+import KecamatanSearch from '@/components/KecamatanSearch';
 import { Camera, Check, Plus, Printer, Search, Save, Trash2, Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -626,7 +626,7 @@ function SmartRepairIntake() {
 
         <Card><CardContent className="p-4">
           <div className="mb-3 flex items-end gap-2"><div className="min-w-0 flex-1"><Label><span className="text-red-500 dark:text-red-400">*</span> Pelanggan</Label><CustomerSearchCombobox value={customerSearch || form.customerName} onChange={(value) => { setCustomerSearch(value); setF({ customerName: value }); }} customers={customerResults as any[]} onSelect={chooseCustomer} placeholder="Cari pelanggan..." className="mt-1" /></div><Button variant="outline" size="sm" className="shrink-0 border-primary text-primary" onClick={() => setOpenCustomer(true)}><Plus className="h-4 w-4" /> Tambah</Button>{tierName && <span className="shrink-0 text-xs text-muted-foreground">Tier: {tierName}</span>}</div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><div><Label><span className="text-red-500 dark:text-red-400">*</span> No. HP</Label><Input value={form.customerPhone} onChange={(e) => setF({ customerPhone: e.target.value })} data-caps="off" className="mt-1" /><p className="mt-1 text-xs text-muted-foreground">Format: 08… atau +62… — dicek saat simpan.</p></div><div><Label><span className="text-red-500 dark:text-red-400">*</span> Kecamatan</Label><KecamatanSearch value={form.customerSubdistrict} onChange={(customerSubdistrict) => setF({ customerSubdistrict, ...(customerSubdistrict === LAIN_LAIN || !customerSubdistrict ? { customerCity: '', customerProvince: '' } : {}) })} onPick={(hit) => setF({ customerSubdistrict: hit.kecamatan, customerCity: hit.kabupaten, customerProvince: hit.provinsi })} scope="nasional" city={form.customerCity} province={form.customerProvince} placeholder="Pilih kecamatan" className="mt-1" /></div></div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><div><Label><span className="text-red-500 dark:text-red-400">*</span> No. HP</Label><Input value={form.customerPhone} onChange={(e) => setF({ customerPhone: e.target.value })} data-caps="off" className="mt-1" /><p className="mt-1 text-xs text-muted-foreground">Format: 08… atau +62… — dicek saat simpan.</p></div><div><Label><span className="text-red-500 dark:text-red-400">*</span> Kecamatan</Label><KecamatanSearch value={form.customerSubdistrict} onChange={(customerSubdistrict) => setF({ customerSubdistrict, ...(customerSubdistrict.trim().toUpperCase() === 'LAIN-LAIN' || !customerSubdistrict ? { customerCity: '', customerProvince: '' } : {}) })} onPick={(hit) => setF({ customerSubdistrict: hit.kecamatan, customerCity: hit.kabupaten, customerProvince: hit.provinsi })} scope="nasional" city={form.customerCity} province={form.customerProvince} placeholder="Pilih kecamatan" className="mt-1" /></div></div>
         </CardContent></Card>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
