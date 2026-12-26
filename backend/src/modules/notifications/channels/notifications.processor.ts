@@ -159,23 +159,25 @@ export class NotificationsProcessor extends WorkerHost {
 
   async sweepLowStock() {
     const stocks: any[] = await this.prisma.productStock.findMany({
-      where: { minStock: { gt: 0 } },
+      where: {
+        product: { minStock: { gt: 0 }, isActive: true, deletedAt: null },
+      },
       select: {
         id: true,
-        branchId: true,
         productId: true,
+        warehouseId: true,
+        warehouse: { select: { outletId: true, name: true } },
         quantityAvailable: true,
-        minStock: true,
-        product: { select: { name: true, sku: true } },
+        product: { select: { id: true, name: true, minStock: true } },
       },
     });
 
     const groups = new Map<string, any[]>();
     for (const stock of stocks ?? []) {
-      const minStock = Number(stock?.minStock ?? 0);
+      const minStock = Number(stock?.product?.minStock ?? 0);
       const quantity = Number(stock?.quantityAvailable ?? stock?.quantity ?? 0);
       if (!(minStock > 0) || quantity > minStock) continue;
-      const branchId = stock?.branchId ?? stock?.warehouse?.outletId ?? null;
+      const branchId = stock?.warehouse?.outletId ?? null;
       if (!branchId) continue;
       const items = groups.get(branchId) ?? [];
       items.push(stock);

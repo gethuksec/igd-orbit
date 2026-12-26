@@ -230,7 +230,6 @@ describe('Transfer Outlet cascades', () => {
           expect.objectContaining({
             productId: 'prod-1',
             warehouseId: targetWarehouseId,
-            branchId: targetBranchId,
             movementType: 'OUT',
             referenceType: 'TRANSFER_OUTLET_VOID',
             referenceId: 'trx-1',
@@ -241,7 +240,6 @@ describe('Transfer Outlet cascades', () => {
           expect.objectContaining({
             productId: 'prod-1',
             warehouseId: sourceWarehouseId,
-            branchId: sourceBranchId,
             movementType: 'IN',
             referenceType: 'TRANSFER_OUTLET_VOID',
             referenceId: 'trx-1',
@@ -584,7 +582,6 @@ describe('Transfer Outlet cascades', () => {
           expect.objectContaining({
             productId: 'prod-1',
             warehouseId: targetWarehouseId,
-            branchId: targetBranchId,
             movementType: 'OUT',
             referenceType: 'PURCHASE_RETURN',
             referenceId: 'pr-1',
@@ -593,7 +590,6 @@ describe('Transfer Outlet cascades', () => {
           expect.objectContaining({
             productId: 'prod-1',
             warehouseId: sourceWarehouseId,
-            branchId: sourceBranchId,
             movementType: 'IN',
             referenceType: 'SALES_RETURN',
             referenceId: 'retur-1',

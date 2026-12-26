@@ -875,10 +875,9 @@ describe('ServiceReturnsService', () => {
           create: expect.objectContaining({
             productId: 'prod-1',
             warehouseId: 'wh-bad',
-            branchId: null,
             quantityAvailable: new Decimal(7),
           }),
-          update: { quantityAvailable: new Decimal(7), branchId: null },
+          update: { quantityAvailable: new Decimal(7) },
         }),
       );
       expect(tx.stockMovement.create).toHaveBeenCalledWith(
@@ -886,7 +885,6 @@ describe('ServiceReturnsService', () => {
           data: expect.objectContaining({
             productId: 'prod-1',
             warehouseId: 'wh-bad',
-            branchId: null,
             movementType: 'IN',
             referenceType: 'SERVICE_RETURN',
             referenceId: 'sr-1',

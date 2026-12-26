@@ -13,19 +13,34 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
     $queryRaw: jest.Mock;
   };
 
-  const stockRow = (over: any = {}) => ({
-    id: 'stock-1',
-    productId: 'prod-1',
-    branchId: 'branch-1',
-    warehouseId: 'wh-1',
-    quantityAvailable: 5,
-    reorderPoint: 10,
-    minStock: 3,
-    product: { id: 'prod-1', name: 'P', sku: 'SKU', barcode: 'BC', sellingPrice: 100000, costPrice: 80000 },
-    branch: { id: 'branch-1', name: 'Cabang' },
-    warehouse: { id: 'wh-1', name: 'Gudang' },
-    ...over,
-  });
+  const stockRow = (over: any = {}) => {
+    const { minStock = 3, product, warehouse, ...rest } = over;
+    return {
+      id: 'stock-1',
+      productId: 'prod-1',
+      warehouseId: 'wh-1',
+      quantityAvailable: 5,
+      product: {
+        id: 'prod-1',
+        name: 'P',
+        sku: 'SKU',
+        barcode: 'BC',
+        sellingPrice: 100000,
+        costPrice: 80000,
+        minStock,
+        ...(product ?? {}),
+      },
+      warehouse: warehouse
+        ? { outlet: null, ...warehouse }
+        : {
+            id: 'wh-1',
+            name: 'Gudang',
+            outletId: 'branch-1',
+            outlet: { id: 'branch-1', name: 'Cabang' },
+          },
+      ...rest,
+    };
+  };
 
   // Raw aggregate rows can be aliased in either camelCase or snake_case by the SQL.
   const soldRow = (productId: string, branchId: string, qty: number, amount: number) => ({
@@ -212,10 +227,8 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       stockRow({
         id: 's-sys',
         productId: 'prod-sys',
-        branchId: null,
-        branch: null,
         warehouseId: 'wh-sys',
-        warehouse: { id: 'wh-sys', name: 'Gudang Sistem', outletId: null },
+        warehouse: { id: 'wh-sys', name: 'Gudang Sistem', outletId: null, outlet: null },
       }),
     ]);
     const fiveDaysAgo = new Date(Date.now() - 5 * 86400000).toISOString();
@@ -245,16 +258,18 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
   });
 
   describe('warehouse-outlet scoping, pre-pagination status, and lowStockCount', () => {
-    const summaryRow = (over: any = {}) => ({
-      id: 'stock-1',
-      productId: 'prod-1',
-      branchId: 'branch-1',
-      warehouseId: 'wh-1',
-      quantityAvailable: 5,
-      minStock: 10,
-      warehouse: { outletId: 'branch-1' },
-      ...over,
-    });
+    const summaryRow = (over: any = {}) => {
+      const { minStock = 10, product, warehouse, ...rest } = over;
+      return {
+        id: 'stock-1',
+        productId: 'prod-1',
+        warehouseId: 'wh-1',
+        quantityAvailable: 5,
+        product: { minStock, ...(product ?? {}) },
+        warehouse: { outletId: 'branch-1', ...(warehouse ?? {}) },
+        ...rest,
+      };
+    };
 
     it('stockStatus=low filters before pagination and returns matches beyond raw page 1', async () => {
       prisma.productStock.findMany
@@ -368,8 +383,6 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       prisma.productStock.findMany.mockResolvedValue([
         stockRow({
           id: 's-outlet',
-          branchId: null,
-          branch: null,
           warehouseId: 'wh-out',
           warehouse: {
             id: 'wh-out',
@@ -386,14 +399,12 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       expect(res.data[0].branchId).toBe('branch-1');
     });
 
-    it('getProductStock hydrates branch from warehouse.outlet and omits reorderPoint', async () => {
-      prisma.product.findUnique.mockResolvedValue({ id: 'prod-1', name: 'P' });
+    it('getProductStock hydrates branch from warehouse.outlet and reads global product.minStock', async () => {
+      prisma.product.findUnique.mockResolvedValue({ id: 'prod-1', name: 'P', minStock: 7 });
       prisma.productStock.findMany.mockResolvedValue([
         stockRow({
-          branchId: null,
-          branch: null,
           warehouseId: 'wh-out',
-          reorderPoint: 9,
+          product: { id: 'prod-1', name: 'P', minStock: 7 },
           warehouse: {
             id: 'wh-out',
             name: 'Outlet WH',
@@ -414,19 +425,17 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       );
       expect(res.stocks[0].branch).toEqual({ id: 'branch-1', name: 'Outlet 1' });
       expect(res.stocks[0].branchId).toBe('branch-1');
-      expect(res.stocks[0]).not.toHaveProperty('reorderPoint');
+      expect(res.stocks[0].minStock).toBe(7);
+      expect(prisma.productStock.findMany.mock.calls[0][0].include).not.toHaveProperty('branch');
     });
 
-    it('getLowStockAlerts scopes by warehouse.outletId, uses minStock, and hydrates branch', async () => {
+    it('getLowStockAlerts scopes by warehouse.outletId, uses product minStock, and hydrates branch', async () => {
       prisma.productStock.findMany.mockResolvedValue([
         stockRow({
           id: 's-low',
-          branchId: null,
-          branch: null,
           warehouseId: 'wh-out',
           quantityAvailable: 3,
           minStock: 5,
-          reorderPoint: 99,
           product: { id: 'prod-1', name: 'P', costPrice: 1000 },
           warehouse: {
             id: 'wh-out',
@@ -443,13 +452,16 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
         expect.objectContaining({
           where: expect.objectContaining({
             warehouse: { outletId: 'branch-1' },
-            minStock: { gt: 0 },
+            product: expect.objectContaining({
+              minStock: { gt: 0 },
+            }),
           }),
           include: expect.objectContaining({
             warehouse: { include: { outlet: true } },
           }),
         }),
       );
+      expect(prisma.productStock.findMany.mock.calls[0][0].where).not.toHaveProperty('minStock');
       expect(res.items[0]).toMatchObject({
         branch: { id: 'branch-1', name: 'Outlet 1' },
         branchId: 'branch-1',
@@ -458,7 +470,6 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
         suggestedOrderQuantity: 7,
         estimatedCost: 7000,
       });
-      expect(res.items[0]).not.toHaveProperty('reorderPoint');
 
       await service.getLowStockAlerts(undefined, ['branch-1', 'branch-2']);
       expect(prisma.productStock.findMany).toHaveBeenLastCalledWith(
@@ -475,8 +486,6 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
         {
           id: 'm1',
           productId: 'prod-1',
-          branchId: null,
-          branch: null,
           warehouseId: 'wh-out',
           quantityChange: 5,
           quantityBefore: 0,
@@ -501,6 +510,7 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
           }),
         }),
       );
+      expect(prisma.stockMovement.findMany.mock.calls[0][0].include).not.toHaveProperty('branch');
       expect(res.data[0]).toMatchObject({
         branch: { id: 'branch-1', name: 'Outlet 1' },
         branchId: 'branch-1',
@@ -520,10 +530,8 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       prisma.productStock.findMany.mockResolvedValue([
         stockRow({
           id: 's-sys',
-          branchId: null,
-          branch: null,
           warehouseId: 'wh-sys',
-          warehouse: { id: 'wh-sys', name: 'Gudang Pusat', outletId: null },
+          warehouse: { id: 'wh-sys', name: 'Gudang Pusat', outletId: null, outlet: null },
         }),
       ]);
 
@@ -538,9 +546,9 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
   describe('net total sold', () => {
     it('attaches per-row net soldQty and soldAmount (gross minus returns, zero when no sales)', async () => {
       prisma.productStock.findMany.mockResolvedValue([
-        stockRow({ id: 's1', productId: 'prod-1', branchId: 'branch-1' }),
-        stockRow({ id: 's2', productId: 'prod-2', branchId: 'branch-1' }),
-        stockRow({ id: 's3', productId: 'prod-3', branchId: 'branch-1' }),
+        stockRow({ id: 's1', productId: 'prod-1' }),
+        stockRow({ id: 's2', productId: 'prod-2' }),
+        stockRow({ id: 's3', productId: 'prod-3' }),
       ]);
       mockRawSales(
         [
@@ -580,7 +588,11 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
     it('attaches pair totals to both warehouse rows but deduplicates meta.summary', async () => {
       prisma.productStock.findMany.mockResolvedValue([
         stockRow({ id: 's1', warehouseId: 'wh-1' }),
-        stockRow({ id: 's2', warehouseId: 'wh-2', warehouse: { id: 'wh-2', name: 'Gudang 2' } }),
+        stockRow({
+          id: 's2',
+          warehouseId: 'wh-2',
+          warehouse: { id: 'wh-2', name: 'Gudang 2', outletId: 'branch-1' },
+        }),
       ]);
       mockRawSales(
         [soldRow('prod-1', 'branch-1', 5, 500000)],
@@ -597,8 +609,8 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
 
     it('meta.summary only includes pairs matching stockStatus filter', async () => {
       prisma.productStock.findMany.mockResolvedValue([
-        stockRow({ id: 's-low', productId: 'prod-low', branchId: 'branch-1', quantityAvailable: 5, minStock: 10 }),
-        stockRow({ id: 's-ok', productId: 'prod-ok', branchId: 'branch-1', quantityAvailable: 50, minStock: 10 }),
+        stockRow({ id: 's-low', productId: 'prod-low', quantityAvailable: 5, minStock: 10 }),
+        stockRow({ id: 's-ok', productId: 'prod-ok', quantityAvailable: 50, minStock: 10 }),
       ]);
       mockRawSales(
         [soldRow('prod-low', 'branch-1', 5, 500), soldRow('prod-ok', 'branch-1', 7, 700)],
@@ -616,14 +628,11 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       prisma.productStock.findMany.mockResolvedValue([
         stockRow({
           id: 's-outlet',
-          branchId: null,
-          branch: null,
           warehouseId: 'wh-1',
           warehouse: { id: 'wh-1', name: 'Outlet Good', outletId: 'branch-1' },
         }),
         stockRow({
           id: 's-branch',
-          branchId: 'branch-1',
           warehouseId: 'wh-2',
           warehouse: { id: 'wh-2', name: 'Gudang 2', outletId: 'branch-1' },
         }),
@@ -647,10 +656,8 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
         stockRow({
           id: 's-sys',
           productId: 'prod-sys',
-          branchId: null,
-          branch: null,
           warehouseId: 'wh-sys',
-          warehouse: { id: 'wh-sys', name: 'Gudang' },
+          warehouse: { id: 'wh-sys', name: 'Gudang', outletId: null, outlet: null },
         }),
       ]);
       mockRawSales([soldRow('prod-1', 'branch-1', 2, 200)], []);

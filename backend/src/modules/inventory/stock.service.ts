@@ -257,8 +257,7 @@ export class StockService {
   async getStockSummary(query: ListStockDto) {
     const { branchId, warehouseId, categoryId, brandId, stockStatus, search, hideZero, page = 1, limit = 20 } = query;
     const skip = (page - 1) * limit;
-    const effectiveBranchId = (stock: any) =>
-      stock.warehouse?.outletId ?? stock.branchId ?? null;
+    const effectiveBranchId = (stock: any) => stock.warehouse?.outletId ?? null;
     const getStockStatus = (
       quantityAvailable: any,
       minStock: any,
@@ -345,7 +344,6 @@ export class StockService {
           },
         },
       },
-      branch: true,
       warehouse: { include: { outlet: true } },
     };
 
@@ -358,10 +356,9 @@ export class StockService {
         select: {
           id: true,
           productId: true,
-          branchId: true,
           warehouseId: true,
           quantityAvailable: true,
-          minStock: true,
+          product: { select: { minStock: true } },
           warehouse: { select: { outletId: true } },
         },
       }),
@@ -374,7 +371,7 @@ export class StockService {
 
     const lowStockCount = summaryRowsRaw.reduce(
       (count: number, stock: any) =>
-        count + (getStockStatus(stock.quantityAvailable, stock.minStock) === 'low' ? 1 : 0),
+        count + (getStockStatus(stock.quantityAvailable, stock.product?.minStock) === 'low' ? 1 : 0),
       0,
     );
 
@@ -384,7 +381,8 @@ export class StockService {
         productId: stock.productId,
         branchId: effectiveBranchId(stock),
         warehouseId: stock.warehouseId,
-        stockStatus: getStockStatus(stock.quantityAvailable, stock.minStock),
+        warehouse: stock.warehouse,
+        stockStatus: getStockStatus(stock.quantityAvailable, stock.product?.minStock),
       }))
       .filter((stock: any) => !stockStatus || stock.stockStatus === stockStatus);
 
@@ -476,13 +474,15 @@ export class StockService {
     const processedStocks = stocks
       .map((stock) => {
         const totalStock = Number(stock.quantityAvailable);
-        const minStock = stock.minStock ? Number(stock.minStock) : null;
-        const branch = stock.warehouse?.outlet ?? stock.branch ?? null;
+        const minStock =
+          stock.product?.minStock != null ? Number(stock.product.minStock) : null;
+        const branch = stock.warehouse?.outlet ?? null;
         const branchId = effectiveBranchId(stock);
         const status = getStockStatus(totalStock, minStock);
 
         return {
           ...stock,
+          minStock,
           branch,
           branchId,
           stockStatus: status,
@@ -577,7 +577,6 @@ export class StockService {
     const stocks = await this.prisma.productStock.findMany({
       where: { productId },
       include: {
-        branch: true,
         warehouse: { include: { outlet: true } },
       },
     });
@@ -585,16 +584,14 @@ export class StockService {
     return {
       product,
       stocks: stocks.map((stock) => {
-        const sanitized = { ...stock } as any;
-        delete sanitized.reorderPoint;
         return {
-          ...sanitized,
-          branch: stock.warehouse?.outlet ?? stock.branch ?? null,
-          branchId: stock.warehouse?.outletId ?? stock.branchId ?? null,
+          ...stock,
+          branch: stock.warehouse?.outlet ?? null,
+          branchId: stock.warehouse?.outletId ?? null,
           quantityAvailable: Number(stock.quantityAvailable),
           quantityReserved: Number(stock.quantityReserved),
           quantityDamaged: Number(stock.quantityDamaged),
-          minStock: stock.minStock ? Number(stock.minStock) : null,
+          minStock: product.minStock != null ? Number(product.minStock) : null,
           maxStock: stock.maxStock ? Number(stock.maxStock) : null,
         };
       }),
@@ -666,7 +663,6 @@ export class StockService {
         data: {
           productId,
           warehouseId: warehouse.id,
-          branchId: effectiveBranchId,
           quantityAvailable: new Decimal(0),
           quantityReserved: new Decimal(0),
           quantityDamaged: new Decimal(0),
@@ -694,7 +690,7 @@ export class StockService {
 
     const quantityBefore = Number(stock.quantityAvailable);
     const quantityAfter = quantityBefore + actualQuantityChange;
-    const minStock = Number(stock.minStock ?? 0);
+    const minStock = Number(product.minStock ?? 0);
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const updatedStock = await tx.productStock.update({
@@ -717,7 +713,6 @@ export class StockService {
         data: {
           productId,
           warehouseId: warehouse.id,
-          branchId: effectiveBranchId,
           movementType,
           referenceType: 'ADJUSTMENT',
           quantityChange: new Decimal(actualQuantityChange),
@@ -745,13 +740,12 @@ export class StockService {
       return updatedStock;
     });
     if (minStock > 0 && quantityAfter <= minStock && quantityBefore > minStock) {
-      const branchId = updated?.branchId ?? effectiveBranchId ?? stock.branchId;
-      if (branchId) {
+      if (effectiveBranchId) {
         void this.notifyLowStock({
           productId,
           productName: product.name,
           stockId: updated?.id ?? stock.id,
-          branchId,
+          branchId: effectiveBranchId,
           warehouseName: warehouse.name,
           quantityAfter,
           minStock,
@@ -776,12 +770,10 @@ export class StockService {
       where.warehouse = { outletId: { in: branchIds } };
     }
 
-    // Get stocks with minStock configured
+    // Get stocks with global product minStock configured
+    where.product = { ...where.product, minStock: { gt: 0 } };
     const stocks = await this.prisma.productStock.findMany({
-      where: {
-        ...where,
-        minStock: { gt: 0 },
-      },
+      where,
       include: {
         product: {
           include: {
@@ -789,7 +781,6 @@ export class StockService {
             brand: true,
           },
         },
-        branch: true,
         warehouse: { include: { outlet: true } },
       },
     });
@@ -798,16 +789,14 @@ export class StockService {
     const lowStockItems = stocks
       .map((stock) => {
         const available = Number(stock.quantityAvailable);
-        const minStock = Number(stock.minStock);
+        const minStock = Number(stock.product.minStock);
         const costPrice = Number(stock.product.costPrice);
         const suggestedOrderQuantity = Math.max(0, minStock * 2 - available);
-        const sanitized = { ...stock } as any;
-        delete sanitized.reorderPoint;
 
         return {
-          ...sanitized,
-          branch: stock.warehouse?.outlet ?? stock.branch ?? null,
-          branchId: stock.warehouse?.outletId ?? stock.branchId ?? null,
+          ...stock,
+          branch: stock.warehouse?.outlet ?? null,
+          branchId: stock.warehouse?.outletId ?? null,
           quantityAvailable: available,
           minStock,
           isLowStock: available <= minStock,
@@ -902,7 +891,6 @@ export class StockService {
               brand: true,
             },
           },
-          branch: true,
           warehouse: { include: { outlet: true } },
         },
         orderBy: { createdAt: 'desc' },
@@ -915,8 +903,8 @@ export class StockService {
     return {
       data: movements.map((movement) => ({
         ...movement,
-        branch: movement.warehouse?.outlet ?? movement.branch ?? null,
-        branchId: movement.warehouse?.outletId ?? movement.branchId ?? null,
+        branch: movement.warehouse?.outlet ?? null,
+        branchId: movement.warehouse?.outletId ?? null,
         quantityChange: Number(movement.quantityChange),
         quantityBefore: Number(movement.quantityBefore),
         quantityAfter: Number(movement.quantityAfter),

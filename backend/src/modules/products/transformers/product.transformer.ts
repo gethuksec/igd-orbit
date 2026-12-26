@@ -18,7 +18,6 @@ type ProductWithRelations = Product & {
   size?: { id: string; name: string } | null;
   color?: { id: string; name: string } | null;
   productStocks?: (ProductStock & {
-    branch?: { id: string; name: string; code: string } | null;
     warehouse?: {
       id: string;
       code: string;
@@ -123,6 +122,7 @@ export interface TransformedProduct {
     supplierCode: string;
   } | null;
   costPrice: number;
+  minStock: number | null;
   sellingPrice: number;
   minSellingPrice?: number | null;
   discountPercentage?: number | null;
@@ -280,9 +280,9 @@ export class ProductTransformer {
         totalDamaged,
         branches: stocks.map((stock) => ({
           warehouseId: stock.warehouseId,
-          branchId: stock.branchId ?? stock.warehouseId,
+          branchId: stock.warehouse?.outletId ?? stock.warehouseId,
           branchName:
-            (stock as any).warehouse?.name || (stock as any).branch?.name || 'Gudang Pusat',
+            stock.warehouse?.name || 'Gudang Pusat',
           available: this.toNumber(stock.quantityAvailable),
           reserved: this.toNumber(stock.quantityReserved),
           damaged: this.toNumber(stock.quantityDamaged),
@@ -358,6 +358,12 @@ export class ProductTransformer {
           }
         : null,
       costPrice: this.toNumber(product.costPrice),
+      minStock:
+        product.minStock != null
+          ? typeof (product.minStock as any).toNumber === 'function'
+            ? (product.minStock as any).toNumber()
+            : Number(product.minStock)
+          : null,
       sellingPrice,
       minSellingPrice,
       discountPercentage: discountPercentage > 0 ? discountPercentage : null,

@@ -13,6 +13,7 @@ describe('GoodsReceiptsService.approve — central-good landing (IGDERP-159)', (
     goodsReceipt: { findUnique: jest.Mock; update: jest.Mock };
     warehouse: { findFirst: jest.Mock };
     purchaseAttachment: { count: jest.Mock };
+    stockOpname: { findFirst: jest.Mock };
     $transaction: jest.Mock;
   };
   let tx: {
@@ -129,7 +130,7 @@ describe('GoodsReceiptsService.approve — central-good landing (IGDERP-159)', (
     service = module.get<GoodsReceiptsService>(GoodsReceiptsService);
   });
 
-  it('lands accepted quantity in central-good with branchId null', async () => {
+  it('lands accepted quantity in central-good', async () => {
     await service.approve('gr-1', dto, 'user-1', ['HS']);
 
     // Warehouse resolution targets the system GOOD warehouse (never marketplace), not an outlet warehouse
@@ -153,10 +154,9 @@ describe('GoodsReceiptsService.approve — central-good landing (IGDERP-159)', (
     );
     expect(tx.productStock.update.mock.calls[0][0].data.quantityAvailable.toNumber()).toBe(10);
 
-    // Movement row: PURCHASE IN at central-good, no branch
+    // Movement row: PURCHASE IN at central-good
     const movement = tx.stockMovement.create.mock.calls[0][0].data;
     expect(movement.warehouseId).toBe(centralGood.id);
-    expect(movement.branchId).toBeNull();
     expect(movement.movementType).toBe('IN');
     expect(movement.referenceType).toBe('PURCHASE');
     expect(movement.referenceId).toBe('gr-1');
@@ -175,7 +175,6 @@ describe('GoodsReceiptsService.approve — central-good landing (IGDERP-159)', (
 
     const created = tx.productStock.create.mock.calls[0][0].data;
     expect(created.warehouseId).toBe(centralGood.id);
-    expect(created.branchId).toBeNull();
     expect(created.quantityAvailable.toNumber()).toBe(0);
 
     const update = tx.productStock.update.mock.calls[0][0];

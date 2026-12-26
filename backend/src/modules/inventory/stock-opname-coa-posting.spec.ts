@@ -16,7 +16,11 @@ describe('StockOpnameService — CoA journal posting', () => {
     id: 'op-1',
     opnameNumber: 'OP-20260821-123456',
     warehouseId: 'wh-1',
-    branchId: 'branch-1',
+    warehouse: {
+      id: 'wh-1',
+      outletId: 'branch-1',
+      outlet: { id: 'branch-1', name: 'Cabang 1', code: 'BR-1' },
+    },
     opnameDate: new Date('2026-08-21'),
     status: 'completed',
     approverId: 'spv-1',
@@ -55,7 +59,16 @@ describe('StockOpnameService — CoA journal posting', () => {
       },
       stockMovement: { create: jest.fn().mockResolvedValue({}) },
       opnameApproval: { create: jest.fn().mockResolvedValue({}) },
-      stockOpname: { update: jest.fn().mockResolvedValue({ id: 'op-1', status: 'approved' }) },
+      stockOpname: {
+        update: jest.fn().mockResolvedValue({
+          id: 'op-1',
+          status: 'approved',
+          warehouse: {
+            outletId: 'branch-1',
+            outlet: { id: 'branch-1', name: 'Cabang 1', code: 'BR-1' },
+          },
+        }),
+      },
     };
 
     prisma = {
@@ -88,6 +101,9 @@ describe('StockOpnameService — CoA journal posting', () => {
     expect(coaResolver.resolve).toHaveBeenCalledWith(tx, 'STOCK_OPNAME_VARIANCE', {
       branchId: 'branch-1',
     });
+    const movementData = tx.stockMovement.create.mock.calls[0][0].data;
+    expect(movementData).not.toHaveProperty('branchId');
+    expect(movementData.warehouseId).toBe('wh-1');
     expect(journalEntries.postAutoEntry).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({

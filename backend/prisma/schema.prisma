@@ -199,15 +199,10 @@ model Branch {
   userBranches       UserBranch[]
   warehouses         Warehouse[]
   departments        Department[]
-  productStocks      ProductStock[]
   preferredCustomers Customer[]
   salesTransactions  SalesTransaction[]
   salesReturns       SalesReturn[]
-  stockMovements     StockMovement[]
   heldTransactions   HeldTransaction[]
-  stockTransfersFrom StockTransfer[]    @relation("StockTransferFrom")
-  stockTransfersTo   StockTransfer[]    @relation("StockTransferTo")
-  stockOpnames       StockOpname[]
   stockIns           StockIn[]
   stockOuts          StockOut[]
   serviceOrders      ServiceOrder[]
@@ -804,6 +799,7 @@ model Product {
   brandId               String?   @map("brand_id")
   supplierId            String?   @map("supplier_id") // Supplier (buy-side party, suppliers table)
   costPrice             Decimal   @map("cost_price") @db.Decimal(15, 2) // Harga Modal — manual base cost (input via create/import/edit)
+  minStock              Decimal?  @map("min_stock") @db.Decimal(15, 3) // Global minimum stock threshold
   // selling_price / min_selling_price were dropped (IGDERP-385): both are
   // derived from product_tier_prices (rank0 = USER, rank1 = SILVER).
   unitId                String?   @map("unit_id") // Relasi ke Unit
@@ -949,13 +945,10 @@ model ProductStock {
   id                String   @id @default(uuid())
   productId         String   @map("product_id")
   warehouseId       String   @map("warehouse_id")
-  branchId          String?  @map("branch_id") // denormalized outlet; null for system-scoped warehouses
   quantityAvailable Decimal  @default(0) @map("quantity_available") @db.Decimal(15, 3)
   quantityReserved  Decimal  @default(0) @map("quantity_reserved") @db.Decimal(15, 3)
   quantityDamaged   Decimal  @default(0) @map("quantity_damaged") @db.Decimal(15, 3)
-  minStock          Decimal? @map("min_stock") @db.Decimal(15, 3)
   maxStock          Decimal? @map("max_stock") @db.Decimal(15, 3)
-  reorderPoint      Decimal? @map("reorder_point") @db.Decimal(15, 3)
   branchPrice       Decimal? @map("branch_price") @db.Decimal(15, 2) // Branch-specific pricing override
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
@@ -964,13 +957,10 @@ model ProductStock {
   product   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
   // D8 — warehouse-scoped stock must never be silently destroyed by a warehouse delete
   warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
-  branch    Branch?   @relation(fields: [branchId], references: [id], onDelete: SetNull)
 
   @@unique([productId, warehouseId])
   @@index([productId])
   @@index([warehouseId])
-  @@index([branchId])
-  @@index([reorderPoint])
   @@map("product_stock")
 }
 
@@ -1475,7 +1465,6 @@ model StockMovement {
   id             String   @id @default(uuid())
   productId      String   @map("product_id")
   warehouseId    String   @map("warehouse_id")
-  branchId       String?  @map("branch_id") // denormalized outlet; null for system-scoped warehouses
   movementType   String   @map("movement_type") // 'IN', 'OUT', 'TRANSFER', 'ADJUSTMENT'
   referenceType  String   @map("reference_type") // 'SALE', 'PURCHASE', 'TRANSFER', 'OPNAME', etc
   referenceId    String?  @map("reference_id") // Transaction ID, Transfer ID, etc
@@ -1492,14 +1481,12 @@ model StockMovement {
   // Relations
   product   Product   @relation(fields: [productId], references: [id], onDelete: Restrict)
   warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
-  branch    Branch?   @relation(fields: [branchId], references: [id], onDelete: SetNull)
   // NOTE: referenceId is intentionally polymorphic ("Transaction ID, Transfer ID, etc") —
   // no FK constraint. It may point to sales_transactions, stock_transfers, stock_opname,
   // or stock_ins ids depending on referenceType.
 
   @@index([productId])
   @@index([warehouseId])
-  @@index([branchId])
   @@index([movementType])
   @@index([referenceType])
   @@index([referenceId])
@@ -1600,8 +1587,6 @@ model StockTransfer {
   transferNumber  String    @unique @map("transfer_number") // TRF-YYYYMMDD-XXXXXX
   fromWarehouseId String    @map("from_warehouse_id")
   toWarehouseId   String    @map("to_warehouse_id")
-  fromBranchId    String?   @map("from_branch_id") // denormalized outlet; null for Central Bad Stock
-  toBranchId      String?   @map("to_branch_id") // denormalized outlet; null for Central Bad Stock
   transferType    String    @map("transfer_type") // 'regular', 'urgent'
   status          String    @default("pending") // 'pending', 'approved', 'sent', 'received', 'cancelled'
   requestedBy     String    @map("requested_by") // User ID
@@ -1617,15 +1602,11 @@ model StockTransfer {
   // Relations
   fromWarehouse Warehouse           @relation("StockTransferFromWarehouse", fields: [fromWarehouseId], references: [id], onDelete: Restrict)
   toWarehouse   Warehouse           @relation("StockTransferToWarehouse", fields: [toWarehouseId], references: [id], onDelete: Restrict)
-  fromBranch    Branch?             @relation("StockTransferFrom", fields: [fromBranchId], references: [id], onDelete: SetNull)
-  toBranch      Branch?             @relation("StockTransferTo", fields: [toBranchId], references: [id], onDelete: SetNull)
   items         StockTransferItem[]
 
   @@index([transferNumber])
   @@index([fromWarehouseId])
   @@index([toWarehouseId])
-  @@index([fromBranchId])
-  @@index([toBranchId])
   @@index([status])
   @@index([transferType])
   @@index([createdAt])
@@ -1662,7 +1643,6 @@ model StockOpname {
   code                  String    @unique @map("code") // short session code, e.g. OPN-7K2QD (Menu > Opname > Count > Code)
   approverId            String?   @map("approver_id") // User ID assigned at start (default: outlet manager)
   warehouseId           String    @map("warehouse_id")
-  branchId              String?   @map("branch_id") // denormalized outlet; null for system-scoped warehouses
   opnameDate            DateTime  @map("opname_date")
   status                String    @default("draft") // 'draft', 'counting', 'completed', 'approved', 'cancelled'
   startedBy             String    @map("started_by") // User ID
@@ -1679,7 +1659,6 @@ model StockOpname {
 
   // Relations
   warehouse Warehouse         @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
-  branch    Branch?           @relation(fields: [branchId], references: [id], onDelete: SetNull)
   items     StockOpnameItem[]
   // IGDERP-234 (OP2): blind-count assignments, scan log, unknown-barcode exceptions
   assignments OpnameAssignment[]
@@ -1694,7 +1673,6 @@ model StockOpname {
   @@index([opnameNumber])
   @@index([code])
   @@index([warehouseId])
-  @@index([branchId])
   @@index([status])
   @@index([opnameDate])
   @@index([createdAt])

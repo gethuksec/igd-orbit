@@ -95,6 +95,7 @@ interface DetailForm {
   heightCm: number | null;
   weightGrams: number | null;
   packageWeightGrams: number | null;
+  minStock: number | null;
   description: string;
   isActive: boolean;
   isService: boolean;
@@ -119,6 +120,7 @@ const emptyForm = (): DetailForm => ({
   heightCm: null,
   weightGrams: null,
   packageWeightGrams: null,
+  minStock: null,
   description: '',
   isActive: true,
   isService: false,
@@ -335,6 +337,13 @@ function DetailView({
           <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 px-4 py-3">
             <ViewField label="Produk Jasa" value={p?.isService ? 'Ya' : 'Tidak'} />
           </div>
+          <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 px-4 py-3">
+            <ViewField
+              label="Min Stock"
+              value={p?.minStock === null || p?.minStock === undefined || p?.minStock === '' ? '-' : p.minStock}
+              mono
+            />
+          </div>
         </div>
       </section>
     </div>
@@ -457,6 +466,7 @@ export default function ProductDetail({ mode = 'view' }: { mode?: 'view' | 'edit
       heightCm: toNullableNumber(p?.heightCm),
       weightGrams: toNullableNumber(p?.weightGrams),
       packageWeightGrams: toNullableNumber(p?.packageWeightGrams),
+      minStock: toNullableNumber(p?.minStock),
       description: p?.description || '',
       isActive: p?.isActive !== false,
       isService: !!p?.isService,
@@ -530,6 +540,7 @@ export default function ProductDetail({ mode = 'view' }: { mode?: 'view' | 'edit
       heightCm: form.heightCm,
       weightGrams: form.weightGrams,
       packageWeightGrams: form.packageWeightGrams,
+      minStock: form.minStock,
       description: form.description.trim() || null,
       isActive: form.isActive,
       isService: form.isService,
@@ -1003,6 +1014,16 @@ export default function ProductDetail({ mode = 'view' }: { mode?: 'view' | 'edit
                   checked={form.isService}
                   onChange={(e) => set({ isService: e.target.checked })}
                   className="w-11 h-6 shrink-0 accent-primary-600"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className={labelCls}>Min Stock</span>
+                <NumberInput
+                  value={form.minStock}
+                  onValueChange={(v) => set({ minStock: v })}
+                  integer={true}
+                  placeholder="0"
+                  className={`${inputCls} font-mono tabular-nums`}
                 />
               </label>
             </div>

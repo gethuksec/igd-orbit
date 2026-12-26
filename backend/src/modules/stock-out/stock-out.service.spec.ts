@@ -238,7 +238,7 @@ describe('StockOutService', () => {
       const created = tx.stockOut.create.mock.calls[0][0].data;
       expect(created.outletId).toBeNull();
       const movement = tx.stockMovement.create.mock.calls[0][0].data;
-      expect(movement.branchId).toBeNull();
+      expect(movement).not.toHaveProperty('branchId');
       expect(movement.warehouseId).toBe(centralBad.id);
     });
 
@@ -396,7 +396,7 @@ describe('StockOutService', () => {
       expect(movement.referenceType).toBe('STOCK_OUT');
       expect(movement.referenceId).toBe('stockout-1');
       expect(movement.warehouseId).toBe('wh-1');
-      expect(movement.branchId).toBe('outlet-1');
+      expect(movement).not.toHaveProperty('branchId');
       expect(Number(movement.quantityChange)).toBe(-2);
       expect(Number(movement.quantityBefore)).toBe(10);
       expect(Number(movement.quantityAfter)).toBe(8);

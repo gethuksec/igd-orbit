@@ -313,7 +313,7 @@ describe('StockInService', () => {
       const createdStock = tx.productStock.create.mock.calls[0][0].data;
       expect(createdStock.productId).toBe('prod-1');
       expect(createdStock.warehouseId).toBe('wh-1');
-      expect(createdStock.branchId).toBe('outlet-1');
+      expect(createdStock).not.toHaveProperty('branchId');
       expect(Number(createdStock.quantityAvailable)).toBe(5);
 
       expect(tx.stockMovement.create).toHaveBeenCalledTimes(1);
@@ -322,7 +322,7 @@ describe('StockInService', () => {
       expect(movement.referenceType).toBe('STOCK_IN');
       expect(movement.referenceId).toBe('stockin-1');
       expect(movement.warehouseId).toBe('wh-1');
-      expect(movement.branchId).toBe('outlet-1');
+      expect(movement).not.toHaveProperty('branchId');
       expect(Number(movement.quantityChange)).toBe(5);
       expect(Number(movement.quantityBefore)).toBe(0);
       expect(Number(movement.quantityAfter)).toBe(5);

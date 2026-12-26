@@ -586,7 +586,6 @@ describe('SalesReturnsService — redesigned workflow', () => {
             },
           },
           create: expect.objectContaining({
-            branchId: null,
             quantityAvailable: new Decimal(2),
           }),
         }),
