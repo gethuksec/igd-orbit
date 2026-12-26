@@ -6,6 +6,7 @@ import { CheckCircle, XCircle, Clock, AlertCircle, DollarSign, FileText } from '
 import { hrService } from '@/services/hr.service';
 import { formatCurrency } from '@/utils/format';
 import { toast } from 'sonner';
+import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 const getCurrentUser = () => {
@@ -398,7 +399,7 @@ export default function PayrollDetail() {
                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
                   Alasan Pembatalan (Opsional)
                 </label>
-                <textarea
+                <Textarea
                   value={cancelReason}
                   onChange={(e) => setCancelReason(e.target.value)}
                   placeholder="Masukkan alasan pembatalan..."

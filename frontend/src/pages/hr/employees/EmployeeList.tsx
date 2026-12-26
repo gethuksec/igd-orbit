@@ -9,6 +9,7 @@ import { useBranchStore } from '@/stores/branchStore';
 import { api } from '@/services/api';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import IntakeDialog from '@/components/hr/IntakeDialog';
 import { toast } from 'sonner';
 import { FormSelect } from '@/components/ui/form-select';
@@ -481,7 +482,7 @@ export default function EmployeeList() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
                 <label className="block text-sm font-medium mb-1">Nama Lengkap *</label>
-                <input type="text" required value={form.fullName}
+                <Input type="text" required value={form.fullName}
                   onChange={(e) => setForm({ ...form, fullName: e.target.value })}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm" />
               </div>
@@ -489,6 +490,7 @@ export default function EmployeeList() {
                 <label className="block text-sm font-medium mb-1">Email *</label>
                 <input type="email" required value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  data-caps="off"
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm" />
               </div>
               {!editId && (
@@ -496,6 +498,7 @@ export default function EmployeeList() {
                   <label className="block text-sm font-medium mb-1">Password *</label>
                   <input type="password" required={!editId} value={form.password}
                     onChange={(e) => setForm({ ...form, password: e.target.value })}
+                    data-caps="off"
                     className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm" />
                 </div>
               )}
@@ -503,6 +506,7 @@ export default function EmployeeList() {
                 <label className="block text-sm font-medium mb-1">Telepon</label>
                 <input type="tel" value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  data-caps="off"
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm" />
               </div>
               {editId && (

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { FormSelect } from '@/components/ui/form-select';
+import { Textarea } from '@/components/ui/textarea';
 
 function currentPeriod(): string {
   const d = new Date();
@@ -314,7 +315,7 @@ export default function ApprovalLiburPage() {
           <div className="space-y-4">
             <div>
               <label className="block text-sm font-medium mb-1">Alasan penolakan</label>
-              <textarea
+              <Textarea
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
                 rows={3}

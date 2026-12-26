@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/services/api";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { BreadcrumbHeader, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
 import type { Column } from "@/components/shared";
@@ -328,11 +329,12 @@ export default function DepartmentList() {
               onChange={(e) => setForm({ ...form, code: e.target.value })}
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 font-mono"
               placeholder="Contoh: FIN, SALES, TECH"
+              data-caps="off"
             />
           </div>
           <div>
             <label className="block text-sm font-medium mb-1">Nama Departemen *</label>
-            <input
+            <Input
               type="text"
               required
               value={form.name}
