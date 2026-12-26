@@ -565,6 +565,7 @@ export default function ExpenseForm() {
                   readOnly
                   placeholder={isEdit ? '' : 'Otomatis saat disimpan'}
                   className="bg-muted font-mono text-muted-foreground tabular-nums"
+                  data-caps="off"
                 />
               </div>
 
@@ -638,6 +639,7 @@ export default function ExpenseForm() {
                         ? 'Referensi QRIS'
                         : 'Referensi transfer'
                     }
+                    data-caps="off"
                   />
                 </div>
               )}

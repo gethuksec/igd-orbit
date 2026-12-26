@@ -8,6 +8,7 @@ import { shiftsService, type Shift } from '@/services/shifts.service';
 import { api } from '@/services/api';
 import { toast } from 'sonner';
 import { FormSelect } from '@/components/ui/form-select';
+import { Textarea } from '@/components/ui/textarea';
 
 export default function ShiftSwapForm() {
   const navigate = useNavigate();
@@ -107,7 +108,7 @@ export default function ShiftSwapForm() {
         </div>
         <div>
           <label className="block text-sm font-semibold mb-2">Alasan (opsional)</label>
-          <textarea value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} rows={3} className={`${input} resize-none`} placeholder="Cth: ada acara keluarga..." />
+          <Textarea value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} rows={3} className={`${input} resize-none`} placeholder="Cth: ada acara keluarga..." />
         </div>
         <div className="flex gap-3 pt-2">
           <Link to="/hr/shift-swap" className="px-6 py-3 border rounded-lg font-semibold text-center">

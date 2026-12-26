@@ -27,6 +27,7 @@ import { FormSelect } from '@/components/ui/form-select';
 import CoaSelect from '@/components/shared/CoaSelect';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { toNullableNumber } from '@/utils/numberInput';
 
@@ -676,11 +677,12 @@ export default function ARDetail() {
                   }
                   placeholder="Nomor referensi (opsional)"
                   className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                  data-caps="off"
                 />
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Catatan</label>
-                <textarea
+                <Textarea
                   value={paymentForm.notes}
                   onChange={(e) => setPaymentForm({ ...paymentForm, notes: e.target.value })}
                   rows={3}

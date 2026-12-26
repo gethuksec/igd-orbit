@@ -5,6 +5,7 @@ import { Clock, CheckCircle, XCircle, Loader2, Inbox } from 'lucide-react';
 import { hrService, type PendingApproval } from '@/services/hr.service';
 import { formatDate } from '@/utils/format';
 import { toast } from 'sonner';
+import { Textarea } from '@/components/ui/textarea';
 
 const KIND_LABEL: Record<string, string> = {
   leave: 'Cuti',
@@ -105,7 +106,7 @@ export default function ApprovalsInbox() {
             {item.canDecide ? (
               rejectId === item.id ? (
                 <div className="mt-3 space-y-2">
-                  <textarea
+                  <Textarea
                     value={rejectReason}
                     onChange={(e) => setRejectReason(e.target.value)}
                     rows={2}
