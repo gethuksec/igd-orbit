@@ -33,6 +33,7 @@ import {
   customerTierName,
   productT0,
   productT1,
+  appendCustomerToCatalogCache,
   CATALOG_TTL_MS as CATALOG_TTL,
   type PosCatalog,
 } from '@/services/pos-catalog.service';
@@ -44,10 +45,14 @@ import {
   FileText,
   Repeat,
   Info,
-  User,
+  Plus,
   Save,
   List,
 } from 'lucide-react';
+import {
+  CustomerSearchCombobox,
+  QuickAddCustomerDialog,
+} from '@/components/shared';
 import { usePermissions } from '@/hooks/usePermissions';
 import { mandatoryRulesService } from '@/services/mandatory-rules.service';
 import { FormSelect } from '@/components/ui/form-select';
@@ -129,19 +134,6 @@ function createEmptyRow(): ItemRow {
 
 function createInitialRows(): ItemRow[] {
   return Array.from({ length: EMPTY_ROWS }, () => createEmptyRow());
-}
-
-// Stitch PoS design: tier pill colors per membership tier (light/dark).
-// Design tokens mapped: Platinum blue, Gold amber, Silver gray, User muted.
-function tierPillClass(tier?: string | null): string {
-  const key = String(tier || '').toUpperCase();
-  if (key === 'PLATINUM')
-    return 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-950 dark:text-blue-300';
-  if (key === 'GOLD')
-    return 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300';
-  if (key === 'SILVER')
-    return 'border-gray-300 bg-gray-100 text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300';
-  return 'border-gray-200 text-gray-500 dark:border-gray-700 dark:text-gray-400';
 }
 
 function customerLinkedBranchId(c: any): string | null {
@@ -336,8 +328,7 @@ export default function POSTransaksi() {
   }, [form.gudang, applyCatalog, refreshCatalog]);
 
   const [customerSearch, setCustomerSearch] = useState('');
-  const [showCustomerResults, setShowCustomerResults] = useState(false);
-  const customerRef = useRef<HTMLDivElement>(null);
+  const [quickAddCustomerOpen, setQuickAddCustomerOpen] = useState(false);
   const [selectedCustomerLinkedBranchId, setSelectedCustomerLinkedBranchId] = useState<string | null>(null);
   const [selectedCustomerLinkedBranchName, setSelectedCustomerLinkedBranchName] = useState<string | null>(null);
 
@@ -387,17 +378,6 @@ export default function POSTransaksi() {
     queryFn: () => salesService.getDepositBalance(form.pelangganId.toString()),
     enabled: !!form.pelangganId && isOnline,
   });
-
-  // Close customer dropdown on click outside
-  useEffect(() => {
-    const handleClick = (e: MouseEvent) => {
-      if (customerRef.current && !customerRef.current.contains(e.target as Node)) {
-        setShowCustomerResults(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, []);
 
   // D1: T1 resolves against the selected customer tier; stock follows gudang.
   // (Row-level product search removed — rows are read-only, products come
@@ -1283,6 +1263,49 @@ export default function POSTransaksi() {
       .slice(0, 10);
   })();
 
+  // Shared customer selection handler: used by the search combobox and the
+  // Quick Add dialog so every PoS side effect (branch link, term, shipping
+  // address, transfer-outlet reset, display label) stays identical.
+  const handleSelectCustomer = (c: any) => {
+    // IGDERP-387: apply the customer's term when this role may pick it.
+    const chosenTerm = (allowedTerms as any[]).find(
+      (t) => t.id === c.paymentTermId && termOptions.some((o) => o.id === t.id),
+    );
+    const customerAddress = String(c.address ?? '').trim();
+    const linkedBranchId = customerLinkedBranchId(c);
+    const linkedBranchName =
+      customerLinkedBranchName(c) ||
+      (linkedBranchId
+        ? (branches as any[]).find((b: any) => b.id === linkedBranchId)?.name ?? null
+        : null);
+    const kontak = customerKontak(c) || c.email || '';
+    const tier = customerTierName(c);
+    setSelectedCustomerLinkedBranchId(linkedBranchId);
+    setSelectedCustomerLinkedBranchName(linkedBranchId ? linkedBranchName : null);
+    setForm((prev) => ({
+      ...prev,
+      pelanggan: c.name || c.fullName,
+      pelangganId: c.id,
+      pelangganTierId: c.tierId || c.tier?.id || '',
+      pelangganTierName: customerTierName(c) || '',
+      ...(prev.transferOutlet && prev.pelangganId && prev.pelangganId !== c.id
+        ? {
+            transferOutlet: false,
+            targetWarehouseId: '',
+            targetWarehouseName: '',
+            downPaymentAmount: null,
+          }
+        : {}),
+      ...(chosenTerm ? { termin: chosenTerm.name } : {}),
+      ...(!prev.shippingAddress && customerAddress
+        ? { shippingAddress: customerAddress }
+        : {}),
+    }));
+    setCustomerSearch(
+      tier ? `${c.name || c.fullName} (${tier}) — ${kontak}` : `${c.name || c.fullName} — ${kontak}`,
+    );
+  };
+
   // Transfer Outlet eligibility — all guards must pass.
   const selectedOutlet = (branches as any[]).find(
     (b: any) => b.id === form.outletPenjual,
@@ -1945,6 +1968,7 @@ export default function POSTransaksi() {
                   type="date"
                   value={computedDueDate}
                   disabled
+                  data-caps="off"
                   className="h-9 text-sm"
                 />
               </div>
@@ -2018,33 +2042,43 @@ export default function POSTransaksi() {
                   value={form.tanggalFaktur}
                   onChange={(e) => setForm((prev) => ({ ...prev, tanggalFaktur: e.target.value }))}
                   disabled={locked('tanggal_faktur')}
+                  data-caps="off"
                   className="h-9 text-sm"
                 />
               </div>
 
               {/* Pelanggan */}
-              <div className="relative" ref={customerRef}>
+              <div>
                 <Label className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1 block">
                   {required('pelanggan') && (<span className="text-red-500 dark:text-red-400">*</span>)} Pelanggan
                 </Label>
-                <div className="flex items-center gap-1">
-                  <div className="relative flex-1">
-                    <Input
-                      value={customerSearch}
-                      onChange={(e) => {
-                        setCustomerSearch(e.target.value);
-                        setShowCustomerResults(true);
-                      }}
-                      disabled={locked('pelanggan')}
-                      onFocus={() => setShowCustomerResults(true)}
-                      placeholder="Cari pelanggan..."
-                      className="h-9 text-sm pr-8"
-                    />
-                    <Search className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 dark:text-gray-500" />
-                  </div>
-                  <div className="w-8 h-8 rounded-full bg-primary-100 dark:bg-primary-950 flex items-center justify-center shrink-0">
-                    <User className="w-4 h-4 text-primary" />
-                  </div>
+                <div className="flex items-center gap-1.5">
+                  <CustomerSearchCombobox
+                    value={customerSearch}
+                    onChange={setCustomerSearch}
+                    results={customerResults}
+                    onSelect={handleSelectCustomer}
+                    disabled={locked('pelanggan')}
+                    placeholder="Cari pelanggan..."
+                    className="flex-1"
+                    inputClassName="h-9 text-sm"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-9 shrink-0 border-primary px-2 text-primary"
+                    onClick={() => setQuickAddCustomerOpen(true)}
+                    disabled={!isOnline || locked('pelanggan')}
+                    title={
+                      !isOnline
+                        ? 'Tambah Pelanggan memerlukan koneksi online'
+                        : 'Tambah Pelanggan'
+                    }
+                  >
+                    <Plus className="h-4 w-4" />
+                    Tambah
+                  </Button>
                 </div>
                 {form.pelangganId && selectedCustomerLinkedBranchId && (
                   <div className="mt-1 flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-400">
@@ -2060,93 +2094,6 @@ export default function POSTransaksi() {
                         → {selectedCustomerBranchName}
                       </span>
                     )}
-                  </div>
-                )}
-                {/* Customer results dropdown — Stitch design 1:1 (structure; tokens mapped to light/dark) */}
-                {showCustomerResults && customerSearch.trim() !== '' && (
-                  <div className="absolute z-50 mt-1 w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl overflow-hidden">
-                    <div className="max-h-64 overflow-y-auto">
-                    {customerResults.length === 0 ? (
-                      <div className="px-3.5 py-3 text-xs text-gray-500 dark:text-gray-400">Pelanggan tidak ditemukan</div>
-                    ) : (
-                    customerResults.map((c: any) => {
-                      const kontak = customerKontak(c) || c.email || '';
-                      const tier = customerTierName(c);
-                      const dep = c.deposit ?? c.depositBalance;
-                      const depNum = typeof dep === 'object' && dep?.toNumber ? Number(dep.toNumber()) : Number(dep ?? 0);
-                      const linkedBranchId = customerLinkedBranchId(c);
-                      const linkedBranchName =
-                        customerLinkedBranchName(c) ||
-                        (linkedBranchId
-                          ? (branches as any[]).find((b: any) => b.id === linkedBranchId)?.name ?? null
-                          : null);
-                      return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        className="w-full text-left px-3.5 py-2.5 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors flex flex-col gap-1 border-b border-gray-200 dark:border-gray-700 last:border-b-0"
-                        onClick={() => {
-                          // IGDERP-387: apply the customer's term when this role may pick it.
-                          const chosenTerm = (allowedTerms as any[]).find(
-                            (t) => t.id === c.paymentTermId && termOptions.some((o) => o.id === t.id),
-                          );
-                          const customerAddress = String(c.address ?? '').trim();
-                          setSelectedCustomerLinkedBranchId(linkedBranchId);
-                          setSelectedCustomerLinkedBranchName(
-                            linkedBranchId ? linkedBranchName : null,
-                          );
-                          setForm((prev) => ({
-                            ...prev,
-                            pelanggan: c.name || c.fullName,
-                            pelangganId: c.id,
-                            pelangganTierId: c.tierId || c.tier?.id || '',
-                            pelangganTierName: customerTierName(c) || '',
-                            ...(prev.transferOutlet &&
-                            prev.pelangganId &&
-                            prev.pelangganId !== c.id
-                              ? {
-                                  transferOutlet: false,
-                                  targetWarehouseId: '',
-                                  targetWarehouseName: '',
-                                  downPaymentAmount: null,
-                                }
-                              : {}),
-                            ...(chosenTerm ? { termin: chosenTerm.name } : {}),
-                            ...(!prev.shippingAddress && customerAddress
-                              ? { shippingAddress: customerAddress }
-                              : {}),
-                          }));
-                          setCustomerSearch(
-                            tier ? `${c.name || c.fullName} (${tier}) — ${kontak}` : `${c.name || c.fullName} — ${kontak}`,
-                          );
-                          setShowCustomerResults(false);
-                        }}
-                      >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{c.name || c.fullName}</span>
-                          {linkedBranchId && (
-                            <Badge
-                              variant="outline"
-                              className="h-4 border-amber-300 bg-amber-50 px-1.5 py-0 text-[10px] font-medium text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
-                              title={linkedBranchName ? `Terhubung ke outlet ${linkedBranchName}` : 'Pelanggan terhubung ke outlet'}
-                            >
-                              Outlet
-                            </Badge>
-                          )}
-                          {tier && <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${tierPillClass(c.tier?.code || tier)}`}>{tier}</span>}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          {kontak && <span className="font-mono text-gray-700 dark:text-gray-300 tabular-nums">{kontak}</span>}
-                          {kontak && c.subdistrict && <span className="text-gray-500 dark:text-gray-400">·</span>}
-                          {c.subdistrict && <span className="text-gray-500 dark:text-gray-400">{c.subdistrict}</span>}
-                          <span className={`ml-auto font-mono tabular-nums ${Number(depNum) > 0 ? 'text-green-700 dark:text-green-300' : 'text-gray-500 dark:text-gray-400'}`}>
-                            Deposit: {formatCurrency(Number.isFinite(depNum) ? depNum : 0)}
-                          </span>
-                        </div>
-                      </button>
-                      );
-                    }))}
-                    </div>
                   </div>
                 )}
                 {/* Checkboxes below pelanggan */}
@@ -2250,6 +2197,7 @@ export default function POSTransaksi() {
               <Input
                 value={quickSearch}
                 onChange={(e) => setQuickSearch(e.target.value)}
+                data-caps="off"
                 placeholder={
                   form.outletPenjual && form.gudang
                     ? 'Qty + spasi + Scan Barcode atau Ketik Nama Barang'
@@ -2384,6 +2332,7 @@ export default function POSTransaksi() {
                           value={row.quantity}
                           onValueChange={(v) => updateRow(i, 'quantity', v)}
                           disabled={locked('jumlah')}
+                          data-caps="off"
                           placeholder="0"
                           className="w-full h-8 px-2 border border-gray-300 dark:border-gray-600 rounded text-xs text-center focus:ring-2 focus:ring-primary focus:border-primary"
                         />
@@ -2395,6 +2344,7 @@ export default function POSTransaksi() {
                           value={row.price}
                           onValueChange={(v) => updateRow(i, 'price', v)}
                           disabled={locked('harga')}
+                          data-caps="off"
                           placeholder="0"
                           className="w-full h-8 px-2 border border-gray-300 dark:border-gray-600 rounded text-xs text-right focus:ring-2 focus:ring-primary focus:border-primary"
                         />
@@ -2406,6 +2356,7 @@ export default function POSTransaksi() {
                           value={row.discount}
                           onValueChange={(v) => updateRow(i, 'discount', v)}
                           disabled={locked('diskon')}
+                          data-caps="off"
                           placeholder="0"
                           className="w-full h-8 px-2 border border-gray-300 dark:border-gray-600 rounded text-xs text-right focus:ring-2 focus:ring-primary focus:border-primary"
                         />
@@ -2477,6 +2428,7 @@ export default function POSTransaksi() {
                         downPaymentAmount: v,
                       }))
                     }
+                    data-caps="off"
                     placeholder="0"
                     className="h-8 w-32 text-right text-xs"
                   />
@@ -2608,6 +2560,7 @@ export default function POSTransaksi() {
                   onValueChange={(v) =>
                     setShippingDraft((prev) => ({ ...prev, shippingCost: v }))
                   }
+                  data-caps="off"
                   placeholder="0 (opsional / COD kurir)"
                   className="h-9 text-sm"
                 />
@@ -2684,6 +2637,16 @@ export default function POSTransaksi() {
             targetWarehouseName: warehouse.name,
           }));
           setTransferDialogOpen(false);
+        }}
+      />
+
+      <QuickAddCustomerDialog
+        open={quickAddCustomerOpen}
+        onOpenChange={setQuickAddCustomerOpen}
+        onCreated={(customer) => {
+          void appendCustomerToCatalogCache(form.gudang, customer);
+          handleSelectCustomer(customer);
+          queryClient.invalidateQueries({ queryKey: ['pos-customers'] });
         }}
       />
 
