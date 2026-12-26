@@ -1,5 +1,6 @@
 import { NavbarUserMenu } from '@/components/shared/NavbarUserMenu';
 import NotificationBell from '@/components/shared/NotificationBell';
+import { useHydrateBranchStore } from '@/components/branch/BranchFilter';
 
 interface POSLayoutProps {
   children: React.ReactNode;
@@ -7,6 +8,8 @@ interface POSLayoutProps {
 }
 
 export default function POSLayout({ children, headerNav }: POSLayoutProps) {
+  useHydrateBranchStore();
+
   return (
     <div className="h-dvh bg-gray-50 dark:bg-gray-950 w-full overflow-x-hidden flex flex-col">
       {/* Minimal Header — logo left, account right */}

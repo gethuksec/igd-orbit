@@ -1,3 +1,5 @@
+import { matchesAnyPermission } from './permission-visibility';
+
 // Opt-1 multi-PWA host detection: one React build is served on several
 // single-level subdomains; each host gets its own install identity (manifest)
 // and landing route. All routes stay reachable on every host (no hard guards
@@ -102,19 +104,18 @@ export function getSmartRepairLandingPath(
   }
 
   const permissions = Array.isArray(user?.permissions) ? user.permissions : [];
-  const hasConfiguredSr = permissions.some((p) =>
-    p.startsWith('action.service.smart_repair.'),
-  );
 
-  if (hasConfiguredSr) {
-    return permissions.includes('action.service.smart_repair.create')
-      ? '/services/smart-repair'
-      : '/services/smart-repair/queue';
+  if (matchesAnyPermission(permissions, ['action.service.smart_repair.create'])) {
+    return '/services/smart-repair';
   }
 
-  // Option-1 rollout fallback before smart_repair permissions are seeded.
-  const nonTcRoles = ['CS', 'HS', 'SPV', 'OWNER', 'SUPERADMIN', 'MGR'];
-  if (roles.includes('TC') && !roles.some((r) => nonTcRoles.includes(r))) {
+  if (
+    matchesAnyPermission(permissions, [
+      'action.service.smart_repair.work',
+      'action.service.smart_repair.queue_all',
+      'service.order.view',
+    ])
+  ) {
     return '/services/smart-repair/queue';
   }
 

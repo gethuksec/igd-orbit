@@ -54,21 +54,16 @@ import {
   AlarmClock,
   History,
 } from 'lucide-react';
-import type { Branch } from '@/services/public.service';
-import { publicService } from '@/services/public.service';
-import { useBranchStore } from '@/stores/branchStore';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
-import { isBranchVisible } from '@/components/shared/PermissionAccordion';
-import { PERMISSION_CATALOG } from '@/config/permission-catalog';
-import type { PermissionNode } from '@/types/permission';
 import { MenuItem, MenuGroup, NavbarUserMenu } from '@/components/shared';
 import NotificationBell from '@/components/shared/NotificationBell';
 import { expandPermissions } from '@/utils/permission-visibility';
+import { useHydrateBranchStore } from '@/components/branch/BranchFilter';
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -89,14 +84,11 @@ const SIDEBAR_WIDTH = 280;
 const SIDEBAR_COLLAPSED_DESKTOP = 64;
 const SIDEBAR_COLLAPSED_MOBILE = 56;
 
-const FINANCE_ROLES = ['SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'AO'];
-
 interface MenuItem {
   icon: any;
   label: string;
   path?: string;
-  roles?: string[];
-  permission?: string;
+  permissionKeys?: string[];
   children?: MenuItem[];
 }
 
@@ -105,9 +97,22 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const [isMobile, setIsMobile] = useState(false);
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>({});
   const [openFlyoutKey, setOpenFlyoutKey] = useState<string | null>(null);
-  const user = getUser();
-  const { setBranches } = useBranchStore();
+  const [currentUser, setCurrentUser] = useState<any>(() => getUser());
   const location = useLocation();
+
+  useHydrateBranchStore();
+
+  // Re-sync sidebar + branch store immediately after a token refresh merges
+  // updated permissions / roles / branchIds into localStorage.
+  useEffect(() => {
+    const syncUser = () => setCurrentUser(getUser());
+    window.addEventListener('auth:user-updated', syncUser);
+    window.addEventListener('storage', syncUser);
+    return () => {
+      window.removeEventListener('auth:user-updated', syncUser);
+      window.removeEventListener('storage', syncUser);
+    };
+  }, []);
 
   // Menu keys are namespaced: top-level = lowercase label, nested = `<parent>-<label>`
   const getMenuKey = (label: string) => label.toLowerCase().replace(/\s+/g, '');
@@ -177,27 +182,6 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
 
-  // Load branches (reference list only — D7: no global selection, pages filter themselves)
-  useEffect(() => {
-    const loadBranches = async () => {
-      try {
-        const data = await publicService.getBranches();
-        let branches: Branch[] = data || [];
-
-        if (user?.branchIds && Array.isArray(user.branchIds) && user.branchIds.length > 0) {
-          branches = branches.filter((b: Branch) => user.branchIds.includes(b.id));
-        }
-
-        setBranches(branches);
-      } catch (error) {
-        console.error('Failed to load branches:', error);
-      }
-    };
-
-    loadBranches();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   // Menu structure with submenus — restructured 2026-08-22 per client reference:
   // Master Data (Customer/Product/Logistik/Outlet/Gudang), Purchase, Sales,
   // Service, Inventory, Accounting, Staff, Report, Administrator.
@@ -206,64 +190,66 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       icon: LayoutDashboard,
       label: 'Dashboard',
       path: '/admin',
-      permission: 'dashboard.*.view',
-      roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'],
+      permissionKeys: [
+        'dashboard.view',
+        'dashboard.sales.view',
+        'dashboard.inventory.view',
+        'dashboard.service.view',
+      ],
     },
     {
       icon: Package,
       label: 'Master Data',
-      permission: 'master_data.*.view',
-      roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CS'],
       children: [
         {
           icon: Users,
           label: 'Customer',
           children: [
-            { icon: Users, label: 'Pelanggan', path: '/customers', permission: 'master_data.customer.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CS'] },
-            { icon: Tag, label: 'Tipe Customer', path: '/customer-types', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
-            { icon: Award, label: 'Level', path: '/customer-tiers', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER'] },
-            { icon: CreditCard, label: 'Termin', path: '/payment-terms', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
-            { icon: Wallet, label: 'Metode Bayar', path: '/payment-methods', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
+            { icon: Users, label: 'Pelanggan', path: '/customers', permissionKeys: ['master_data.customer.view', 'master_data.customer.create', 'master_data.customer.edit', 'master_data.customer.delete'] },
+            { icon: Tag, label: 'Tipe Customer', path: '/customer-types', permissionKeys: ['master_data.customer_type.view'] },
+            { icon: Award, label: 'Level', path: '/customer-tiers', permissionKeys: ['master_data.customer_tier.view'] },
+            { icon: CreditCard, label: 'Termin', path: '/payment-terms', permissionKeys: ['master_data.payment_term.view'] },
+            { icon: Wallet, label: 'Metode Bayar', path: '/payment-methods', permissionKeys: ['master_data.payment_method.view'] },
           ],
         },
         {
           icon: Package,
           label: 'Product',
           children: [
-            { icon: Package, label: 'Produk', path: '/products', permission: 'master_data.product.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
-            { icon: Tag, label: 'Kategori', path: '/categories', permission: 'master_data.category.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
-            { icon: Award, label: 'Merek', path: '/brands', permission: 'master_data.brand.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
-            { icon: Palette, label: 'Warna', path: '/colors', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
-            { icon: Ruler, label: 'Satuan', path: '/units', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
-            { icon: Maximize, label: 'Ukuran', path: '/sizes', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
-            { icon: Award, label: 'Grade', path: '/product-grades', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
-            { icon: Boxes, label: 'Rak', path: '/racks', permission: 'master_data.warehouse.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA'] },
+            { icon: Package, label: 'Produk', path: '/products', permissionKeys: ['master_data.product.view', 'master_data.product.create', 'master_data.product.edit', 'master_data.product.delete'] },
+            { icon: Tag, label: 'Kategori', path: '/categories', permissionKeys: ['master_data.category.view', 'master_data.category.create', 'master_data.category.edit', 'master_data.category.delete'] },
+            { icon: Award, label: 'Merek', path: '/brands', permissionKeys: ['master_data.brand.view', 'master_data.brand.create', 'master_data.brand.edit', 'master_data.brand.delete'] },
+            { icon: Palette, label: 'Warna', path: '/colors', permissionKeys: ['master_data.color.view'] },
+            { icon: Ruler, label: 'Satuan', path: '/units', permissionKeys: ['master_data.unit.view'] },
+            { icon: Maximize, label: 'Ukuran', path: '/sizes', permissionKeys: ['master_data.size.view'] },
+            { icon: Award, label: 'Grade', path: '/product-grades', permissionKeys: ['master_data.product_grade.view'] },
+            { icon: Boxes, label: 'Rak', path: '/racks', permissionKeys: ['master_data.rack.view'] },
           ],
         },
         {
           icon: Truck,
           label: 'Logistik',
           children: [
-            { icon: Building2, label: 'Supplier', path: '/suppliers', permission: 'master_data.supplier.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
-            { icon: Truck, label: 'Ekspedisi', path: '/expeditions', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
+            { icon: Building2, label: 'Supplier', path: '/suppliers', permissionKeys: ['master_data.supplier.view', 'master_data.supplier.create', 'master_data.supplier.edit', 'master_data.supplier.delete'] },
+            { icon: Truck, label: 'Ekspedisi', path: '/expeditions', permissionKeys: ['master_data.expedition.view'] },
           ],
         },
-        { icon: Store, label: 'Outlet', path: '/branches', permission: 'master_data.branch.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
+        { icon: Store, label: 'Outlet', path: '/branches', permissionKeys: ['master_data.branch.view'] },
         {
           icon: Warehouse,
           label: 'Gudang',
           children: [
-            { icon: Warehouse, label: 'Gudang', path: '/warehouses', permission: 'master_data.warehouse.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA'] },
-            { icon: ScrollText, label: 'Koreksi Stok', path: '/warehouses/corrections', permission: 'master_data.warehouse.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA'] },
+            { icon: Warehouse, label: 'Gudang', path: '/warehouses', permissionKeys: ['master_data.warehouse.view'] },
+            { icon: ScrollText, label: 'Koreksi Stok', path: '/warehouses/corrections', permissionKeys: ['master_data.stock_correction.view'] },
           ],
         },
         {
           icon: Wrench,
           label: 'Servis',
           children: [
-            { icon: Wrench, label: 'Layanan', path: '/service-types', permission: 'master_data.service_type.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS'] },
-            { icon: ClipboardList, label: 'Kelengkapan', path: '/service-checkpoints', permission: 'service.checkpoint.view', roles: ['SUPERADMIN', 'OWNER', 'MGR', 'CS', 'HS', 'SPV'] },
-            { icon: Smartphone, label: 'Tipe Perangkat', path: '/device-types', permission: 'service.checkpoint.view', roles: ['SUPERADMIN', 'OWNER', 'MGR', 'CS', 'HS', 'SPV'] },
+            { icon: Wrench, label: 'Layanan', path: '/service-types', permissionKeys: ['master_data.service_type.view', 'master_data.service_type.create', 'master_data.service_type.edit', 'master_data.service_type.delete'] },
+            { icon: ClipboardList, label: 'Kelengkapan', path: '/service-checkpoints', permissionKeys: ['master_data.service_checkpoint.view'] },
+            { icon: Smartphone, label: 'Tipe Perangkat', path: '/device-types', permissionKeys: ['master_data.device_type.view'] },
           ],
         },
       ],
@@ -271,107 +257,95 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     {
       icon: FileText,
       label: 'Purchase',
-      permission: 'purchasing.*.view',
-      roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'],
       children: [
-        { icon: FileText, label: 'Purchase Order', path: '/purchasing/po', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
-        { icon: Truck, label: 'Goods Receipt', path: '/purchasing/goods-receipt', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
-        { icon: RotateCcw, label: 'Retur', path: '/purchasing/returns', permission: 'purchasing.return.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
-        { icon: ShieldCheck, label: 'Approval', path: '/purchasing/approval', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
+        { icon: FileText, label: 'Purchase Order', path: '/purchasing/po', permissionKeys: ['purchasing.po.view', 'purchasing.po.create', 'purchasing.po.approve', 'purchasing.edit_after_approval'] },
+        { icon: Truck, label: 'Goods Receipt', path: '/purchasing/goods-receipt', permissionKeys: ['purchasing.goods_receipt.view', 'purchasing.po.receive'] },
+        { icon: RotateCcw, label: 'Retur', path: '/purchasing/returns', permissionKeys: ['purchasing.return.view'] },
+        { icon: ShieldCheck, label: 'Approval', path: '/purchasing/approval', permissionKeys: ['purchasing.approval.view'] },
       ],
     },
     {
       icon: ShoppingCart,
       label: 'Sales',
-      permission: 'sales.*.view',
-      roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CS', 'CR', 'HS', 'SPV'],
       children: [
-        { icon: Receipt, label: 'Riwayat Penjualan', path: '/sales/history', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CS', 'CR', 'HS', 'SPV'] },
-        { icon: ArrowRightLeft, label: 'Retur Penjualan', path: '/sales/returns', permission: 'sales.retur.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'HS', 'SPV'] },
+        { icon: Receipt, label: 'Riwayat Penjualan', path: '/sales/history', permissionKeys: ['sales.history.view'] },
+        { icon: ArrowRightLeft, label: 'Retur Penjualan', path: '/sales/returns', permissionKeys: ['sales.retur.view', 'sales.retur.create'] },
       ],
     },
     {
       icon: Wrench,
       label: 'Service',
-      permission: 'service.*.view',
-      roles: ['SUPERADMIN', 'OWNER', 'MGR', 'CS', 'TC', 'HS', 'SPV'],
       children: [
-        { icon: Wrench, label: 'Semua Service Order', path: '/service-orders', roles: ['SUPERADMIN', 'OWNER', 'MGR', 'CS', 'HS', 'SPV'] },
-        { icon: RotateCcw, label: 'Retur & Komplain', path: '/service-returns', permission: 'service.return.view', roles: ['SUPERADMIN', 'OWNER', 'MGR', 'CS', 'CR', 'HS', 'SPV', 'CMO', 'CSO'] },
+        { icon: Wrench, label: 'Semua Service Order', path: '/service-orders', permissionKeys: ['service.order.view', 'action.service.create', 'action.service.edit', 'action.service.delete', 'action.service.assign'] },
+        { icon: RotateCcw, label: 'Retur & Komplain', path: '/service-returns', permissionKeys: ['service.return.view', 'service.return.create', 'service.return.edit', 'service.return.approve'] },
       ],
     },
     {
       icon: Boxes,
       label: 'Inventory',
-      permission: 'inventory.*.view',
-      roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'SPV', 'HS', 'ASA', 'SODO'],
       children: [
-        { icon: Boxes, label: 'Stok', path: '/inventory/stock', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'SPV', 'HS', 'ASA', 'SODO'] },
-        { icon: ClipboardList, label: 'Request', path: '/inventory/requests', permission: 'inventory.request.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'SPV', 'HS', 'ASA', 'SODO'] },
-        { icon: ArrowDownToLine, label: 'Stok Masuk', path: '/inventory/stock-in', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'SPV', 'HS', 'ASA', 'SODO'] },
-        { icon: ArrowUpFromLine, label: 'Stok Keluar', path: '/inventory/stock-out', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'SPV', 'HS', 'ASA', 'SODO'] },
-        { icon: ArrowRightLeft, label: 'Transfer Stok', path: '/inventory/transfer', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'SPV', 'HS', 'ASA', 'SODO'] },
-        { icon: RefreshCcw, label: 'Mutasi Stok', path: '/inventory/mutasi', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'SPV', 'HS', 'SODO'] },
-        { icon: ClipboardCheck, label: 'Stock Opname', path: '/inventory/opname', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'SPV', 'HS', 'ASA', 'SODO'] },
+        { icon: Boxes, label: 'Stok', path: '/inventory/stock', permissionKeys: ['inventory.stock.view', 'inventory.stock.adjust'] },
+        { icon: ClipboardList, label: 'Request', path: '/inventory/requests', permissionKeys: ['inventory.request.view', 'inventory.request.approve'] },
+        { icon: ArrowDownToLine, label: 'Stok Masuk', path: '/inventory/stock-in', permissionKeys: ['inventory.stock_in.view', 'inventory.stock_in.create'] },
+        { icon: ArrowUpFromLine, label: 'Stok Keluar', path: '/inventory/stock-out', permissionKeys: ['inventory.stock_out.view', 'inventory.stock_out.create'] },
+        { icon: ArrowRightLeft, label: 'Transfer Stok', path: '/inventory/transfer', permissionKeys: ['inventory.transfer.view', 'inventory.transfer.create', 'inventory.transfer.approve'] },
+        { icon: RefreshCcw, label: 'Mutasi Stok', path: '/inventory/mutasi', permissionKeys: ['inventory.mutasi.view', 'inventory.mutasi.create'] },
+        { icon: ClipboardCheck, label: 'Stock Opname', path: '/inventory/opname', permissionKeys: ['inventory.opname.view', 'inventory.opname.create', 'inventory.opname.approve'] },
         // IGDERP-90: global/detail movement history was URL-only
-        { icon: Clock, label: 'Riwayat Pergerakan', path: '/inventory/movements', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'SPV', 'HS', 'ASA', 'SODO'] },
+        { icon: Clock, label: 'Riwayat Pergerakan', path: '/inventory/movements', permissionKeys: ['inventory.history.view'] },
       ],
     },
     {
       icon: DollarSign,
       label: 'Accounting',
-      permission: 'finance.*.view',
-      roles: FINANCE_ROLES,
       children: [
-        { icon: FileText, label: 'Chart of Accounts', path: '/finance/coa', roles: FINANCE_ROLES },
-        { icon: ReceiptText, label: 'Jurnal', path: '/finance/journal', roles: FINANCE_ROLES },
-        { icon: ArrowRightLeft, label: 'Transfer Kas/Bank', path: '/finance/cash-transfer', roles: FINANCE_ROLES },
-        { icon: CreditCard, label: 'Hutang', path: '/finance/ap', permission: 'finance.ap.view', roles: FINANCE_ROLES },
-        { icon: Receipt, label: 'Expense', path: '/finance/expenses', permission: 'finance.expense.view', roles: FINANCE_ROLES },
-        { icon: Receipt, label: 'Piutang', path: '/finance/ar', roles: FINANCE_ROLES },
-        { icon: Banknote, label: 'Aset', path: '/finance/assets', permission: 'finance.asset.view', roles: FINANCE_ROLES },
-        { icon: User, label: 'Prive', path: '/finance/prive', permission: 'finance.prive.view', roles: FINANCE_ROLES },
-        { icon: CreditCard, label: 'Petty Cash', path: '/finance/petty-cash', roles: FINANCE_ROLES },
-        { icon: BarChart3, label: 'Laporan Keuangan', path: '/finance/reports', roles: FINANCE_ROLES },
+        { icon: FileText, label: 'Chart of Accounts', path: '/finance/coa', permissionKeys: ['finance.coa.view', 'finance.coa.create', 'finance.coa.edit'] },
+        { icon: ReceiptText, label: 'Jurnal', path: '/finance/journal', permissionKeys: ['finance.journal.view', 'finance.journal.create'] },
+        { icon: ArrowRightLeft, label: 'Transfer Kas/Bank', path: '/finance/cash-transfer', permissionKeys: ['finance.cash_transfer.view', 'finance.cash_transfer.create'] },
+        { icon: CreditCard, label: 'Hutang', path: '/finance/ap', permissionKeys: ['finance.ap.view'] },
+        { icon: Receipt, label: 'Expense', path: '/finance/expenses', permissionKeys: ['finance.expense.view', 'finance.expense.create', 'finance.expense.approve', 'finance.expense.pay', 'finance.expense.delete'] },
+        { icon: Receipt, label: 'Piutang', path: '/finance/ar', permissionKeys: ['finance.ar.view', 'finance.ar.create'] },
+        { icon: Banknote, label: 'Aset', path: '/finance/assets', permissionKeys: ['finance.asset.view'] },
+        { icon: User, label: 'Prive', path: '/finance/prive', permissionKeys: ['finance.prive.view'] },
+        { icon: CreditCard, label: 'Petty Cash', path: '/finance/petty-cash', permissionKeys: ['finance.petty_cash.view', 'finance.petty_cash.create'] },
+        { icon: BarChart3, label: 'Laporan Keuangan', path: '/finance/reports', permissionKeys: ['finance.report.view'] },
       ],
     },
     {
       icon: UserCog,
       label: 'Staff',
-      permission: 'hr.*.view',
-      roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'],
       children: [
-        { icon: Users, label: 'Data Karyawan', path: '/hr/employees', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
-        { icon: Clock, label: 'Presensi', path: '/hr/attendance', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
-        { icon: ScrollText, label: 'Kontrak', path: '/hr/contracts', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
-        { icon: Target, label: 'KPI', path: '/hr/kpi', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR', 'HS', 'SPV'] },
-        { icon: Banknote, label: 'Payroll', path: '/hr/payroll', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
-        { icon: CalendarDays, label: 'Libur', path: '/hr/libur', permission: 'hr.libur.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
-        { icon: ArrowRightLeft, label: 'Shifting', path: '/hr/shifting', permission: 'hr.shift.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
+        { icon: Users, label: 'Data Karyawan', path: '/hr/employees', permissionKeys: ['hr.employee.view', 'hr.employee.create', 'hr.employee.edit', 'hr.employee.deactivate'] },
+        { icon: Clock, label: 'Presensi', path: '/hr/attendance', permissionKeys: ['hr.attendance.view'] },
+        { icon: ScrollText, label: 'Kontrak', path: '/hr/contracts', permissionKeys: ['hr.contract.view'] },
+        { icon: Target, label: 'KPI', path: '/hr/kpi', permissionKeys: ['hr.kpi.view', 'hr.kpi.create', 'hr.kpi.score', 'hr.kpi.lock'] },
+        { icon: Banknote, label: 'Payroll', path: '/hr/payroll', permissionKeys: ['hr.payroll.view'] },
+        { icon: CalendarDays, label: 'Libur', path: '/hr/libur', permissionKeys: ['hr.libur.view'] },
+        { icon: ArrowRightLeft, label: 'Shifting', path: '/hr/shifting', permissionKeys: ['hr.shift.view'] },
         {
           icon: Stamp,
           label: 'Approval',
           children: [
-            { icon: CalendarDays, label: 'Cuti', path: '/hr/approval/cuti', permission: 'hr.leave.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
-            { icon: ClipboardList, label: 'Pengajuan libur', path: '/hr/approval/pengajuan-libur', permission: 'hr.libur.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
-            { icon: Clock, label: 'Presensi', path: '/hr/approval/presensi', permission: 'hr.attendance.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
-            { icon: ArrowRightLeft, label: 'Tukar shift', path: '/hr/approval/tukar-shift', permission: 'hr.shift.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
-            { icon: AlarmClock, label: 'Lembur', path: '/hr/approval/lembur', permission: 'hr.overtime.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
+            { icon: CalendarDays, label: 'Cuti', path: '/hr/approval/cuti', permissionKeys: ['hr.leave.view', 'hr.leave.approve'] },
+            { icon: ClipboardList, label: 'Pengajuan libur', path: '/hr/approval/pengajuan-libur', permissionKeys: ['hr.libur.approve'] },
+            { icon: Clock, label: 'Presensi', path: '/hr/approval/presensi', permissionKeys: ['hr.attendance.approve'] },
+            { icon: ArrowRightLeft, label: 'Tukar shift', path: '/hr/approval/tukar-shift', permissionKeys: ['hr.shift_swap.approve'] },
+            { icon: AlarmClock, label: 'Lembur', path: '/hr/approval/lembur', permissionKeys: ['hr.overtime.view', 'hr.overtime.approve'] },
           ],
         },
         {
           icon: Database,
           label: 'Master Data',
           children: [
-            { icon: CalendarDays, label: 'Tipe Cuti', path: '/hr/master-data/cuti', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
-            { icon: Gavel, label: 'Tipe Denda', path: '/hr/master-data/denda', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
-            { icon: Wallet, label: 'Komponen Payroll', path: '/hr/master-data/komponen-payroll', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
-            { icon: Building2, label: 'Departemen', path: '/hr/departments', permission: 'hr.employee.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
-            { icon: Building2, label: 'Divisi', path: '/hr/divisions', permission: 'hr.division.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
-            { icon: Award, label: 'Grade', path: '/hr/master-data/grade', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
-            { icon: Briefcase, label: 'Jabatan', path: '/hr/master-data/jabatan', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
-            { icon: Clock, label: 'Shift kerja', path: '/hr/master-data/shift', permission: 'master_data.*.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
-            { icon: Target, label: 'Aspek KPI', path: '/hr/master-data/kpi', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR', 'HS', 'SPV'] },
+            { icon: CalendarDays, label: 'Tipe Cuti', path: '/hr/master-data/cuti', permissionKeys: ['hr.leave_type.view'] },
+            { icon: Gavel, label: 'Tipe Denda', path: '/hr/master-data/denda', permissionKeys: ['hr.penalty_type.view'] },
+            { icon: Wallet, label: 'Komponen Payroll', path: '/hr/master-data/komponen-payroll', permissionKeys: ['hr.payroll_component.view'] },
+            { icon: Building2, label: 'Departemen', path: '/hr/departments', permissionKeys: ['hr.department.view'] },
+            { icon: Building2, label: 'Divisi', path: '/hr/divisions', permissionKeys: ['hr.division.view'] },
+            { icon: Award, label: 'Grade', path: '/hr/master-data/grade', permissionKeys: ['hr.grade.view'] },
+            { icon: Briefcase, label: 'Jabatan', path: '/hr/master-data/jabatan', permissionKeys: ['hr.position.view'] },
+            { icon: Clock, label: 'Shift kerja', path: '/hr/master-data/shift', permissionKeys: ['hr.shift_master.view'] },
+            { icon: Target, label: 'Aspek KPI', path: '/hr/master-data/kpi', permissionKeys: ['hr.kpi_aspect.view'] },
           ],
         },
       ],
@@ -379,139 +353,77 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     {
       icon: BarChart3,
       label: 'Report',
-      permission: 'finance.report.view',
-      roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'],
       children: [
-        { icon: Wallet, label: 'Purchase', path: '/reports/purchase', permission: 'finance.report.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
-        { icon: Receipt, label: 'Sales', path: '/reports/sales', permission: 'sales.history.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CS'] },
-        { icon: Wrench, label: 'Service', path: '/reports/service', permission: 'service.order.view', roles: ['SUPERADMIN', 'OWNER', 'MGR', 'CS'] },
-        { icon: Boxes, label: 'Inventory', path: '/reports/inventory', permission: 'inventory.stock.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'SPV', 'HS'] },
-        { icon: Users, label: 'Staff', path: '/reports/staff', permission: 'hr.employee.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'CHR'] },
-        { icon: Store, label: 'Outlet', path: '/reports/outlet', permission: 'master_data.branch.view', roles: ['SUPERADMIN', 'OWNER', 'CFO', 'MGR'] },
+        { icon: Wallet, label: 'Purchase', path: '/reports/purchase', permissionKeys: ['report.purchase.view'] },
+        { icon: Receipt, label: 'Sales', path: '/reports/sales', permissionKeys: ['report.sales.view'] },
+        { icon: Wrench, label: 'Service', path: '/reports/service', permissionKeys: ['report.service.view'] },
+        { icon: Boxes, label: 'Inventory', path: '/reports/inventory', permissionKeys: ['report.inventory.view'] },
+        { icon: Users, label: 'Staff', path: '/reports/staff', permissionKeys: ['report.staff.view'] },
+        { icon: Store, label: 'Outlet', path: '/reports/outlet', permissionKeys: ['report.outlet.view'] },
       ],
     },
     {
       icon: Shield,
       label: 'Administrator',
-      permission: 'users.*.view',
-      roles: ['SUPERADMIN', 'OWNER', 'CHR'],
       children: [
-        { icon: Users, label: 'Users', path: '/users', permission: 'users.user.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
-        { icon: Shield, label: 'Roles', path: '/roles', permission: 'roles.role.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
-        { icon: ClipboardCheck, label: 'Mandatory Rules', path: '/mandatory-rules', permission: 'roles.mandatory.view', roles: ['SUPERADMIN'] },
-        { icon: History, label: 'Activity Log', path: '/admin/activity-logs', permission: 'admin.audit_log.view', roles: ['SUPERADMIN'] },
-        { icon: Shield, label: 'Approval', path: '/admin/approval', permission: 'roles.role.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
+        { icon: Users, label: 'Users', path: '/users', permissionKeys: ['users.user.view', 'users.user.create', 'users.user.edit', 'users.user.deactivate'] },
+        { icon: Shield, label: 'Roles', path: '/roles', permissionKeys: ['roles.role.view', 'roles.role.create', 'roles.role.edit', 'roles.role.delete'] },
+        { icon: ClipboardCheck, label: 'Mandatory Rules', path: '/mandatory-rules', permissionKeys: ['roles.mandatory.view'] },
+        { icon: History, label: 'Activity Log', path: '/admin/activity-logs', permissionKeys: ['admin.audit_log.view'] },
+        { icon: Shield, label: 'Approval', path: '/admin/approval', permissionKeys: ['admin.approval.view'] },
         {
           icon: Settings,
           label: 'General',
           children: [
-            { icon: ScanBarcode, label: 'Barcode Setting', path: '/admin/general/barcode', permission: 'users.user.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
-            { icon: Bell, label: 'Notification Settings', path: '/admin/general/notifications', permission: 'users.user.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
-            { icon: Settings, label: 'Umum', path: '/admin/general', permission: 'users.user.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
+            { icon: ScanBarcode, label: 'Barcode Setting', path: '/admin/general/barcode', permissionKeys: ['admin.general.barcode.view'] },
+            { icon: Bell, label: 'Notification Settings', path: '/admin/general/notifications', permissionKeys: ['admin.general.notifications.view'] },
+            { icon: Settings, label: 'Umum', path: '/admin/general', permissionKeys: ['admin.general.view'] },
           ],
         },
         {
           icon: ArrowRightLeft,
           label: 'Sync',
           children: [
-            { icon: ReceiptText, label: 'WhatsApp', path: '/admin/sync/whatsapp', permission: 'users.user.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
-            { icon: Store, label: 'Marketplace', path: '/admin/sync/marketplace', permission: 'users.user.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
-            { icon: Package, label: 'Website', path: '/admin/sync/website', permission: 'users.user.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
-            { icon: Boxes, label: 'Platform', path: '/admin/sync/platform', permission: 'users.user.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
+            { icon: ReceiptText, label: 'WhatsApp', path: '/admin/sync/whatsapp', permissionKeys: ['admin.sync.whatsapp.view'] },
+            { icon: Store, label: 'Marketplace', path: '/admin/sync/marketplace', permissionKeys: ['admin.sync.marketplace.view'] },
+            { icon: Package, label: 'Website', path: '/admin/sync/website', permissionKeys: ['admin.sync.website.view'] },
+            { icon: Boxes, label: 'Platform', path: '/admin/sync/platform', permissionKeys: ['admin.sync.platform.view'] },
           ],
         },
-        { icon: Shield, label: 'Password Requests', path: '/password-requests', permission: 'users.*.view', roles: ['SUPERADMIN', 'OWNER', 'CHR'] },
+        { icon: Shield, label: 'Password Requests', path: '/password-requests', permissionKeys: ['users.password.approve'] },
       ],
     },
   ];
 
-  // Build a set of user's permissions for catalog visibility checks.
-  // Wildcards in role defaults (e.g. 'purchasing.*.view') are expanded to the
-  // concrete catalog keys they cover (D-PERM model).
-  const currentUserData = getUser();
-  const userPermSet = expandPermissions(currentUserData?.permissions || []);
+  const userRoles: string[] =
+    currentUser?.roles || (currentUser?.role?.code ? [currentUser.role.code] : []);
+  const isSuperAdmin = userRoles.includes('SUPERADMIN');
+  const userPermSet = expandPermissions(currentUser?.permissions || []);
 
-  // Map catalog labels to their top-level nodes for quick lookup
-  const catalogByLabel = new Map<string, PermissionNode>();
-  for (const node of PERMISSION_CATALOG) {
-    catalogByLabel.set(node.label, node);
-  }
-
-  const hasAccess = (item: MenuItem): boolean => {
-    const currentUser = getUser();
-    const userRoles = currentUser?.roles || (currentUser?.role?.code ? [currentUser.role.code] : []);
-
-    if (userRoles.includes('SUPERADMIN')) return true;
-
-    // Permission catalog is the SINGLE source of truth for sidebar visibility.
-    // Every sidebar item must have a matching entry in PERMISSION_CATALOG.
-    const catalogLabel = item.label;
-    if (item.label && catalogByLabel.has(catalogLabel)) {
-      const catalogNode = catalogByLabel.get(catalogLabel)!;
-      return isBranchVisible(catalogNode, userPermSet);
-    }
-
-    // Item has no catalog entry — hidden (no legacy fallback)
-    return false;
+  // Leaf visibility: explicit permissionKeys (expanded wildcards) — fail closed
+  // when a leaf has no keys. No label lookups / no cross-section fallback.
+  const isLeafVisible = (item: MenuItem): boolean => {
+    if (isSuperAdmin) return true;
+    const keys = item.permissionKeys || [];
+    if (keys.length === 0) return false;
+    return keys.some((k) => userPermSet.has(k));
   };
 
-  // Leaf visibility: exact catalog match by label within section, fallback global search
-  const isLeafVisible = (item: MenuItem, sectionNode: PermissionNode | null): boolean => {
-    const currentUser = getUser();
-    const userRoles = currentUser?.roles || (currentUser?.role?.code ? [currentUser.role.code] : []);
-    if (userRoles.includes('SUPERADMIN')) return true;
-
-    const catalogLabel = item.label;
-    if (sectionNode) {
-      const found = findChildInTree(sectionNode, catalogLabel);
-      if (found) return isBranchVisible(found, userPermSet);
-    }
-
-    // Fallback: search all sections (for cross-section lookup as last resort)
-    for (const topNode of PERMISSION_CATALOG) {
-      const found = findChildInTree(topNode, catalogLabel);
-      if (found) return isBranchVisible(found, userPermSet);
-    }
-
-    // Leaf has no catalog entry — hidden (no legacy fallback)
-    return false;
-  };
-
-  // Recursive menu filtering: subgroups visible when any descendant leaf is visible
-  const filterMenuTree = (items: MenuItem[], sectionNode: PermissionNode | null): MenuItem[] => {
+  // Recursive menu filtering: branches visible iff at least one descendant leaf is visible
+  const filterMenuTree = (items: MenuItem[]): MenuItem[] => {
     const result: MenuItem[] = [];
     for (const item of items) {
       if (item.children && item.children.length > 0) {
-        const children = filterMenuTree(item.children, sectionNode);
+        const children = filterMenuTree(item.children);
         if (children.length > 0) result.push({ ...item, children });
-      } else if (isLeafVisible(item, sectionNode)) {
+      } else if (isLeafVisible(item)) {
         result.push(item);
       }
     }
     return result;
   };
 
-  // Find a node by label in the catalog tree, return the matched node itself
-  function findChildInTree(node: PermissionNode, label: string): PermissionNode | null {
-    if (node.label === label) return node;
-    if (node.children) {
-      for (const c of node.children) {
-        const result = findChildInTree(c, label);
-        if (result) return result;
-      }
-    }
-    return null;
-  }
-
-  const menuItems = allMenuItems
-    .filter((item) => hasAccess(item))
-    .map((item) => ({
-      ...item,
-      children: item.children
-        ? filterMenuTree(item.children, item.label ? catalogByLabel.get(item.label) ?? null : null)
-        : undefined,
-    }))
-    .filter((item) => !item.children || item.children.length > 0);
+  const menuItems = filterMenuTree(allMenuItems);
 
   const activeMenuPath = findBestMenuMatch(allMenuItems, location.pathname)?.path ?? null;
   const isActive = (path?: string) => Boolean(path && activeMenuPath === path);

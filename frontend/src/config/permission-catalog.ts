@@ -1,14 +1,11 @@
 // ─── Permission Catalog ───────────────────────────────────
-// Sidebar tree structure matching DashboardLayout menus
-// Each leaf has a `key` that maps to a real permission string.
-// Items that share a key with other items are controlled by that shared key.
-// Future: add field-level layer (Level 4) under relevant actions.
+// Single 1-to-1 source of truth for sidebar visibility, route guards, and the
+// role permission editor. Every leaf has a unique `key`; no key is shared
+// across sections or submenus.
 //
 // Restructured 2026-08-22 per client sidebar reference:
 //   Dashboard | Master Data | Purchase | Sales | Service | Inventory
-//   | Accounting | Staff | Report | Administrator
-// New modules behind placeholder pages reuse existing module keys so they
-// are visible to roles that already hold the module wildcard.
+//   | Accounting | Staff | Report | Administrator | Employee
 
 import type { PermissionNode } from '@/types/permission';
 
@@ -20,7 +17,10 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
       {
         label: 'Dashboard',
         children: [
-          { label: 'Akses Dashboard', key: 'dashboard.view' },
+          { label: 'Executive', key: 'dashboard.view' },
+          { label: 'Sales', key: 'dashboard.sales.view' },
+          { label: 'Inventory', key: 'dashboard.inventory.view' },
+          { label: 'Service', key: 'dashboard.service.view' },
         ],
       },
     ],
@@ -33,28 +33,71 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
       {
         label: 'Customer',
         children: [
-          { label: 'Pelanggan', key: 'master_data.customer.view' },
-          { label: 'Tipe Customer', key: 'master_data.attribute.view' },
-          { label: 'Level', key: 'master_data.attribute.view' },
-          { label: 'Termin', key: 'master_data.attribute.view' },
+          {
+            label: 'Pelanggan',
+            children: [
+              { label: 'Lihat Pelanggan', key: 'master_data.customer.view' },
+              { label: 'Tambah Pelanggan', key: 'master_data.customer.create' },
+              { label: 'Edit Pelanggan', key: 'master_data.customer.edit' },
+              { label: 'Hapus Pelanggan', key: 'master_data.customer.delete' },
+            ],
+          },
+          { label: 'Tipe Customer', key: 'master_data.customer_type.view' },
+          { label: 'Level', key: 'master_data.customer_tier.view' },
+          { label: 'Termin', key: 'master_data.payment_term.view' },
+          { label: 'Metode Bayar', key: 'master_data.payment_method.view' },
         ],
       },
       {
         label: 'Product',
         children: [
-          { label: 'Produk', key: 'master_data.product.view' },
-          { label: 'Kategori', key: 'master_data.category.view' },
-          { label: 'Merek', key: 'master_data.brand.view' },
-          { label: 'Warna', key: 'master_data.attribute.view' },
-          { label: 'Satuan', key: 'master_data.attribute.view' },
-          { label: 'Ukuran', key: 'master_data.attribute.view' },
+          {
+            label: 'Produk',
+            children: [
+              { label: 'Lihat Produk', key: 'master_data.product.view' },
+              { label: 'Tambah Produk', key: 'master_data.product.create' },
+              { label: 'Edit Produk', key: 'master_data.product.edit' },
+              { label: 'Hapus Produk', key: 'master_data.product.delete' },
+            ],
+          },
+          {
+            label: 'Kategori',
+            children: [
+              { label: 'Lihat Kategori', key: 'master_data.category.view' },
+              { label: 'Tambah Kategori', key: 'master_data.category.create' },
+              { label: 'Edit Kategori', key: 'master_data.category.edit' },
+              { label: 'Hapus Kategori', key: 'master_data.category.delete' },
+            ],
+          },
+          {
+            label: 'Merek',
+            children: [
+              { label: 'Lihat Merek', key: 'master_data.brand.view' },
+              { label: 'Tambah Merek', key: 'master_data.brand.create' },
+              { label: 'Edit Merek', key: 'master_data.brand.edit' },
+              { label: 'Hapus Merek', key: 'master_data.brand.delete' },
+            ],
+          },
+          { label: 'Warna', key: 'master_data.color.view' },
+          { label: 'Satuan', key: 'master_data.unit.view' },
+          { label: 'Ukuran', key: 'master_data.size.view' },
+          { label: 'Grade', key: 'master_data.product_grade.view' },
+          { label: 'Rak', key: 'master_data.rack.view' },
         ],
       },
       {
         label: 'Logistik',
         children: [
-          { label: 'Supplier', key: 'master_data.supplier.view' },
-          { label: 'Ekspedisi', key: 'master_data.attribute.view' },
+          {
+            label: 'Supplier',
+            children: [
+              { label: 'Lihat Supplier', key: 'master_data.supplier.view' },
+              { label: 'Tambah Supplier', key: 'master_data.supplier.create' },
+              { label: 'Edit Supplier', key: 'master_data.supplier.edit' },
+              { label: 'Hapus Supplier', key: 'master_data.supplier.delete' },
+            ],
+          },
+          { label: 'Ekspedisi', key: 'master_data.expedition.view' },
         ],
       },
       {
@@ -66,47 +109,65 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
       {
         label: 'Gudang',
         children: [
-          { label: 'Lihat Gudang', key: 'master_data.warehouse.view' },
+          { label: 'Gudang', key: 'master_data.warehouse.view' },
+          { label: 'Koreksi Stok', key: 'master_data.stock_correction.view' },
         ],
       },
       {
         label: 'Servis',
         children: [
-          { label: 'Layanan', key: 'master_data.service_type.view' },
-          { label: 'Kelengkapan', key: 'service.checkpoint.view' },
+          {
+            label: 'Layanan',
+            children: [
+              { label: 'Lihat Layanan', key: 'master_data.service_type.view' },
+              { label: 'Tambah Layanan', key: 'master_data.service_type.create' },
+              { label: 'Edit Layanan', key: 'master_data.service_type.edit' },
+              { label: 'Hapus Layanan', key: 'master_data.service_type.delete' },
+            ],
+          },
+          { label: 'Kelengkapan', key: 'master_data.service_checkpoint.view' },
+          { label: 'Tipe Perangkat', key: 'master_data.device_type.view' },
         ],
       },
     ],
   },
 
-  // ── Purchase (was Expense, was Pembelian) ──
+  // ── Purchase ──
   {
     label: 'Purchase',
     children: [
       {
         label: 'Purchase Order',
         children: [
-          { label: 'Buat PO', key: 'purchasing.po.create' },
-          { label: 'Setujui PO', key: 'purchasing.po.approve' },
-          { label: 'Terima Barang', key: 'purchasing.po.receive' },
+          { label: 'Lihat Purchase Order', key: 'purchasing.po.view' },
+          { label: 'Buat Purchase Order', key: 'purchasing.po.create' },
+          { label: 'Setujui Purchase Order', key: 'purchasing.po.approve' },
+          { label: 'Edit PO setelah approve', key: 'purchasing.edit_after_approval' },
         ],
       },
       {
         label: 'Goods Receipt',
         children: [
+          { label: 'Lihat Goods Receipt', key: 'purchasing.goods_receipt.view' },
           { label: 'Terima Barang', key: 'purchasing.po.receive' },
         ],
       },
       {
         label: 'Retur',
         children: [
-          { label: 'Buat Retur', key: 'purchasing.return.view' },
+          { label: 'Lihat Retur Pembelian', key: 'purchasing.return.view' },
+        ],
+      },
+      {
+        label: 'Approval',
+        children: [
+          { label: 'Kelola Approval', key: 'purchasing.approval.view' },
         ],
       },
     ],
   },
 
-  // ── Sales (was Quotation, was Penjualan) ──
+  // ── Sales ──
   {
     label: 'Sales',
     children: [
@@ -133,7 +194,7 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
     ],
   },
 
-  // ── Service (was Servis) ──
+  // ── Service ──
   {
     label: 'Service',
     children: [
@@ -150,12 +211,10 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
         label: 'Semua Service Order',
         children: [
           { label: 'Lihat Semua', key: 'service.order.view' },
-        ],
-      },
-      {
-        label: 'Tambah Service',
-        children: [
           { label: 'Buat Service', key: 'action.service.create' },
+          { label: 'Edit Service', key: 'action.service.edit' },
+          { label: 'Hapus Service', key: 'action.service.delete' },
+          { label: 'Assign Service ke Teknisi', key: 'action.service.assign' },
         ],
       },
       {
@@ -170,7 +229,7 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
     ],
   },
 
-  // ── Inventory (was Gudang) ──
+  // ── Inventory ──
   {
     label: 'Inventory',
     children: [
@@ -184,25 +243,28 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
       {
         label: 'Request',
         children: [
-          { label: 'Buat Request', key: 'inventory.request.view' },
+          { label: 'Lihat Request', key: 'inventory.request.view' },
           { label: 'Setujui Request', key: 'inventory.request.approve' },
         ],
       },
       {
         label: 'Stok Masuk',
         children: [
+          { label: 'Lihat Stok Masuk', key: 'inventory.stock_in.view' },
           { label: 'Buat Stok Masuk', key: 'inventory.stock_in.create' },
         ],
       },
       {
         label: 'Stok Keluar',
         children: [
+          { label: 'Lihat Stok Keluar', key: 'inventory.stock_out.view' },
           { label: 'Buat Stok Keluar', key: 'inventory.stock_out.create' },
         ],
       },
       {
         label: 'Transfer Stok',
         children: [
+          { label: 'Lihat Transfer', key: 'inventory.transfer.view' },
           { label: 'Buat Transfer', key: 'inventory.transfer.create' },
           { label: 'Setujui Transfer', key: 'inventory.transfer.approve' },
         ],
@@ -210,30 +272,26 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
       {
         label: 'Mutasi Stok',
         children: [
+          { label: 'Lihat Mutasi', key: 'inventory.mutasi.view' },
           { label: 'Buat Mutasi', key: 'inventory.mutasi.create' },
         ],
       },
       {
-        label: 'Opname',
+        label: 'Stock Opname',
         children: [
+          { label: 'Lihat Opname', key: 'inventory.opname.view' },
           { label: 'Buat Opname', key: 'inventory.opname.create' },
           { label: 'Setujui Opname', key: 'inventory.opname.approve' },
         ],
       },
       {
-        label: 'Stock Adjustment',
-        children: [
-          { label: 'Sesuaikan Stok', key: 'inventory.stock.adjust' },
-        ],
-      },
-      {
-        label: 'Aktivitas Produk',
+        label: 'Riwayat Pergerakan',
         children: [
           { label: 'Lihat Riwayat', key: 'inventory.history.view' },
         ],
       },
       {
-        label: 'Peringatan Stok Rendah',
+        label: 'Peringatan Stok',
         children: [
           { label: 'Lihat Peringatan', key: 'inventory.alert.view' },
         ],
@@ -249,7 +307,7 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
     ],
   },
 
-  // ── Accounting (was Finance, was Keuangan) ──
+  // ── Accounting ──
   {
     label: 'Accounting',
     children: [
@@ -264,13 +322,15 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
       {
         label: 'Jurnal',
         children: [
+          { label: 'Lihat Jurnal', key: 'finance.journal.view' },
           { label: 'Buat Jurnal', key: 'finance.journal.create' },
         ],
       },
       {
         label: 'Transfer Kas/Bank',
         children: [
-          { label: 'Buat Transfer Kas/Bank', key: 'finance.journal.create' },
+          { label: 'Lihat Transfer', key: 'finance.cash_transfer.view' },
+          { label: 'Buat Transfer Kas/Bank', key: 'finance.cash_transfer.create' },
         ],
       },
       {
@@ -292,6 +352,7 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
       {
         label: 'Piutang',
         children: [
+          { label: 'Lihat Piutang', key: 'finance.ar.view' },
           { label: 'Kelola Piutang', key: 'finance.ar.create' },
         ],
       },
@@ -310,6 +371,7 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
       {
         label: 'Petty Cash',
         children: [
+          { label: 'Lihat Petty Cash', key: 'finance.petty_cash.view' },
           { label: 'Kelola Petty Cash', key: 'finance.petty_cash.create' },
         ],
       },
@@ -322,7 +384,7 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
     ],
   },
 
-  // ── Staff (was Karyawan) ──
+  // ── Staff ──
   {
     label: 'Staff',
     children: [
@@ -344,20 +406,14 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
       {
         label: 'Kontrak',
         children: [
-          { label: 'Lihat Kontrak', key: 'hr.employee.view' },
-        ],
-      },
-      {
-        label: 'Cuti',
-        children: [
-          { label: 'Lihat Cuti', key: 'hr.leave.view' },
+          { label: 'Lihat Kontrak', key: 'hr.contract.view' },
         ],
       },
       {
         label: 'KPI',
         children: [
-          { label: 'Kelola KPI', key: 'hr.kpi.create' },
           { label: 'Lihat KPI', key: 'hr.kpi.view' },
+          { label: 'Kelola KPI', key: 'hr.kpi.create' },
           { label: 'Input Nilai KPI', key: 'hr.kpi.score' },
           { label: 'Approve KPI', key: 'hr.kpi.lock' },
         ],
@@ -371,18 +427,7 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
       {
         label: 'Libur',
         children: [
-          {
-            label: 'Libur karyawan',
-            children: [
-              { label: 'Lihat Kuota', key: 'hr.libur.view' },
-            ],
-          },
-          {
-            label: 'Pengajuan libur',
-            children: [
-              { label: 'Kelola Pengajuan', key: 'hr.libur.view' },
-            ],
-          },
+          { label: 'Lihat Kuota Libur', key: 'hr.libur.view' },
         ],
       },
       {
@@ -392,15 +437,40 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
         ],
       },
       {
-        label: 'Tukar shift',
+        label: 'Approval',
         children: [
-          { label: 'Lihat Tukar shift', key: 'hr.shift.view' },
-        ],
-      },
-      {
-        label: 'Lembur',
-        children: [
-          { label: 'Lihat Lembur', key: 'hr.overtime.view' },
+          {
+            label: 'Cuti',
+            children: [
+              { label: 'Lihat Cuti', key: 'hr.leave.view' },
+              { label: 'Setujui Cuti', key: 'hr.leave.approve' },
+            ],
+          },
+          {
+            label: 'Pengajuan libur',
+            children: [
+              { label: 'Setujui Pengajuan Libur', key: 'hr.libur.approve' },
+            ],
+          },
+          {
+            label: 'Presensi',
+            children: [
+              { label: 'Setujui Presensi', key: 'hr.attendance.approve' },
+            ],
+          },
+          {
+            label: 'Tukar shift',
+            children: [
+              { label: 'Setujui Tukar Shift', key: 'hr.shift_swap.approve' },
+            ],
+          },
+          {
+            label: 'Lembur',
+            children: [
+              { label: 'Lihat Lembur', key: 'hr.overtime.view' },
+              { label: 'Setujui Lembur', key: 'hr.overtime.approve' },
+            ],
+          },
         ],
       },
       {
@@ -409,21 +479,25 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
           {
             label: 'Tipe Cuti',
             children: [
-              { label: 'Lihat Tipe Cuti', key: 'master_data.attribute.view' },
+              { label: 'Lihat Tipe Cuti', key: 'hr.leave_type.view' },
             ],
           },
           {
             label: 'Tipe Denda',
             children: [
-              { label: 'Lihat Denda', key: 'master_data.attribute.view' },
+              { label: 'Lihat Tipe Denda', key: 'hr.penalty_type.view' },
+            ],
+          },
+          {
+            label: 'Komponen Payroll',
+            children: [
+              { label: 'Lihat Komponen Payroll', key: 'hr.payroll_component.view' },
             ],
           },
           {
             label: 'Departemen',
             children: [
-              { label: 'Lihat', key: 'hr.employee.view' },
-              { label: 'Tambah', key: 'hr.employee.create' },
-              { label: 'Edit', key: 'hr.employee.edit' },
+              { label: 'Lihat Departemen', key: 'hr.department.view' },
             ],
           },
           {
@@ -435,19 +509,25 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
           {
             label: 'Grade',
             children: [
-              { label: 'Lihat Grade', key: 'master_data.attribute.view' },
+              { label: 'Lihat Grade', key: 'hr.grade.view' },
             ],
           },
           {
             label: 'Jabatan',
             children: [
-              { label: 'Lihat Jabatan', key: 'master_data.attribute.view' },
+              { label: 'Lihat Jabatan', key: 'hr.position.view' },
             ],
           },
           {
             label: 'Shift kerja',
             children: [
-              { label: 'Lihat Shift', key: 'master_data.attribute.view' },
+              { label: 'Lihat Shift Kerja', key: 'hr.shift_master.view' },
+            ],
+          },
+          {
+            label: 'Aspek KPI',
+            children: [
+              { label: 'Lihat Aspek KPI', key: 'hr.kpi_aspect.view' },
             ],
           },
         ],
@@ -455,38 +535,38 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
     ],
   },
 
-  // ── Report (new) ──
+  // ── Report ──
   {
     label: 'Report',
     children: [
       {
         label: 'Purchase',
-        children: [{ label: 'Lihat Laporan', key: 'finance.report.view' }],
+        children: [{ label: 'Lihat Laporan', key: 'report.purchase.view' }],
       },
       {
         label: 'Sales',
-        children: [{ label: 'Lihat Laporan', key: 'sales.history.view' }],
+        children: [{ label: 'Lihat Laporan', key: 'report.sales.view' }],
       },
       {
         label: 'Service',
-        children: [{ label: 'Lihat Laporan', key: 'service.order.view' }],
+        children: [{ label: 'Lihat Laporan', key: 'report.service.view' }],
       },
       {
         label: 'Inventory',
-        children: [{ label: 'Lihat Laporan', key: 'inventory.stock.view' }],
+        children: [{ label: 'Lihat Laporan', key: 'report.inventory.view' }],
       },
       {
         label: 'Staff',
-        children: [{ label: 'Lihat Laporan', key: 'hr.employee.view' }],
+        children: [{ label: 'Lihat Laporan', key: 'report.staff.view' }],
       },
       {
         label: 'Outlet',
-        children: [{ label: 'Lihat Laporan', key: 'master_data.branch.view' }],
+        children: [{ label: 'Lihat Laporan', key: 'report.outlet.view' }],
       },
     ],
   },
 
-  // ── Administrator (was User & Role) ──
+  // ── Administrator ──
   {
     label: 'Administrator',
     children: [
@@ -523,22 +603,59 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
       {
         label: 'Approval',
         children: [
-          { label: 'Kelola Approval', key: 'roles.role.view' },
+          { label: 'Kelola Approval', key: 'admin.approval.view' },
         ],
       },
       {
         label: 'General',
         children: [
-          { label: 'Kelola Pengaturan', key: 'users.user.view' },
+          {
+            label: 'Barcode Setting',
+            children: [
+              { label: 'Kelola Barcode', key: 'admin.general.barcode.view' },
+            ],
+          },
+          {
+            label: 'Notification Settings',
+            children: [
+              { label: 'Kelola Notifikasi', key: 'admin.general.notifications.view' },
+            ],
+          },
+          {
+            label: 'Umum',
+            children: [
+              { label: 'Kelola Pengaturan Umum', key: 'admin.general.view' },
+            ],
+          },
         ],
       },
       {
         label: 'Sync',
         children: [
-          { label: 'WhatsApp', key: 'users.user.view' },
-          { label: 'Marketplace', key: 'users.user.view' },
-          { label: 'Website', key: 'users.user.view' },
-          { label: 'Platform', key: 'users.user.view' },
+          {
+            label: 'WhatsApp',
+            children: [
+              { label: 'Kelola Sync WhatsApp', key: 'admin.sync.whatsapp.view' },
+            ],
+          },
+          {
+            label: 'Marketplace',
+            children: [
+              { label: 'Kelola Sync Marketplace', key: 'admin.sync.marketplace.view' },
+            ],
+          },
+          {
+            label: 'Website',
+            children: [
+              { label: 'Kelola Sync Website', key: 'admin.sync.website.view' },
+            ],
+          },
+          {
+            label: 'Platform',
+            children: [
+              { label: 'Kelola Sync Platform', key: 'admin.sync.platform.view' },
+            ],
+          },
         ],
       },
       {
@@ -551,7 +668,6 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
   },
 
   // ── Employee App (PWA subdomain, IGDERP-274) ──
-  // Gates the Employee quick-access header button (subdomain link).
   {
     label: 'Employee',
     children: [

@@ -81,19 +81,10 @@ describe('getSmartRepairLandingPath', () => {
     );
   });
 
-  it('sends a configured role with work-only permission to the queue', () => {
+  it('sends a user with create permission to intake', () => {
     expect(
       getSmartRepairLandingPath({
         roles: ['TC'],
-        permissions: ['action.service.smart_repair.work'],
-      }),
-    ).toBe('/services/smart-repair/queue');
-  });
-
-  it('sends a configured role with create+work permission to intake', () => {
-    expect(
-      getSmartRepairLandingPath({
-        roles: ['CS'],
         permissions: [
           'action.service.smart_repair.create',
           'action.service.smart_repair.work',
@@ -102,18 +93,29 @@ describe('getSmartRepairLandingPath', () => {
     ).toBe('/services/smart-repair');
   });
 
-  it('uses Option-1 TC fallback when no smart_repair permissions are configured', () => {
-    expect(getSmartRepairLandingPath({ roles: ['TC'] })).toBe('/services/smart-repair/queue');
-    expect(getSmartRepairLandingPath({ roles: ['TC'], permissions: [] })).toBe(
-      '/services/smart-repair/queue',
-    );
+  it('sends work-only, queue_all, and service.order.view users to the queue', () => {
     expect(
-      getSmartRepairLandingPath({ roles: ['TC'], permissions: ['service.order.view'] }),
+      getSmartRepairLandingPath({
+        roles: ['TC'],
+        permissions: ['action.service.smart_repair.work'],
+      }),
+    ).toBe('/services/smart-repair/queue');
+    expect(
+      getSmartRepairLandingPath({
+        permissions: ['action.service.smart_repair.queue_all'],
+      }),
+    ).toBe('/services/smart-repair/queue');
+    expect(
+      getSmartRepairLandingPath({
+        permissions: ['service.order.view'],
+      }),
     ).toBe('/services/smart-repair/queue');
   });
 
-  it('keeps non-TC Option-1 fallback users on intake', () => {
-    expect(getSmartRepairLandingPath({ roles: ['CS'] })).toBe('/services/smart-repair');
-    expect(getSmartRepairLandingPath({ roles: ['TC', 'HS'] })).toBe('/services/smart-repair');
+  it('falls back to intake when no Smart Repair/order permissions exist (no role fallback)', () => {
+    expect(getSmartRepairLandingPath({ roles: ['TC'] })).toBe('/services/smart-repair');
+    expect(getSmartRepairLandingPath({ roles: ['TC'], permissions: [] })).toBe(
+      '/services/smart-repair',
+    );
   });
 });

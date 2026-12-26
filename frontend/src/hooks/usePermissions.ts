@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { patternMatchesKey } from '@/utils/permission-visibility';
 
 /**
  * Get user from localStorage
@@ -41,7 +42,17 @@ export const getUsePermissionHooks = () => {
  * }
  */
 export function usePermissions() {
-  const user = useMemo(() => getUser(), []);
+  const [user, setUser] = useState<any>(() => getUser());
+
+  useEffect(() => {
+    const syncUser = () => setUser(getUser());
+    window.addEventListener('auth:user-updated', syncUser);
+    window.addEventListener('storage', syncUser);
+    return () => {
+      window.removeEventListener('auth:user-updated', syncUser);
+      window.removeEventListener('storage', syncUser);
+    };
+  }, []);
 
   const userPermissions = useMemo(() => {
     if (!user) return [];
@@ -90,47 +101,13 @@ export function usePermissions() {
         return false;
       }
 
-      // Exact match
-      if (userPermissions.includes(permission)) {
-        return true;
-      }
-
-      // Check wildcard patterns
-      const parts = permission.split('.');
-      if (parts.length !== 3) {
-        return false; // Invalid format
-      }
-
-      const [module, submodule, action] = parts;
-
-      // Check all user permissions for matches
-      return userPermissions.some((userPerm: string) => {
-        const userParts = userPerm.split('.');
-        if (userParts.length !== 3) {
-          return false;
-        }
-
-        const [userModule, userSubmodule, userAction] = userParts;
-
-        // Match module
-        if (module !== '*' && module !== userModule) {
-          return false;
-        }
-
-        // Match submodule
-        if (submodule !== '*' && submodule !== userSubmodule) {
-          return false;
-        }
-
-        // Match action
-        if (action !== '*' && action !== userAction) {
-          return false;
-        }
-
-        return true;
-      });
+      // Exact match + wildcard-aware match (supports 2-, 3-, and 4-segment keys)
+      return userPermissions.some(
+        (userPerm: string) =>
+          userPerm === permission || patternMatchesKey(userPerm, permission),
+      );
     },
-    [userPermissions],
+    [userPermissions, userRoles],
   );
 
   /**
