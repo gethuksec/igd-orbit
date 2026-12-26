@@ -2,6 +2,8 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  Optional,
+  Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../../../shared/services/prisma.service';
 import { RecordARPaymentDto } from '../dto/record-ar-payment.dto';
@@ -9,13 +11,17 @@ import { WriteOffARDto } from '../dto/write-off-ar.dto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { JournalEntriesService } from './journal-entries.service';
 import { CoaResolverService } from './coa-resolver.service';
+import { CustomersService } from '../../customers/customers.service';
 
 @Injectable()
 export class AccountsReceivableService {
+  private readonly logger = new Logger(AccountsReceivableService.name);
+
   constructor(
     private prisma: PrismaService,
     private journalEntriesService: JournalEntriesService,
     private coaResolver: CoaResolverService,
+    @Optional() private readonly customersService?: CustomersService,
   ) {}
 
   private toAmount(value: any): number {
@@ -353,8 +359,9 @@ export class AccountsReceivableService {
     const paymentDate = dto.payment_date
       ? new Date(dto.payment_date)
       : new Date();
+    const newPaidAmount = paidAmount + dto.amount;
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const settlementAccount =
         await this.coaResolver.resolveSettlementAccount(tx, {
           branchId: invoice.branchId,
@@ -409,7 +416,6 @@ export class AccountsReceivableService {
         data: { journalEntryId: journalEntry.id },
       });
 
-      const newPaidAmount = paidAmount + dto.amount;
       await tx.salesTransaction.update({
         where: { id: invoiceId },
         data: {
@@ -432,6 +438,27 @@ export class AccountsReceivableService {
         newOutstanding: outstanding - dto.amount,
       };
     });
+
+    const becamePaid = newPaidAmount >= totalAmount;
+    if (
+      becamePaid &&
+      this.customersService &&
+      invoice.customerId &&
+      invoice.transactionType !== 'service' &&
+      !invoice.isTransferOutlet
+    ) {
+      try {
+        await this.customersService.checkAndUpgradeTier(invoice.customerId);
+      } catch (error) {
+        this.logger.warn(
+          `Failed to check tier upgrade for customer ${invoice.customerId}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+
+    return result;
   }
 
   /**

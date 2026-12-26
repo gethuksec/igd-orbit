@@ -6,6 +6,7 @@ export interface CustomerTier {
   name: string;
   description?: string;
   level: number;
+  minPurchaseAmount?: number | string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;

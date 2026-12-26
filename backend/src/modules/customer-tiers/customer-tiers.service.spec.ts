@@ -99,3 +99,88 @@ describe('CustomerTiersService true soft delete (dev2-389)', () => {
     await expect(svc.findById('del')).rejects.toThrow('Customer tier not found');
   });
 });
+
+describe('CustomerTiersService minPurchaseAmount persistence', () => {
+  it('create() persists a numeric minPurchaseAmount', async () => {
+    const prisma = mockPrisma(null);
+    prisma.customerTier.create.mockResolvedValue({ id: 'new' });
+    const svc = new CustomerTiersService(prisma);
+    await svc.create({
+      code: 'TIER-SILVER',
+      name: 'Silver',
+      minPurchaseAmount: 250000,
+    } as any);
+    const data = prisma.customerTier.create.mock.calls[0][0].data;
+    expect(data.minPurchaseAmount).toBe(250000);
+  });
+
+  it('create() persists minPurchaseAmount of 0 rather than converting to null', async () => {
+    const prisma = mockPrisma(null);
+    prisma.customerTier.create.mockResolvedValue({ id: 'new' });
+    const svc = new CustomerTiersService(prisma);
+    await svc.create({
+      code: 'TIER-ZERO',
+      name: 'Zero',
+      minPurchaseAmount: 0,
+    } as any);
+    const data = prisma.customerTier.create.mock.calls[0][0].data;
+    expect(data.minPurchaseAmount).toBe(0);
+  });
+
+  it('create() persists null minPurchaseAmount as null', async () => {
+    const prisma = mockPrisma(null);
+    prisma.customerTier.create.mockResolvedValue({ id: 'new' });
+    const svc = new CustomerTiersService(prisma);
+    await svc.create({
+      code: 'TIER-NULL',
+      name: 'Null',
+      minPurchaseAmount: null,
+    } as any);
+    const data = prisma.customerTier.create.mock.calls[0][0].data;
+    expect(data.minPurchaseAmount).toBeNull();
+  });
+
+  it('create() persists undefined minPurchaseAmount as null', async () => {
+    const prisma = mockPrisma(null);
+    prisma.customerTier.create.mockResolvedValue({ id: 'new' });
+    const svc = new CustomerTiersService(prisma);
+    await svc.create({
+      code: 'TIER-UNDEF',
+      name: 'Undef',
+    } as any);
+    const data = prisma.customerTier.create.mock.calls[0][0].data;
+    expect(data.minPurchaseAmount).toBeNull();
+  });
+
+  it('update() persists a numeric minPurchaseAmount', async () => {
+    const prisma = mockPrisma({ id: 't1', code: 'TIER-X', isActive: true });
+    const svc = new CustomerTiersService(prisma);
+    await svc.update('t1', { minPurchaseAmount: 500000 } as any);
+    const data = prisma.customerTier.update.mock.calls[0][0].data;
+    expect(data.minPurchaseAmount).toBe(500000);
+  });
+
+  it('update() persists minPurchaseAmount of 0 rather than converting to null', async () => {
+    const prisma = mockPrisma({ id: 't1', code: 'TIER-X', isActive: true });
+    const svc = new CustomerTiersService(prisma);
+    await svc.update('t1', { minPurchaseAmount: 0 } as any);
+    const data = prisma.customerTier.update.mock.calls[0][0].data;
+    expect(data.minPurchaseAmount).toBe(0);
+  });
+
+  it('update() clears minPurchaseAmount when set to null', async () => {
+    const prisma = mockPrisma({ id: 't1', code: 'TIER-X', isActive: true });
+    const svc = new CustomerTiersService(prisma);
+    await svc.update('t1', { minPurchaseAmount: null } as any);
+    const data = prisma.customerTier.update.mock.calls[0][0].data;
+    expect(data.minPurchaseAmount).toBeNull();
+  });
+
+  it('update() leaves minPurchaseAmount untouched when undefined', async () => {
+    const prisma = mockPrisma({ id: 't1', code: 'TIER-X', isActive: true });
+    const svc = new CustomerTiersService(prisma);
+    await svc.update('t1', { name: 'Renamed' } as any);
+    const data = prisma.customerTier.update.mock.calls[0][0].data;
+    expect(data).not.toHaveProperty('minPurchaseAmount');
+  });
+});

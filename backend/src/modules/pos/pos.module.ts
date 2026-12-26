@@ -4,9 +4,10 @@ import { PosService } from './pos.service';
 import { PosTransferOutletService } from './pos-transfer-outlet.service';
 import { MandatoryRulesModule } from '../mandatory-rules/mandatory-rules.module';
 import { FinanceModule } from '../finance/finance.module';
+import { CustomersModule } from '../customers/customers.module';
 
 @Module({
-  imports: [MandatoryRulesModule, FinanceModule],
+  imports: [MandatoryRulesModule, FinanceModule, CustomersModule],
   controllers: [PosController],
   providers: [PosService, PosTransferOutletService],
   exports: [PosService, PosTransferOutletService],

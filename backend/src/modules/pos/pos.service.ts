@@ -3,6 +3,7 @@ import {
   BadRequestException,
   NotFoundException,
   Optional,
+  Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services';
 import { resolveProductPriceView } from '../../shared/utils/tier-pricing';
@@ -21,6 +22,7 @@ import {
   PostAutoEntryLineInput,
 } from '../finance/services/journal-entries.service';
 import { CostingService } from '../costing/costing.service';
+import { CustomersService } from '../customers/customers.service';
 import {
   buildPerWordSearch,
   rankByPhrase,
@@ -28,6 +30,8 @@ import {
 
 @Injectable()
 export class PosService {
+  private readonly logger = new Logger(PosService.name);
+
   constructor(
     private prisma: PrismaService,
     @Optional() private readonly mandatoryRules?: MandatoryRulesService,
@@ -35,7 +39,36 @@ export class PosService {
     @Optional() private readonly journalEntries?: JournalEntriesService,
     @Optional() private readonly costing?: CostingService,
     @Optional() private readonly transferOutlet?: PosTransferOutletService,
+    @Optional() private readonly customersService?: CustomersService,
   ) {}
+
+  private async maybeCheckCustomerTierUpgrade(tx: {
+    status?: string;
+    paymentStatus?: string;
+    isTransferOutlet?: boolean;
+    transactionType?: string;
+    customerId?: string | null;
+  }): Promise<void> {
+    if (
+      !this.customersService ||
+      !tx.customerId ||
+      tx.status !== 'completed' ||
+      tx.paymentStatus !== 'paid' ||
+      tx.isTransferOutlet ||
+      tx.transactionType === 'service'
+    ) {
+      return;
+    }
+    try {
+      await this.customersService.checkAndUpgradeTier(tx.customerId);
+    } catch (error) {
+      this.logger.warn(
+        `Failed to check customer tier upgrade for ${tx.customerId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
 
   // ════════════════════════════════════════════
   // TRANSACTION
@@ -267,7 +300,7 @@ export class PosService {
         ? new Date(invoiceDate.getTime() + term.days * 86400000)
         : null;
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       let transferValidation: any = null;
       if (isTransferOutlet) {
         if (!this.transferOutlet) {
@@ -426,6 +459,8 @@ export class PosService {
 
       return transaction;
     });
+    await this.maybeCheckCustomerTierUpgrade(result);
+    return result;
   }
 
   private checkTransferOutletRoleCapability(
@@ -1304,7 +1339,7 @@ export class PosService {
     userId: string,
     roleCodes: string[] = [],
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const draft: any = await tx.salesTransaction.findUnique({
         where: { id },
         include: { items: true, payments: true },
@@ -1598,6 +1633,8 @@ export class PosService {
 
       return transaction;
     });
+    await this.maybeCheckCustomerTierUpgrade(result);
+    return result;
   }
 
   // ════════════════════════════════════════════
