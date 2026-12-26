@@ -13,7 +13,7 @@ import {
 import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { inventoryService } from '../../services/inventory.service';
-import { api } from '@/services/api';
+import { branchesService } from '@/services/branches.service';
 
 export default function LowStockAlerts() {
   // D7: page-local filter (kept its own 'ALL' option; no global context)
@@ -25,11 +25,8 @@ export default function LowStockAlerts() {
   });
 
   const { data: branches } = useQuery({
-    queryKey: ['branches'],
-    queryFn: async () => {
-      const res = await api.get('/branches');
-      return res.data.data || res.data;
-    },
+    queryKey: ['branches-active', { salesOnly: true }],
+    queryFn: () => branchesService.getActive({ salesOnly: true }),
   });
 
   const formatCurrency = (amount: number) => {

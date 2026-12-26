@@ -13,6 +13,7 @@ import { ProductTransformer, TransformedProduct, ProductListAnnotations, emptyAn
 import { Prisma } from '@prisma/client';
 import { assertNoFreezeOpname } from '../inventory/opname-freeze.guard';
 import { rackDefaultCapacity, reconcileImportPlacement } from '../warehouses/rack-codegen';
+import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
 import { randomBytes } from 'crypto';
 import { generateMasterCode } from '../../common/master-code.util';
 import {
@@ -2355,7 +2356,7 @@ export class ProductsService {
     const { buildProductImportTemplate } = require('../../shared/utils/product-import-template');
     const [tiers, branches, warehouses, categories, grades, brands, colors, units] = await Promise.all([
       this.prisma.customerTier.findMany({ where: { isActive: true }, orderBy: { level: 'asc' } }).catch(() => []),
-      this.prisma.branch.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
+      this.prisma.branch.findMany({ where: outletOnlyWhere(), orderBy: { name: 'asc' } }).catch(() => []),
       this.prisma.warehouse.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
       this.prisma.category.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
       this.prisma.productGrade.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
@@ -2410,7 +2411,7 @@ export class ProductsService {
       }),
       this.prisma.warehouse.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }),
       this.prisma.customerTier.findMany({ where: { isActive: true }, orderBy: { level: 'asc' } }).catch(() => []),
-      this.prisma.branch.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
+      this.prisma.branch.findMany({ where: outletOnlyWhere(), orderBy: { name: 'asc' } }).catch(() => []),
     ]);
     const masters = {
       tiers: (tiers as any[]).map((t) => t.code),
@@ -2502,7 +2503,7 @@ export class ProductsService {
       this.prisma.warehouse.findMany({ where: { isActive: true } }),
       this.prisma.supplier.findMany({ where: { deletedAt: null } }),
       this.prisma.customerTier.findMany({ where: { isActive: true }, orderBy: { level: 'asc' } }).catch(() => []),
-      this.prisma.branch.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
+      this.prisma.branch.findMany({ where: outletOnlyWhere(), orderBy: { name: 'asc' } }).catch(() => []),
     ]);
     // Stale-template hard stop: the uploaded headers must cover every
     // dynamic column the CURRENT masters generate (new tier/outlet/warehouse

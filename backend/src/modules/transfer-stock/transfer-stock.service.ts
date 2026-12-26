@@ -13,6 +13,7 @@ import {
 } from './dto/create-transfer-stock.dto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { buildPerWordSearch, rankByPhrase } from '../../shared/services/search.utils';
+import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
 
 interface MergedLine {
   productId: string;
@@ -73,8 +74,10 @@ export class TransferStockService {
     const outlet = await this.prisma.branch.findUnique({
       where: { id: dto.outletId },
     });
-    if (!outlet) {
-      throw new NotFoundException('Source outlet not found');
+    if (!outlet || outlet.isActive === false || outlet.type === 'NON_SALES') {
+      throw new BadRequestException(
+        'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk transfer stok',
+      );
     }
 
     const fromWarehouse = await this.prisma.warehouse.findUnique({
@@ -433,6 +436,7 @@ export class TransferStockService {
       type: 'GOOD',
       scope: 'OUTLET',
       isActive: true,
+      outlet: { is: outletOnlyWhere() },
     };
     if (outletId) where.outletId = outletId;
 

@@ -763,6 +763,10 @@ export class PosService {
         type: 'GOOD',
         ...usageFilter,
         ...(outletId ? { outletId } : {}),
+        OR: [
+          { outletId: null },
+          { outlet: { is: { type: 'SALES', isActive: true } } },
+        ],
       },
       select: { id: true, name: true, code: true, outletId: true, sector: true, showOnPos: true, showOnSr: true },
       orderBy: { name: 'asc' },

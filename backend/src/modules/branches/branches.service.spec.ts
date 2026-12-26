@@ -17,6 +17,7 @@ describe('BranchesService intake identity', () => {
       user: { findUnique: jest.fn() },
       salesTransaction: { count: jest.fn() },
       serviceOrder: { count: jest.fn() },
+      warehouse: { count: jest.fn() },
     };
     const module: TestingModule = await Test.createTestingModule({
       providers: [BranchesService, { provide: PrismaService, useValue: prisma }],
@@ -135,6 +136,56 @@ describe('BranchesService intake identity', () => {
         'Cabang yang sudah memiliki transaksi penjualan/servis tidak dapat diubah ke Non-Sales',
       );
       expect(prisma.branch.update).not.toHaveBeenCalled();
+    });
+
+    it('blocks SALES -> NON_SALES when the branch still owns warehouses', async () => {
+      prisma.branch.findUnique.mockResolvedValue({
+        id: 'b1',
+        code: 'BR-1',
+        name: 'Jember',
+        type: 'SALES',
+        intakeToken: 'tok',
+        intakeSlug: 'jember-ab12',
+        isActive: true,
+      });
+      prisma.salesTransaction.count.mockResolvedValue(0);
+      prisma.serviceOrder.count.mockResolvedValue(0);
+      prisma.warehouse.count.mockResolvedValue(1);
+
+      await expect(service.update('b1', { type: 'NON_SALES' } as any)).rejects.toThrow(
+        'Cabang yang masih memiliki gudang tidak dapat diubah ke Non-Sales',
+      );
+      expect(prisma.warehouse.count).toHaveBeenCalledWith({ where: { outletId: 'b1' } });
+      expect(prisma.branch.update).not.toHaveBeenCalled();
+    });
+
+    it('allows SALES -> NON_SALES when there are no transactions or warehouses', async () => {
+      prisma.branch.findUnique.mockResolvedValue({
+        id: 'b1',
+        code: 'BR-1',
+        name: 'Jember',
+        type: 'SALES',
+        intakeToken: 'tok',
+        intakeSlug: 'jember-ab12',
+        isActive: true,
+      });
+      prisma.salesTransaction.count.mockResolvedValue(0);
+      prisma.serviceOrder.count.mockResolvedValue(0);
+      prisma.warehouse.count.mockResolvedValue(0);
+      prisma.branch.update.mockResolvedValue({
+        id: 'b1',
+        code: 'BR-1',
+        name: 'Jember',
+        type: 'NON_SALES',
+        isActive: true,
+      });
+
+      const result = await service.update('b1', { type: 'NON_SALES' } as any);
+
+      expect(prisma.branch.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ type: 'NON_SALES' }) }),
+      );
+      expect(result.type).toBe('NON_SALES');
     });
   });
 

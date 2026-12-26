@@ -21,7 +21,7 @@ export default function PurchaseOrderList() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
-  const { branchId, setBranchId } = useBranchFilter();
+  const { branchId, setBranchId } = useBranchFilter({ scope: 'sales' });
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['purchase-orders', page, limit, searchTerm, statusFilter, branchId],
@@ -198,6 +198,7 @@ export default function PurchaseOrderList() {
           setPage(1);
         }}
         searchPlaceholder="Cari nomor PO, supplier..."
+        branchScope="sales"
         fields={[
           {
             key: 'branch',

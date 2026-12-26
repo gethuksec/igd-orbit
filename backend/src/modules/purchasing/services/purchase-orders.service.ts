@@ -215,11 +215,16 @@ export class PurchaseOrdersService {
       });
 
       if (!branch) {
-        throw new NotFoundException('Branch not found');
+        throw new BadRequestException('Cabang tidak ditemukan');
+      }
+      if (branch.isActive === false || branch.type === 'NON_SALES') {
+        throw new BadRequestException(
+          'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk purchase order',
+        );
       }
     } else {
       const userBranch = await this.prisma.userBranch.findFirst({
-        where: { userId },
+        where: { userId, branch: outletOnlyWhere() },
         orderBy: { isPrimary: 'desc' },
         select: { branchId: true },
       });

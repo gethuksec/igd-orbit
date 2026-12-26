@@ -4,6 +4,7 @@ import { Decimal } from '@prisma/client/runtime/library';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { TransferStockService } from './transfer-stock.service';
 import { CreateTransferStockDto } from './dto/create-transfer-stock.dto';
+import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
 
 describe('TransferStockService (v2 — intra-outlet, IGDERP-139)', () => {
   let service: TransferStockService;
@@ -198,7 +199,23 @@ describe('TransferStockService (v2 — intra-outlet, IGDERP-139)', () => {
     it('rejects an unknown source outlet', async () => {
       prisma.branch.findUnique.mockResolvedValue(null);
       await expect(service.create(baseDto, 'user-1')).rejects.toThrow(
-        NotFoundException,
+        BadRequestException,
+      );
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects a NON_SALES source outlet', async () => {
+      prisma.branch.findUnique.mockResolvedValue({ ...outletA, type: 'NON_SALES' });
+      await expect(service.create(baseDto, 'user-1')).rejects.toThrow(
+        'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk transfer stok',
+      );
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects an inactive source outlet', async () => {
+      prisma.branch.findUnique.mockResolvedValue({ ...outletA, isActive: false });
+      await expect(service.create(baseDto, 'user-1')).rejects.toThrow(
+        'Cabang non-sales atau tidak aktif tidak dapat digunakan untuk transfer stok',
       );
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
@@ -467,7 +484,13 @@ describe('TransferStockService (v2 — intra-outlet, IGDERP-139)', () => {
       const result = await service.findWarehouses('outlet-a');
       expect(prisma.warehouse.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { type: 'GOOD', scope: 'OUTLET', isActive: true, outletId: 'outlet-a' },
+          where: {
+            type: 'GOOD',
+            scope: 'OUTLET',
+            isActive: true,
+            outletId: 'outlet-a',
+            outlet: { is: outletOnlyWhere() },
+          },
         }),
       );
       expect(result).toEqual([whA]);

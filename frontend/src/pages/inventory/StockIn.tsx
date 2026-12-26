@@ -254,6 +254,7 @@ export default function StockIn() {
           },
           allowAll: true,
         }}
+        branchScope="sales"
         fields={[
           {
             key: 'warehouse',

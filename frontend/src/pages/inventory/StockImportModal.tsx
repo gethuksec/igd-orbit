@@ -37,7 +37,7 @@ import type {
   StockImportPreview,
   StockImportPreviewRow,
 } from '../../services/inventory.service';
-import { api } from '../../services/api';
+import { branchesService } from '../../services/branches.service';
 
 interface PickerItem {
   id: string;
@@ -147,11 +147,8 @@ export default function StockImportModal({
   const [whOpen, setWhOpen] = useState(false);
 
   const { data: branches = [] } = useQuery({
-    queryKey: ['branches'],
-    queryFn: async () => {
-      const res = await api.get('/branches');
-      return res.data.data || res.data;
-    },
+    queryKey: ['branches-active', { salesOnly: true }],
+    queryFn: () => branchesService.getActive({ salesOnly: true }),
     enabled: open,
   });
 

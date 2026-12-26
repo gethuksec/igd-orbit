@@ -24,7 +24,7 @@ export default function GoodsReceiptList() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
-  const { branchId, setBranchId } = useBranchFilter();
+  const { branchId, setBranchId } = useBranchFilter({ scope: 'sales' });
   const navigate = useNavigate();
 
   // Queue-wide pending barcode labels (created on GR approve) — one-click print.
@@ -154,6 +154,7 @@ export default function GoodsReceiptList() {
         }}
         searchPlaceholder="Cari nomor GR, PO..."
         branchFilter={{ value: branchId, onChange: setBranchId, allowAll: true }}
+        branchScope="sales"
         fields={[
           {
             key: 'status',

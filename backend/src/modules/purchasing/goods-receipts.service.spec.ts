@@ -200,3 +200,57 @@ describe('GoodsReceiptsService.approve — central-good landing (IGDERP-159)', (
     ).rejects.toThrow(ForbiddenException);
   });
 });
+
+describe('GoodsReceiptsService.create — outlet validation', () => {
+  let service: GoodsReceiptsService;
+  let prisma: any;
+
+  const createDto = {
+    branch_id: 'branch-1',
+    receipt_date: '2026-09-05',
+    items: [{ product_id: 'prod-1', quantity_received: 1, unit_price: 1000 }],
+  };
+
+  beforeEach(async () => {
+    prisma = {
+      branch: { findUnique: jest.fn() },
+      goodsReceipt: { create: jest.fn() },
+    };
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        GoodsReceiptsService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: ApprovalSettingsService, useValue: {} },
+        { provide: LabelPrintingService, useValue: {} },
+      ],
+    }).compile();
+
+    service = module.get<GoodsReceiptsService>(GoodsReceiptsService);
+  });
+
+  it('rejects a NON_SALES branch', async () => {
+    prisma.branch.findUnique.mockResolvedValue({
+      id: 'branch-1',
+      isActive: true,
+      type: 'NON_SALES',
+    });
+
+    await expect(service.create(createDto as any, 'user-1')).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(prisma.goodsReceipt.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects an inactive branch', async () => {
+    prisma.branch.findUnique.mockResolvedValue({
+      id: 'branch-1',
+      isActive: false,
+      type: 'SALES',
+    });
+
+    await expect(service.create(createDto as any, 'user-1')).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(prisma.goodsReceipt.create).not.toHaveBeenCalled();
+  });
+});

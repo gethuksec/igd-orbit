@@ -14,13 +14,13 @@ import { inventoryService } from '../../services/inventory.service';
 import { productsService } from '../../services/products.service';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
 import { toast } from 'sonner';
-import { api } from '@/services/api';
+import { branchesService } from '@/services/branches.service';
 import { FormSelect } from '@/components/ui/form-select';
 
 export default function StockAdjustment() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { branchId } = useBranchFilter({ defaultAll: false });
+  const { branchId } = useBranchFilter({ defaultAll: false, scope: 'sales' });
 
   const [formData, setFormData] = useState({
     // D7: default = first-in-list branch (hook)
@@ -37,11 +37,8 @@ export default function StockAdjustment() {
   const [productSearch, setProductSearch] = useState('');
 
   const { data: branches } = useQuery({
-    queryKey: ['branches'],
-    queryFn: async () => {
-      const res = await api.get('/branches');
-      return res.data.data || res.data;
-    },
+    queryKey: ['branches-active', { salesOnly: true }],
+    queryFn: () => branchesService.getActive({ salesOnly: true }),
   });
 
   const { data: productsData } = useQuery({

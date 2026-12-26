@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { api } from '../../services/api';
+import { branchesService } from '../../services/branches.service';
 import {
   inventoryService,
 } from '../../services/inventory.service';
@@ -95,11 +96,8 @@ export default function StockInForm({
 
   // ── Supporting lists ──
   const { data: branches = [] } = useQuery({
-    queryKey: ['branches'],
-    queryFn: async () => {
-      const res = await api.get('/branches');
-      return res.data.data || res.data;
-    },
+    queryKey: ['branches-active', { salesOnly: true }],
+    queryFn: () => branchesService.getActive({ salesOnly: true }),
   });
 
   const { data: warehousesData } = useQuery({
