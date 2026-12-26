@@ -8,32 +8,14 @@ import {
   Request,
   UseGuards,
 } from '@nestjs/common';
-import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
+import { resolveBranchFilter } from '../../common/branch-access.util';
 import { TransferStockService } from './transfer-stock.service';
 import { CreateTransferStockDto } from './dto/create-transfer-stock.dto';
 
-const INVENTORY_ROLES = [
-  'CSO',
-  'SPV',
-  'HS',
-  'ASA',
-  'SODO',
-  'CS',
-  'CR',
-  'TC',
-  'AS',
-  'SMO',
-  'AR',
-  'CMO',
-  'CFO',
-  'CHR',
-  'OWNER',
-];
-
 @Controller('transfer-stock')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class TransferStockController {
   constructor(private readonly transferStockService: TransferStockService) {}
 
@@ -44,55 +26,62 @@ export class TransferStockController {
    * Operated by ASA (outlet staff); permission key inventory.transfer.
    */
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles(...INVENTORY_ROLES)
+  @Permissions('inventory.transfer.create')
   async create(@Body() dto: CreateTransferStockDto, @Request() req: any) {
-    return this.transferStockService.create(dto, req.user.id);
+    resolveBranchFilter(req, dto.outletId);
+    return this.transferStockService.create(dto, req.user.id, req);
   }
 
   /** Supporting list: active GOOD outlet warehouses (optionally by outlet). */
   @Get('warehouses')
-  @UseGuards(RolesGuard)
-  @Roles(...INVENTORY_ROLES)
-  async warehouses(@Query('outletId') outletId?: string) {
-    return this.transferStockService.findWarehouses(outletId);
+  @Permissions('inventory.transfer.view', 'inventory.transfer.create', 'inventory.transfer.approve', 'inventory.*.view')
+  async warehouses(@Query('outletId') outletId: string | undefined, @Request() req: any) {
+    resolveBranchFilter(req, outletId);
+    return this.transferStockService.findWarehouses(outletId, req);
   }
 
   /** Supporting list: product search with availability in a warehouse. */
   @Get('products')
-  @UseGuards(RolesGuard)
-  @Roles(...INVENTORY_ROLES)
+  @Permissions('inventory.transfer.view', 'inventory.transfer.create', 'inventory.transfer.approve', 'inventory.*.view')
   async products(
-    @Query('q') q?: string,
-    @Query('limit') limit?: string,
-    @Query('warehouseId') warehouseId?: string,
+    @Query('q') q: string | undefined,
+    @Query('limit') limit: string | undefined,
+    @Query('warehouseId') warehouseId: string | undefined,
+    @Request() req: any,
   ) {
+    resolveBranchFilter(req);
     return this.transferStockService.searchProducts(
       q,
       limit ? parseInt(limit, 10) : 15,
       warehouseId,
+      req,
     );
   }
 
   /** List Transfer Stock documents (paginated, filters). */
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles(...INVENTORY_ROLES)
-  async findAll(@Query() query: any) {
-    return this.transferStockService.findAll({
-      page: query.page ? parseInt(query.page, 10) : undefined,
-      limit: query.limit ? parseInt(query.limit, 10) : undefined,
-      outletId: query.outletId,
-      warehouseId: query.warehouseId,
-      transferType: query.transferType,
-    });
+  @Permissions('inventory.transfer.view', 'inventory.transfer.create', 'inventory.transfer.approve', 'inventory.*.view')
+  async findAll(@Query() query: any, @Request() req: any) {
+    const filter = resolveBranchFilter(req, query.outletId);
+    const branchIds = filter.all ? undefined : filter.branchIds;
+    return this.transferStockService.findAll(
+      {
+        page: query.page ? parseInt(query.page, 10) : undefined,
+        limit: query.limit ? parseInt(query.limit, 10) : undefined,
+        outletId: query.outletId,
+        branchIds,
+        warehouseId: query.warehouseId,
+        transferType: query.transferType,
+      },
+      req,
+    );
   }
 
   /** Detail of a Transfer Stock document. */
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles(...INVENTORY_ROLES)
-  async findById(@Param('id') id: string) {
-    return this.transferStockService.findById(id);
+  @Permissions('inventory.transfer.view', 'inventory.transfer.create', 'inventory.transfer.approve', 'inventory.*.view')
+  async findById(@Param('id') id: string, @Request() req: any) {
+    resolveBranchFilter(req);
+    return this.transferStockService.findById(id, req);
   }
 }

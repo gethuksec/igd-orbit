@@ -14,69 +14,54 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
-import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
+import { resolveBranchFilter } from '../../common/branch-access.util';
 import { StockInService } from './stock-in.service';
 import { CreateStockInDto } from './dto/create-stock-in.dto';
 import { ConfirmImportDto } from './dto/confirm-import.dto';
 
-const INVENTORY_ROLES = [
-  'CSO',
-  'SPV',
-  'HS',
-  'ASA',
-  'SODO',
-  'CS',
-  'CR',
-  'TC',
-  'AS',
-  'SMO',
-  'AR',
-  'CMO',
-  'CFO',
-  'CHR',
-  'OWNER',
-];
-
 @Controller('stock-in')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class StockInController {
   constructor(private readonly stockInService: StockInService) {}
 
   /**
    * Create a Stock In document.
    * POST /api/v1/stock-in
-   * Stock operators (CSO/SPV/HS) plus managers/owners.
    */
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles(...INVENTORY_ROLES)
+  @Permissions('inventory.stock_in.create')
   async create(@Body() dto: CreateStockInDto, @Request() req: any) {
-    return this.stockInService.create(dto, req.user.id);
+    resolveBranchFilter(req, dto.outletId);
+    return this.stockInService.create(dto, req.user.id, req);
   }
 
   /** Supporting list: active GOOD outlet warehouses (optionally by outlet). */
   @Get('warehouses')
-  @UseGuards(RolesGuard)
-  @Roles(...INVENTORY_ROLES)
-  async warehouses(@Query('outletId') outletId?: string) {
-    return this.stockInService.findGoodWarehouses(outletId);
+  @Permissions('inventory.stock_in.view', 'inventory.stock_in.create', 'inventory.*.view')
+  async warehouses(@Query('outletId') outletId: string | undefined, @Request() req: any) {
+    resolveBranchFilter(req, outletId);
+    return this.stockInService.findGoodWarehouses(outletId, req);
   }
 
   /** Supporting list: product search with pricing defaults. */
   @Get('products')
-  @UseGuards(RolesGuard)
-  @Roles(...INVENTORY_ROLES)
-  async products(@Query('q') q?: string, @Query('limit') limit?: string) {
+  @Permissions('inventory.stock_in.view', 'inventory.stock_in.create', 'inventory.*.view')
+  async products(
+    @Query('q') q: string | undefined,
+    @Query('limit') limit: string | undefined,
+    @Request() req: any,
+  ) {
+    resolveBranchFilter(req);
     return this.stockInService.searchProducts(q, limit ? parseInt(limit, 10) : 15);
   }
 
   /** Supporting list: active customer tiers (Silver/Gold/Platinum). */
   @Get('tiers')
-  @UseGuards(RolesGuard)
-  @Roles(...INVENTORY_ROLES)
-  async tiers() {
+  @Permissions('inventory.stock_in.view', 'inventory.stock_in.create', 'inventory.*.view')
+  async tiers(@Request() req: any) {
+    resolveBranchFilter(req);
     return this.stockInService.getTiers();
   }
 
@@ -85,9 +70,9 @@ export class StockInController {
    * (round-trip). Uploaded files are parsed in memory, never stored.
    */
   @Get('import/template')
-  @UseGuards(RolesGuard)
-  @Roles(...INVENTORY_ROLES)
-  async importTemplate(@Res() res: Response) {
+  @Permissions('inventory.stock_in.view', 'inventory.stock_in.create', 'inventory.*.view')
+  async importTemplate(@Request() req: any, @Res() res: Response) {
+    resolveBranchFilter(req);
     const buffer = await this.stockInService.buildImportTemplate();
     res.set({
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -98,27 +83,31 @@ export class StockInController {
   }
 
   @Post('import/preview')
-  @UseGuards(RolesGuard)
-  @Roles(...INVENTORY_ROLES)
+  @Permissions('inventory.stock_in.create')
   @UseInterceptors(FileInterceptor('file'))
-  async importPreview(@UploadedFile() file: any) {
+  async importPreview(@UploadedFile() file: any, @Request() req: any) {
+    resolveBranchFilter(req);
     if (!file?.buffer) throw new BadRequestException('File Excel wajib diunggah');
     return this.stockInService.previewImport(file.buffer);
   }
 
   @Post('import/confirm')
-  @UseGuards(RolesGuard)
-  @Roles(...INVENTORY_ROLES)
+  @Permissions('inventory.stock_in.create')
   async importConfirm(@Body() dto: ConfirmImportDto, @Request() req: any) {
-    return this.stockInService.confirmImport(dto, req.user.id);
+    resolveBranchFilter(req, dto.outletId);
+    return this.stockInService.confirmImport(dto, req.user.id, req);
   }
 
   @Get('export')
-  @UseGuards(RolesGuard)
-  @Roles(...INVENTORY_ROLES)
-  async exportSnapshot(@Query('warehouseId') warehouseId: string, @Res() res: Response) {
+  @Permissions('inventory.stock_in.view', 'inventory.stock_in.create', 'inventory.*.view')
+  async exportSnapshot(
+    @Query('warehouseId') warehouseId: string,
+    @Request() req: any,
+    @Res() res: Response,
+  ) {
+    resolveBranchFilter(req);
     if (!warehouseId) throw new BadRequestException('warehouseId wajib diisi');
-    const { buffer, filename } = await this.stockInService.exportSnapshot(warehouseId);
+    const { buffer, filename } = await this.stockInService.exportSnapshot(warehouseId, req);
     res.set({
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename="${filename}"`,
@@ -129,26 +118,31 @@ export class StockInController {
 
   /** List Stock In documents (paginated, filters). */
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles(...INVENTORY_ROLES)
-  async findAll(@Query() query: any) {
-    return this.stockInService.findAll({
-      page: query.page ? parseInt(query.page, 10) : undefined,
-      limit: query.limit ? parseInt(query.limit, 10) : undefined,
-      outletId: query.outletId,
-      warehouseId: query.warehouseId,
-      supplierId: query.supplierId,
-      operator: query.operator,
-      startDate: query.startDate,
-      endDate: query.endDate,
-    });
+  @Permissions('inventory.stock_in.view', 'inventory.stock_in.create', 'inventory.*.view')
+  async findAll(@Query() query: any, @Request() req: any) {
+    const filter = resolveBranchFilter(req, query.outletId);
+    const branchIds = filter.all ? undefined : filter.branchIds;
+    return this.stockInService.findAll(
+      {
+        page: query.page ? parseInt(query.page, 10) : undefined,
+        limit: query.limit ? parseInt(query.limit, 10) : undefined,
+        outletId: query.outletId,
+        branchIds,
+        warehouseId: query.warehouseId,
+        supplierId: query.supplierId,
+        operator: query.operator,
+        startDate: query.startDate,
+        endDate: query.endDate,
+      },
+      req,
+    );
   }
 
   /** Detail of a Stock In document. */
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles(...INVENTORY_ROLES)
-  async findById(@Param('id') id: string) {
-    return this.stockInService.findById(id);
+  @Permissions('inventory.stock_in.view', 'inventory.stock_in.create', 'inventory.*.view')
+  async findById(@Param('id') id: string, @Request() req: any) {
+    resolveBranchFilter(req);
+    return this.stockInService.findById(id, req);
   }
 }

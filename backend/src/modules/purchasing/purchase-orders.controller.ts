@@ -9,9 +9,8 @@ import {
   UseGuards,
   Request,
 } from '@nestjs/common';
-import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
 import { resolveBranchFilter } from '../../common/branch-access.util';
 import { PurchaseOrdersService } from './services/purchase-orders.service';
 import { CreatePurchaseOrderDto } from './dto/create-purchase-order.dto';
@@ -23,24 +22,25 @@ interface ExpressRequest extends Request {
   user: {
     id: string;
     roles: string[];
+    permissions?: string[];
+    branchIds?: string[];
   };
 }
 
 @Controller('purchasing/purchase-orders')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class PurchaseOrdersController {
   constructor(private readonly purchaseOrdersService: PurchaseOrdersService) {}
 
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions('purchasing.po.create', 'purchasing.edit_after_approval')
   async create(@Body() dto: CreatePurchaseOrderDto, @Request() req: ExpressRequest) {
-    return this.purchaseOrdersService.create(dto, req.user.id);
+    resolveBranchFilter(req, dto.branch_id);
+    return this.purchaseOrdersService.create(dto, req.user.id, req);
   }
 
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'SPV', 'HS', 'ASA', 'SODO', 'CFO', 'OWNER', 'SUPERADMIN')
+  @Permissions('purchasing.po.view', 'purchasing.po.create', 'purchasing.po.approve', 'purchasing.approval.view', 'purchasing.*.view', 'report.purchase.view')
   async findAll(
     @Request() req: ExpressRequest & { user: any },
     @Query('page') page?: string,
@@ -52,62 +52,75 @@ export class PurchaseOrdersController {
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
   ) {
-    // "Semua Cabang" default (22-Agu-2026): no branchId → restrict to user's branches
-    let branchIds: string[] | undefined;
-    if (!branchId) {
-      branchIds = resolveBranchFilter(req, undefined).branchIds;
-    }
-    return this.purchaseOrdersService.findAll({
-      page: page ? parseInt(page, 10) : undefined,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      search,
-      status,
-      supplierId,
-      branchId,
-      branchIds,
-      startDate,
-      endDate,
-    });
+    const filter = resolveBranchFilter(req, branchId);
+    const branchIds = filter.all ? undefined : filter.branchIds;
+    return this.purchaseOrdersService.findAll(
+      {
+        page: page ? parseInt(page, 10) : undefined,
+        limit: limit ? parseInt(limit, 10) : undefined,
+        search,
+        status,
+        supplierId,
+        branchId: filter.branchId ?? branchId,
+        branchIds,
+        startDate,
+        endDate,
+      },
+      req,
+    );
   }
 
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'SPV', 'HS', 'ASA', 'SODO', 'CFO', 'OWNER', 'SUPERADMIN')
-  async findById(@Param('id') id: string) {
-    return this.purchaseOrdersService.findById(id);
+  @Permissions('purchasing.po.view', 'purchasing.po.create', 'purchasing.po.approve', 'purchasing.approval.view', 'purchasing.*.view', 'report.purchase.view')
+  async findById(@Param('id') id: string, @Request() req: ExpressRequest) {
+    resolveBranchFilter(req);
+    return this.purchaseOrdersService.findById(id, req);
   }
 
   @Put(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions('purchasing.po.create', 'purchasing.edit_after_approval')
   async update(
     @Param('id') id: string,
     @Body() dto: UpdatePurchaseOrderDto,
     @Request() req: ExpressRequest,
   ) {
-    return this.purchaseOrdersService.update(id, dto, req.user.id);
+    resolveBranchFilter(req);
+    return this.purchaseOrdersService.update(id, dto, req.user.id, req);
   }
 
   @Post(':id/approve')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CFO', 'OWNER')
+  @Permissions('purchasing.po.approve', 'purchasing.approval.view')
   async approve(
     @Param('id') id: string,
     @Body() dto: ApprovePurchaseOrderDto,
     @Request() req: ExpressRequest,
   ) {
-    return this.purchaseOrdersService.approve(id, dto, req.user.id, req.user.roles);
+    resolveBranchFilter(req);
+    return this.purchaseOrdersService.approve(
+      id,
+      dto,
+      req.user.id,
+      req.user.roles,
+      req.user,
+      req,
+    );
   }
 
   @Post(':id/reject')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CFO', 'OWNER', 'SUPERADMIN')
+  @Permissions('purchasing.po.approve', 'purchasing.approval.view')
   async reject(
     @Param('id') id: string,
     @Body() dto: RejectPurchaseOrderDto,
     @Request() req: ExpressRequest,
   ) {
-    return this.purchaseOrdersService.reject(id, dto, req.user.id, req.user.roles);
+    resolveBranchFilter(req);
+    return this.purchaseOrdersService.reject(
+      id,
+      dto,
+      req.user.id,
+      req.user.roles,
+      req.user,
+      req,
+    );
   }
 }
-

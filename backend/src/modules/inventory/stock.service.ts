@@ -10,6 +10,12 @@ import { assertNoFreezeOpname } from './opname-freeze.guard';
 import { recordOpenOpnameMovements } from './opname-movement.recorder';
 import { buildPerWordOrSearch } from '../../shared/services/search.utils';
 import { NotificationsService, RecipientResolverService } from '../notifications';
+import {
+  BranchFilter,
+  assertBranchAllowed,
+  resolveBranchFilter,
+  toPrismaBranchWhere,
+} from '../../common/branch-access.util';
 
 const INVENTORY_ALERT_ROLES = ['SODO', 'HS', 'SPV-SC', 'MP', 'SPV', 'MGR'];
 
@@ -20,6 +26,18 @@ export class StockService {
     @Optional() private readonly notifications?: NotificationsService,
     @Optional() private readonly recipientResolver?: RecipientResolverService,
   ) {}
+
+  private async assertWarehouseBranchAllowed(
+    req: any,
+    warehouseId?: string | null,
+  ) {
+    if (!req || !warehouseId) return;
+    const warehouse = await this.prisma.warehouse.findUnique({
+      where: { id: warehouseId },
+      select: { outletId: true },
+    });
+    assertBranchAllowed(req, warehouse?.outletId ?? null);
+  }
 
   private async notifyLowStock(params: {
     productId: string;
@@ -254,8 +272,14 @@ export class StockService {
     };
   }
 
-  async getStockSummary(query: ListStockDto) {
+  async getStockSummary(query: ListStockDto, req?: any) {
+    if (req) {
+      const filter = resolveBranchFilter(req, query.branchId);
+      query.branchId = filter.branchId;
+      query.branchIds = filter.all ? undefined : filter.branchIds;
+    }
     const { branchId, warehouseId, categoryId, brandId, stockStatus, search, hideZero, page = 1, limit = 20 } = query;
+    await this.assertWarehouseBranchAllowed(req, warehouseId);
     const skip = (page - 1) * limit;
     const effectiveBranchId = (stock: any) => stock.warehouse?.outletId ?? null;
     const getStockStatus = (
@@ -561,7 +585,7 @@ export class StockService {
     };
   }
 
-  async getProductStock(productId: string) {
+  async getProductStock(productId: string, filter?: BranchFilter) {
     const product = await this.prisma.product.findUnique({
       where: { id: productId },
       include: {
@@ -574,8 +598,14 @@ export class StockService {
       throw new NotFoundException('Product not found');
     }
 
+    const branchWhere = filter ? toPrismaBranchWhere(filter) : undefined;
     const stocks = await this.prisma.productStock.findMany({
-      where: { productId },
+      where: {
+        productId,
+        ...(branchWhere !== undefined
+          ? { warehouse: { outletId: branchWhere } }
+          : {}),
+      },
       include: {
         warehouse: { include: { outlet: true } },
       },
@@ -598,7 +628,7 @@ export class StockService {
     };
   }
 
-  async adjustStock(dto: StockAdjustmentDto, userId: string) {
+  async adjustStock(dto: StockAdjustmentDto, userId: string, req?: any) {
     const {
       productId,
       warehouseId,
@@ -643,6 +673,10 @@ export class StockService {
 
     if (!warehouse.isActive) {
       throw new BadRequestException('Cannot adjust stock in an inactive warehouse');
+    }
+
+    if (req) {
+      assertBranchAllowed(req, warehouse.outletId);
     }
 
     // IGDERP-233 (OP1): strict FREEZE — manual adjustments blocked during an active FREEZE opname
@@ -824,7 +858,12 @@ export class StockService {
     };
   }
 
-  async getStockMovementHistory(query: ListMovementsDto) {
+  async getStockMovementHistory(query: ListMovementsDto, req?: any) {
+    if (req) {
+      const filter = resolveBranchFilter(req, query.branchId);
+      query.branchId = filter.branchId;
+      query.branchIds = filter.all ? undefined : filter.branchIds;
+    }
     const {
       productId,
       warehouseId,
@@ -837,6 +876,7 @@ export class StockService {
       page = 1,
       limit = 20,
     } = query;
+    await this.assertWarehouseBranchAllowed(req, warehouseId);
     const skip = (page - 1) * limit;
 
     const where: any = {};
@@ -955,14 +995,14 @@ export class StockService {
     soldAmount: { header: 'Total Terjual (Rp)', pick: (r) => String(Math.round(Number(r.soldAmount ?? 0))) },
   };
 
-  async exportStockCsv(query: ListStockDto, columns?: string) {
+  async exportStockCsv(query: ListStockDto, columns?: string, req?: any) {
     const keys = (columns?.split(',').map((c) => c.trim()).filter(Boolean) ?? []).filter(
       (c) => c in StockService.EXPORT_COLUMNS,
     );
     const picked = keys.length ? keys : Object.keys(StockService.EXPORT_COLUMNS);
 
     // Reuse the list query (filters applied, no pagination for export)
-    const { data, meta } = await this.getStockSummary({ ...query, page: 1, limit: 5000 });
+    const { data, meta } = await this.getStockSummary({ ...query, page: 1, limit: 5000 }, req);
     const tiers = (meta as any).tiers ?? [];
 
     const escape = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);

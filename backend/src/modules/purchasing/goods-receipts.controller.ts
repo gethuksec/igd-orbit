@@ -9,9 +9,8 @@ import {
   UseGuards,
   Request,
 } from '@nestjs/common';
-import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
 import { resolveBranchFilter } from '../../common/branch-access.util';
 import { GoodsReceiptsService } from './services/goods-receipts.service';
 import { CreateGoodsReceiptDto } from './dto/create-goods-receipt.dto';
@@ -22,24 +21,25 @@ interface ExpressRequest extends Request {
   user: {
     id: string;
     roles: string[];
+    permissions?: string[];
+    branchIds?: string[];
   };
 }
 
 @Controller('purchasing/goods-receipts')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class GoodsReceiptsController {
   constructor(private readonly goodsReceiptsService: GoodsReceiptsService) {}
 
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles('HS', 'ASA', 'SODO', 'SPV', 'CSO')
+  @Permissions('purchasing.po.receive', 'purchasing.goods_receipt.view')
   async create(@Body() dto: CreateGoodsReceiptDto, @Request() req: ExpressRequest) {
-    return this.goodsReceiptsService.create(dto, req.user.id);
+    resolveBranchFilter(req, dto.branch_id);
+    return this.goodsReceiptsService.create(dto, req.user.id, req);
   }
 
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'SPV', 'HS', 'ASA', 'SODO', 'CFO', 'OWNER', 'SUPERADMIN')
+  @Permissions('purchasing.goods_receipt.view', 'purchasing.po.receive', 'purchasing.po.view', 'purchasing.*.view')
   async findAll(
     @Request() req: ExpressRequest & { user: any },
     @Query('page') page?: string,
@@ -51,84 +51,83 @@ export class GoodsReceiptsController {
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
   ) {
-    // "Semua Cabang" default (22-Agu-2026): no branchId → restrict to user's branches
-    let branchIds: string[] | undefined;
-    if (!branchId) {
-      branchIds = resolveBranchFilter(req, undefined).branchIds;
-    }
-    return this.goodsReceiptsService.findAll({
-      page: page ? parseInt(page, 10) : undefined,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      search,
-      status,
-      purchaseOrderId,
-      branchId,
-      branchIds,
-      startDate,
-      endDate,
-    });
+    const filter = resolveBranchFilter(req, branchId);
+    const branchIds = filter.all ? undefined : filter.branchIds;
+    return this.goodsReceiptsService.findAll(
+      {
+        page: page ? parseInt(page, 10) : undefined,
+        limit: limit ? parseInt(limit, 10) : undefined,
+        search,
+        status,
+        purchaseOrderId,
+        branchId: filter.branchId ?? branchId,
+        branchIds,
+        startDate,
+        endDate,
+      },
+      req,
+    );
   }
 
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'SPV', 'HS', 'ASA', 'SODO', 'CFO', 'OWNER', 'SUPERADMIN')
-  async findById(@Param('id') id: string) {
-    return this.goodsReceiptsService.findById(id);
+  @Permissions('purchasing.goods_receipt.view', 'purchasing.po.receive', 'purchasing.po.view', 'purchasing.*.view')
+  async findById(@Param('id') id: string, @Request() req: ExpressRequest) {
+    resolveBranchFilter(req);
+    return this.goodsReceiptsService.findById(id, req);
   }
 
   @Post(':id/approve')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'SPV', 'HS', 'SODO')
+  @Permissions('purchasing.po.receive', 'purchasing.goods_receipt.view')
   async approve(
     @Param('id') id: string,
     @Body() dto: ApproveGoodsReceiptDto,
     @Request() req: ExpressRequest,
   ) {
-    return this.goodsReceiptsService.approve(id, dto, req.user.id, req.user.roles);
+    resolveBranchFilter(req);
+    return this.goodsReceiptsService.approve(id, dto, req.user.id, req.user.roles, req);
   }
 
   @Post(':id/reject')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'SPV', 'HS', 'SODO')
+  @Permissions('purchasing.po.receive', 'purchasing.goods_receipt.view')
   async reject(
     @Param('id') id: string,
     @Body() body: { reason: string },
     @Request() req: ExpressRequest,
   ) {
-    return this.goodsReceiptsService.reject(id, req.user.id, body.reason, req.user.roles);
+    resolveBranchFilter(req);
+    return this.goodsReceiptsService.reject(id, req.user.id, body.reason, req.user.roles, req);
   }
 
   @Post(':id/revisit')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'SPV', 'HS', 'SODO')
+  @Permissions('purchasing.po.receive', 'purchasing.goods_receipt.view')
   async revisit(
     @Param('id') id: string,
     @Body() dto: RevisitGoodsReceiptDto,
     @Request() req: ExpressRequest,
   ) {
-    return this.goodsReceiptsService.revisit(id, dto, req.user.id, req.user.roles);
+    resolveBranchFilter(req);
+    return this.goodsReceiptsService.revisit(id, dto, req.user.id, req.user.roles, req);
   }
 
   @Patch(':id/receiving')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'SPV', 'HS', 'SODO')
+  @Permissions('purchasing.po.receive', 'purchasing.goods_receipt.view')
   async updateReceiving(
     @Param('id') id: string,
     @Body() dto: UpdateReceivingDto,
     @Request() req: ExpressRequest,
   ) {
-    return this.goodsReceiptsService.updateReceiving(id, dto, req.user.id, req.user.roles);
+    resolveBranchFilter(req);
+    return this.goodsReceiptsService.updateReceiving(id, dto, req.user.id, req.user.roles, req);
   }
 
   @Post(':id/cancel')
-  @UseGuards(RolesGuard)
-  @Roles('HS', 'ASA', 'SODO', 'SPV', 'CSO', 'CFO', 'OWNER')
+  @Permissions('purchasing.po.receive', 'purchasing.goods_receipt.view')
   async cancel(
     @Param('id') id: string,
     @Body() body: { reason?: string },
     @Request() req: ExpressRequest,
   ) {
-    return this.goodsReceiptsService.cancel(id, req.user.id, body.reason);
+    resolveBranchFilter(req);
+    return this.goodsReceiptsService.cancel(id, req.user.id, body.reason, req);
   }
 }
-
