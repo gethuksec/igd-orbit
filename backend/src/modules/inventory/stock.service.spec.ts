@@ -383,4 +383,123 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       expect(text).toContain('2026-01-31');
     });
   });
+
+  describe('tier-price projection and ranked CSV export', () => {
+    const unorderedTierPrices = [
+      {
+        tierId: 't-silver',
+        price: 6000,
+        warrantyDays: 60,
+        tier: { id: 't-silver', code: 'SILVER', level: 1 },
+      },
+      {
+        tierId: 't-gold',
+        price: 7000,
+        warrantyDays: null,
+        tier: { id: 't-gold', code: 'GOLD', level: 2 },
+      },
+      {
+        tierId: 't-user',
+        price: 15000,
+        warrantyDays: 30,
+        tier: { id: 't-user', code: 'USER', level: 0 },
+      },
+    ];
+
+    it('requests tierPrices with warrantyDays and tier rank fields in getStockSummary', async () => {
+      await service.getStockSummary({} as any);
+
+      expect(prisma.productStock.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          include: expect.objectContaining({
+            product: expect.objectContaining({
+              include: expect.objectContaining({
+                tierPrices: {
+                  select: {
+                    tierId: true,
+                    price: true,
+                    warrantyDays: true,
+                    tier: { select: { id: true, code: true, level: true } },
+                  },
+                },
+              }),
+            }),
+          }),
+        }),
+      );
+    });
+
+    it('projects unordered tierPrices into product price view, memberPricing, and warrantyByTier', async () => {
+      prisma.productStock.findMany.mockResolvedValue([
+        stockRow({
+          product: {
+            id: 'prod-1',
+            name: 'P',
+            sku: 'SKU',
+            barcode: 'BC',
+            sellingPrice: 999,
+            minSellingPrice: 111,
+            tierPrices: unorderedTierPrices,
+          },
+        }),
+      ]);
+
+      const res: any = await service.getStockSummary({} as any);
+
+      expect(res.data[0].product.sellingPrice).toBe(15000);
+      expect(res.data[0].product.minSellingPrice).toBe(6000);
+      expect(res.data[0].product.memberPricing).toEqual({
+        't-user': { price: 15000 },
+        't-silver': { price: 6000 },
+        't-gold': { price: 7000 },
+      });
+      expect(res.data[0].product.warrantyByTier).toEqual({
+        't-user': 30,
+        't-silver': 60,
+      });
+    });
+
+    it('preserves legacy scalar sellingPrice when product has no tierPrices', async () => {
+      const res: any = await service.getStockSummary({} as any);
+
+      expect(res.data[0].product.sellingPrice).toBe(100000);
+    });
+
+    it('exports ranked regular and member prices even when tierPrices rows arrive out of rank order', async () => {
+      prisma.customerTier.findMany.mockResolvedValue([
+        { id: 't-user', code: 'USER', name: 'User', level: 0, isActive: true },
+        { id: 't-silver', code: 'SILVER', name: 'Silver', level: 1, isActive: true },
+      ]);
+      prisma.productStock.findMany.mockResolvedValue([
+        stockRow({
+          product: {
+            id: 'prod-1',
+            name: 'P',
+            sku: 'SKU',
+            barcode: 'BC',
+            sellingPrice: 100000,
+            minSellingPrice: 100000,
+            tierPrices: [
+              {
+                tierId: 't-silver',
+                price: 6000,
+                tier: { id: 't-silver', code: 'SILVER', level: 1 },
+              },
+              {
+                tierId: 't-user',
+                price: 15000,
+                tier: { id: 't-user', code: 'USER', level: 0 },
+              },
+            ],
+          },
+        }),
+      ]);
+
+      const csv = await service.exportStockCsv({} as any, 'sku,regularPrice,memberPrice');
+      const [header, body] = csv.split('\n');
+
+      expect(header).toBe('SKU,Harga Reguler,Harga Member (rank 1)');
+      expect(body).toBe('SKU,15000,6000');
+    });
+  });
 });

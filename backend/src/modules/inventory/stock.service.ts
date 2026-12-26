@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../shared/services/prisma.service';
-import { resolveProductPriceView } from '../../shared/utils/tier-pricing';
+import { resolveProductPriceView, toTierPriceMap } from '../../shared/utils/tier-pricing';
 import { StockAdjustmentDto } from './dto/stock-adjustment.dto';
 import { ListStockDto } from './dto/list-stock.dto';
 import { ListMovementsDto } from './dto/list-movements.dto';
@@ -223,6 +223,37 @@ export class StockService {
     return result;
   }
 
+  private projectProductPrices(product: any) {
+    if (!product) return product;
+    const priceView = resolveProductPriceView(product);
+    const memberPricing =
+      Array.isArray(product.tierPrices) && product.tierPrices.length > 0
+        ? toTierPriceMap(
+            product.tierPrices.map((r: any) => ({
+              tierId: r.tierId ?? r.tier?.id,
+              price: Number(r.price),
+            })),
+          )
+        : product.memberPricing ?? null;
+    const warrantyByTier: Record<string, number> = {};
+    for (const r of Array.isArray(product.tierPrices) ? product.tierPrices : []) {
+      const tierId = r.tierId ?? r.tier?.id;
+      if (tierId && r.warrantyDays !== null && r.warrantyDays !== undefined) {
+        warrantyByTier[String(tierId)] = Number(r.warrantyDays);
+      }
+    }
+    return {
+      ...product,
+      sellingPrice: priceView.sellingPrice,
+      minSellingPrice: priceView.minSellingPrice,
+      memberPricing,
+      warrantyByTier:
+        Object.keys(warrantyByTier).length > 0
+          ? warrantyByTier
+          : product.warrantyByTier ?? null,
+    };
+  }
+
   async getStockSummary(query: ListStockDto) {
     const { branchId, warehouseId, categoryId, brandId, stockStatus, search, hideZero, page = 1, limit = 20 } = query;
     const skip = (page - 1) * limit;
@@ -294,7 +325,14 @@ export class StockService {
             include: {
               category: true,
               brand: true,
-              tierPrices: { select: { tierId: true, price: true } },
+              tierPrices: {
+                select: {
+                  tierId: true,
+                  price: true,
+                  warrantyDays: true,
+                  tier: { select: { id: true, code: true, level: true } },
+                },
+              },
             },
           },
           branch: true,
@@ -421,6 +459,7 @@ export class StockService {
         : undefined;
       return {
         ...stock,
+        product: this.projectProductPrices(stock.product),
         soldQty: sold?.soldQty ?? 0,
         soldAmount: sold?.soldAmount ?? 0,
       };
