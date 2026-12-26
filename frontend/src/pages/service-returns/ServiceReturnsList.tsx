@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Plus, Eye, Package } from 'lucide-react';
 import { serviceReturnsService } from '../../services/service-returns.service';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
-import { BreadcrumbHeader, DataTable, FilterToolbar, StatusDot, RowsPerPageSelect } from '@/components/shared';
+import { BreadcrumbHeader, DataTable, FilterToolbar, StatusDot, RowsPerPageSelect, MobileRecordCard, MobileRecordCards } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { usePermissions } from '@/hooks/usePermissions';
 import { Button } from '@/components/ui/button';
@@ -280,26 +280,96 @@ export default function ServiceReturnsList() {
         }}
       />
 
-      <DataTable
-        actionsPosition="left"
-        scrollHeightClass="max-h-[68vh]"
-        columns={columns}
+      <div className="hidden lg:block">
+        <DataTable
+          actionsPosition="left"
+          scrollHeightClass="max-h-[68vh]"
+          columns={columns}
+          data={returns}
+          keyExtractor={(ret: any) => ret.id}
+          isLoading={isLoading}
+          emptyMessage="Tidak ada data retur service"
+          emptyIcon={<Package className="w-16 h-16" />}
+          actions={(ret: any) => (
+            <div className="flex items-center justify-end gap-2">
+              <Link
+                to={`/service-returns/${ret.id}`}
+                title="Lihat Detail"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <Eye className="h-4 w-4" />
+              </Link>
+            </div>
+          )}
+        />
+      </div>
+
+      <MobileRecordCards
         data={returns}
         keyExtractor={(ret: any) => ret.id}
         isLoading={isLoading}
         emptyMessage="Tidak ada data retur service"
-        emptyIcon={<Package className="w-16 h-16" />}
-        actions={(ret: any) => (
-          <div className="flex items-center justify-end gap-2">
-            <Link
-              to={`/service-returns/${ret.id}`}
-              title="Lihat Detail"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Eye className="h-4 w-4" />
-            </Link>
-          </div>
-        )}
+        emptyIcon={<Package className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(ret: any) => {
+          const so = ret.serviceOrder;
+          const soAny = so as any;
+          const customerName = so?.customerName || soAny?.customer?.name || soAny?.customer?.fullName || '-';
+          return (
+            <MobileRecordCard
+              icon={<Package className="h-5 w-5" />}
+              title={
+                <Link
+                  to={`/service-returns/${ret.id}`}
+                  className="text-primary-600 hover:underline dark:text-primary-400"
+                >
+                  {ret.returnNumber}
+                </Link>
+              }
+              subtitle={customerName}
+              status={getStatusBadge(ret.status)}
+              meta={[
+                {
+                  label: 'Service Order',
+                  value: so ? (
+                    <Link
+                      to={`/service-orders/${so.id}`}
+                      className="text-primary-600 hover:underline dark:text-primary-400"
+                    >
+                      {so.serviceNumber}
+                    </Link>
+                  ) : (
+                    '-'
+                  ),
+                },
+                {
+                  label: 'Perangkat',
+                  value: `${ret.serviceOrder?.deviceType || '-'}${ret.serviceOrder?.deviceUnit ? ` ${ret.serviceOrder.deviceUnit}` : ''}`,
+                },
+                {
+                  label: 'Tipe',
+                  value: RETURN_TYPE_LABELS[ret.returnType] || ret.returnType,
+                },
+                {
+                  label: 'Tanggal Retur',
+                  value: new Date(ret.returnedAt).toLocaleDateString('id-ID', {
+                    year: 'numeric',
+                    month: 'short',
+                    day: 'numeric',
+                  }),
+                },
+              ]}
+              actions={
+                <Link
+                  to={`/service-returns/${ret.id}`}
+                  title="Lihat Detail"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Eye className="h-4 w-4" />
+                </Link>
+              }
+            />
+          );
+        }}
       />
 
       {/* Pagination */}

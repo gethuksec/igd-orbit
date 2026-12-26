@@ -10,6 +10,8 @@ import {
   FilterToolbar,
   RowsPerPageSelect,
   StatusDot,
+  MobileRecordCard,
+  MobileRecordCards,
 } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
@@ -254,49 +256,119 @@ export default function SalesHistory() {
         }}
       />
 
-      <DataTable
-        actionsPosition="left"
-        scrollHeightClass="max-h-[68vh]"
-        columns={columns}
+      <div className="hidden lg:block">
+        <DataTable
+          actionsPosition="left"
+          scrollHeightClass="max-h-[68vh]"
+          columns={columns}
+          data={transactions}
+          keyExtractor={(t: any) => t.id}
+          isLoading={isLoading}
+          emptyMessage="Tidak ada transaksi ditemukan"
+          emptyIcon={<Receipt className="w-16 h-16" />}
+          sortColumn={sortBy}
+          sortDirection={sortOrder}
+          onSort={handleSort}
+          actions={(transaction: any) => {
+            const isSelesai = transaction.status?.toLowerCase() === 'completed';
+            return (
+              <div className="flex items-center justify-end gap-2">
+                <Link
+                  to={`/sales/transactions/${transaction.id}`}
+                  title="Lihat Detail"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Eye className="h-4 w-4" />
+                </Link>
+                {isSelesai && canCreateReturn && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate(`/sales/returns/new?mode=invoice&transactionId=${transaction.id}`)
+                    }
+                    title="Buat Retur"
+                    className="inline-flex h-8 items-center gap-1.5 px-2.5 rounded-lg bg-primary-600 text-white text-xs font-medium hover:bg-primary-700"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" /> Retur
+                  </button>
+                )}
+              </div>
+            );
+          }}
+        />
+      </div>
+
+      <MobileRecordCards
         data={transactions}
         keyExtractor={(t: any) => t.id}
         isLoading={isLoading}
         emptyMessage="Tidak ada transaksi ditemukan"
-        emptyIcon={<Receipt className="w-16 h-16" />}
-        sortColumn={sortBy}
-        sortDirection={sortOrder}
-        onSort={handleSort}
-        actions={(transaction: any) => {
+        emptyIcon={<Receipt className="w-16 h-16 text-gray-300 dark:text-gray-600" />}
+        renderCard={(transaction: any) => {
           const isSelesai = transaction.status?.toLowerCase() === 'completed';
           return (
-            <div className="flex items-center justify-end gap-2">
-              <Link
-                to={`/sales/transactions/${transaction.id}`}
-                title="Lihat Detail"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <Eye className="h-4 w-4" />
-              </Link>
-              {isSelesai && canCreateReturn && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    navigate(`/sales/returns/new?mode=invoice&transactionId=${transaction.id}`)
-                  }
-                  title="Buat Retur"
-                  className="inline-flex h-8 items-center gap-1.5 px-2.5 rounded-lg bg-primary-600 text-white text-xs font-medium hover:bg-primary-700"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" /> Retur
-                </button>
-              )}
-            </div>
+            <MobileRecordCard
+              icon={<Receipt className="h-5 w-5" />}
+              title={
+                <span className="flex items-center gap-1.5">
+                  <Link
+                    to={`/sales/transactions/${transaction.id}`}
+                    className="text-primary hover:underline"
+                  >
+                    {transaction.transactionNumber}
+                  </Link>
+                  {transaction.isTransferOutlet === true && (
+                    <Badge variant="secondary" className="px-2 py-0 text-[10px] leading-5 font-medium">
+                      Transfer Outlet
+                    </Badge>
+                  )}
+                </span>
+              }
+              subtitle={transaction.customer?.name || '-'}
+              status={badge(transaction.status)}
+              meta={[
+                { label: 'Cabang', value: transaction.branch?.name || '-' },
+                { label: 'Tanggal', value: formatDate(transaction.createdAt) },
+                {
+                  label: 'Items',
+                  value: `${transaction.itemCount || transaction.items?.length || 0} item`,
+                },
+                {
+                  label: 'Total',
+                  value: formatCurrency(transaction.total ?? transaction.totalPrice ?? 0),
+                },
+              ]}
+              actions={
+                <>
+                  <Link
+                    to={`/sales/transactions/${transaction.id}`}
+                    title="Lihat Detail"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <Eye className="h-4 w-4" />
+                  </Link>
+                  {isSelesai && canCreateReturn && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(`/sales/returns/new?mode=invoice&transactionId=${transaction.id}`)
+                      }
+                      title="Buat Retur"
+                      className="inline-flex h-8 items-center gap-1.5 px-2.5 rounded-lg bg-primary-600 text-white text-xs font-medium hover:bg-primary-700"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" /> Retur
+                    </button>
+                  )}
+                </>
+              }
+            />
           );
         }}
       />
 
       {/* Pagination */}
       {!isLoading && transactions.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
+        <div className="bg-white dark:bg-gray-900 px-4 sm:px-6 py-4 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <RowsPerPageSelect
             value={limit}
             options={[10, 20, 50, 100]}
@@ -305,34 +377,36 @@ export default function SalesHistory() {
               setPage(1);
             }}
           />
-          <div className="text-sm text-gray-700 dark:text-gray-300">
+          <div className="text-center text-sm text-gray-700 dark:text-gray-300 sm:text-left">
             Menampilkan {transactions.length} dari{' '}
             <span className="font-medium tabular-nums">{pagination.total}</span> transaksi
             <span className="ml-2 text-gray-500 dark:text-gray-400">
               (Halaman {pagination.page} dari {pagination.totalPages})
             </span>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between gap-1 sm:justify-end">
             <Button variant="outline" size="sm" onClick={() => setPage(page - 1)} disabled={page === 1}>
               Sebelumnya
             </Button>
-            {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
-              n === '...' ? (
-                <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
-                  …
-                </span>
-              ) : (
-                <Button
-                  key={n}
-                  variant={n === pagination.page ? 'default' : 'outline'}
-                  size="sm"
-                  className={n === pagination.page ? 'bg-primary text-white' : ''}
-                  onClick={() => setPage(n)}
-                >
-                  {n}
-                </Button>
-              ),
-            )}
+            <span className="hidden items-center gap-1 sm:flex">
+              {getPageNumbers(pagination.page, pagination.totalPages).map((n, i) =>
+                n === '...' ? (
+                  <span key={`e${i}`} className="px-1 text-gray-400 dark:text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    variant={n === pagination.page ? 'default' : 'outline'}
+                    size="sm"
+                    className={n === pagination.page ? 'bg-primary text-white' : ''}
+                    onClick={() => setPage(n)}
+                  >
+                    {n}
+                  </Button>
+                ),
+              )}
+            </span>
             <Button
               variant="outline"
               size="sm"
