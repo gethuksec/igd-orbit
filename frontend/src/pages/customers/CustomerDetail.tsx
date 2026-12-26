@@ -448,7 +448,8 @@ export default function CustomerDetail() {
   return (
     <div className="w-full space-y-4">
       {/* Header card */}
-      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 px-5 py-4 flex items-center gap-4">
+      <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 px-5 py-4 flex flex-col gap-3">
+        <div className="flex items-center gap-4">
         <button
           onClick={() => navigate('/customers')}
           aria-label="Kembali ke daftar pelanggan"
@@ -481,6 +482,41 @@ export default function CustomerDetail() {
               <Edit className="w-4 h-4" />
               Edit
             </Button>
+          </div>
+        )}
+        </div>
+        {c.tierProgress?.hasThresholds && (
+          <div className="max-w-md">
+            {c.tierProgress.nextTier ? (
+              <>
+                <div className="text-xs flex items-center justify-between gap-3">
+                  <span className="font-mono tabular-nums text-gray-700 dark:text-gray-300">
+                    {formatIDR(c.tierProgress.currentSpend)} / {formatIDR(c.tierProgress.nextTier.minPurchaseAmount)}
+                  </span>
+                  <span className="font-medium text-gray-600 dark:text-gray-400">
+                    → {c.tierProgress.nextTier.name}
+                  </span>
+                </div>
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                  <div
+                    className="h-full rounded-full bg-primary transition-all"
+                    style={{ width: `${Math.min(100, Math.max(0, c.tierProgress.progressPercent))}%` }}
+                  />
+                </div>
+              </>
+            ) : c.tierProgress.isMaxTier ? (
+              <>
+                <div className="text-xs flex items-center justify-between gap-3">
+                  <span className="font-mono tabular-nums text-gray-700 dark:text-gray-300">
+                    {formatIDR(c.tierProgress.currentSpend)}
+                  </span>
+                  <span className="font-medium text-gray-600 dark:text-gray-400">Max Tier</span>
+                </div>
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                  <div className="h-full w-full rounded-full bg-primary transition-all" />
+                </div>
+              </>
+            ) : null}
           </div>
         )}
       </div>

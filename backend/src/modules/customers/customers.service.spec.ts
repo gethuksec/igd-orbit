@@ -538,3 +538,399 @@ describe('CustomersService.getTransactionHistory (IGDERP-375)', () => {
     expect(ranged.data.map((t: any) => t.referenceNumber)).toEqual(['SRV-20261203-014']);
   });
 });
+
+/**
+ * Lifetime net paid product-sales aggregation, upgrade-only tier promotion,
+ * and tierProgress on findById.
+ */
+describe('CustomersService tier auto-upgrade + tierProgress', () => {
+  const dec = (n: number) => ({ toNumber: () => n });
+
+  const setup = async (overrides: any = {}) => {
+    const mockPrisma: any = {
+      customer: {
+        findUnique: jest.fn(),
+        findFirst: jest.fn(),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      customerTier: {
+        findFirst: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      supplier: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      salesTransaction: {
+        aggregate: jest.fn().mockResolvedValue({
+          _sum: { total: 0 },
+          _count: { _all: 0 },
+          _min: { createdAt: null },
+          _max: { createdAt: null },
+        }),
+      },
+      salesReturn: {
+        aggregate: jest.fn().mockResolvedValue({ _sum: { refundAmount: 0 } }),
+      },
+      ...overrides,
+    };
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        CustomersService,
+        { provide: PrismaService, useValue: mockPrisma },
+      ],
+    }).compile();
+
+    return {
+      service: module.get<CustomersService>(CustomersService),
+      mockPrisma,
+    };
+  };
+
+  const tiers = {
+    user: { id: 't-user', code: 'USER', name: 'User', level: 0, minPurchaseAmount: null },
+    silver: { id: 't-silver', code: 'SILVER', name: 'Silver', level: 1, minPurchaseAmount: 1000000 },
+    gold: { id: 't-gold', code: 'GOLD', name: 'Gold', level: 2, minPurchaseAmount: 3000000 },
+    platinum: { id: 't-platinum', code: 'PLATINUM', name: 'Platinum', level: 3, minPurchaseAmount: 6000000 },
+  };
+
+  describe('getStatistics', () => {
+    it('returns net spend after subtracting partial returns', async () => {
+      const first = new Date('2026-01-01T00:00:00Z');
+      const last = new Date('2026-06-01T00:00:00Z');
+      const { service, mockPrisma } = await setup({
+        salesTransaction: {
+          aggregate: jest.fn().mockResolvedValue({
+            _sum: { total: 1500000 },
+            _count: { _all: 3 },
+            _min: { createdAt: first },
+            _max: { createdAt: last },
+          }),
+        },
+        salesReturn: {
+          aggregate: jest.fn().mockResolvedValue({ _sum: { refundAmount: 250000 } }),
+        },
+      });
+
+      const stats = await service.getStatistics('c-1');
+
+      expect(mockPrisma.salesTransaction.aggregate).toHaveBeenCalledWith({
+        where: {
+          customerId: 'c-1',
+          transactionType: { not: 'service' },
+          isTransferOutlet: false,
+          status: 'completed',
+          paymentStatus: 'paid',
+        },
+        _sum: { total: true },
+        _count: { _all: true },
+        _min: { createdAt: true },
+        _max: { createdAt: true },
+      });
+      expect(mockPrisma.salesReturn.aggregate).toHaveBeenCalledWith({
+        where: {
+          customerId: 'c-1',
+          transaction: {
+            transactionType: { not: 'service' },
+            isTransferOutlet: false,
+            status: 'completed',
+            paymentStatus: 'paid',
+          },
+        },
+        _sum: { refundAmount: true },
+      });
+      expect(stats).toEqual({
+        totalPurchases: 1250000,
+        totalOrders: 3,
+        averageOrderValue: 1250000 / 3,
+        firstPurchaseDate: first,
+        lastPurchaseDate: last,
+        lifetimeValue: 1250000,
+      });
+    });
+
+    it('clamps net spend at zero when returns exceed gross sales', async () => {
+      const { service } = await setup({
+        salesTransaction: {
+          aggregate: jest.fn().mockResolvedValue({
+            _sum: { total: 100000 },
+            _count: { _all: 1 },
+            _min: { createdAt: null },
+            _max: { createdAt: null },
+          }),
+        },
+        salesReturn: {
+          aggregate: jest.fn().mockResolvedValue({ _sum: { refundAmount: 500000 } }),
+        },
+      });
+
+      const stats = await service.getStatistics('c-1');
+
+      expect(stats.totalPurchases).toBe(0);
+      expect(stats.lifetimeValue).toBe(0);
+      expect(stats.averageOrderValue).toBe(0);
+    });
+  });
+
+  describe('checkAndUpgradeTier', () => {
+    it('upgrades to a single qualifying tier', async () => {
+      const { service, mockPrisma } = await setup({
+        customer: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'c-1',
+            customerCode: 'CUST-1',
+            deletedAt: null,
+            tierId: null,
+            tier: null,
+          }),
+          update: jest.fn().mockResolvedValue({}),
+        },
+        customerTier: {
+          findMany: jest.fn().mockResolvedValue([tiers.user, tiers.silver]),
+        },
+        salesTransaction: {
+          aggregate: jest.fn().mockResolvedValue({
+            _sum: { total: 1500000 },
+            _count: { _all: 1 },
+            _min: { createdAt: null },
+            _max: { createdAt: null },
+          }),
+        },
+      });
+
+      await service.checkAndUpgradeTier('c-1');
+
+      expect(mockPrisma.customer.update).toHaveBeenCalledWith({
+        where: { id: 'c-1' },
+        data: { tierId: 't-silver' },
+      });
+    });
+
+    it('picks the highest qualifying tier across multiple tiers', async () => {
+      const { service, mockPrisma } = await setup({
+        customer: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'c-1',
+            customerCode: 'CUST-1',
+            deletedAt: null,
+            tierId: 't-silver',
+            tier: tiers.silver,
+          }),
+          update: jest.fn().mockResolvedValue({}),
+        },
+        customerTier: {
+          findMany: jest.fn().mockResolvedValue([
+            tiers.user,
+            tiers.gold,
+            tiers.silver,
+            tiers.platinum,
+          ]),
+        },
+        salesTransaction: {
+          aggregate: jest.fn().mockResolvedValue({
+            _sum: { total: 3500000 },
+            _count: { _all: 4 },
+            _min: { createdAt: null },
+            _max: { createdAt: null },
+          }),
+        },
+      });
+
+      await service.checkAndUpgradeTier('c-1');
+
+      expect(mockPrisma.customer.update).toHaveBeenCalledWith({
+        where: { id: 'c-1' },
+        data: { tierId: 't-gold' },
+      });
+    });
+
+    it('never downgrades a higher manually assigned tier', async () => {
+      const { service, mockPrisma } = await setup({
+        customer: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'c-1',
+            customerCode: 'CUST-1',
+            deletedAt: null,
+            tierId: 't-platinum',
+            tier: tiers.platinum,
+          }),
+          update: jest.fn().mockResolvedValue({}),
+        },
+        customerTier: {
+          findMany: jest.fn().mockResolvedValue([tiers.user, tiers.silver, tiers.gold, tiers.platinum]),
+        },
+        salesTransaction: {
+          aggregate: jest.fn().mockResolvedValue({
+            _sum: { total: 1500000 },
+            _count: { _all: 1 },
+            _min: { createdAt: null },
+            _max: { createdAt: null },
+          }),
+        },
+      });
+
+      await service.checkAndUpgradeTier('c-1');
+
+      expect(mockPrisma.customer.update).not.toHaveBeenCalled();
+    });
+
+    it('is a no-op when no tiers have positive thresholds', async () => {
+      const { service, mockPrisma } = await setup({
+        customer: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'c-1',
+            customerCode: 'CUST-1',
+            deletedAt: null,
+            tierId: null,
+            tier: null,
+          }),
+          update: jest.fn().mockResolvedValue({}),
+        },
+        customerTier: {
+          findMany: jest.fn().mockResolvedValue([
+            tiers.user,
+            { id: 't-zero', code: 'ZERO', name: 'Zero', level: 1, minPurchaseAmount: 0 },
+          ]),
+        },
+        salesTransaction: {
+          aggregate: jest.fn().mockResolvedValue({
+            _sum: { total: 9999999 },
+            _count: { _all: 1 },
+            _min: { createdAt: null },
+            _max: { createdAt: null },
+          }),
+        },
+      });
+
+      await service.checkAndUpgradeTier('c-1');
+
+      expect(mockPrisma.customer.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('updateCreditUsed', () => {
+    it('increments creditUsed without triggering tier upgrade', async () => {
+      const { service, mockPrisma } = await setup();
+      const spy = jest.spyOn(service, 'checkAndUpgradeTier').mockResolvedValue();
+
+      await service.updateCreditUsed('c-1', 50000);
+
+      expect(mockPrisma.customer.update).toHaveBeenCalledWith({
+        where: { id: 'c-1' },
+        data: { creditUsed: { increment: 50000 } },
+      });
+      expect(spy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('findById tierProgress', () => {
+    const baseCustomer = (tier: any) => ({
+      id: 'c-1',
+      customerCode: 'CUST-1',
+      name: 'Test Pelanggan',
+      phone: '0812',
+      email: null,
+      tier,
+      creditLimit: dec(0),
+      creditUsed: dec(0),
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      updatedAt: new Date('2026-01-01T00:00:00Z'),
+    });
+
+    const withSpend = (totalPurchases: number, activeTiers: any[], tier: any) =>
+      setup({
+        customer: {
+          findUnique: jest.fn().mockResolvedValue(baseCustomer(tier)),
+          update: jest.fn().mockResolvedValue({}),
+        },
+        customerTier: {
+          findMany: jest.fn().mockResolvedValue(activeTiers),
+          findFirst: jest.fn(),
+        },
+        salesTransaction: {
+          aggregate: jest.fn().mockResolvedValue({
+            _sum: { total: totalPurchases },
+            _count: { _all: 1 },
+            _min: { createdAt: null },
+            _max: { createdAt: null },
+          }),
+        },
+        salesReturn: {
+          aggregate: jest.fn().mockResolvedValue({ _sum: { refundAmount: 0 } }),
+        },
+      });
+
+    it('returns in-progress tierProgress with current tier details', async () => {
+      const { service } = await withSpend(
+        1250000,
+        [tiers.user, tiers.silver, tiers.gold],
+        tiers.silver,
+      );
+
+      const result: any = await service.findById('c-1');
+
+      expect(result.tier).toMatchObject({
+        code: 'SILVER',
+        level: 1,
+        minPurchaseAmount: 1000000,
+      });
+      expect(result.tierProgress).toEqual({
+        currentSpend: 1250000,
+        currentTier: {
+          id: 't-silver',
+          code: 'SILVER',
+          name: 'Silver',
+          level: 1,
+          minPurchaseAmount: 1000000,
+        },
+        nextTier: {
+          id: 't-gold',
+          code: 'GOLD',
+          name: 'Gold',
+          level: 2,
+          minPurchaseAmount: 3000000,
+        },
+        remainingAmount: 1750000,
+        progressPercent: 42,
+        isMaxTier: false,
+        hasThresholds: true,
+      });
+    });
+
+    it('returns max-tier tierProgress when no higher tier exists', async () => {
+      const { service } = await withSpend(
+        3500000,
+        [tiers.user, tiers.silver, tiers.gold],
+        tiers.gold,
+      );
+
+      const result: any = await service.findById('c-1');
+
+      expect(result.tierProgress).toMatchObject({
+        currentSpend: 3500000,
+        nextTier: null,
+        remainingAmount: 0,
+        progressPercent: 100,
+        isMaxTier: true,
+        hasThresholds: true,
+      });
+    });
+
+    it('returns no-threshold tierProgress when active tiers have no thresholds', async () => {
+      const { service } = await withSpend(500000, [tiers.user], null);
+
+      const result: any = await service.findById('c-1');
+
+      expect(result.tierProgress).toEqual({
+        currentSpend: 500000,
+        currentTier: null,
+        nextTier: null,
+        remainingAmount: 0,
+        progressPercent: 100,
+        isMaxTier: false,
+        hasThresholds: false,
+      });
+    });
+  });
+});

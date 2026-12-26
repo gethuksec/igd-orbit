@@ -7,6 +7,7 @@ import {
   Inject,
   Optional,
   forwardRef,
+  Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services';
 import { assertNoFreezeOpname } from '../inventory/opname-freeze.guard';
@@ -42,6 +43,8 @@ interface TransactionCalculation {
  */
 @Injectable()
 export class SalesTransactionsService {
+  private readonly logger = new Logger(SalesTransactionsService.name);
+
   constructor(
     private prisma: PrismaService,
     private customersService: CustomersService,
@@ -468,7 +471,7 @@ export class SalesTransactionsService {
           : null;
 
     // Start database transaction
-    return await this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       // Create sales transaction
       let transaction;
       try {
@@ -927,6 +930,33 @@ export class SalesTransactionsService {
 
       return updatedTransaction;
     });
+
+    const customerId = result
+      ? ('customerId' in result ? result.customerId : result.customer?.id) ?? null
+      : null;
+    const isTransferOutlet =
+      result && 'isTransferOutlet' in result ? Boolean(result.isTransferOutlet) : false;
+
+    if (
+      result &&
+      customerId &&
+      result.status === 'completed' &&
+      result.paymentStatus === 'paid' &&
+      result.transactionType !== 'service' &&
+      !isTransferOutlet
+    ) {
+      try {
+        await this.customersService.checkAndUpgradeTier(customerId);
+      } catch (error) {
+        this.logger.warn(
+          `Failed to check/upgrade tier for customer ${customerId}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+
+    return result;
   }
 
   /** IGDERP-138: find the POS No Service faktur linked to a service order (if any) */

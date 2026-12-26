@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatDateTimeId } from "@/lib/utils";
 import { NumberInput } from "@/components/ui/number-input";
+import { CurrencyInput } from "@/components/ui/currency-input";
 import { toNullableNumber } from "@/utils/numberInput";
 
 type StatusFilter = "all" | "active" | "inactive";
@@ -19,6 +20,7 @@ interface FormData {
   name: string;
   description: string;
   level: number | null;
+  minPurchaseAmount: number | null;
   isActive: boolean;
 }
 
@@ -26,6 +28,7 @@ interface TierPayload {
   name: string;
   description: string;
   level: string;
+  minPurchaseAmount: number | null;
   isActive: boolean;
 }
 
@@ -33,6 +36,7 @@ const defaultForm: FormData = {
   name: "",
   description: "",
   level: null,
+  minPurchaseAmount: null,
   isActive: true,
 };
 
@@ -114,6 +118,7 @@ export default function CustomerTierList() {
       name: tier.name,
       description: tier.description || "",
       level: toNullableNumber(tier.level),
+      minPurchaseAmount: toNullableNumber(tier.minPurchaseAmount),
       isActive: tier.isActive,
     });
     setShowModal(true);
@@ -125,7 +130,15 @@ export default function CustomerTierList() {
       toast.error("Level wajib diisi dan minimal 0");
       return;
     }
-    const payload: TierPayload = { ...form, level: String(form.level) };
+    if (form.minPurchaseAmount !== null && form.minPurchaseAmount < 0) {
+      toast.error("Min. pembelian minimal 0");
+      return;
+    }
+    const payload: TierPayload = {
+      ...form,
+      level: String(form.level),
+      minPurchaseAmount: form.minPurchaseAmount,
+    };
     if (editing) {
       updateMutation.mutate({ id: editing.id, data: payload });
     } else {
@@ -179,6 +192,14 @@ export default function CustomerTierList() {
       cell: (tier) => (
         <div className="text-sm font-medium tabular-nums text-foreground">{tier.level}</div>
       ),
+    },
+    {
+      key: "minPurchaseAmount",
+      header: "Min. Pembelian",
+      cell: (tier) => {
+        const n = toNullableNumber(tier.minPurchaseAmount);
+        return <div className="text-sm font-mono tabular-nums text-foreground">{n && n > 0 ? `Rp ${n.toLocaleString('id-ID')}` : '-'}</div>;
+      },
     },
     {
       key: "isActive",
@@ -400,6 +421,16 @@ export default function CustomerTierList() {
                 value={form.level}
                 onValueChange={(v) => setForm({ ...form, level: v })}
                 placeholder="0"
+                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">Min. Pembelian (Rp)</label>
+              <CurrencyInput
+                value={form.minPurchaseAmount}
+                onValueChange={(v) => setForm({ ...form, minPurchaseAmount: v })}
+                placeholder="Opsional"
+                min={0}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500"
               />
             </div>

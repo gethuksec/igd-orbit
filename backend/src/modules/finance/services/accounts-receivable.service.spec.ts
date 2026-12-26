@@ -6,6 +6,7 @@ describe('AccountsReceivableService', () => {
   let tx: any;
   let journalEntriesService: any;
   let coaResolver: any;
+  let customersService: any;
   let service: AccountsReceivableService;
 
   const creditInvoice = (overrides: any = {}) => ({
@@ -85,10 +86,15 @@ describe('AccountsReceivableService', () => {
       }),
     };
 
+    customersService = {
+      checkAndUpgradeTier: jest.fn(async () => undefined),
+    };
+
     service = new AccountsReceivableService(
       prisma,
       journalEntriesService,
       coaResolver,
+      customersService,
     );
   });
 
@@ -243,6 +249,96 @@ describe('AccountsReceivableService', () => {
       where: { id: 'txn-1' },
       data: { paymentStatus: 'paid' },
     });
+  });
+
+  it('calls checkAndUpgradeTier when a full AR payment settles a product sale invoice', async () => {
+    prisma.salesTransaction.findUnique.mockResolvedValue(
+      creditInvoice({ transactionType: 'pos' }),
+    );
+    prisma.aRPayment.findMany.mockResolvedValue([]);
+
+    const result = await service.recordPayment(
+      'txn-1',
+      { amount: 1000, payment_method: 'transfer' },
+      'user-1',
+    );
+
+    expect(tx.salesTransaction.update).toHaveBeenCalledWith({
+      where: { id: 'txn-1' },
+      data: { paymentStatus: 'paid' },
+    });
+    expect(customersService.checkAndUpgradeTier).toHaveBeenCalledTimes(1);
+    expect(customersService.checkAndUpgradeTier).toHaveBeenCalledWith('cust-1');
+    expect(result.newOutstanding).toBe(0);
+  });
+
+  it('does not call checkAndUpgradeTier on a partial AR payment', async () => {
+    prisma.salesTransaction.findUnique.mockResolvedValue(
+      creditInvoice({ transactionType: 'pos' }),
+    );
+    prisma.aRPayment.findMany.mockResolvedValue([]);
+
+    await service.recordPayment(
+      'txn-1',
+      { amount: 400, payment_method: 'transfer' },
+      'user-1',
+    );
+
+    expect(customersService.checkAndUpgradeTier).not.toHaveBeenCalled();
+  });
+
+  it('does not call checkAndUpgradeTier for a service invoice', async () => {
+    prisma.salesTransaction.findUnique.mockResolvedValue(
+      creditInvoice({ transactionType: 'service' }),
+    );
+    prisma.aRPayment.findMany.mockResolvedValue([]);
+
+    await service.recordPayment(
+      'txn-1',
+      { amount: 1000, payment_method: 'transfer' },
+      'user-1',
+    );
+
+    expect(customersService.checkAndUpgradeTier).not.toHaveBeenCalled();
+  });
+
+  it('does not call checkAndUpgradeTier for a transfer-outlet invoice', async () => {
+    prisma.salesTransaction.findUnique.mockResolvedValue(
+      creditInvoice({ transactionType: 'pos', isTransferOutlet: true }),
+    );
+    prisma.aRPayment.findMany.mockResolvedValue([]);
+
+    await service.recordPayment(
+      'txn-1',
+      { amount: 1000, payment_method: 'transfer' },
+      'user-1',
+    );
+
+    expect(customersService.checkAndUpgradeTier).not.toHaveBeenCalled();
+  });
+
+  it('does not fail recordPayment when checkAndUpgradeTier throws', async () => {
+    prisma.salesTransaction.findUnique.mockResolvedValue(
+      creditInvoice({ transactionType: 'pos' }),
+    );
+    prisma.aRPayment.findMany.mockResolvedValue([]);
+    customersService.checkAndUpgradeTier.mockRejectedValueOnce(
+      new Error('tier lookup failed'),
+    );
+
+    const result = await service.recordPayment(
+      'txn-1',
+      { amount: 1000, payment_method: 'transfer' },
+      'user-1',
+    );
+
+    expect(customersService.checkAndUpgradeTier).toHaveBeenCalledWith('cust-1');
+    expect(tx.salesTransaction.update).toHaveBeenCalledWith({
+      where: { id: 'txn-1' },
+      data: { paymentStatus: 'paid' },
+    });
+    expect(result.newOutstanding).toBe(0);
+    expect(result.payment.journalEntryId).toBe('je-1');
   });
 
   it('posts AR write-off atomically using the AR_WRITEOFF mapping instead of retired code 52000', async () => {
