@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
+import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import {
   Table,
@@ -26,6 +26,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { formatDate } from '@/utils/format';
+import { toNullableNumber } from '@/utils/numberInput';
 import { toast } from 'sonner';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { purchasingService } from '@/services/purchasing.service';
@@ -95,7 +96,9 @@ export default function GoodsReceiptDetail() {
   const pendingLabelIds = labelJobs.filter((j) => j.status === 'pending').map((j) => j.id);
 
   // Receiving rows state (editable in draft/received/revisit)
-  const [receiving, setReceiving] = useState<Record<string, { received: string; rejected: string }>>({});
+  const [receiving, setReceiving] = useState<
+    Record<string, { received: number | null; rejected: number | null }>
+  >({});
   const [checkAll, setCheckAll] = useState(false);
   const isEditingStatus = gr && ['draft', 'received', 'revisit'].includes(gr.status);
   const canEditReceiving =
@@ -162,8 +165,8 @@ export default function GoodsReceiptDetail() {
 
   const rowValue = (item: any) => {
     const over = receiving[item.id];
-    const received = over ? Number(over.received || 0) : Number(item.quantityReceived);
-    const rejected = over ? Number(over.rejected || 0) : Number(item.quantityRejected);
+    const received = over ? (over.received ?? 0) : (toNullableNumber(item.quantityReceived) ?? 0);
+    const rejected = over ? (over.rejected ?? 0) : (toNullableNumber(item.quantityRejected) ?? 0);
     const accepted = received - rejected;
     const ordered = orderedFor(item);
     const isMismatch = ordered !== null && received !== ordered;
@@ -178,8 +181,8 @@ export default function GoodsReceiptDetail() {
     (gr.items ?? []).forEach((item: any) => {
       const ordered = orderedFor(item);
       next[item.id] = {
-        received: String(ordered ?? Number(item.quantityReceived)),
-        rejected: '0',
+        received: toNullableNumber(ordered ?? item.quantityReceived),
+        rejected: 0,
       };
     });
     setReceiving(next);
@@ -408,17 +411,22 @@ export default function GoodsReceiptDetail() {
                     <TableCell>{v.ordered ?? '-'}</TableCell>
                     <TableCell>
                       {canEditReceiving ? (
-                        <Input
-                          type="text"
-                          inputMode="numeric"
-                          value={receiving[item.id]?.received ?? String(v.received)}
-                          onChange={(e) => {
-                            const raw = e.target.value.replace(/[^\d.]/g, '');
+                        <NumberInput
+                          integer={true}
+                          value={
+                            receiving[item.id] !== undefined
+                              ? receiving[item.id].received
+                              : v.received
+                          }
+                          onValueChange={(val) => {
                             setReceiving((prev) => ({
                               ...prev,
                               [item.id]: {
-                                received: raw,
-                                rejected: prev[item.id]?.rejected ?? String(v.rejected),
+                                received: val,
+                                rejected:
+                                  prev[item.id] !== undefined
+                                    ? prev[item.id].rejected
+                                    : v.rejected,
                               },
                             }));
                           }}
@@ -430,17 +438,22 @@ export default function GoodsReceiptDetail() {
                     </TableCell>
                     <TableCell>
                       {canEditReceiving ? (
-                        <Input
-                          type="text"
-                          inputMode="numeric"
-                          value={receiving[item.id]?.rejected ?? String(v.rejected)}
-                          onChange={(e) => {
-                            const raw = e.target.value.replace(/[^\d.]/g, '');
+                        <NumberInput
+                          integer={true}
+                          value={
+                            receiving[item.id] !== undefined
+                              ? receiving[item.id].rejected
+                              : v.rejected
+                          }
+                          onValueChange={(val) => {
                             setReceiving((prev) => ({
                               ...prev,
                               [item.id]: {
-                                received: prev[item.id]?.received ?? String(v.received),
-                                rejected: raw,
+                                received:
+                                  prev[item.id] !== undefined
+                                    ? prev[item.id].received
+                                    : v.received,
+                                rejected: val,
                               },
                             }));
                           }}

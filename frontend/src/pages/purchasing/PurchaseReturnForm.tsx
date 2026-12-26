@@ -6,6 +6,8 @@ import { BreadcrumbHeader } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import {
   Table,
@@ -19,6 +21,7 @@ import { purchasingService } from '@/services/purchasing.service';
 import { suppliersService } from '@/services/suppliers.service';
 import { productsService } from '@/services/products.service';
 import { formatCurrency } from '@/utils/format';
+import { toNullableNumber } from '@/utils/numberInput';
 import { toast } from 'sonner';
 import { FormSelect } from '@/components/ui/form-select';
 
@@ -26,8 +29,8 @@ interface Line {
   productId: string;
   name: string;
   sku: string;
-  quantity: number;
-  unitPrice: number;
+  quantity: number | null;
+  unitPrice: number | null;
   maxQty?: number;
   received?: number;
   alreadyReturned?: number;
@@ -112,7 +115,7 @@ export default function PurchaseReturnForm() {
 
   const addProduct = (product: any) => {
     setProductSearch('');
-    let unitPrice = Number(product.costPrice || 0);
+    let unitPrice: number | null = toNullableNumber(product.costPrice);
     let maxQty: number | undefined;
     let received: number | undefined;
     let alreadyReturned: number | undefined;
@@ -127,7 +130,7 @@ export default function PurchaseReturnForm() {
         toast.error('Produk ini tidak ada pada PO terpilih');
         return;
       }
-      unitPrice = Number(poItem.unitPrice || 0);
+      unitPrice = toNullableNumber(poItem.unitPrice);
       received = Number(poItem.quantityReceived || 0);
       alreadyReturned = returnedByProduct.get(product.id) || 0;
       maxQty = Math.max(received - alreadyReturned, 0);
@@ -141,7 +144,7 @@ export default function PurchaseReturnForm() {
       const idx = prev.findIndex((l) => l.productId === product.id);
       if (idx >= 0) {
         const copy = [...prev];
-        const nextQty = copy[idx].quantity + 1;
+        const nextQty = (copy[idx].quantity ?? 0) + 1;
         copy[idx] = {
           ...copy[idx],
           quantity: copy[idx].maxQty !== undefined ? Math.min(nextQty, copy[idx].maxQty) : nextQty,
@@ -171,9 +174,9 @@ export default function PurchaseReturnForm() {
     setLines((prev) => prev.filter((l) => l.productId !== productId));
   };
 
-  const totalQty = lines.reduce((s, l) => s + Number(l.quantity || 0), 0);
+  const totalQty = lines.reduce((s, l) => s + (l.quantity ?? 0), 0);
   const totalValue = lines.reduce(
-    (s, l) => s + Number(l.quantity || 0) * Number(l.unitPrice || 0),
+    (s, l) => s + (l.quantity ?? 0) * (l.unitPrice ?? 0),
     0,
   );
 
@@ -206,12 +209,18 @@ export default function PurchaseReturnForm() {
       toast.error('Minimal satu produk untuk diretur');
       return;
     }
-    if (mode === 'manual' && lines.some((l) => !l.unitPrice || l.unitPrice <= 0)) {
+    if (lines.some((l) => l.quantity === null || l.quantity <= 0)) {
+      toast.error('Qty retur harus lebih dari 0 untuk setiap produk');
+      return;
+    }
+    if (mode === 'manual' && lines.some((l) => l.unitPrice === null || l.unitPrice <= 0)) {
       toast.error('Harga satuan wajib diisi untuk setiap produk');
       return;
     }
     if (mode === 'po') {
-      const over = lines.find((l) => l.maxQty !== undefined && l.quantity > l.maxQty);
+      const over = lines.find(
+        (l) => l.maxQty !== undefined && l.quantity !== null && l.quantity > l.maxQty,
+      );
       if (over) {
         toast.error(`Qty retur ${over.name} melebihi sisa yang bisa diretur`);
         return;
@@ -225,8 +234,12 @@ export default function PurchaseReturnForm() {
         notes: notes.trim() || undefined,
         items: lines.map((l) =>
           mode === 'po'
-            ? { product_id: l.productId, quantity: Number(l.quantity) }
-            : { product_id: l.productId, quantity: Number(l.quantity), unit_price: Number(l.unitPrice) },
+            ? { product_id: l.productId, quantity: l.quantity ?? 0 }
+            : {
+                product_id: l.productId,
+                quantity: l.quantity ?? 0,
+                unit_price: l.unitPrice ?? 0,
+              },
         ),
       };
       if (mode === 'po') {
@@ -431,36 +444,31 @@ export default function PurchaseReturnForm() {
                         )}
                         <TableCell className="text-right">
                           {mode === 'po' ? (
-                            formatCurrency(l.unitPrice)
+                            formatCurrency(l.unitPrice ?? 0)
                           ) : (
-                            <Input
-                              type="number"
-                              min={0}
-                              className="w-32 text-right ml-auto"
+                            <CurrencyInput
                               value={l.unitPrice}
-                              onChange={(e) =>
-                                updateLine(l.productId, { unitPrice: Number(e.target.value) })
-                              }
+                              onValueChange={(v) => updateLine(l.productId, { unitPrice: v })}
+                              placeholder="0"
+                              className="w-32 text-right ml-auto"
                             />
                           )}
                         </TableCell>
                         <TableCell className="text-right">
-                          <Input
-                            type="number"
+                          <NumberInput
+                            integer={true}
+                            value={l.quantity}
+                            onValueChange={(v) => updateLine(l.productId, { quantity: v })}
                             min={1}
                             max={l.maxQty}
                             className="w-24 text-right ml-auto"
-                            value={l.quantity}
-                            onChange={(e) =>
-                              updateLine(l.productId, { quantity: Number(e.target.value) })
-                            }
                           />
                           {mode === 'po' && l.maxQty !== undefined && (
                             <div className="text-xs text-gray-400 dark:text-gray-500 mt-1">maks {l.maxQty}</div>
                           )}
                         </TableCell>
                         <TableCell className="text-right font-medium">
-                          {formatCurrency(Number(l.quantity || 0) * Number(l.unitPrice || 0))}
+                          {formatCurrency((l.quantity ?? 0) * (l.unitPrice ?? 0))}
                         </TableCell>
                         <TableCell>
                           <Button variant="ghost" size="sm" onClick={() => removeLine(l.productId)}>

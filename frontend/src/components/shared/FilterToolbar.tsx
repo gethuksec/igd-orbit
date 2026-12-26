@@ -1,6 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -525,11 +527,15 @@ export function FilterToolbar({
                       <option value="gt">&gt;</option>
                       <option value="lt">&lt;</option>
                     </FormSelect>
-                    <Input
-                      type="number"
-                      min={0}
-                      value={draft[field.key] ?? values[field.key] ?? ''}
-                      onChange={(e) => setDraft((d) => ({ ...d, [field.key]: e.target.value }))}
+                    <NumberInput
+                      integer={false}
+                      value={toNullableNumber(draft[field.key] ?? values[field.key])}
+                      onValueChange={(value) =>
+                        setDraft((d) => ({
+                          ...d,
+                          [field.key]: value === null ? '' : String(value),
+                        }))
+                      }
                       placeholder={field.placeholder}
                       className="h-9"
                     />
@@ -547,11 +553,15 @@ export function FilterToolbar({
                       <option value="lt">&lt;</option>
                       <option value="eq">=</option>
                     </FormSelect>
-                    <Input
-                      type="number"
-                      min={0}
-                      value={draft[field.key] ?? values[field.key] ?? ''}
-                      onChange={(e) => setDraft((d) => ({ ...d, [field.key]: e.target.value }))}
+                    <NumberInput
+                      integer={true}
+                      value={toNullableNumber(draft[field.key] ?? values[field.key])}
+                      onValueChange={(value) =>
+                        setDraft((d) => ({
+                          ...d,
+                          [field.key]: value === null ? '' : String(value),
+                        }))
+                      }
                       placeholder="0"
                       className="h-9"
                     />

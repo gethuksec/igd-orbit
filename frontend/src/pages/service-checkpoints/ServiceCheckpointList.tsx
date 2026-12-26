@@ -6,6 +6,8 @@ import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPe
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { NumberInput } from "@/components/ui/number-input";
+import { toNullableNumber } from "@/utils/numberInput";
 import { usePermissions } from "@/hooks/usePermissions";
 import { toast } from "sonner";
 
@@ -22,7 +24,7 @@ export default function ServiceCheckpointList() {
   // Modal state
   const [formModalOpen, setFormModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<any>(null);
-  const [formData, setFormData] = useState({ name: "", isActive: true, sortOrder: 0 });
+  const [formData, setFormData] = useState({ name: "", isActive: true, sortOrder: null as number | null });
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<{ id: string; name: string } | null>(null);
 
@@ -64,7 +66,7 @@ export default function ServiceCheckpointList() {
       toast.success(editingItem ? "Kelengkapan berhasil diupdate" : "Kelengkapan berhasil ditambahkan");
       setFormModalOpen(false);
       setEditingItem(null);
-      setFormData({ name: "", isActive: true, sortOrder: 0 });
+      setFormData({ name: "", isActive: true, sortOrder: null });
     },
     onError: (err: any) => {
       toast.error(err.response?.data?.message || "Terjadi kesalahan");
@@ -86,7 +88,7 @@ export default function ServiceCheckpointList() {
 
   const openCreateModal = () => {
     setEditingItem(null);
-    setFormData({ name: "", isActive: true, sortOrder: 0 });
+    setFormData({ name: "", isActive: true, sortOrder: null });
     setFormModalOpen(true);
   };
 
@@ -95,7 +97,7 @@ export default function ServiceCheckpointList() {
     setFormData({
       name: item.name || "",
       isActive: item.isActive !== false,
-      sortOrder: item.sortOrder || 0,
+      sortOrder: toNullableNumber(item.sortOrder),
     });
     setFormModalOpen(true);
   };
@@ -105,7 +107,7 @@ export default function ServiceCheckpointList() {
     saveMutation.mutate({
       name: formData.name,
       isActive: formData.isActive,
-      sortOrder: formData.sortOrder > 0 ? formData.sortOrder : undefined,
+      sortOrder: formData.sortOrder ?? undefined,
     });
   };
 
@@ -329,7 +331,7 @@ export default function ServiceCheckpointList() {
       <Dialog
         open={formModalOpen}
         onOpenChange={(open) => {
-          if (!open) { setFormModalOpen(false); setEditingItem(null); setFormData({ name: "", isActive: true, sortOrder: 0 }); }
+          if (!open) { setFormModalOpen(false); setEditingItem(null); setFormData({ name: "", isActive: true, sortOrder: null }); }
         }}
       >
         <DialogContent className="sm:max-w-md">
@@ -351,12 +353,12 @@ export default function ServiceCheckpointList() {
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Urutan</label>
-              <input
-                type="number" min="0"
+              <NumberInput
+                integer={true}
                 value={formData.sortOrder}
-                onChange={(e) => setFormData({ ...formData, sortOrder: parseInt(e.target.value) || 0 })}
+                onValueChange={(value) => setFormData({ ...formData, sortOrder: value })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                placeholder="0 (otomatis = urutan terakhir)"
+                placeholder="0"
               />
               <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">Kosongkan untuk urutan otomatis (terakhir).</p>
             </div>
@@ -377,7 +379,7 @@ export default function ServiceCheckpointList() {
             <div className="flex gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => { setFormModalOpen(false); setEditingItem(null); setFormData({ name: "", isActive: true, sortOrder: 0 }); }}
+                onClick={() => { setFormModalOpen(false); setEditingItem(null); setFormData({ name: "", isActive: true, sortOrder: null }); }}
                 className="flex-1 px-4 py-2 border rounded-lg text-muted-foreground hover:bg-muted font-medium transition-colors"
                 disabled={saveMutation.isPending}
               >Batal</button>

@@ -18,6 +18,7 @@ import {
   type Column,
 } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { CurrencyInput } from '@/components/ui/currency-input';
 import {
   Dialog,
   DialogContent,
@@ -34,7 +35,7 @@ interface CreateFormState {
   transfer_date: string;
   from_account_id: string;
   to_account_id: string;
-  amount: string;
+  amount: number | null;
   description: string;
   notes: string;
 }
@@ -60,7 +61,7 @@ function emptyCreateForm(): CreateFormState {
     transfer_date: todayIso(),
     from_account_id: '',
     to_account_id: '',
-    amount: '',
+    amount: null,
     description: '',
     notes: '',
   };
@@ -220,16 +221,17 @@ export default function CashTransferList() {
     Boolean(createForm.from_account_id) &&
     Boolean(createForm.to_account_id) &&
     createForm.from_account_id !== createForm.to_account_id &&
-    Number(createForm.amount) > 0 &&
+    createForm.amount !== null &&
+    createForm.amount > 0 &&
     createForm.description.trim().length > 0;
 
   const submitCreate = () => {
-    if (!canSubmitCreate || createMutation.isPending) return;
+    if (!canSubmitCreate || createMutation.isPending || createForm.amount === null) return;
     createMutation.mutate({
       transfer_date: createForm.transfer_date,
       from_account_id: createForm.from_account_id,
       to_account_id: createForm.to_account_id,
-      amount: Number(createForm.amount),
+      amount: createForm.amount,
       description: createForm.description.trim(),
       notes: createForm.notes.trim() || undefined,
     });
@@ -584,14 +586,11 @@ export default function CashTransferList() {
                 <Label htmlFor="transfer-amount" className="mb-1.5 block text-xs font-medium">
                   Nominal
                 </Label>
-                <Input
+                <CurrencyInput
                   id="transfer-amount"
-                  type="number"
-                  min={1}
-                  step="1"
                   value={createForm.amount}
-                  onChange={(e) =>
-                    setCreateForm((prev) => ({ ...prev, amount: e.target.value }))
+                  onValueChange={(value) =>
+                    setCreateForm((prev) => ({ ...prev, amount: value }))
                   }
                   placeholder="0"
                   className="h-9 text-right font-mono tabular-nums"

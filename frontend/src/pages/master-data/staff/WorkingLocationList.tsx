@@ -10,6 +10,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
 import { FormSelect } from '@/components/ui/form-select';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 
 type StatusFilter = "all" | "active" | "inactive";
 
@@ -20,7 +22,7 @@ interface FormData {
   branchId: string;
   latitude: string;
   longitude: string;
-  radiusM: string;
+  radiusM: number | null;
   isActive: boolean;
 }
 
@@ -31,7 +33,7 @@ const defaultForm: FormData = {
   branchId: "",
   latitude: "",
   longitude: "",
-  radiusM: "100",
+  radiusM: 100,
   isActive: true,
 };
 
@@ -116,7 +118,7 @@ export default function WorkingLocationList() {
       branchId: row.branchId || "",
       latitude: row.latitude?.toString() ?? "",
       longitude: row.longitude?.toString() ?? "",
-      radiusM: row.radiusM?.toString() ?? "100",
+      radiusM: toNullableNumber(row.radiusM) ?? 100,
       isActive: row.isActive ?? true,
     });
     setFormModalOpen(true);
@@ -379,7 +381,7 @@ export default function WorkingLocationList() {
                 branchId: formData.branchId || undefined,
                 latitude: formData.latitude === "" ? undefined : Number(formData.latitude),
                 longitude: formData.longitude === "" ? undefined : Number(formData.longitude),
-                radiusM: formData.radiusM === "" ? undefined : Number(formData.radiusM),
+                radiusM: formData.radiusM === null ? undefined : formData.radiusM,
                 isActive: formData.isActive,
               });
             }}
@@ -444,9 +446,10 @@ export default function WorkingLocationList() {
               </div>
               <div>
                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Radius (m)</label>
-                <input
+                <NumberInput
+                  integer={true}
                   value={formData.radiusM}
-                  onChange={(e) => setFormData({ ...formData, radiusM: e.target.value })}
+                  onValueChange={(v) => setFormData({ ...formData, radiusM: v })}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm"
                 />
               </div>

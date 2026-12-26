@@ -7,6 +7,7 @@ import { hrService } from '@/services/hr.service';
 import { payrollComponentsService } from '@/services/payroll-components.service';
 import { toast } from 'sonner';
 import { FormSelect } from '@/components/ui/form-select';
+import { NumberInput } from '@/components/ui/number-input';
 
 interface SelectedComponent {
   masterId: string;
@@ -18,7 +19,7 @@ export default function PayrollCalculationForm() {
   const queryClient = useQueryClient();
 
   const [periodMonth, setPeriodMonth] = useState(new Date().getMonth() + 1);
-  const [periodYear, setPeriodYear] = useState(new Date().getFullYear());
+  const [periodYear, setPeriodYear] = useState<number | null>(new Date().getFullYear());
   const [components, setComponents] = useState<SelectedComponent[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -41,15 +42,19 @@ export default function PayrollCalculationForm() {
   const usedIds = new Set(components.map((c) => c.masterId).filter(Boolean));
 
   const calculateMutation = useMutation({
-    mutationFn: () =>
-      hrService.calculatePayroll({
+    mutationFn: () => {
+      if (periodYear === null) {
+        throw new Error('Tahun periode wajib diisi');
+      }
+      return hrService.calculatePayroll({
         period_month: periodMonth,
         period_year: periodYear,
         components: components.map((c) => ({
           masterId: c.masterId,
           notes: c.notes?.trim() ? c.notes.trim() : undefined,
         })),
-      }),
+      });
+    },
     onSuccess: (data) => {
       const calculatedCount = data.calculatedPayrolls || data.payrolls?.length || 0;
       toast.success(`Payroll berhasil dihitung untuk ${calculatedCount} karyawan`);
@@ -90,7 +95,7 @@ export default function PayrollCalculationForm() {
     if (!periodMonth || periodMonth < 1 || periodMonth > 12) {
       newErrors.period_month = 'Bulan tidak valid';
     }
-    if (!periodYear || periodYear < 2000) {
+    if (periodYear === null || periodYear < 2000 || periodYear > 2100) {
       newErrors.period_year = 'Tahun tidak valid';
     }
 
@@ -147,13 +152,12 @@ export default function PayrollCalculationForm() {
             <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
               Tahun <span className="text-red-500 dark:text-red-400">*</span>
             </label>
-            <input
-              type="number"
+            <NumberInput
+              integer={true}
+              min={2000}
+              max={2100}
               value={periodYear}
-              onChange={(e) => setPeriodYear(parseInt(e.target.value))}
-              min="2000"
-              max="2100"
-              required
+              onValueChange={setPeriodYear}
               className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent ${
                 errors.period_year ? 'border-red-300 dark:border-red-700' : 'border-gray-300 dark:border-gray-600'
               }`}

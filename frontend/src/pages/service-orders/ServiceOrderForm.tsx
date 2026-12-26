@@ -11,6 +11,8 @@ import KecamatanSearch from '@/components/KecamatanSearch';
 import { BreadcrumbHeader } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { FormSelect } from '@/components/ui/form-select';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { toNullableNumber } from '@/utils/numberInput';
 
 // Common device units for combobox suggestions
 const COMMON_DEVICE_UNITS = [
@@ -86,7 +88,7 @@ export default function ServiceOrderForm() {
     initialDiagnosis: '',
     serviceTypeId: '',
     serviceSubType: '' as 'quick' | 'inap' | '',
-    estimatedCost: 0,
+    estimatedCost: null as number | null,
     priority: 'normal' as 'normal' | 'urgent',
     promisedDate: '',
     customerNotes: '',
@@ -159,7 +161,7 @@ export default function ServiceOrderForm() {
         initialDiagnosis: (serviceOrder as any).initialDiagnosis || '',
         serviceTypeId: (serviceOrder as any).serviceTypeId || '',
         serviceSubType: (serviceOrder as any).serviceSubType || '',
-        estimatedCost: (serviceOrder as any).estimatedCost || 0,
+        estimatedCost: toNullableNumber((serviceOrder as any).estimatedCost),
         priority: (serviceOrder as any).priority || 'normal',
         promisedDate: (serviceOrder as any).promisedDate 
           ? new Date((serviceOrder as any).promisedDate).toISOString().split('T')[0] 
@@ -276,7 +278,10 @@ export default function ServiceOrderForm() {
     }
 
     // Clean up empty strings for optional fields
-    const submitData = { ...formData };
+    const submitData = {
+      ...formData,
+      estimatedCost: formData.estimatedCost ?? undefined,
+    };
 
     mutation.mutate(submitData);
   };
@@ -791,11 +796,11 @@ export default function ServiceOrderForm() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Estimated Cost (Rp)
                 </label>
-                <input
-                  type="number"
-                  min={0}
+                <CurrencyInput
                   value={formData.estimatedCost}
-                  onChange={(e) => setFormData({ ...formData, estimatedCost: parseFloat(e.target.value) || 0 })}
+                  onValueChange={(value) =>
+                    setFormData({ ...formData, estimatedCost: value })
+                  }
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                   placeholder="0"
                 />

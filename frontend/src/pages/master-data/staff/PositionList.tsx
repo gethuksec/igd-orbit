@@ -10,6 +10,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
 import { FormSelect } from '@/components/ui/form-select';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { toNullableNumber } from '@/utils/numberInput';
 
 type StatusFilter = "all" | "active" | "inactive";
 
@@ -18,7 +20,7 @@ interface FormData {
   rank: string;
   divisionId: string;
   departmentId: string;
-  minSalary: string;
+  minSalary: number | null;
   defaultRoleId: string;
   defaultShiftId: string;
   parentPositionId: string;
@@ -33,7 +35,7 @@ const defaultForm: FormData = {
   rank: "6",
   divisionId: "",
   departmentId: "",
-  minSalary: "",
+  minSalary: null,
   defaultRoleId: "",
   defaultShiftId: "",
   parentPositionId: "",
@@ -164,7 +166,7 @@ export default function PositionList() {
       rank: String(row.rank ?? 6),
       divisionId: row.divisionId || "",
       departmentId: row.departmentId || "",
-      minSalary: row.minSalary?.toString() ?? "",
+      minSalary: toNullableNumber(row.minSalary),
       defaultRoleId: row.defaultRoleId || "",
       defaultShiftId: row.defaultShiftId || "",
       parentPositionId: row.parentPositionId || row.parentPosition?.id || "",
@@ -528,7 +530,7 @@ export default function PositionList() {
                 rank: Number(formData.rank),
                 divisionId: formData.divisionId || undefined,
                 departmentId: formData.departmentId || undefined,
-                minSalary: formData.minSalary ? Number(formData.minSalary) : undefined,
+                minSalary: formData.minSalary === null ? undefined : formData.minSalary,
                 defaultRoleId: formData.defaultRoleId || undefined,
                 defaultShiftId: formData.defaultShiftId || null,
                 parentPositionId: formData.parentPositionId || null,
@@ -621,11 +623,9 @@ export default function PositionList() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-sm font-medium mb-1">Min. Gaji (Rp)</label>
-                <input
-                  type="number"
-                  min={0}
+                <CurrencyInput
                   value={formData.minSalary}
-                  onChange={(e) => setFormData({ ...formData, minSalary: e.target.value })}
+                  onValueChange={(v) => setFormData({ ...formData, minSalary: v })}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm"
                   placeholder="mis. 3000000"
                 />

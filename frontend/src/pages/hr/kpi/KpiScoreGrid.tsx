@@ -3,6 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 import {
   Table,
   TableBody,
@@ -69,15 +71,22 @@ export function KpiScoreGrid({
     const t: Record<string, string> = {};
     const n: Record<string, string> = {};
     for (const a of grid.aspekts) {
-      if (a.isKolektif && grid.kolektif[a.id] !== undefined) k[a.id] = String(grid.kolektif[a.id]);
-      if (a.targetType === 'PERIOD' && grid.targets[a.id] !== undefined && !Number.isNaN(grid.targets[a.id])) {
-        t[a.id] = String(grid.targets[a.id]);
+      if (a.isKolektif && grid.kolektif[a.id] !== undefined) {
+        const v = toNullableNumber(grid.kolektif[a.id]);
+        if (v !== null) k[a.id] = String(v);
+      }
+      if (a.targetType === 'PERIOD' && grid.targets[a.id] !== undefined) {
+        const v = toNullableNumber(grid.targets[a.id]);
+        if (v !== null) t[a.id] = String(v);
       }
     }
     for (const row of grid.employees) {
       if (row.excludedReason) continue;
       s[row.employee.id] = {};
-      for (const [aspectId, v] of Object.entries(row.scores)) s[row.employee.id][aspectId] = String(v);
+      for (const [aspectId, v] of Object.entries(row.scores)) {
+        const num = toNullableNumber(v);
+        if (num !== null) s[row.employee.id][aspectId] = String(num);
+      }
       if (row.note) n[row.employee.id] = row.note;
     }
     // Assign drafts kept locally until Simpan; server values win on load.
@@ -126,15 +135,18 @@ export function KpiScoreGrid({
     period_month: periodMonth,
     period_year: periodYear,
     targets: Object.entries(targets)
-      .filter(([, v]) => v !== '')
-      .map(([aspectId, v]) => ({ aspectId, target: parseFloat(v) })),
+      .map(([aspectId, v]) => ({ aspectId, target: toNullableNumber(v) }))
+      .filter((row): row is { aspectId: string; target: number } => row.target !== null),
     kolektif: Object.entries(kolektif)
-      .filter(([, v]) => v !== '')
-      .map(([aspectId, v]) => ({ aspectId, value: parseFloat(v) })),
+      .map(([aspectId, v]) => ({ aspectId, value: toNullableNumber(v) }))
+      .filter((row): row is { aspectId: string; value: number } => row.value !== null),
     scores: Object.entries(scores).flatMap(([employeeId, byAspect]) =>
       Object.entries(byAspect)
-        .filter(([, v]) => v !== '')
-        .map(([aspectId, v]) => ({ employeeId, aspectId, value: parseFloat(v) })),
+        .map(([aspectId, v]) => ({ employeeId, aspectId, value: toNullableNumber(v) }))
+        .filter(
+          (row): row is { employeeId: string; aspectId: string; value: number } =>
+            row.value !== null,
+        ),
     ),
     notes: Object.entries(notes).map(([employeeId, v]) => ({ employeeId, notes: v || null })),
   });
@@ -224,9 +236,11 @@ export function KpiScoreGrid({
         {periodAspects.map((a) => (
           <div key={a.id} className="space-y-2">
             <p className="text-xs text-muted-foreground">Target {a.name} (periode)</p>
-            <Input
-              value={targets[a.id] ?? ''}
-              onChange={(e) => setTargets({ ...targets, [a.id]: e.target.value })}
+            <NumberInput
+              integer={false}
+              allowNegative={true}
+              value={toNullableNumber(targets[a.id])}
+              onValueChange={(v) => setTargets({ ...targets, [a.id]: v === null ? '' : String(v) })}
               disabled={readOnly || !canScore}
               className="font-mono tabular-nums text-center"
             />
@@ -235,9 +249,11 @@ export function KpiScoreGrid({
         {kolektifAspects.map((a) => (
           <div key={a.id} className="space-y-2">
             <p className="text-xs text-muted-foreground">{a.name} — aktual kolektif</p>
-            <Input
-              value={kolektif[a.id] ?? ''}
-              onChange={(e) => setKolektif({ ...kolektif, [a.id]: e.target.value })}
+            <NumberInput
+              integer={false}
+              allowNegative={true}
+              value={toNullableNumber(kolektif[a.id])}
+              onValueChange={(v) => setKolektif({ ...kolektif, [a.id]: v === null ? '' : String(v) })}
               disabled={readOnly || !canScore}
               className="font-mono tabular-nums text-center"
             />
@@ -273,12 +289,17 @@ export function KpiScoreGrid({
               </TableCell>
               {individualAspects.map((a) => (
                 <TableCell key={a.id} className="text-center">
-                  <Input
-                    value={scores[row.employee.id]?.[a.id] ?? ''}
-                    onChange={(e) =>
+                  <NumberInput
+                    integer={false}
+                    allowNegative={true}
+                    value={toNullableNumber(scores[row.employee.id]?.[a.id])}
+                    onValueChange={(v) =>
                       setScores({
                         ...scores,
-                        [row.employee.id]: { ...(scores[row.employee.id] || {}), [a.id]: e.target.value },
+                        [row.employee.id]: {
+                          ...(scores[row.employee.id] || {}),
+                          [a.id]: v === null ? '' : String(v),
+                        },
                       })
                     }
                     disabled={readOnly || !canScore || !!row.excludedReason}

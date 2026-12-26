@@ -13,6 +13,9 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 import { FormSelect } from '@/components/ui/form-select';
 import CoaSelect from '@/components/shared/CoaSelect';
 import {
@@ -41,10 +44,10 @@ interface LineItem {
   name: string;
   sku: string;
   barcode?: string;
-  quantity: number;
+  quantity: number | null;
   unitId: string;
   unitName: string;
-  stockValue: number;
+  stockValue: number | null;
 }
 
 // Stable empty ref (same nav-freeze lesson as StockTransfer: this query is
@@ -54,11 +57,11 @@ const EMPTY_WAREHOUSES: StockInWarehouse[] = [];
 interface AddProductForm {
   name: string;
   categoryId: string;
-  sellingPrice: number;
+  sellingPrice: number | null;
   barcode: string;
   unitId: string;
-  minSellingPrice: number;
-  tierPrices: Record<string, number>;
+  minSellingPrice: number | null;
+  tierPrices: Record<string, number | null>;
 }
 
 const formatCurrency = (amount: number) =>
@@ -140,14 +143,16 @@ export default function StockInForm({
   }, [outletId, warehouses]);
 
   const addProductToLines = (product: StockInProduct, quantity = 1) => {
-    const stockValue = product.minSellingPrice ?? product.sellingPrice ?? 0;
+    const stockValue = toNullableNumber(product.minSellingPrice ?? product.sellingPrice);
     const unitId = product.unitId || '';
     const unitName = product.unit?.name || '';
     setItems((prev) => {
       const existing = prev.find((l) => l.productId === product.id);
       if (existing) {
         return prev.map((l) =>
-          l.productId === product.id ? { ...l, quantity: l.quantity + quantity } : l,
+          l.productId === product.id
+            ? { ...l, quantity: (l.quantity ?? 0) + quantity }
+            : l,
         );
       }
       return [
@@ -182,7 +187,8 @@ export default function StockInForm({
   };
 
   const totalValue = useMemo(
-    () => items.reduce((sum, l) => sum + l.quantity * l.stockValue, 0),
+    () =>
+      items.reduce((sum, l) => sum + (l.quantity ?? 0) * (l.stockValue ?? 0), 0),
     [items],
   );
 
@@ -223,6 +229,16 @@ export default function StockInForm({
       toast.error('Tambahkan minimal satu produk');
       return;
     }
+    for (const l of items) {
+      if (l.quantity === null || l.quantity <= 0) {
+        toast.error(`Jumlah untuk "${l.name}" harus lebih dari nol`);
+        return;
+      }
+      if (l.stockValue !== null && l.stockValue < 0) {
+        toast.error(`Nilai stok untuk "${l.name}" tidak boleh negatif`);
+        return;
+      }
+    }
     mutation.mutate({
       outletId,
       warehouseId,
@@ -233,9 +249,9 @@ export default function StockInForm({
       contraCoaId: contraCoaId || undefined,
       items: items.map((l) => ({
         productId: l.productId,
-        quantity: l.quantity,
+        quantity: l.quantity ?? 0,
         unitId: l.unitId || undefined,
-        stockValue: l.stockValue,
+        stockValue: l.stockValue ?? 0,
       })),
     });
   };
@@ -408,15 +424,11 @@ export default function StockInForm({
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <Input
-                          type="number"
-                          min="0.001"
-                          step="any"
+                        <NumberInput
+                          integer={false}
                           value={line.quantity}
-                          onChange={(e) =>
-                            updateLine(line.productId, {
-                              quantity: parseFloat(e.target.value) || 0,
-                            })
+                          onValueChange={(value) =>
+                            updateLine(line.productId, { quantity: value })
                           }
                           className="h-9 w-24 text-right"
                         />
@@ -441,22 +453,18 @@ export default function StockInForm({
                         </FormSelect>
                       </td>
                       <td className="px-4 py-3">
-                        <Input
-                          type="number"
-                          min="0"
-                          step="any"
+                        <CurrencyInput
                           value={line.stockValue}
-                          onChange={(e) =>
-                            updateLine(line.productId, {
-                              stockValue: parseFloat(e.target.value) || 0,
-                            })
+                          onValueChange={(value) =>
+                            updateLine(line.productId, { stockValue: value })
                           }
+                          placeholder="0"
                           className="h-9 w-36 text-right"
                         />
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                          {formatCurrency(line.quantity * line.stockValue)}
+                          {formatCurrency((line.quantity ?? 0) * (line.stockValue ?? 0))}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-center">
@@ -555,10 +563,10 @@ function AddProductDialog({
   const [form, setForm] = useState<AddProductForm>({
     name: '',
     categoryId: '',
-    sellingPrice: 0,
+    sellingPrice: null,
     barcode: '',
     unitId: '',
-    minSellingPrice: 0,
+    minSellingPrice: null,
     tierPrices: {},
   });
 
@@ -579,7 +587,7 @@ function AddProductDialog({
     const silverPrice = rank1Tier ? form.tierPrices[rank1Tier.id] : undefined;
     const autoMin =
       typeof silverPrice === 'number' && silverPrice > 0 ? silverPrice : form.sellingPrice;
-    if (form.minSellingPrice !== autoMin && autoMin > 0) {
+    if (autoMin !== null && autoMin > 0 && form.minSellingPrice !== autoMin) {
       setForm((prev) => ({ ...prev, minSellingPrice: autoMin }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -589,10 +597,10 @@ function AddProductDialog({
     setForm({
       name: '',
       categoryId: (categories as any[])[0]?.id || '',
-      sellingPrice: 0,
+      sellingPrice: null,
       barcode: '',
       unitId: '',
-      minSellingPrice: 0,
+      minSellingPrice: null,
       tierPrices: {},
     });
   };
@@ -629,20 +637,23 @@ function AddProductDialog({
       toast.error('Kategori produk wajib diisi');
       return;
     }
-    if (!form.sellingPrice || form.sellingPrice <= 0) {
+    if (form.sellingPrice === null || form.sellingPrice <= 0) {
       toast.error('Harga jual wajib diisi');
       return;
     }
     const memberPricing: Record<string, number> = {};
     for (const [tierId, price] of Object.entries(form.tierPrices)) {
-      if (price > 0) memberPricing[tierId] = price;
+      if (price !== null && price > 0) memberPricing[tierId] = price;
     }
     mutation.mutate({
       name: form.name.trim(),
       categoryId: form.categoryId,
       sellingPrice: form.sellingPrice,
       costPrice: 0,
-      minSellingPrice: form.minSellingPrice > 0 ? form.minSellingPrice : undefined,
+      minSellingPrice:
+        form.minSellingPrice !== null && form.minSellingPrice > 0
+          ? form.minSellingPrice
+          : undefined,
       barcode: form.barcode.trim() || undefined,
       unitId: form.unitId || undefined,
       memberPricing: Object.keys(memberPricing).length > 0 ? memberPricing : null,
@@ -689,14 +700,9 @@ function AddProductDialog({
             <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               Harga Jual <span className="text-red-500 dark:text-red-400">*</span>
             </Label>
-            <Input
-              type="number"
-              min="0"
-              step="any"
-              value={form.sellingPrice || ''}
-              onChange={(e) =>
-                setForm({ ...form, sellingPrice: parseFloat(e.target.value) || 0 })
-              }
+            <CurrencyInput
+              value={form.sellingPrice}
+              onValueChange={(value) => setForm({ ...form, sellingPrice: value })}
               placeholder="0"
             />
           </div>
@@ -705,17 +711,14 @@ function AddProductDialog({
               <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Harga Tier {tier.name}
               </Label>
-              <Input
-                type="number"
-                min="0"
-                step="any"
-                value={form.tierPrices[tier.id] || ''}
-                onChange={(e) =>
+              <CurrencyInput
+                value={form.tierPrices[tier.id] ?? null}
+                onValueChange={(value) =>
                   setForm({
                     ...form,
                     tierPrices: {
                       ...form.tierPrices,
-                      [tier.id]: parseFloat(e.target.value) || 0,
+                      [tier.id]: value,
                     },
                   })
                 }
@@ -749,15 +752,10 @@ function AddProductDialog({
             <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               Harga Minimum
             </Label>
-            <Input
-              type="number"
-              min="0"
-              step="any"
-              value={form.minSellingPrice || ''}
-              onChange={(e) =>
-                setForm({ ...form, minSellingPrice: parseFloat(e.target.value) || 0 })
-              }
-              placeholder="Otomatis dari harga tier rank 1"
+            <CurrencyInput
+              value={form.minSellingPrice}
+              onValueChange={(value) => setForm({ ...form, minSellingPrice: value })}
+              placeholder="0"
             />
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
               Nilai stok pada baris stok masuk akan mengikuti Harga Minimum ini.

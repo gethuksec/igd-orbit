@@ -11,6 +11,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
 import { FormSelect } from '@/components/ui/form-select';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { toNullableNumber } from '@/utils/numberInput';
 
 type StatusFilter = "all" | "active" | "inactive";
 
@@ -18,10 +20,10 @@ interface FormData {
   name: string;
   departmentId: string;
   isActive: boolean;
-  kpiAmount: string;
+  kpiAmount: number | null;
 }
 
-const defaultForm: FormData = { name: "", departmentId: "", isActive: true, kpiAmount: "" };
+const defaultForm: FormData = { name: "", departmentId: "", isActive: true, kpiAmount: null };
 
 export default function DivisionList() {
   const queryClient = useQueryClient();
@@ -82,15 +84,12 @@ export default function DivisionList() {
     onSuccess: async (res: any) => {
       const divisionId: string | undefined =
         editing?.id ?? res?.data?.id ?? res?.data?.data?.id ?? res?.id;
-      if (divisionId && formData.kpiAmount !== "") {
-        const parsed = parseFloat(formData.kpiAmount);
-        if (!Number.isNaN(parsed)) {
-          try {
-            await hrService.upsertKpiConfig(divisionId, { default_amount: parsed });
-          } catch (e: any) {
-            toast.error(e.response?.data?.message || "Divisi tersimpan, default KPI gagal");
-            return;
-          }
+      if (divisionId && formData.kpiAmount !== null) {
+        try {
+          await hrService.upsertKpiConfig(divisionId, { default_amount: formData.kpiAmount });
+        } catch (e: any) {
+          toast.error(e.response?.data?.message || "Divisi tersimpan, default KPI gagal");
+          return;
         }
       }
       queryClient.invalidateQueries({ queryKey: ["divisions"] });
@@ -116,15 +115,16 @@ export default function DivisionList() {
       name: row.name || "",
       departmentId: row.departmentId || "",
       isActive: row.isActive ?? true,
-      kpiAmount: "",
+      kpiAmount: null,
     });
     setFormModalOpen(true);
     hrService
       .getKpiConfig(row.id)
       .then((cfg: any) => {
         const v = cfg?.defaultAmount ?? cfg?.config?.defaultAmount ?? cfg?.data?.defaultAmount;
-        if (v !== undefined && v !== null) {
-          setFormData((f) => ({ ...f, kpiAmount: String(v) }));
+        const parsed = toNullableNumber(v);
+        if (parsed !== null) {
+          setFormData((f) => ({ ...f, kpiAmount: parsed }));
         }
       })
       .catch(() => {});
@@ -411,12 +411,11 @@ export default function DivisionList() {
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">Default KPI (Rp)</label>
-                <input
+                <CurrencyInput
                   value={formData.kpiAmount}
-                  onChange={(e) => setFormData({ ...formData, kpiAmount: e.target.value })}
+                  onValueChange={(v) => setFormData({ ...formData, kpiAmount: v })}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm"
                   placeholder="mis. 700000"
-                  inputMode="decimal"
                 />
                 <p className="text-xs text-muted-foreground mt-1">
                   Nominal dasar per divisi — payroll menghitung bonus = NILAI × nominal ini.

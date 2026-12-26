@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { NumberInput } from '@/components/ui/number-input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -22,6 +24,7 @@ import { productsService } from '@/services/products.service';
 import { api } from '@/services/api';
 import { toast } from 'sonner';
 import { formatCurrency } from '@/utils/format';
+import { toNullableNumber } from '@/utils/numberInput';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
 import { FormSelect } from '@/components/ui/form-select';
 
@@ -53,7 +56,7 @@ export default function GoodsReceiptForm() {
   const [items, setItems] = useState<Array<{
     purchase_order_item_id?: string;
     product_id: string;
-    quantity_received: string;
+    quantity_received: number | null;
     unit_price: number;
     remaining?: number;
     batch_number?: string;
@@ -65,13 +68,11 @@ export default function GoodsReceiptForm() {
 
   const [productSearch, setProductSearch] = useState('');
   const [selectedProduct, setSelectedProduct] = useState<any>(null);
-  const [quantity, setQuantity] = useState('1');
-  const [unitPrice, setUnitPrice] = useState(0);
+  const [quantity, setQuantity] = useState<number | null>(1);
+  const [unitPrice, setUnitPrice] = useState<number | null>(null);
 
-  const formatThousand = (n: number) =>
-    n ? n.toLocaleString('id-ID') : '';
   const canAddProduct = !!formData.branch_id;
-  const addQty = parseFloat(quantity) || 0;
+  const addQty = quantity ?? 0;
 
   // Fetch PO if provided
   const { data: po } = useQuery({
@@ -152,7 +153,7 @@ export default function GoodsReceiptForm() {
             remaining: item.quantityOrdered - item.quantityReceived,
             purchase_order_item_id: item.id,
             product_id: item.productId,
-            quantity_received: String(item.quantityOrdered - item.quantityReceived),
+            quantity_received: item.quantityOrdered - item.quantityReceived,
             unit_price: item.unitPrice,
             product: item.product,
           })),
@@ -177,8 +178,8 @@ export default function GoodsReceiptForm() {
   });
 
   const handleAddItem = () => {
-    const qty = parseFloat(quantity) || 0;
-    if (!selectedProduct || qty <= 0 || unitPrice <= 0) {
+    const qty = quantity ?? 0;
+    if (!selectedProduct || qty <= 0 || unitPrice === null || unitPrice <= 0) {
       toast.error('Lengkapi data produk');
       return;
     }
@@ -192,7 +193,7 @@ export default function GoodsReceiptForm() {
       const updated = [...items];
       updated[existingIndex] = {
         ...updated[existingIndex],
-        quantity_received: String((Number(updated[existingIndex].quantity_received) || 0) + qty),
+        quantity_received: (updated[existingIndex].quantity_received ?? 0) + qty,
       };
       setItems(updated);
     } else {
@@ -200,7 +201,7 @@ export default function GoodsReceiptForm() {
         ...items,
         {
           product_id: selectedProduct.id,
-          quantity_received: String(qty),
+          quantity_received: qty,
           unit_price: unitPrice,
           product: selectedProduct,
         },
@@ -208,8 +209,8 @@ export default function GoodsReceiptForm() {
     }
 
     setSelectedProduct(null);
-    setQuantity('1');
-    setUnitPrice(0);
+    setQuantity(1);
+    setUnitPrice(null);
     setProductSearch('');
   };
 
@@ -236,7 +237,7 @@ export default function GoodsReceiptForm() {
     }
 
     const payloadItems = items.map((item) => {
-      let qty = Number(item.quantity_received) || 0;
+      let qty = item.quantity_received ?? 0;
       if (item.remaining !== undefined) {
         qty = Math.min(qty, item.remaining);
       }
@@ -377,7 +378,7 @@ export default function GoodsReceiptForm() {
                   setItems(
                     items.map((item) =>
                       item.remaining !== undefined
-                        ? { ...item, quantity_received: String(item.remaining) }
+                        ? { ...item, quantity_received: item.remaining }
                         : item
                     )
                   );
@@ -417,7 +418,7 @@ export default function GoodsReceiptForm() {
                           key={product.id}
                           onClick={() => {
                             setSelectedProduct(product);
-                            setUnitPrice(product.costPrice || 0);
+                            setUnitPrice(toNullableNumber(product.costPrice));
                             setProductSearch('');
                           }}
                           className="p-3 hover:bg-muted cursor-pointer border-b last:border-0"
@@ -435,7 +436,7 @@ export default function GoodsReceiptForm() {
                       onClick={() => {
                         setSelectedProduct(null);
                         setProductSearch('');
-                        setUnitPrice(0);
+                        setUnitPrice(null);
                       }}
                       className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                     >
@@ -443,29 +444,23 @@ export default function GoodsReceiptForm() {
                     </button>
                   )}
                 </div>
-                <Input
-                  type="text"
-                  inputMode="numeric"
+                <NumberInput
+                  integer={true}
                   value={quantity}
-                  onChange={(e) => setQuantity(e.target.value.replace(/[^\d.]/g, ''))}
+                  onValueChange={setQuantity}
                   placeholder="Qty"
                   className="w-24"
                 />
-                <Input
-                  type="text"
-                  inputMode="numeric"
-                  value={formatThousand(unitPrice)}
-                  onChange={(e) => {
-                    const digits = e.target.value.replace(/[^\d]/g, '');
-                    setUnitPrice(digits ? parseInt(digits, 10) : 0);
-                  }}
-                  placeholder="Harga"
+                <CurrencyInput
+                  value={unitPrice}
+                  onValueChange={setUnitPrice}
+                  placeholder="0"
                   className="w-32"
                 />
                 <Button
                   type="button"
                   onClick={handleAddItem}
-                  disabled={!selectedProduct || addQty <= 0 || unitPrice <= 0 || !canAddProduct}
+                  disabled={!selectedProduct || addQty <= 0 || unitPrice === null || unitPrice <= 0 || !canAddProduct}
                 >
                   <Plus />
                   Tambah
@@ -492,7 +487,7 @@ export default function GoodsReceiptForm() {
                 </TableHeader>
                 <TableBody>
                   {items.map((item, index) => {
-                    const qtyNum = Number(item.quantity_received) || 0;
+                    const qtyNum = item.quantity_received ?? 0;
                     const overRemaining =
                       item.remaining !== undefined && qtyNum > item.remaining;
                     return (
@@ -517,26 +512,28 @@ export default function GoodsReceiptForm() {
                         )}
                       </TableCell>
                       <TableCell>
-                        <Input
-                          type="text"
-                          inputMode="numeric"
+                        <NumberInput
+                          integer={true}
                           value={item.quantity_received}
-                          onChange={(e) => {
+                          onValueChange={(v) => {
                             const updated = [...items];
-                            updated[index].quantity_received = e.target.value.replace(
-                              /[^\d.]/g,
-                              ''
-                            );
+                            updated[index] = { ...updated[index], quantity_received: v };
                             setItems(updated);
                           }}
                           onBlur={() => {
                             const updated = [...items];
-                            let parsed = Number(updated[index].quantity_received || 0);
-                            if (item.remaining !== undefined && parsed > item.remaining) {
-                              parsed = item.remaining;
+                            const parsed = updated[index].quantity_received;
+                            if (
+                              parsed !== null &&
+                              item.remaining !== undefined &&
+                              parsed > item.remaining
+                            ) {
+                              updated[index] = {
+                                ...updated[index],
+                                quantity_received: item.remaining,
+                              };
+                              setItems(updated);
                             }
-                            updated[index].quantity_received = parsed === 0 ? '' : String(parsed);
-                            setItems(updated);
                           }}
                           className="w-full"
                         />
@@ -573,7 +570,7 @@ export default function GoodsReceiptForm() {
                         {formatCurrency(
                           items.reduce(
                             (sum, item) =>
-                              sum + item.unit_price * (Number(item.quantity_received) || 0),
+                              sum + item.unit_price * (item.quantity_received ?? 0),
                             0
                           )
                         )}

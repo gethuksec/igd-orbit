@@ -12,6 +12,8 @@ import { Button } from '@/components/ui/button';
 import IntakeDialog from '@/components/hr/IntakeDialog';
 import { toast } from 'sonner';
 import { FormSelect } from '@/components/ui/form-select';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { toNullableNumber } from '@/utils/numberInput';
 
 const emptyForm = {
   fullName: '',
@@ -22,7 +24,7 @@ const emptyForm = {
   departmentId: '',
   divisionId: '',
   positionId: '',
-  basicSalary: '',
+  basicSalary: null as number | null,
   hireDate: '',
   employmentType: '' as 'PKWT' | 'PKWTT' | '',
   endDate: '',
@@ -103,7 +105,7 @@ export default function EmployeeList() {
   });
   const selectedPosition = (positions || []).find((p: any) => p.id === form.positionId);
   const minSalary = selectedPosition?.minSalary != null ? Number(selectedPosition.minSalary) : null;
-  const salaryNum = form.basicSalary === '' ? null : Number(form.basicSalary);
+  const salaryNum = form.basicSalary;
   const belowMin = minSalary !== null && salaryNum !== null && !Number.isNaN(salaryNum) && salaryNum < minSalary;
 
   const users = data?.data || [];
@@ -175,7 +177,7 @@ export default function EmployeeList() {
       departmentId: user.employee?.departmentId || '',
       divisionId: user.employee?.divisionId || '',
       positionId: user.employee?.positionId || '',
-      basicSalary: user.employee?.basicSalary?.toString() ?? '',
+      basicSalary: toNullableNumber(user.employee?.basicSalary),
       hireDate: user.employee?.hireDate ? formatDateForInput(user.employee.hireDate) : '',
       employmentType: fromApiEmploymentType(user.employee?.employmentType),
       endDate: user.employee?.endDate ? formatDateForInput(user.employee.endDate) : '',
@@ -193,7 +195,7 @@ export default function EmployeeList() {
       departmentId: norm(form.departmentId),
       divisionId: norm(form.divisionId),
       positionId: norm(form.positionId),
-      basicSalary: form.basicSalary === '' ? undefined : Number(form.basicSalary),
+      basicSalary: form.basicSalary ?? undefined,
       hireDate: norm(form.hireDate),
       endDate: norm(form.endDate),
       employmentType: toApiEmploymentType(form.employmentType),
@@ -549,10 +551,10 @@ export default function EmployeeList() {
               {/* Gaji Pokok + below-min warn */}
               <div>
                 <label className="block text-sm font-medium mb-1">Gaji Pokok (Rp)</label>
-                <input type="number" min={0} value={form.basicSalary}
-                  onChange={(e) => setForm({ ...form, basicSalary: e.target.value })}
+                <CurrencyInput value={form.basicSalary}
+                  onValueChange={(v) => setForm({ ...form, basicSalary: v })}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm"
-                  placeholder="mis. 3500000" />
+                  placeholder="0" />
                 {belowMin && (
                   <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
                     Di bawah min. jabatan ({selectedPosition.name}: Rp {Number(minSalary).toLocaleString('id-ID')}) — bisa disimpan, tapi cek lagi.

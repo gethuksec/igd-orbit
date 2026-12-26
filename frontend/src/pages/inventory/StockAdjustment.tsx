@@ -16,13 +16,23 @@ import { useBranchFilter } from '@/components/branch/BranchFilter';
 import { toast } from 'sonner';
 import { api } from '@/services/api';
 import { FormSelect } from '@/components/ui/form-select';
+import { NumberInput } from '@/components/ui/number-input';
 
 export default function StockAdjustment() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { branchId } = useBranchFilter({ defaultAll: false });
 
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<{
+    branchId: string;
+    productId: string;
+    type: 'IN' | 'OUT' | 'DAMAGE' | 'FOUND' | 'CORRECTION';
+    quantityChange: number | null;
+    reason: string;
+    notes: string;
+    batchNumber: string;
+    serialNumber: string;
+  }>({
     // D7: default = first-in-list branch (hook)
     branchId: branchId || '',
     productId: '',
@@ -87,10 +97,16 @@ export default function StockAdjustment() {
       return;
     }
 
+    const quantityChange = formData.quantityChange;
+    if (quantityChange === null || quantityChange < 1) {
+      toast.error('Jumlah penyesuaian minimal 1');
+      return;
+    }
+
     if (formData.type === 'OUT' || formData.type === 'DAMAGE') {
       const available = currentStock?.stocks?.find((s: any) => s.branchId === formData.branchId)
         ?.quantityAvailable || 0;
-      if (formData.quantityChange > available) {
+      if (quantityChange > available) {
         toast.error(`Stok tidak mencukupi. Stok tersedia: ${available}`);
         return;
       }
@@ -100,7 +116,7 @@ export default function StockAdjustment() {
       productId: formData.productId,
       branchId: formData.branchId,
       type: formData.type,
-      quantityChange: formData.quantityChange,
+      quantityChange,
       reason: formData.reason,
       notes: formData.notes || undefined,
       batchNumber: formData.batchNumber || undefined,
@@ -110,11 +126,12 @@ export default function StockAdjustment() {
 
   const currentStockQty =
     currentStock?.stocks?.find((s: any) => s.branchId === formData.branchId)?.quantityAvailable || 0;
+  const quantityChange = formData.quantityChange ?? 0;
   const newStockQty =
     formData.type === 'OUT' || formData.type === 'DAMAGE'
-      ? currentStockQty - formData.quantityChange
+      ? currentStockQty - quantityChange
       : formData.type === 'IN' || formData.type === 'FOUND' || formData.type === 'CORRECTION'
-        ? currentStockQty + formData.quantityChange
+        ? currentStockQty + quantityChange
         : currentStockQty;
 
   const selectedProduct = productsData?.data?.find((p: any) => p.id === formData.productId);
@@ -234,12 +251,12 @@ export default function StockAdjustment() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Jumlah <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <input
-                type="number"
-                min="1"
+              <NumberInput
+                integer={true}
+                min={1}
                 value={formData.quantityChange}
-                onChange={(e) =>
-                  setFormData({ ...formData, quantityChange: parseInt(e.target.value) || 1 })
+                onValueChange={(value) =>
+                  setFormData({ ...formData, quantityChange: value })
                 }
                 className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 required
@@ -311,7 +328,7 @@ export default function StockAdjustment() {
                 )}
                 <span className="ml-2 text-lg font-medium tabular-nums text-blue-900 dark:text-blue-100">
                   {formData.type === 'OUT' || formData.type === 'DAMAGE' ? '-' : '+'}
-                  {formData.quantityChange}
+                  {formData.quantityChange ?? ''}
                 </span>
               </div>
               <div>

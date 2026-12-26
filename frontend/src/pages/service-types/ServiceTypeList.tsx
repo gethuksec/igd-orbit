@@ -17,6 +17,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Button } from '@/components/ui/button';
 import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from '@/components/shared';
 import type { Column } from '@/components/shared';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { NumberInput } from '@/components/ui/number-input';
+import { toNullableNumber } from '@/utils/numberInput';
 
 export default function ServiceTypeList() {
   const [searchTerm, setSearchTerm] = useState('');
@@ -36,10 +39,10 @@ export default function ServiceTypeList() {
     name: '',
     code: '',
     description: '',
-    basePrice: '',
-    minPrice: '',
-    maxPrice: '',
-    slaHours: '',
+    basePrice: null as number | null,
+    minPrice: null as number | null,
+    maxPrice: null as number | null,
+    slaHours: null as number | null,
     isActive: true,
   });
 
@@ -78,10 +81,10 @@ export default function ServiceTypeList() {
     mutationFn: (data: any) => {
       const submitData = {
         ...data,
-        basePrice: parseFloat(data.basePrice),
-        minPrice: data.minPrice ? parseFloat(data.minPrice) : undefined,
-        maxPrice: data.maxPrice ? parseFloat(data.maxPrice) : undefined,
-        slaHours: parseInt(data.slaHours, 10) || 0,
+        basePrice: data.basePrice,
+        minPrice: data.minPrice ?? undefined,
+        maxPrice: data.maxPrice ?? undefined,
+        slaHours: data.slaHours,
       };
       if (editingServiceType) {
         return serviceTypesService.update(editingServiceType.id, submitData);
@@ -97,10 +100,10 @@ export default function ServiceTypeList() {
         name: '',
         code: '',
         description: '',
-        basePrice: '',
-        minPrice: '',
-        maxPrice: '',
-        slaHours: '',
+        basePrice: null,
+        minPrice: null,
+        maxPrice: null,
+        slaHours: null,
         isActive: true,
       });
     },
@@ -115,10 +118,10 @@ export default function ServiceTypeList() {
       name: '',
       code: '',
       description: '',
-      basePrice: '',
-      minPrice: '',
-      maxPrice: '',
-      slaHours: '',
+      basePrice: null,
+      minPrice: null,
+      maxPrice: null,
+      slaHours: null,
       isActive: true,
     });
     setFormModalOpen(true);
@@ -130,10 +133,10 @@ export default function ServiceTypeList() {
       name: st.name || '',
       code: st.code || '',
       description: st.description || '',
-      basePrice: st.basePrice?.toString() || '',
-      minPrice: st.minPrice?.toString() || '',
-      maxPrice: st.maxPrice?.toString() || '',
-      slaHours: st.slaHours?.toString() || '',
+      basePrice: toNullableNumber(st.basePrice),
+      minPrice: toNullableNumber(st.minPrice),
+      maxPrice: toNullableNumber(st.maxPrice),
+      slaHours: toNullableNumber(st.slaHours),
       isActive: st.isActive !== false,
     });
     setFormModalOpen(true);
@@ -141,6 +144,21 @@ export default function ServiceTypeList() {
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (formData.basePrice === null || formData.basePrice < 0) {
+      toast.error('Harga Dasar wajib diisi dan minimal 0');
+      return;
+    }
+    if (formData.slaHours === null || formData.slaHours < 0) {
+      toast.error('SLA wajib diisi dan minimal 0');
+      return;
+    }
+    if (
+      (formData.minPrice !== null && formData.minPrice < 0) ||
+      (formData.maxPrice !== null && formData.maxPrice < 0)
+    ) {
+      toast.error('Harga minimum/maksimum minimal 0');
+      return;
+    }
     saveMutation.mutate(formData);
   };
 
@@ -434,10 +452,10 @@ export default function ServiceTypeList() {
               name: '',
               code: '',
               description: '',
-              basePrice: '',
-              minPrice: '',
-              maxPrice: '',
-              slaHours: '',
+              basePrice: null,
+              minPrice: null,
+              maxPrice: null,
+              slaHours: null,
               isActive: true,
             });
           }
@@ -491,12 +509,11 @@ export default function ServiceTypeList() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Harga Dasar <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <input
-                type="number"
-                required
-                min={0}
+              <CurrencyInput
                 value={formData.basePrice}
-                onChange={(e) => setFormData({ ...formData, basePrice: e.target.value })}
+                onValueChange={(value) =>
+                  setFormData({ ...formData, basePrice: value })
+                }
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 placeholder="0"
               />
@@ -505,13 +522,13 @@ export default function ServiceTypeList() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Harga Minimum
               </label>
-              <input
-                type="number"
-                min={0}
+              <CurrencyInput
                 value={formData.minPrice}
-                onChange={(e) => setFormData({ ...formData, minPrice: e.target.value })}
+                onValueChange={(value) =>
+                  setFormData({ ...formData, minPrice: value })
+                }
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                placeholder="0 (opsional)"
+                placeholder="0"
               />
             </div>
           </div>
@@ -520,25 +537,25 @@ export default function ServiceTypeList() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Harga Maksimum
               </label>
-              <input
-                type="number"
-                min={0}
+              <CurrencyInput
                 value={formData.maxPrice}
-                onChange={(e) => setFormData({ ...formData, maxPrice: e.target.value })}
+                onValueChange={(value) =>
+                  setFormData({ ...formData, maxPrice: value })
+                }
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                placeholder="0 (opsional)"
+                placeholder="0"
               />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 SLA (Jam) <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <input
-                type="number"
-                required
-                min={0}
+              <NumberInput
+                integer={false}
                 value={formData.slaHours}
-                onChange={(e) => setFormData({ ...formData, slaHours: e.target.value })}
+                onValueChange={(value) =>
+                  setFormData({ ...formData, slaHours: value })
+                }
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 placeholder="24"
               />
@@ -569,10 +586,10 @@ export default function ServiceTypeList() {
                   name: '',
                   code: '',
                   description: '',
-                  basePrice: '',
-                  minPrice: '',
-                  maxPrice: '',
-                  slaHours: '',
+                  basePrice: null,
+                  minPrice: null,
+                  maxPrice: null,
+                  slaHours: null,
                   isActive: true,
                 });
               }}

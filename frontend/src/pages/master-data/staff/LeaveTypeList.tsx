@@ -9,16 +9,18 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
+import { NumberInput } from "@/components/ui/number-input";
+import { toNullableNumber } from "@/utils/numberInput";
 
 type StatusFilter = "all" | "active" | "inactive";
 
 interface FormData {
   name: string;
   isPaid: boolean;
-  quotaDays: string;
-  maxApplyDelayDays: string;
-  maxRequestsPerMonth: string;
-  minTenureMonths: string;
+  quotaDays: number | null;
+  maxApplyDelayDays: number | null;
+  maxRequestsPerMonth: number | null;
+  minTenureMonths: number | null;
   requiresAttachment: boolean;
   isActive: boolean;
 }
@@ -26,15 +28,13 @@ interface FormData {
 const defaultForm: FormData = {
   name: "",
   isPaid: true,
-  quotaDays: "12",
-  maxApplyDelayDays: "",
-  maxRequestsPerMonth: "",
-  minTenureMonths: "",
+  quotaDays: 12,
+  maxApplyDelayDays: null,
+  maxRequestsPerMonth: null,
+  minTenureMonths: null,
   requiresAttachment: true,
   isActive: true,
 };
-
-const numOrUndefined = (v: string) => (v === "" ? undefined : Number(v));
 
 export default function LeaveTypeList() {
   const queryClient = useQueryClient();
@@ -79,10 +79,10 @@ export default function LeaveTypeList() {
   const toPayload = (f: FormData) => ({
     name: f.name,
     isPaid: f.isPaid,
-    quotaDays: numOrUndefined(f.quotaDays) ?? 12,
-    maxApplyDelayDays: numOrUndefined(f.maxApplyDelayDays),
-    maxRequestsPerMonth: numOrUndefined(f.maxRequestsPerMonth),
-    minTenureMonths: numOrUndefined(f.minTenureMonths),
+    quotaDays: f.quotaDays ?? 12,
+    maxApplyDelayDays: f.maxApplyDelayDays ?? undefined,
+    maxRequestsPerMonth: f.maxRequestsPerMonth ?? undefined,
+    minTenureMonths: f.minTenureMonths ?? undefined,
     requiresAttachment: f.requiresAttachment,
     isActive: f.isActive,
   });
@@ -116,10 +116,10 @@ export default function LeaveTypeList() {
     setFormData({
       name: row.name || "",
       isPaid: row.isPaid ?? true,
-      quotaDays: row.quotaDays?.toString() ?? "12",
-      maxApplyDelayDays: row.maxApplyDelayDays?.toString() ?? "",
-      maxRequestsPerMonth: row.maxRequestsPerMonth?.toString() ?? "",
-      minTenureMonths: row.minTenureMonths?.toString() ?? "",
+      quotaDays: toNullableNumber(row.quotaDays) ?? 12,
+      maxApplyDelayDays: toNullableNumber(row.maxApplyDelayDays),
+      maxRequestsPerMonth: toNullableNumber(row.maxRequestsPerMonth),
+      minTenureMonths: toNullableNumber(row.minTenureMonths),
       requiresAttachment: row.requiresAttachment ?? false,
       isActive: row.isActive ?? true,
     });
@@ -439,11 +439,10 @@ export default function LeaveTypeList() {
             )}
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Kuota per tahun (hari)</label>
-              <input
-                type="number"
-                min={0}
+              <NumberInput
+                integer={true}
                 value={formData.quotaDays}
-                onChange={(e) => setFormData({ ...formData, quotaDays: e.target.value })}
+                onValueChange={(v) => setFormData({ ...formData, quotaDays: v })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 placeholder="12"
               />
@@ -451,11 +450,10 @@ export default function LeaveTypeList() {
             {editing && (
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Max pengajuan (hari setelah mulai)</label>
-              <input
-                type="number"
-                min={0}
+              <NumberInput
+                integer={true}
                 value={formData.maxApplyDelayDays}
-                onChange={(e) => setFormData({ ...formData, maxApplyDelayDays: e.target.value })}
+                onValueChange={(v) => setFormData({ ...formData, maxApplyDelayDays: v })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 placeholder="kosong = wajib H-3"
               />
@@ -464,11 +462,10 @@ export default function LeaveTypeList() {
             )}
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Max pengajuan per bulan (x)</label>
-              <input
-                type="number"
-                min={1}
+              <NumberInput
+                integer={true}
                 value={formData.maxRequestsPerMonth}
-                onChange={(e) => setFormData({ ...formData, maxRequestsPerMonth: e.target.value })}
+                onValueChange={(v) => setFormData({ ...formData, maxRequestsPerMonth: v })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 placeholder="kosong = tanpa batas"
               />
@@ -476,11 +473,10 @@ export default function LeaveTypeList() {
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Masa kerja minimum (bulan)</label>
-              <input
-                type="number"
-                min={0}
+              <NumberInput
+                integer={true}
                 value={formData.minTenureMonths}
-                onChange={(e) => setFormData({ ...formData, minTenureMonths: e.target.value })}
+                onValueChange={(v) => setFormData({ ...formData, minTenureMonths: v })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 placeholder="kosong = tanpa syarat"
               />

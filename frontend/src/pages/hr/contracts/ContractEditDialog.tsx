@@ -6,6 +6,8 @@ import SearchableSelect from "@/components/shared/SearchableSelect";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { CurrencyInput } from "@/components/ui/currency-input";
+import { toNullableNumber } from "@/utils/numberInput";
 
 interface Props {
   contract: Contract | null;
@@ -36,7 +38,7 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
     startDate: "",
     endDate: "",
     probationEndDate: "",
-    basicSalary: "",
+    basicSalary: null as number | null,
     positionId: "",
     gradeId: "",
     branchIds: [] as string[],
@@ -84,7 +86,7 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
           startDate: toDateInput(full.startDate),
           endDate: toDateInput(full.endDate),
           probationEndDate: toDateInput(full.probationEndDate),
-          basicSalary: full.basicSalary === null || full.basicSalary === undefined ? "" : String(full.basicSalary),
+          basicSalary: toNullableNumber(full.basicSalary),
           positionId: full.positionId ?? "",
           gradeId: full.gradeId ?? "",
           branchIds: (full.contractBranches ?? []).map((c: any) => c.branchId ?? c.branch?.id).filter(Boolean),
@@ -178,7 +180,7 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
     const missing: string[] = [];
     if (!form.positionId) missing.push("Posisi");
     if (!form.gradeId) missing.push("Grade");
-    if (form.basicSalary === "") missing.push("Gaji pokok");
+    if (form.basicSalary === null) missing.push("Gaji pokok");
     if (form.branchIds.length < 1) missing.push("Branch penempatan");
     if (!form.startDate) missing.push("Tanggal mulai");
     if (missing.length > 0) {
@@ -191,7 +193,7 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
         startDate: form.startDate,
         endDate: form.endDate === "" ? null : form.endDate,
         probationEndDate: form.probationEndDate === "" ? null : form.probationEndDate,
-        basicSalary: form.basicSalary === "" ? null : Number(form.basicSalary),
+        basicSalary: form.basicSalary,
         positionId: form.positionId === "" ? null : form.positionId,
         gradeId: form.gradeId === "" ? null : form.gradeId,
         branchIds: form.branchIds,
@@ -269,11 +271,11 @@ export default function ContractEditDialog({ contract, open, onClose, onSuccess 
           </div>
           <div>
             <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Gaji pokok</label>
-            <input
+            <CurrencyInput
               value={form.basicSalary}
-              onChange={(e) => set("basicSalary", e.target.value)}
+              onValueChange={(v) => set("basicSalary", v)}
               disabled={!isDraft}
-              inputMode="numeric"
+              placeholder="0"
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 text-sm disabled:opacity-60"
             />
           </div>
