@@ -901,6 +901,16 @@ export class CustomersService {
       creditLimit: customer.creditLimit ? customer.creditLimit.toNumber() : 0,
       creditUsed: customer.creditUsed ? customer.creditUsed.toNumber() : 0,
       createdAt: customer.createdAt,
+      greeting: customer.greeting ?? null,
+      subdistrict: customer.subdistrict ?? null,
+      city: customer.city ?? null,
+      province: customer.province ?? null,
+      address: customer.address ?? null,
+      tierId: customer.tierId ?? null,
+      tierName: customer.tier?.name ?? null,
+      kontak: customer.phone ?? null,
+      depositBalance: customer.depositBalance ? Number(customer.depositBalance) : 0,
+      linkedBranchId: customer.linkedBranchId ?? null,
     };
   }
 
