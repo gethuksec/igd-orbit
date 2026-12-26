@@ -2645,6 +2645,15 @@ export default function POSTransaksi() {
         onOpenChange={setQuickAddCustomerOpen}
         onCreated={(customer) => {
           void appendCustomerToCatalogCache(form.gudang, customer);
+          if (catalogRef.current && customer?.id) {
+            const existing = Array.isArray(catalogRef.current.customers)
+              ? catalogRef.current.customers
+              : [];
+            catalogRef.current.customers = [
+              customer,
+              ...existing.filter((c: any) => c.id !== customer.id),
+            ];
+          }
           handleSelectCustomer(customer);
           queryClient.invalidateQueries({ queryKey: ['pos-customers'] });
         }}

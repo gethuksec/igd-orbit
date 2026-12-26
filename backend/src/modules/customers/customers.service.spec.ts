@@ -124,6 +124,31 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
       );
     });
 
+    it('returns location and contact fields on create when provided', async () => {
+      prisma.customerTier.findFirst.mockResolvedValue(GOLD_TIER);
+
+      const result = await service.create(
+        {
+          ...baseDto,
+          greeting: 'ibu',
+          subdistrict: 'Kebayoran Baru',
+          city: 'Jakarta Selatan',
+          province: 'DKI Jakarta',
+          tierId: GOLD_TIER.id,
+        } as CreateCustomerDto,
+        'user-1',
+      );
+
+      expect(result).toMatchObject({
+        subdistrict: 'Kebayoran Baru',
+        city: 'Jakarta Selatan',
+        province: 'DKI Jakarta',
+        greeting: 'ibu',
+        tierId: GOLD_TIER.id,
+        kontak: baseDto.phone,
+      });
+    });
+
     it('rejects a NON_SALES preferred branch on create', async () => {
       prisma.branch.findUnique.mockResolvedValue({
         id: 'br-ns',

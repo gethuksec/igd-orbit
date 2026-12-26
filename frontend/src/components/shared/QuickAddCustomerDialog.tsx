@@ -90,9 +90,17 @@ export function QuickAddCustomerDialog({
         province: form.province || undefined,
       });
       const customer = response.data?.data || response.data;
+      const enriched = {
+        ...customer,
+        greeting: customer?.greeting ?? (form.greeting || null),
+        subdistrict: customer?.subdistrict ?? (form.subdistrict || null),
+        city: customer?.city ?? (form.city || null),
+        province: customer?.province ?? (form.province || null),
+        kontak: customer?.kontak ?? customer?.phone ?? phone,
+      };
       reset();
       toast.success('Pelanggan dibuat dan dipilih');
-      onCreated(customer);
+      onCreated(enriched);
       onOpenChange(false);
     } catch (err: any) {
       setError(errorMessage(err));
@@ -151,6 +159,8 @@ export function QuickAddCustomerDialog({
             <Label>Kecamatan</Label>
             <KecamatanSearch
               value={form.subdistrict}
+              city={form.city}
+              province={form.province}
               onChange={(subdistrict) =>
                 setForm((prev) => ({
                   ...prev,
