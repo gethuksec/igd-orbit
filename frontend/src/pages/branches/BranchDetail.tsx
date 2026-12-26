@@ -289,6 +289,9 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
   );
   const canEditInternalRelation =
     userRoles.includes('SUPERADMIN') || userRoles.includes('OWNER');
+  const canManageIntakeToken = userRoles.some((role: string) =>
+    ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'SODO'].includes(role),
+  );
 
   const [formData, setFormData] = useState<BranchFormState>(emptyBranchForm);
   const [coordInput, setCoordInput] = useState('');
@@ -420,6 +423,23 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
     },
   });
 
+  const ensureIntakeMutation = useMutation({
+    mutationFn: () => {
+      if (!branch?.id) throw new Error('Cabang tidak ditemukan.');
+      return branchesService.ensureIntakeToken(branch.id);
+    },
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['branch', id] });
+      queryClient.invalidateQueries({ queryKey: ['stock-request-intake-links'] });
+      toast.success(
+        res.created ? 'Link request berhasil dibuat.' : 'Link request sudah tersedia.',
+      );
+    },
+    onError: (e: any) => {
+      toast.error(e?.response?.data?.message || 'Gagal membuat link request.');
+    },
+  });
+
   // Populate the inline form once per branch id so refetches (e.g. token rotate)
   // never discard unsaved inline edits.
   useEffect(() => {
@@ -500,7 +520,12 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
     branch.userCount ??
     0;
 
-  const intakeUrl = branch.intakePath ? `${window.location.origin}${branch.intakePath}` : '';
+  const intakeUrl = branch.intakePath
+    ? `${window.location.origin}${branch.intakePath}`
+    : branch.intakeToken
+      ? `${window.location.origin}/r/${branch.intakeToken}`
+      : '';
+  const isMissingIntake = !branch.intakeToken || !branch.intakeSlug;
 
   const customerRelationOptions = [
     ...(branch.linkedCustomer
@@ -1590,7 +1615,43 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
                       {rotateMutation.isPending ? 'Memutar…' : 'Putar Token'}
                     </Button>
                   )}
+                  {isMissingIntake && canManageIntakeToken && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-9"
+                      onClick={() => ensureIntakeMutation.mutate()}
+                      disabled={ensureIntakeMutation.isPending}
+                    >
+                      {ensureIntakeMutation.isPending && (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      )}
+                      Lengkapi Token
+                    </Button>
+                  )}
                 </div>
+              </>
+            ) : canManageIntakeToken ? (
+              <>
+                <p className="text-xs text-muted-foreground">
+                  Outlet ini belum memiliki link/token request.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-9"
+                  onClick={() => ensureIntakeMutation.mutate()}
+                  disabled={ensureIntakeMutation.isPending}
+                >
+                  {ensureIntakeMutation.isPending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Link2 className="h-3.5 w-3.5" />
+                  )}
+                  Buat Link Request
+                </Button>
               </>
             ) : (
               <p className="text-xs text-amber-700 dark:text-amber-300">

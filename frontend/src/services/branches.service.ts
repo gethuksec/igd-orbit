@@ -86,6 +86,21 @@ export interface UpdateInternalEntitiesResult {
   linkedSupplier: Branch['linkedSupplier'];
 }
 
+export interface EnsureIntakeTokenResult {
+  branchId: string;
+  branchCode: string;
+  branchName: string;
+  intakeToken: string;
+  intakeSlug: string;
+  intakePath: string;
+  created: boolean;
+}
+
+export interface BackfillIntakeTokensResult {
+  processed: number;
+  backfilled: number;
+}
+
 export interface BranchListResponse {
   data: Branch[];
   meta: {
@@ -185,6 +200,16 @@ export const branchesService = {
     } catch (error: any) {
       throw error;
     }
+  },
+
+  async ensureIntakeToken(id: string): Promise<EnsureIntakeTokenResult> {
+    const response = await api.post(`/branches/${id}/intake-token`);
+    return response.data?.data ?? response.data;
+  },
+
+  async backfillIntakeTokens(): Promise<BackfillIntakeTokensResult> {
+    const response = await api.post('/branches/backfill-intake');
+    return response.data?.data ?? response.data;
   },
 
   async getDetailedStats(id: string): Promise<any> {

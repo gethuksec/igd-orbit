@@ -117,6 +117,128 @@ describe('BranchesService intake identity', () => {
     });
   });
 
+  describe('ensureIntakeIdentity', () => {
+    it('generates both token and slug when both are null', async () => {
+      prisma.branch.findUnique
+        .mockResolvedValueOnce({
+          id: 'b1',
+          code: 'BR-1',
+          name: 'Jember Pusat',
+          type: 'SALES',
+          deletedAt: null,
+          intakeToken: null,
+          intakeSlug: null,
+        })
+        .mockResolvedValue(null); // generated token/slug free
+      prisma.branch.update.mockResolvedValue({});
+
+      const res = await service.ensureIntakeIdentity('b1');
+
+      expect(res.created).toBe(true);
+      expect(res.branchId).toBe('b1');
+      expect(res.branchCode).toBe('BR-1');
+      expect(res.branchName).toBe('Jember Pusat');
+      expect(res.intakeToken).toMatch(/^[0-9a-f]{48}$/);
+      expect(res.intakeSlug).toMatch(/^jember-pusat-[0-9a-z]{4}$/);
+      expect(res.intakePath).toBe(`/r/${res.intakeSlug}`);
+      expect(prisma.branch.update).toHaveBeenCalledTimes(1);
+      expect(prisma.branch.update).toHaveBeenCalledWith({
+        where: { id: 'b1' },
+        data: { intakeToken: res.intakeToken, intakeSlug: res.intakeSlug },
+      });
+    });
+
+    it('fills only the missing field without rotating the existing one', async () => {
+      prisma.branch.findUnique
+        .mockResolvedValueOnce({
+          id: 'b1',
+          code: 'BR-1',
+          name: 'Jember Pusat',
+          type: 'SALES',
+          deletedAt: null,
+          intakeToken: 'tok-existing',
+          intakeSlug: null,
+        })
+        .mockResolvedValue(null);
+      prisma.branch.update.mockResolvedValue({});
+
+      const res = await service.ensureIntakeIdentity('b1');
+
+      expect(res.created).toBe(true);
+      expect(res.intakeToken).toBe('tok-existing');
+      expect(res.intakeSlug).toMatch(/^jember-pusat-[0-9a-z]{4}$/);
+      expect(res.intakePath).toBe(`/r/${res.intakeSlug}`);
+      expect(prisma.branch.update).toHaveBeenCalledTimes(1);
+      expect(prisma.branch.update).toHaveBeenCalledWith({
+        where: { id: 'b1' },
+        data: { intakeSlug: res.intakeSlug },
+      });
+    });
+
+    it('is idempotent when both token and slug already exist', async () => {
+      prisma.branch.findUnique.mockResolvedValue({
+        id: 'b1',
+        code: 'BR-1',
+        name: 'Jember Pusat',
+        type: 'SALES',
+        deletedAt: null,
+        intakeToken: 'tok-existing',
+        intakeSlug: 'jember-pusat-ab12',
+      });
+
+      const res = await service.ensureIntakeIdentity('b1');
+
+      expect(res).toEqual({
+        branchId: 'b1',
+        branchCode: 'BR-1',
+        branchName: 'Jember Pusat',
+        intakeToken: 'tok-existing',
+        intakeSlug: 'jember-pusat-ab12',
+        intakePath: '/r/jember-pusat-ab12',
+        created: false,
+      });
+      expect(prisma.branch.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects NON_SALES branches', async () => {
+      prisma.branch.findUnique.mockResolvedValue({
+        id: 'b1',
+        code: 'BR-1',
+        name: 'Gudang Pusat',
+        type: 'NON_SALES',
+        deletedAt: null,
+        intakeToken: null,
+        intakeSlug: null,
+      });
+
+      await expect(service.ensureIntakeIdentity('b1')).rejects.toThrow(
+        'Tautan request hanya dapat dibuat untuk cabang penjualan (sales).',
+      );
+      expect(prisma.branch.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects missing or soft-deleted branches', async () => {
+      prisma.branch.findUnique.mockResolvedValueOnce(null);
+      await expect(service.ensureIntakeIdentity('missing')).rejects.toThrow(
+        'Branch not found',
+      );
+
+      prisma.branch.findUnique.mockResolvedValueOnce({
+        id: 'b1',
+        code: 'BR-1',
+        name: 'Jember Pusat',
+        type: 'SALES',
+        deletedAt: new Date('2026-01-01'),
+        intakeToken: null,
+        intakeSlug: null,
+      });
+      await expect(service.ensureIntakeIdentity('b1')).rejects.toThrow(
+        'Branch not found',
+      );
+      expect(prisma.branch.update).not.toHaveBeenCalled();
+    });
+  });
+
   describe('update', () => {
     it('blocks SALES -> NON_SALES when sales transactions or service orders exist', async () => {
       prisma.branch.findUnique.mockResolvedValue({
@@ -135,6 +257,34 @@ describe('BranchesService intake identity', () => {
         'Cabang yang sudah memiliki transaksi penjualan/servis tidak dapat diubah ke Non-Sales',
       );
       expect(prisma.branch.update).not.toHaveBeenCalled();
+    });
+
+    it('returns intake fields when switching NON_SALES -> SALES', async () => {
+      prisma.branch.findUnique
+        .mockResolvedValueOnce({
+          id: 'b1',
+          code: 'BR-1',
+          name: 'Jember Pusat',
+          type: 'NON_SALES',
+          intakeToken: null,
+          intakeSlug: null,
+          isActive: true,
+        })
+        .mockResolvedValue(null); // generated token/slug free
+      prisma.branch.update.mockImplementation(async ({ data }: any) => ({
+        id: 'b1',
+        code: 'BR-1',
+        name: 'Jember Pusat',
+        isActive: true,
+        ...data,
+      }));
+
+      const res: any = await service.update('b1', { type: 'SALES' } as any);
+
+      expect(res.type).toBe('SALES');
+      expect(res.intakeToken).toMatch(/^[0-9a-f]{48}$/);
+      expect(res.intakeSlug).toMatch(/^jember-pusat-[0-9a-z]{4}$/);
+      expect(res.intakePath).toBe(`/r/${res.intakeSlug}`);
     });
   });
 
@@ -336,6 +486,7 @@ describe('BranchesService intake identity', () => {
         expect.objectContaining({
           where: {
             type: 'SALES',
+            deletedAt: null,
             OR: [{ intakeToken: null }, { intakeSlug: null }],
           },
         }),

@@ -26,6 +26,7 @@ import { BreadcrumbHeader, FilterToolbar, StatusDot, StatCard, DataTable, RowsPe
 import type { Column } from '@/components/shared';
 import { usePermissions } from '@/hooks/usePermissions';
 import { api } from '@/services/api';
+import { branchesService } from '@/services/branches.service';
 import {
   stockRequestsService,
   SR_NEXT,
@@ -70,9 +71,29 @@ const fmtDate = (iso: string) =>
   });
 
 function IntakeLinksCard() {
+  const queryClient = useQueryClient();
   const links = useQuery({
     queryKey: ['stock-request-intake-links'],
     queryFn: () => stockRequestsService.intakeLinks(),
+  });
+
+  const ensureMutation = useMutation({
+    mutationFn: (branchId: string) => branchesService.ensureIntakeToken(branchId),
+    onSuccess: (res, branchId) => {
+      queryClient.invalidateQueries({ queryKey: ['stock-request-intake-links'] });
+      queryClient.invalidateQueries({ queryKey: ['branch', branchId] });
+      toast.success(res.created ? `Token ${res.branchName} berhasil dibuat.` : `Token ${res.branchName} sudah tersedia.`);
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.message || 'Gagal membuat token outlet.'),
+  });
+
+  const backfillMutation = useMutation({
+    mutationFn: () => branchesService.backfillIntakeTokens(),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['stock-request-intake-links'] });
+      toast.success(res.backfilled > 0 ? `${res.backfilled} token outlet berhasil dibuat.` : 'Semua outlet sudah memiliki token.');
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.message || 'Gagal membuat token outlet.'),
   });
 
   const copy = async (url: string, name: string) => {
@@ -94,15 +115,28 @@ function IntakeLinksCard() {
     );
   }
   if (links.isError || !links.data || links.data.length === 0) return null;
+  const missingCount = (links.data as IntakeLink[]).filter((l) => !l.intakeToken || !l.intakeSlug).length;
 
   return (
     <Card className="border-red-100">
       <CardContent className="p-4 space-y-2.5">
-        <div>
-          <div className="text-sm font-bold">Link Form Permintaan per Outlet</div>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            Bagikan ke ASA/CS masing-masing outlet — form terbuka tanpa login.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <div className="text-sm font-bold">Link Form Permintaan per Outlet</div>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Bagikan ke ASA/CS masing-masing outlet — form terbuka tanpa login.
+            </p>
+          </div>
+          {missingCount > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => backfillMutation.mutate()}
+              disabled={backfillMutation.isPending}
+            >
+              {backfillMutation.isPending ? 'Membuat…' : `Buat Token Kosong (${missingCount})`}
+            </Button>
+          )}
         </div>
         {(links.data as IntakeLink[]).map((l) => {
           const url = l.intakePath
@@ -110,6 +144,8 @@ function IntakeLinksCard() {
             : l.intakeToken
               ? `${window.location.origin}/r/${l.intakeToken}`
               : '';
+          const isMissing = !l.intakeToken || !l.intakeSlug;
+          const isRowPending = ensureMutation.isPending && ensureMutation.variables === l.branchId;
           return (
             <div key={l.branchId} className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-lg border border-gray-100 dark:border-gray-800 p-2.5">
               <div className="sm:w-44 shrink-0">
@@ -126,10 +162,30 @@ function IntakeLinksCard() {
                     <Button variant="outline" size="sm" onClick={() => window.open(url, '_blank', 'noopener')}>
                       Buka
                     </Button>
+                    {isMissing && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => ensureMutation.mutate(l.branchId)}
+                        disabled={isRowPending || backfillMutation.isPending}
+                      >
+                        Lengkapi
+                      </Button>
+                    )}
                   </div>
                 </>
               ) : (
-                <p className="text-xs text-amber-700 dark:text-amber-300">Belum ada token — hubungi admin.</p>
+                <div className="flex items-center justify-between gap-2 flex-1">
+                  <p className="text-xs text-amber-700 dark:text-amber-300">Belum ada token.</p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => ensureMutation.mutate(l.branchId)}
+                    disabled={isRowPending || backfillMutation.isPending}
+                  >
+                    {isRowPending ? 'Membuat…' : 'Buat Token'}
+                  </Button>
+                </div>
               )}
             </div>
           );
