@@ -396,6 +396,7 @@ export default function GoodsReceiptForm() {
                 <div className="flex-1 relative">
                   <Input
                     type="text"
+                    data-caps='off'
                     value={selectedProduct ? `${selectedProduct.name} (${selectedProduct.sku})` : productSearch}
                     onChange={(e) => {
                       if (!selectedProduct) {

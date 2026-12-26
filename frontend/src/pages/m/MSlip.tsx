@@ -100,6 +100,7 @@ export default function MSlip() {
             <label className="block text-left text-xs font-semibold text-gray-500 mt-4 mb-1">KATA SANDI</label>
             <input
               type="password"
+              data-caps='off'
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Masukkan kata sandi"
