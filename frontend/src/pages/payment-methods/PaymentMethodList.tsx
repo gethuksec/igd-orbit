@@ -5,6 +5,7 @@ import { paymentMethodsService } from "../../services/payment-methods.service";
 import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 
@@ -395,7 +396,7 @@ export default function PaymentMethodList() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Nama Metode <span className="text-red-500 dark:text-red-400">*</span>
               </label>
-              <input
+              <Input
                 type="text" required
                 value={formData.name}
                 onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
@@ -415,6 +416,7 @@ export default function PaymentMethodList() {
                   onChange={(e) => setFormData(prev => ({ ...prev, code: e.target.value }))}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent font-mono"
                   placeholder="Otomatis dari nama bila kosong"
+                  data-caps="off"
                 />
               </div>
             )}

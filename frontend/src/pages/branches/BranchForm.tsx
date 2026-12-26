@@ -217,6 +217,7 @@ export default function BranchForm() {
                 disabled={isEdit}
                 readOnly={isEdit}
                 className={`font-mono ${isEdit ? 'bg-gray-50 dark:bg-gray-950' : ''}`}
+                data-caps="off"
               />
             </div>
             <div>
@@ -347,6 +348,7 @@ export default function BranchForm() {
                 value={formData.mobilePhone}
                 onChange={(e) => setFormData({ ...formData, mobilePhone: e.target.value })}
                 placeholder="081234567890"
+                data-caps="off"
               />
             </div>
           </div>
@@ -388,6 +390,7 @@ export default function BranchForm() {
                   value={formData.phone}
                   onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                   placeholder="081234567890"
+                  data-caps="off"
                 />
               </div>
               <div>
@@ -397,6 +400,7 @@ export default function BranchForm() {
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                   placeholder="cabang@example.com"
+                  data-caps="off"
                 />
               </div>
             </div>
@@ -421,6 +425,7 @@ export default function BranchForm() {
                   onChange={(e) => handleCoordInputChange(e.target.value)}
                   placeholder="-6.200000, 106.816666"
                   className="font-mono"
+                  data-caps="off"
                 />
               </div>
               <div>

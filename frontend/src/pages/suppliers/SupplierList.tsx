@@ -499,6 +499,7 @@ export default function SupplierList() {
                 className="font-mono"
                 maxLength={10}
                 disabled={!!editingSupplier}
+                data-caps="off"
               />
               {!editingSupplier && (
                 <Button
@@ -551,6 +552,7 @@ export default function SupplierList() {
               value={form.phone}
               onChange={(e) => setForm({ ...form, phone: e.target.value })}
               placeholder="08xx-xxxx-xxxx"
+              data-caps="off"
             />
           </div>
           <div>
@@ -560,6 +562,7 @@ export default function SupplierList() {
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
               placeholder="email@example.com"
+              data-caps="off"
             />
           </div>
           <div>

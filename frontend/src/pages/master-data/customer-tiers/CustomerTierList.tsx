@@ -8,6 +8,8 @@ import { toast } from "sonner";
 import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatDateTimeId } from "@/lib/utils";
 import { NumberInput } from "@/components/ui/number-input";
@@ -374,7 +376,7 @@ export default function CustomerTierList() {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-sm font-medium mb-1">Nama Tier *</label>
-            <input
+            <Input
               type="text"
               required
               value={form.name}
@@ -385,7 +387,7 @@ export default function CustomerTierList() {
           </div>
           <div>
             <label className="block text-sm font-medium mb-1">Deskripsi</label>
-            <textarea
+            <Textarea
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500"
