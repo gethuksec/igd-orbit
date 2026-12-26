@@ -49,6 +49,7 @@ describe('StockRequestsService', () => {
       category: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn() },
       district: { findFirst: jest.fn(), findMany: jest.fn() },
       customer: { findUnique: jest.fn(), findMany: jest.fn(), create: jest.fn() },
+      customerTier: { findMany: jest.fn().mockResolvedValue([]) },
       stockRequest: {
         create: jest.fn(),
         findUnique: jest.fn(),
@@ -567,6 +568,32 @@ describe('StockRequestsService', () => {
       expect(prisma.customer.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({ name: 'Ibu Rina' }),
+        }),
+      );
+    });
+
+    it('assigns the lowest active customer tier on create', async () => {
+      mockBranchOk();
+      prisma.district.findFirst.mockResolvedValue({ name: 'Sumbersari' });
+      prisma.customer.findUnique.mockResolvedValue(null); // code free
+      prisma.customerTier.findMany.mockResolvedValue([
+        { id: 'tier-silver', code: 'SILVER', level: 1 },
+        { id: 'tier-user', code: 'USER', level: 0 },
+      ]);
+      prisma.customer.create.mockImplementation(async ({ data }: any) => ({ id: 'c13', ...data }));
+      const res = await service.quickAddIntakeCustomer('tok', {
+        name: 'Ibu Rina',
+        phone: '081234567890',
+        subdistrict: 'Sumbersari',
+      } as any);
+      expect(res.id).toBe('c13');
+      expect(prisma.customerTier.findMany).toHaveBeenCalledWith({
+        where: { isActive: true, deletedAt: null },
+        select: { id: true, code: true, level: true },
+      });
+      expect(prisma.customer.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ tierId: 'tier-user' }),
         }),
       );
     });
