@@ -47,6 +47,7 @@ describe('StockRequestsService', () => {
       product: { findUnique: jest.fn(), findMany: jest.fn() },
       productStock: { aggregate: jest.fn() },
       category: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn() },
+      district: { findFirst: jest.fn(), findMany: jest.fn() },
       customer: { findUnique: jest.fn(), findMany: jest.fn(), create: jest.fn() },
       stockRequest: {
         create: jest.fn(),
@@ -419,18 +420,95 @@ describe('StockRequestsService', () => {
       ).rejects.toThrow(NotFoundException);
     });
 
-    it('searches by name/WA with PII-light select', async () => {
+    it('searches by name/WA with PII-light select incl. city/province', async () => {
       mockBranchOk();
       prisma.customer.findMany.mockResolvedValue([
-        { id: 'c1', name: 'Budi Santoso', phone: '081234567890', subdistrict: 'Kaliwates' },
+        {
+          id: 'c1',
+          name: 'Budi Santoso',
+          phone: '081234567890',
+          subdistrict: 'Kaliwates',
+          city: 'Jember',
+          province: 'Jawa Timur',
+        },
       ]);
       const res = await service.searchIntakeCustomers('tok', 'budi');
       expect(prisma.customer.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ take: 15 }),
+        expect.objectContaining({
+          take: 15,
+          select: expect.objectContaining({ city: true, province: true }),
+        }),
       );
       expect(res).toEqual([
-        { id: 'c1', name: 'Budi Santoso', phone: '081234567890', subdistrict: 'Kaliwates' },
+        {
+          id: 'c1',
+          name: 'Budi Santoso',
+          phone: '081234567890',
+          subdistrict: 'Kaliwates',
+          city: 'Jember',
+          province: 'Jawa Timur',
+        },
       ]);
+    });
+  });
+
+  describe('searchIntakeDistricts', () => {
+    it('rejects unknown outlet token without querying districts', async () => {
+      prisma.branch.findUnique.mockResolvedValue(null);
+      await expect(
+        service.searchIntakeDistricts('nope', 'jember patrang'),
+      ).rejects.toThrow(NotFoundException);
+      expect(prisma.district.findMany).not.toHaveBeenCalled();
+    });
+
+    it('matches per-word across district, regency, and province', async () => {
+      mockBranchOk();
+      prisma.district.findMany.mockResolvedValue([
+        {
+          code: '3509040',
+          name: 'Patrang',
+          regency: {
+            code: '3509',
+            name: 'Kabupaten Jember',
+            province: { name: 'Jawa Timur' },
+          },
+        },
+      ]);
+      const res = await service.searchIntakeDistricts('tok', 'jember patrang', 10);
+      const words = ['jember', 'patrang'];
+      expect(prisma.district.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            AND: words.map((word) => ({
+              OR: [
+                { name: { contains: word, mode: 'insensitive' } },
+                { regency: { name: { contains: word, mode: 'insensitive' } } },
+                {
+                  regency: {
+                    province: { name: { contains: word, mode: 'insensitive' } },
+                  },
+                },
+              ],
+            })),
+          },
+          take: 10,
+        }),
+      );
+      expect(res).toEqual([
+        {
+          code: '3509040',
+          name: 'Patrang',
+          regencyCode: '3509',
+          regencyName: 'Kabupaten Jember',
+          provinceName: 'Jawa Timur',
+        },
+      ]);
+    });
+
+    it('returns [] for short queries', async () => {
+      mockBranchOk();
+      await expect(service.searchIntakeDistricts('tok', 'a')).resolves.toEqual([]);
+      expect(prisma.district.findMany).not.toHaveBeenCalled();
     });
   });
 
@@ -471,6 +549,7 @@ describe('StockRequestsService', () => {
   describe('quickAddIntakeCustomer', () => {
     it('creates a master row on valid input', async () => {
       mockBranchOk();
+      prisma.district.findFirst.mockResolvedValue({ name: 'Sumbersari' });
       prisma.customer.findUnique.mockResolvedValue(null); // code free
       prisma.customer.create.mockImplementation(async ({ data }: any) => ({ id: 'c9', ...data }));
       const res = await service.quickAddIntakeCustomer('tok', {
@@ -486,6 +565,48 @@ describe('StockRequestsService', () => {
       );
     });
 
+    it('accepts Indonesia-wide district and persists city/province', async () => {
+      mockBranchOk();
+      prisma.district.findFirst.mockResolvedValue({ name: 'Menteng' });
+      prisma.customer.findUnique.mockResolvedValue(null);
+      prisma.customer.create.mockImplementation(async ({ data }: any) => ({ id: 'c11', ...data }));
+      const res = await service.quickAddIntakeCustomer('tok', {
+        name: 'Ibu Sari',
+        phone: '081234567890',
+        subdistrict: 'menteng',
+        city: 'Jakarta Pusat',
+        province: 'DKI Jakarta',
+      } as any);
+      expect(res.id).toBe('c11');
+      expect(prisma.customer.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            subdistrict: 'Menteng',
+            city: 'Jakarta Pusat',
+            province: 'DKI Jakarta',
+          }),
+        }),
+      );
+    });
+
+    it('accepts Lain-lain without a district master match', async () => {
+      mockBranchOk();
+      prisma.customer.findUnique.mockResolvedValue(null);
+      prisma.customer.create.mockImplementation(async ({ data }: any) => ({ id: 'c12', ...data }));
+      const res = await service.quickAddIntakeCustomer('tok', {
+        name: 'Ibu Luar',
+        phone: '081234567890',
+        subdistrict: 'lain lain',
+      } as any);
+      expect(res.id).toBe('c12');
+      expect(prisma.district.findFirst).not.toHaveBeenCalled();
+      expect(prisma.customer.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ subdistrict: 'Lain-lain' }),
+        }),
+      );
+    });
+
     it('rejects invalid WA', async () => {
       mockBranchOk();
       await expect(
@@ -495,6 +616,7 @@ describe('StockRequestsService', () => {
 
     it('accepts empty phone and stores null', async () => {
       mockBranchOk();
+      prisma.district.findFirst.mockResolvedValue({ name: 'Sumbersari' });
       prisma.customer.findUnique.mockResolvedValue(null);
       prisma.customer.create.mockImplementation(async ({ data }: any) => ({ id: 'c10', ...data }));
       const res = await service.quickAddIntakeCustomer('tok', {
@@ -510,11 +632,17 @@ describe('StockRequestsService', () => {
       );
     });
 
-    it('rejects unknown kecamatan', async () => {
+    it('rejects kecamatan not found in national district master', async () => {
       mockBranchOk();
+      prisma.district.findFirst.mockResolvedValue(null);
       await expect(
-        service.quickAddIntakeCustomer('tok', { name: 'X', phone: '081234567890', subdistrict: 'Bogor' } as any),
+        service.quickAddIntakeCustomer('tok', {
+          name: 'X',
+          phone: '081234567890',
+          subdistrict: 'Antah Berantah',
+        } as any),
       ).rejects.toThrow(BadRequestException);
+      expect(prisma.customer.create).not.toHaveBeenCalled();
     });
   });
 
