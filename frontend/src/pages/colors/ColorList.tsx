@@ -1,14 +1,17 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import {Plus, Palette, Eye, Edit, Trash2, Save, Loader2} from "lucide-react";
+import {Plus, Palette, Eye, Edit, Trash2, Save, Loader2, Upload} from "lucide-react";
 import { colorsService } from "../../services/colors.service";
 import { api } from "../../services/api";
-import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect } from "@/components/shared";
+import { BreadcrumbHeader, StatCard, FilterToolbar, DataTable, StatusDot, RowsPerPageSelect, ExportButton, datedFilename } from "@/components/shared";
 import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import ColorImportModal from "./ColorImportModal";
 
 type StatusFilter = "all" | "active" | "inactive";
 
@@ -21,10 +24,18 @@ export default function ColorList() {
 
   // Modal state
   const [formModalOpen, setFormModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingColor, setEditingColor] = useState<any>(null);
   const [formData, setFormData] = useState({ name: "", notes: "", isActive: true });
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [colorToDelete, setColorToDelete] = useState<{ id: string; name: string } | null>(null);
+  const searchToolbarRef = useRef<HTMLDivElement>(null);
+
+  // FilterToolbar owns the inline search input; keep autocaps off on it.
+  useEffect(() => {
+    const input = searchToolbarRef.current?.querySelector("input");
+    if (input) input.setAttribute("data-caps", "off");
+  }, []);
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["colors", page, limit, searchTerm, statusFilter],
@@ -178,6 +189,20 @@ export default function ColorList() {
     <div className="w-full space-y-3">
       <BreadcrumbHeader title="Manajemen Warna" subtitle="Kelola warna produk">
         <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setImportModalOpen(true)}
+          className="flex items-center gap-2"
+        >
+          <Upload className="w-4 h-4" />
+          <span>Import</span>
+        </Button>
+        <ExportButton
+          label="Export"
+          filename={() => datedFilename('warna')}
+          onExport={() => colorsService.exportColorsXlsx()}
+        />
+        <Button
           onClick={openCreateModal}
           className="flex items-center gap-2 bg-white dark:bg-gray-900 text-primary-600 dark:text-primary-400 border border-gray-200 dark:border-gray-700 hover:bg-primary-50 dark:hover:bg-primary-950"
         >
@@ -203,33 +228,35 @@ export default function ColorList() {
         />
       </div>
 
-      <FilterToolbar
-        searchValue={searchTerm}
-        onSearchChange={setSearchTerm}
-        searchPlaceholder="Cari nama warna..."
-        fields={[
-          {
-            key: "status",
-            label: "Status",
-            type: "select",
-            options: [
-              { value: "active", label: "Aktif" },
-              { value: "inactive", label: "Tidak Aktif" },
-            ],
-          },
-        ]}
-        values={{ status: statusFilter === "all" ? "" : statusFilter }}
-        onFieldChange={(key, v) => {
-          if (key === "status") {
-            setStatusFilter((v || "all") as StatusFilter);
+      <div ref={searchToolbarRef}>
+        <FilterToolbar
+          searchValue={searchTerm}
+          onSearchChange={setSearchTerm}
+          searchPlaceholder="Cari nama warna..."
+          fields={[
+            {
+              key: "status",
+              label: "Status",
+              type: "select",
+              options: [
+                { value: "active", label: "Aktif" },
+                { value: "inactive", label: "Tidak Aktif" },
+              ],
+            },
+          ]}
+          values={{ status: statusFilter === "all" ? "" : statusFilter }}
+          onFieldChange={(key, v) => {
+            if (key === "status") {
+              setStatusFilter((v || "all") as StatusFilter);
+              setPage(1);
+            }
+          }}
+          onReset={() => {
+            setStatusFilter("all");
             setPage(1);
-          }
-        }}
-        onReset={() => {
-          setStatusFilter("all");
-          setPage(1);
-        }}
-      />
+          }}
+        />
+      </div>
 
       <DataTable
         actionsPosition="left"
@@ -347,12 +374,12 @@ export default function ColorList() {
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
               Nama Warna <span className="text-red-500 dark:text-red-400">*</span>
             </label>
-            <input
+            <Input
               type="text"
               required
               value={formData.name}
               onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+              className="w-full"
               placeholder="Nama warna"
             />
           </div>
@@ -360,11 +387,11 @@ export default function ColorList() {
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
               Catatan
             </label>
-            <textarea
+            <Textarea
               value={formData.notes}
               onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
               rows={3}
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+              className="w-full"
               placeholder="Catatan warna (opsional)"
             />
           </div>
@@ -456,7 +483,17 @@ export default function ColorList() {
           </div>
         </DialogContent>
       </Dialog>
-</Dialog>
+      </Dialog>
+
+      {/* Import Excel Modal (xlsx 3-step) */}
+      <ColorImportModal
+        open={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        onImported={() => {
+          refetch();
+          queryClient.invalidateQueries({ queryKey: ['colors'] });
+        }}
+      />
     </div>
   );
 }
