@@ -25,6 +25,9 @@ export const STATUS_PILL: Record<string, string> = {
   'ready-cancel': 'bg-orange-100 dark:bg-orange-950 text-orange-800 dark:text-orange-200 border-orange-200 dark:border-orange-800',
 };
 
+// Kelengkapan (#6): quick-pick preset for issue conditionNote
+export const KELENGKAPAN_ISSUE_PRESETS = ['BELUM CEK'] as const;
+
 export const SR_FLOW = ['pending', 'diagnosed', 'in-progress', 'qc', 'ready', 'done'] as const;
 export const SR_NEXT_LABEL: Record<string, string> = {
   diagnosed: 'Tandai Diagnose',
