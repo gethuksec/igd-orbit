@@ -226,6 +226,8 @@ export class StockService {
   async getStockSummary(query: ListStockDto) {
     const { branchId, warehouseId, categoryId, brandId, stockStatus, search, hideZero, page = 1, limit = 20 } = query;
     const skip = (page - 1) * limit;
+    const effectiveBranchId = (stock: any) =>
+      stock.branchId ?? stock.warehouse?.outletId ?? null;
 
     this.parseSalesDateBounds(query.dateFrom, query.dateTo);
 
@@ -245,10 +247,13 @@ export class StockService {
     if (warehouseId) {
       where.warehouseId = warehouseId;
     } else if (branchId) {
-      where.branchId = branchId;
+      where.OR = [{ branchId }, { warehouse: { outletId: branchId } }];
     } else if (query.branchIds?.length) {
       // "Semua Cabang" → user's accessible branches only
-      where.branchId = { in: query.branchIds };
+      where.OR = [
+        { branchId: { in: query.branchIds } },
+        { warehouse: { outletId: { in: query.branchIds } } },
+      ];
     }
 
     if (categoryId) {
@@ -305,6 +310,7 @@ export class StockService {
           branchId: true,
           quantityAvailable: true,
           reorderPoint: true,
+          warehouse: { select: { outletId: true } },
         },
       }),
       this.prisma.productStock.count({ where }),
@@ -322,7 +328,9 @@ export class StockService {
     // System-scoped rows (central-good/bad) carry branchId null, which Prisma
     // rejects inside `in: [...]` — exclude them; they keep ageDays null.
     const ageProductIds = [...new Set(stocks.map((s: any) => s.productId).filter(Boolean))];
-    const ageBranchIds = [...new Set(stocks.map((s: any) => s.branchId).filter((v: any) => !!v))];
+    const ageBranchIds = [
+      ...new Set(stocks.map((s: any) => effectiveBranchId(s)).filter((v: any) => !!v)),
+    ];
     if (ageProductIds.length && ageBranchIds.length) {
       const firstPositive = await this.prisma.stockMovement.groupBy({
         by: ['productId', 'branchId'],
@@ -360,7 +368,7 @@ export class StockService {
           ...stock,
           stockStatus: status,
           totalStock,
-          ageDays: ageByPair.get(`${stock.productId}::${stock.branchId}`) ?? null,
+          ageDays: ageByPair.get(`${stock.productId}::${effectiveBranchId(stock)}`) ?? null,
         };
       })
       .filter((stock) => {
@@ -382,7 +390,7 @@ export class StockService {
 
         return {
           productId: stock.productId,
-          branchId: stock.branchId,
+          branchId: effectiveBranchId(stock),
           stockStatus: status,
         };
       })
@@ -393,10 +401,11 @@ export class StockService {
 
     const pairMap = new Map<string, { productId: string; branchId: string }>();
     for (const row of [...summaryRows, ...processedStocks]) {
-      if (!row.productId || !row.branchId) continue;
-      const key = `${row.productId}::${row.branchId}`;
+      const rowBranchId = effectiveBranchId(row);
+      if (!row.productId || !rowBranchId) continue;
+      const key = `${row.productId}::${rowBranchId}`;
       if (!pairMap.has(key)) {
-        pairMap.set(key, { productId: row.productId, branchId: row.branchId });
+        pairMap.set(key, { productId: row.productId, branchId: rowBranchId });
       }
     }
     const salesByPair = await this.computeNetSalesByPair(
@@ -406,8 +415,9 @@ export class StockService {
     );
 
     const data = processedStocks.map((stock: any) => {
-      const sold = stock.branchId
-        ? salesByPair.get(`${stock.productId}::${stock.branchId}`)
+      const stockBranchId = effectiveBranchId(stock);
+      const sold = stockBranchId
+        ? salesByPair.get(`${stock.productId}::${stockBranchId}`)
         : undefined;
       return {
         ...stock,
@@ -420,8 +430,9 @@ export class StockService {
     let sumAmount = 0;
     const summarySeen = new Set<string>();
     for (const row of summaryRows) {
-      if (!row.productId || !row.branchId) continue;
-      const key = `${row.productId}::${row.branchId}`;
+      const rowBranchId = effectiveBranchId(row);
+      if (!row.productId || !rowBranchId) continue;
+      const key = `${row.productId}::${rowBranchId}`;
       if (summarySeen.has(key)) continue;
       summarySeen.add(key);
       const sold = salesByPair.get(key);
