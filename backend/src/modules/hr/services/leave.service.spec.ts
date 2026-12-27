@@ -48,6 +48,9 @@ describe('LeaveService master-driven rules (IGDERP-261)', () => {
   };
 
   beforeEach(async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    jest.setSystemTime(new Date('2026-12-23T09:00:00Z'));
+
     prisma = {
       employee: { findUnique: jest.fn().mockResolvedValue({ id: 'emp-1', userId: 'u-1' }) },
       leaveType: {
@@ -65,6 +68,10 @@ describe('LeaveService master-driven rules (IGDERP-261)', () => {
       providers: [LeaveService, { provide: PrismaService, useValue: prisma }],
     }).compile();
     service = module.get<LeaveService>(LeaveService);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   const futureDate = (daysAhead: number) => {
@@ -100,7 +107,9 @@ describe('LeaveService master-driven rules (IGDERP-261)', () => {
         { leave_type: 'SAKIT', start_date: today, end_date: today, reason: 'demam', attachment_url: 'http://x/y.jpg' } as any,
         'u-1',
       ),
-    ).rejects.toBeInstanceOf(BadRequestException);
+    ).rejects.toMatchObject({
+      message: "Leave type 'Sakit' is limited to 1x per month",
+    });
   });
 
   it('allows SAKIT filed on H day with attachment (max pengajuan hari H)', async () => {
@@ -121,7 +130,9 @@ describe('LeaveService master-driven rules (IGDERP-261)', () => {
         { leave_type: 'SAKIT', start_date: today, end_date: today, reason: 'demam' } as any,
         'u-1',
       ),
-    ).rejects.toBeInstanceOf(BadRequestException);
+    ).rejects.toMatchObject({
+      message: 'Attachment is required for Sakit leave',
+    });
   });
 
   it('unpaid leave skips quota check', async () => {
