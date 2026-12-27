@@ -25,8 +25,6 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 
-const API_URL = import.meta.env.VITE_API_URL?.replace('/api/v1', '') || 'http://localhost:3000';
-
 const getApiErrorMessage = (err: any) => {
   const msg = err?.response?.data?.message;
   if (Array.isArray(msg)) return msg.join(', ');
@@ -45,10 +43,16 @@ export function ExecutiveDashboard() {
 
   // WebSocket connection for real-time updates (with error handling)
   useEffect(() => {
+    const token = localStorage.getItem('access_token');
+    if (!token) return;
+
     let newSocket: ReturnType<typeof io> | null = null;
     
     try {
-      newSocket = io(API_URL, {
+      const socketUrl = import.meta.env.VITE_WS_URL || window.location.origin;
+      newSocket = io(socketUrl, {
+        auth: { token },
+        transports: ['websocket', 'polling'],
         reconnection: true,
         reconnectionDelay: 1000,
         reconnectionAttempts: 5,
