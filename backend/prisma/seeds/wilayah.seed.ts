@@ -8,7 +8,9 @@ import { PrismaClient } from '@prisma/client';
 import * as fs from 'fs';
 import * as path from 'path';
 
-const prisma = new PrismaClient();
+const MIN_PROVINCES = 38;
+const MIN_REGENCIES = 514;
+const MIN_DISTRICTS = 7285;
 
 function parseCsv(text: string): Array<{ level: string; code: string; parent: string; name: string }> {
   const lines = text.split('\n');
@@ -29,7 +31,26 @@ function parseCsv(text: string): Array<{ level: string; code: string; parent: st
   return rows;
 }
 
-async function main() {
+export async function seedWilayah(
+  prisma: PrismaClient,
+): Promise<{ provinces: number; regencies: number; districts: number }> {
+  const [existingProvinces, existingRegencies, existingDistricts] = await Promise.all([
+    prisma.province.count(),
+    prisma.regency.count(),
+    prisma.district.count(),
+  ]);
+  if (
+    existingProvinces >= MIN_PROVINCES &&
+    existingRegencies >= MIN_REGENCIES &&
+    existingDistricts >= MIN_DISTRICTS
+  ) {
+    return {
+      provinces: existingProvinces,
+      regencies: existingRegencies,
+      districts: existingDistricts,
+    };
+  }
+
   const csvPath = path.join(__dirname, 'wilayah-id.csv');
   const rows = parseCsv(fs.readFileSync(csvPath, 'utf8'));
   console.log(`Loaded ${rows.length} wilayah rows`);
@@ -59,17 +80,21 @@ async function main() {
     });
   }
 
-  const [p, k, c] = await Promise.all([
+  const [provinces, regencies, districts] = await Promise.all([
     prisma.province.count(),
     prisma.regency.count(),
     prisma.district.count(),
   ]);
-  console.log(`Done. provinces=${p} regencies=${k} districts=${c}`);
+  console.log(`Done. provinces=${provinces} regencies=${regencies} districts=${districts}`);
+  return { provinces, regencies, districts };
 }
 
-main()
-  .catch((e) => {
-    console.error(e);
-    process.exit(1);
-  })
-  .finally(() => prisma.$disconnect());
+if (require.main === module) {
+  const prisma = new PrismaClient();
+  seedWilayah(prisma)
+    .catch((e) => {
+      console.error(e);
+      process.exit(1);
+    })
+    .finally(() => prisma.$disconnect());
+}

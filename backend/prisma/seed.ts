@@ -13,6 +13,7 @@ import {
   DEFAULT_GLOBAL_COA_MAPPINGS,
   DEFAULT_BRANCH_COA_MAPPINGS,
 } from '../src/modules/finance/constants/coa-chart.constant';
+import { seedWilayah } from './seeds/wilayah.seed';
 
 const prisma = new PrismaClient();
 
@@ -1090,6 +1091,13 @@ async function main() {
     }
   }
   console.log('✅ Device types created');
+
+  // 17. National wilayah seed (provinces, regencies, districts) — idempotent.
+  console.log('🗺️ Seeding wilayah (provinces, regencies, districts)...');
+  const wilayah = await seedWilayah(prisma);
+  console.log(
+    `✅ Wilayah seeded: provinces=${wilayah.provinces} regencies=${wilayah.regencies} districts=${wilayah.districts}`,
+  );
 
   console.log('✅ Database seed completed!');
   console.log('✅ Database seed completed!');
