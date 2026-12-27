@@ -24,6 +24,10 @@ import {
 import { Decimal } from '@prisma/client/runtime/library';
 import { buildPerWordSearch, rankByPhrase } from '../../shared/services/search.utils';
 import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
+import {
+  assertBranchAllowed,
+  resolveBranchFilter,
+} from '../../common/branch-access.util';
 
 /** IGDERP-97 (I4) — one merged preview row (read-only, pre-confirm). */
 export interface ImportPreviewRow {
@@ -59,6 +63,18 @@ export class StockInService {
     @Optional() private coaResolver?: CoaResolverService,
     @Optional() private journalEntries?: JournalEntriesService,
   ) {}
+
+  private async assertWarehouseBranchAllowed(
+    req: any,
+    warehouseId?: string | null,
+  ) {
+    if (!req || !warehouseId) return;
+    const warehouse = await this.prisma.warehouse.findUnique({
+      where: { id: warehouseId },
+      select: { outletId: true },
+    });
+    assertBranchAllowed(req, warehouse?.outletId ?? null);
+  }
 
   private generateDocumentNumber(): string {
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -103,7 +119,7 @@ export class StockInService {
    * - StockMovement IN rows (referenceType STOCK_IN)
    * No GL / cash / sales / purchase transaction is created.
    */
-  async create(dto: CreateStockInDto, userId: string) {
+  async create(dto: CreateStockInDto, userId: string, req?: any) {
     if (!dto.items || dto.items.length === 0) {
       throw new BadRequestException('At least one product line is required');
     }
@@ -137,6 +153,10 @@ export class StockInService {
     }
     if (!warehouse.isActive) {
       throw new BadRequestException('Cannot receive stock in an inactive warehouse');
+    }
+
+    if (req) {
+      assertBranchAllowed(req, warehouse.outletId);
     }
 
     // IGDERP-233 (OP1): strict FREEZE — stock-in blocked while a FREEZE opname covers this warehouse
@@ -366,18 +386,30 @@ export class StockInService {
     page?: number;
     limit?: number;
     outletId?: string;
+    branchIds?: string[];
     warehouseId?: string;
     supplierId?: string;
     operator?: string;
     startDate?: string;
     endDate?: string;
-  }) {
+  }, req?: any) {
     const page = query.page && query.page > 0 ? query.page : 1;
     const limit = query.limit && query.limit > 0 ? Math.min(query.limit, 100) : 20;
     const skip = (page - 1) * limit;
 
+    await this.assertWarehouseBranchAllowed(req, query.warehouseId);
+
+    let outletId = query.outletId;
+    let branchIds = query.branchIds;
+    if (req) {
+      const filter = resolveBranchFilter(req, query.outletId);
+      outletId = filter.branchId;
+      branchIds = filter.all ? undefined : filter.branchIds;
+    }
+
     const where: any = {};
-    if (query.outletId) where.outletId = query.outletId;
+    if (outletId) where.outletId = outletId;
+    else if (branchIds?.length) where.outletId = { in: branchIds };
     if (query.warehouseId) where.warehouseId = query.warehouseId;
     if (query.supplierId) where.supplierId = query.supplierId;
     if (query.operator?.trim()) {
@@ -426,7 +458,7 @@ export class StockInService {
     };
   }
 
-  async findById(id: string) {
+  async findById(id: string, req?: any) {
     const doc = await this.prisma.stockIn.findUnique({
       where: { id },
       include: {
@@ -437,6 +469,9 @@ export class StockInService {
     });
     if (!doc) {
       throw new NotFoundException('Stock In document not found');
+    }
+    if (req) {
+      assertBranchAllowed(req, doc.outletId);
     }
     return { ...this.serialize(doc), operatorName: await this.operatorNameOf(doc.createdBy) };
   }
@@ -478,14 +513,20 @@ export class StockInService {
   // ── Supporting lists for the Stock In form ──
 
   /** Active GOOD OUTLET warehouses for an outlet (destination candidates). */
-  async findGoodWarehouses(outletId?: string) {
+  async findGoodWarehouses(outletId?: string, req?: any) {
     const where: any = {
       type: 'GOOD',
       scope: 'OUTLET',
       isActive: true,
       outlet: { is: outletOnlyWhere() },
     };
-    if (outletId) where.outletId = outletId;
+    if (req) {
+      const filter = resolveBranchFilter(req, outletId);
+      if (filter.branchId) where.outletId = filter.branchId;
+      else if (!filter.all && filter.branchIds) where.outletId = { in: filter.branchIds };
+    } else if (outletId) {
+      where.outletId = outletId;
+    }
     return this.prisma.warehouse.findMany({
       where,
       select: { id: true, code: true, name: true, type: true, scope: true, outletId: true },
@@ -650,13 +691,14 @@ export class StockInService {
    * path. REPLACE sets each listed SKU to the file quantity. Always writes
    * a StockImportLog row (audit); per-item history rides on StockMovement.
    */
-  async confirmImport(dto: ConfirmImportDto, userId: string) {
+  async confirmImport(dto: ConfirmImportDto, userId: string, req?: any) {
     if (!dto.rows || dto.rows.length === 0) {
       throw new BadRequestException('Tidak ada baris valid untuk diimport');
     }
     if (dto.mode !== 'TAMBAH' && dto.mode !== 'REPLACE') {
       throw new BadRequestException('Mode must be TAMBAH or REPLACE');
     }
+    await this.assertWarehouseBranchAllowed(req, dto.warehouseId);
     const reason = dto.reason?.trim() || `Import ${dto.mode} dari file ${dto.fileName}`;
     try {
       const doc =
@@ -675,8 +717,9 @@ export class StockInService {
                 })),
               },
               userId,
+              req,
             )
-          : await this.confirmReplace(dto, reason, userId);
+          : await this.confirmReplace(dto, reason, userId, req);
       const log = await this.prisma.stockImportLog.create({
         data: {
           type: 'STOCK_IN',
@@ -700,7 +743,7 @@ export class StockInService {
   }
 
   /** REPLACE: set each listed SKU to the file quantity (same-warehouse only). */
-  private async confirmReplace(dto: ConfirmImportDto, reason: string, userId: string) {
+  private async confirmReplace(dto: ConfirmImportDto, reason: string, userId: string, req?: any) {
     const outlet = await this.prisma.branch.findUnique({ where: { id: dto.outletId } });
     if (!outlet || outlet.isActive === false || outlet.type === 'NON_SALES') {
       throw new BadRequestException(
@@ -711,6 +754,9 @@ export class StockInService {
     if (!warehouse) throw new NotFoundException('Warehouse not found');
     if (warehouse.outletId !== dto.outletId) {
       throw new BadRequestException('Selected warehouse must belong to the selected outlet');
+    }
+    if (req) {
+      assertBranchAllowed(req, warehouse.outletId);
     }
     if (warehouse.type !== 'GOOD' || warehouse.scope !== 'OUTLET') {
       throw new BadRequestException('Selected warehouse must be a GOOD outlet warehouse');
@@ -897,9 +943,12 @@ export class StockInService {
   }
 
   /** Current warehouse stock as xlsx — identical columns to the template. */
-  async exportSnapshot(warehouseId: string) {
+  async exportSnapshot(warehouseId: string, req?: any) {
     const warehouse = await this.prisma.warehouse.findUnique({ where: { id: warehouseId } });
     if (!warehouse) throw new NotFoundException('Warehouse not found');
+    if (req) {
+      assertBranchAllowed(req, warehouse.outletId);
+    }
     const stocks = await this.prisma.productStock.findMany({
       where: { warehouseId },
       include: {

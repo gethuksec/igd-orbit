@@ -28,10 +28,18 @@ import { DateRangePicker } from '../../components/dashboard/DateRangePicker';
 import { RefreshButton } from '../../components/dashboard/RefreshButton';
 import { dashboardService } from '../../services/dashboard.service';
 import { formatCurrency, formatNumber } from '../../utils/format';
+import { useBranchFilter, BranchFilterSelect } from '@/components/branch/BranchFilter';
+
+const getApiErrorMessage = (err: any) => {
+  const msg = err?.response?.data?.message;
+  if (Array.isArray(msg)) return msg.join(', ');
+  return msg || err?.message || 'Terjadi kesalahan saat memuat data dashboard.';
+};
 
 export function SalesDashboard() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const { branchId, setBranchId } = useBranchFilter({ scope: 'sales' });
   const [dateRange, setDateRange] = useState<{ startDate: Date; endDate: Date }>({
     startDate: new Date(),
     endDate: new Date(),
@@ -40,11 +48,12 @@ export function SalesDashboard() {
 
   // Fetch Sales KPIs
   const { data: salesKPIs, isLoading: kpisLoading, error: kpisError } = useQuery({
-    queryKey: ['dashboard', 'sales', 'kpis', dateRange],
+    queryKey: ['dashboard', 'sales', 'kpis', dateRange, branchId],
     queryFn: () =>
       dashboardService.getSalesKPIs({
         startDate: dateRange.startDate.toISOString(),
         endDate: dateRange.endDate.toISOString(),
+        branchId: branchId || undefined,
       }),
   });
 
@@ -59,52 +68,71 @@ export function SalesDashboard() {
   }, [salesKPIs, kpisError]);
 
   // Fetch Hourly Sales
-  const { data: hourlySales } = useQuery({
-    queryKey: ['dashboard', 'sales', 'hourly'],
-    queryFn: () => dashboardService.getHourlySales(),
+  const { data: hourlySales, error: hourlyError } = useQuery({
+    queryKey: ['dashboard', 'sales', 'hourly', branchId],
+    queryFn: () => dashboardService.getHourlySales(undefined, branchId || undefined),
   });
 
   // Fetch Daily Sales
-  const { data: dailySales } = useQuery({
-    queryKey: ['dashboard', 'sales', 'daily'],
-    queryFn: () => dashboardService.getDailySales(30),
+  const { data: dailySales, error: dailyError } = useQuery({
+    queryKey: ['dashboard', 'sales', 'daily', branchId],
+    queryFn: () => dashboardService.getDailySales(30, branchId || undefined),
   });
 
   // Fetch Sales by Payment Method
-  const { data: paymentMethodData } = useQuery({
-    queryKey: ['dashboard', 'sales', 'payment-method', dateRange],
+  const { data: paymentMethodData, error: paymentMethodError } = useQuery({
+    queryKey: ['dashboard', 'sales', 'payment-method', dateRange, branchId],
     queryFn: () =>
       dashboardService.getSalesByPaymentMethod({
         startDate: dateRange.startDate.toISOString(),
         endDate: dateRange.endDate.toISOString(),
+        branchId: branchId || undefined,
       }),
   });
 
   // Fetch Sales by Customer Type
-  const { data: customerTypeData } = useQuery({
-    queryKey: ['dashboard', 'sales', 'customer-type', dateRange],
+  const { data: customerTypeData, error: customerTypeError } = useQuery({
+    queryKey: ['dashboard', 'sales', 'customer-type', dateRange, branchId],
     queryFn: () =>
       dashboardService.getSalesByCustomerType({
         startDate: dateRange.startDate.toISOString(),
         endDate: dateRange.endDate.toISOString(),
+        branchId: branchId || undefined,
       }),
   });
 
   // Fetch Top Customers
-  const { data: topCustomers } = useQuery({
-    queryKey: ['dashboard', 'sales', 'top-customers'],
-    queryFn: () => dashboardService.getTopCustomers(10),
+  const { data: topCustomers, error: topCustomersError } = useQuery({
+    queryKey: ['dashboard', 'sales', 'top-customers', branchId],
+    queryFn: () => dashboardService.getTopCustomers(10, branchId || undefined),
   });
 
   // Fetch Sales by Cashier
-  const { data: salesByCashier } = useQuery({
-    queryKey: ['dashboard', 'sales', 'cashier', dateRange],
+  const { data: salesByCashier, error: cashierError } = useQuery({
+    queryKey: ['dashboard', 'sales', 'cashier', dateRange, branchId],
     queryFn: () =>
       dashboardService.getSalesByCashier({
         startDate: dateRange.startDate.toISOString(),
         endDate: dateRange.endDate.toISOString(),
+        branchId: branchId || undefined,
       }),
   });
+
+  const dashboardErrors = Array.from(
+    new Set(
+      [
+        kpisError,
+        hourlyError,
+        dailyError,
+        paymentMethodError,
+        customerTypeError,
+        topCustomersError,
+        cashierError,
+      ]
+        .filter(Boolean)
+        .map(getApiErrorMessage),
+    ),
+  );
 
   const COLORS = ['#dc2626', '#fca5a5', '#fee2e2', '#fef2f2', '#f3f4f6'];
 
@@ -121,6 +149,7 @@ export function SalesDashboard() {
           {t('dashboard.sales.title')}
         </h1>
         <div className="flex items-center gap-4">
+          <BranchFilterSelect value={branchId} onChange={setBranchId} scope="sales" allowAll />
           <DateRangePicker onRangeChange={setDateRange} />
           <RefreshButton
             onRefresh={handleRefresh}
@@ -129,6 +158,16 @@ export function SalesDashboard() {
           />
         </div>
       </div>
+
+      {dashboardErrors.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+        >
+          <span className="font-medium">Gagal memuat data dashboard:</span>{' '}
+          {dashboardErrors.join('; ')}
+        </div>
+      )}
 
       {/* Sales KPIs */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">

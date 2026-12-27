@@ -20,8 +20,8 @@ import { Request as ExpressRequest } from 'express';
 import type { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { CustomersService } from './customers.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
 import {
   CreateCustomerDto,
   UpdateCustomerDto,
@@ -36,7 +36,7 @@ import { ConfirmCustomerImportDto } from './dto/confirm-customer-import.dto';
  * Handles customer management endpoints
  */
 @Controller('customers')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class CustomersController {
   constructor(private readonly customersService: CustomersService) {}
 
@@ -46,8 +46,7 @@ export class CustomersController {
    * Permissions: OWNER, CFO, MGR, CMO, SPV, HS, CS, ASA, CR
    */
   @Get('statistics')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CMO', 'SPV', 'HS', 'CS', 'ASA', 'CR')
+  @Permissions('master_data.customer.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'service.order.view', 'sales.history.view')
   async getOverallStatistics() {
     return await this.customersService.getOverallStatistics();
   }
@@ -58,8 +57,7 @@ export class CustomersController {
    * Permissions: OWNER, CFO, MGR, CMO, SPV, HS, CS, ASA, CR
    */
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CMO', 'SPV', 'HS', 'CS', 'ASA', 'CR')
+  @Permissions('master_data.customer.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'service.order.view', 'sales.history.view')
   async findAll(@Query() query: ListCustomersDto) {
     try {
       return await this.customersService.findAll(query);
@@ -76,8 +74,7 @@ export class CustomersController {
    * NOTE: Must be before @Get(':id') to avoid route conflict
    */
   @Get('export')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CMO', 'CFO', 'SPV', 'HS')
+  @Permissions('master_data.customer.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'service.order.view', 'sales.history.view')
   async export(@Query() query: ListCustomersDto, @Res() res: Response): Promise<void> {
     const csv = await this.customersService.exportToCSV(query);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -91,8 +88,7 @@ export class CustomersController {
    * Permissions: All authenticated users
    */
   @Get('tiers')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CMO', 'SPV', 'HS', 'CS', 'ASA', 'CR')
+  @Permissions('master_data.customer.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'service.order.view', 'sales.history.view')
   async getTiers() {
     return this.customersService.getActiveTiers();
   }
@@ -104,8 +100,7 @@ export class CustomersController {
    * NOTE: Must be before @Get(':id') to avoid route conflict
    */
   @Get('import/template')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.customer.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'service.order.view', 'sales.history.view')
   async importTemplate(@Res() res: Response): Promise<void> {
     const buffer = await this.customersService.buildCustomerImportTemplate();
     res.setHeader(
@@ -125,8 +120,7 @@ export class CustomersController {
    * Permissions: OWNER, CMO, SPV, HS, ASA
    */
   @Post('import/preview')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.customer.create', 'action.pos.create', 'action.service.smart_repair.create')
   @UseInterceptors(FileInterceptor('file'))
   @HttpCode(HttpStatus.OK)
   async importPreview(@UploadedFile() file: any) {
@@ -142,8 +136,7 @@ export class CustomersController {
    * Permissions: OWNER, CMO, SPV, HS, ASA
    */
   @Post('import/confirm')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.customer.create', 'action.pos.create', 'action.service.smart_repair.create')
   @HttpCode(HttpStatus.OK)
   async importConfirm(
     @Body() dto: ConfirmCustomerImportDto,
@@ -159,8 +152,7 @@ export class CustomersController {
    * NOTE: Must be before @Get(':id') to avoid route conflict
    */
   @Get('import/export')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.customer.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'service.order.view', 'sales.history.view')
   async importExport(@Res() res: Response): Promise<void> {
     const buffer = await this.customersService.exportCustomersToXlsx();
     res.setHeader(
@@ -180,8 +172,7 @@ export class CustomersController {
    * Permissions: OWNER, CFO, MGR, CMO, SPV, HS, CS, ASA, CR
    */
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CMO', 'SPV', 'HS', 'CS', 'ASA', 'CR')
+  @Permissions('master_data.customer.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'service.order.view', 'sales.history.view')
   async findById(@Param('id') id: string) {
     return this.customersService.findById(id);
   }
@@ -192,8 +183,7 @@ export class CustomersController {
    * Permissions: OWNER, CMO, SPV, HS, CS, ASA, CR
    */
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CMO', 'SPV', 'HS', 'CS', 'ASA', 'CR')
+  @Permissions('master_data.customer.create', 'action.pos.create', 'action.service.smart_repair.create')
   @HttpCode(HttpStatus.CREATED)
   async create(
     @Body() createCustomerDto: CreateCustomerDto,
@@ -208,8 +198,7 @@ export class CustomersController {
    * Permissions: OWNER, CMO, SPV, HS, CS, ASA
    */
   @Put(':id')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CMO', 'SPV', 'HS', 'CS', 'ASA')
+  @Permissions('master_data.customer.edit')
   async update(
     @Param('id') id: string,
     @Body() updateCustomerDto: UpdateCustomerDto,
@@ -224,8 +213,7 @@ export class CustomersController {
    * Permissions: CMO, SPV (with approval)
    */
   @Delete(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CMO', 'SPV')
+  @Permissions('master_data.customer.delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(
     @Param('id') id: string,
@@ -240,8 +228,7 @@ export class CustomersController {
    * Permissions: OWNER, CFO, MGR, CMO, SPV, HS, CS, ASA, CR
    */
   @Get(':id/stats')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CMO', 'SPV', 'HS', 'CS', 'ASA', 'CR')
+  @Permissions('master_data.customer.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'service.order.view', 'sales.history.view')
   async getStatistics(@Param('id') id: string) {
     return this.customersService.getStatistics(id);
   }
@@ -252,8 +239,7 @@ export class CustomersController {
    * Permissions: OWNER, CFO, MGR, CMO, SPV, HS, CS, ASA, CR
    */
   @Get(':id/transactions')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CMO', 'SPV', 'HS', 'CS', 'ASA', 'CR')
+  @Permissions('master_data.customer.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'service.order.view', 'sales.history.view')
   async getTransactionHistory(@Param('id') id: string, @Query() query: any) {
     return this.customersService.getTransactionHistory(id, query);
   }
@@ -264,8 +250,7 @@ export class CustomersController {
    * Permissions: CMO, SPV, HS
    */
   @Post(':id/blacklist')
-  @UseGuards(RolesGuard)
-  @Roles('CMO', 'SPV', 'HS')
+  @Permissions('master_data.customer.edit')
   @HttpCode(HttpStatus.OK)
   async blacklist(
     @Param('id') id: string,
@@ -282,8 +267,7 @@ export class CustomersController {
    * Permissions: CMO, SPV, HS
    */
   @Delete(':id/blacklist')
-  @UseGuards(RolesGuard)
-  @Roles('CMO', 'SPV', 'HS')
+  @Permissions('master_data.customer.edit')
   @HttpCode(HttpStatus.OK)
   async removeBlacklist(
     @Param('id') id: string,
@@ -299,8 +283,7 @@ export class CustomersController {
    * Permissions: OWNER, CMO, SPV, HS, ASA
    */
   @Post('import')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.customer.create', 'action.pos.create', 'action.service.smart_repair.create')
   @UseInterceptors(FileInterceptor('file'))
   @HttpCode(HttpStatus.OK)
   async import(
@@ -320,8 +303,7 @@ export class CustomersController {
    * Permissions: CMO, SUPERADMIN only
    */
   @Post('merge')
-  @UseGuards(RolesGuard)
-  @Roles('CMO', 'SUPERADMIN')
+  @Permissions('master_data.customer.edit', 'master_data.customer.delete')
   @HttpCode(HttpStatus.OK)
   async merge(
     @Body() mergeDto: MergeCustomersDto,

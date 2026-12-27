@@ -5,9 +5,8 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { isGlobalBranchUser } from '../../common/branch-access.util';
 import { buildInvoiceA5Html } from './invoice-a5-html';
-
-const GLOBAL_ROLES = ['SUPERADMIN', 'OWNER', 'CFO'];
 
 const PAYMENT_METHOD_LABELS: Record<string, string> = {
   cash: 'Bayar Tunai',
@@ -56,36 +55,29 @@ export class SalesReportDetailService {
     return date.toISOString();
   }
 
-  private isGlobalUser(user: any): boolean {
-    const roles: string[] = [
-      ...(Array.isArray(user?.roles) ? user.roles : []),
-      ...(user?.role?.code ? [user.role.code] : []),
-      ...(Array.isArray(user?.userBranches)
-        ? user.userBranches
-            .map((ub: any) => ub?.role?.code)
-            .filter((code: any): code is string => !!code)
-        : []),
-    ];
-    return roles.some((role) => GLOBAL_ROLES.includes(role));
-  }
-
   private assertAllowedBranches(
     branchIds: Array<string | null | undefined>,
     user: any,
     message: string,
   ): void {
-    if (this.isGlobalUser(user)) return;
-    if (user?.branchIds === undefined || user?.branchIds === null) return;
+    if (isGlobalBranchUser(user)) return;
 
-    const allowed: string[] = Array.isArray(user.branchIds)
+    const allowed: string[] = Array.isArray(user?.branchIds)
       ? user.branchIds
       : [];
+    if (allowed.length === 0) {
+      throw new ForbiddenException('Anda tidak memiliki cabang kontrak aktif.');
+    }
+
     const uniqueBranchIds = [
       ...new Set(
         branchIds.filter((id): id is string => typeof id === 'string' && !!id),
       ),
     ];
-    if (uniqueBranchIds.some((id) => !allowed.includes(id))) {
+    if (
+      uniqueBranchIds.length === 0 ||
+      uniqueBranchIds.some((id) => !allowed.includes(id))
+    ) {
       throw new ForbiddenException(message);
     }
   }

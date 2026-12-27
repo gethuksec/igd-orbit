@@ -11,11 +11,14 @@ import {
   Request,
   HttpCode,
   HttpStatus,
+  ForbiddenException,
 } from '@nestjs/common';
 import { Request as ExpressRequest } from 'express';
 import { UsersService } from './users.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
+import { resolveBranchFilter } from '../../common/branch-access.util';
+import { hasAnyUserPermission } from '../../shared/utils/permissions.util';
 import {
   UpdateUserDto,
   ListUsersDto,
@@ -37,6 +40,13 @@ export class UsersController {
    * Permissions: All authenticated users (filtered by branch if not admin)
    */
   @Get()
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions(
+    'users.user.view',
+    'users.*.view',
+    'hr.employee.view',
+    'hr.*.view',
+  )
   async findAll(
     @Query() query: ListUsersDto,
     @Request() req: ExpressRequest & { user: any },
@@ -44,19 +54,59 @@ export class UsersController {
     return this.usersService.findAll(query, req.user);
   }
 
+  private async queryBranchScoped<T extends { id: string }>(
+    req: ExpressRequest & { user: any },
+    branchId: string | undefined,
+    loader: (resolvedBranchId: string | undefined) => Promise<T[]>,
+  ): Promise<T[]> {
+    const branchFilter = resolveBranchFilter(req, branchId);
+    if (branchFilter.all || branchFilter.branchId) {
+      return loader(branchFilter.branchId);
+    }
+    const branchIds = branchFilter.branchIds ?? [];
+    if (branchIds.length === 0) {
+      throw new ForbiddenException('You do not have any branch access.');
+    }
+    if (branchIds.length === 1) {
+      return loader(branchIds[0]);
+    }
+    const batches = await Promise.all(branchIds.map((id) => loader(id)));
+    const byId = new Map<string, T>();
+    for (const batch of batches) {
+      for (const row of batch) {
+        byId.set(row.id, row);
+      }
+    }
+    return [...byId.values()];
+  }
+
   /**
    * List technicians (users with TC role)
    * GET /api/v1/users/technicians?branchId=X
-   * Permissions: All service-related roles
    */
   @Get('technicians')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'TC', 'CS', 'SODO', 'ASA', 'AR', 'AS', 'SMO', 'CR')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions(
+    'action.service.smart_repair.create',
+    'action.service.smart_repair.work',
+    'action.service.smart_repair.queue_all',
+    'service.order.view',
+    'action.pos.create',
+    'action.pos.edit',
+    'users.user.view',
+    'hr.employee.view',
+  )
   async findTechnicians(
+    @Request() req: ExpressRequest & { user: any },
     @Query('branchId') branchId?: string,
     @Query('search') search?: string,
   ) {
-    return this.usersService.findTechnicians({ branchId, search });
+    return this.queryBranchScoped(req, branchId, (resolvedBranchId) =>
+      this.usersService.findTechnicians({
+        branchId: resolvedBranchId,
+        search,
+      }),
+    );
   }
 
   /**
@@ -65,18 +115,30 @@ export class UsersController {
    * GET /api/v1/users/staff-picker?branchId=X&usage=pos|sr
    */
   @Get('staff-picker')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'TC', 'CS', 'SODO', 'ASA', 'AR', 'AS', 'SMO', 'CR', 'SE')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions(
+    'action.service.smart_repair.create',
+    'action.service.smart_repair.work',
+    'action.service.smart_repair.queue_all',
+    'service.order.view',
+    'action.pos.create',
+    'action.pos.edit',
+    'users.user.view',
+    'hr.employee.view',
+  )
   async findStaff(
+    @Request() req: ExpressRequest & { user: any },
     @Query('branchId') branchId?: string,
     @Query('usage') usage?: 'pos' | 'sr',
     @Query('search') search?: string,
   ) {
-    return this.usersService.findStaff({
-      branchId,
-      usage: usage === 'sr' ? 'sr' : 'pos',
-      search,
-    });
+    return this.queryBranchScoped(req, branchId, (resolvedBranchId) =>
+      this.usersService.findStaff({
+        branchId: resolvedBranchId,
+        usage: usage === 'sr' ? 'sr' : 'pos',
+        search,
+      }),
+    );
   }
 
   /**
@@ -89,13 +151,24 @@ export class UsersController {
     @Param('id') id: string,
     @Request() req: ExpressRequest & { user: any },
   ) {
+    if (
+      id !== req.user.id &&
+      !hasAnyUserPermission(req.user, [
+        'users.user.view',
+        'users.*.view',
+        'hr.employee.view',
+        'hr.*.view',
+      ])
+    ) {
+      throw new ForbiddenException('Access denied to this user');
+    }
     return this.usersService.findById(id, req.user);
   }
 
   /**
    * Update user
    * PUT /api/v1/users/:id
-   * Permissions: CHR, SUPERADMIN, Self (limited fields)
+   * Permissions: Self (limited fields) or users.user.edit, hr.employee.edit
    */
   @Put(':id')
   async update(
@@ -103,12 +176,18 @@ export class UsersController {
     @Body() updateUserDto: UpdateUserDto,
     @Request() req: ExpressRequest & { user: any },
   ) {
-    // Allow self-update for limited fields (if not admin)
-    if (
-      id === req.user.id &&
-      !req.user.roles.includes('CHR') &&
-      !req.user.roles.includes('SUPERADMIN')
-    ) {
+    // Allow self-update for limited fields without edit permission
+    const isSelf = id === req.user.id;
+    const canEdit = hasAnyUserPermission(req.user, [
+      'users.user.edit',
+      'hr.employee.edit',
+    ]);
+
+    if (!isSelf && !canEdit) {
+      throw new ForbiddenException('Access denied');
+    }
+
+    if (isSelf && !canEdit) {
       // Self-update: only allow basic fields
       const filteredDto: UpdateUserDto = {};
 
@@ -126,26 +205,17 @@ export class UsersController {
       return this.usersService.update(id, filteredDto, req.user.id);
     }
 
-    // Admin update - require role guard
-    // Note: We need to check roles manually since we can't conditionally apply guards
-    if (
-      !req.user.roles.includes('CHR') &&
-      !req.user.roles.includes('SUPERADMIN')
-    ) {
-      throw new Error('Access denied. Required roles: CHR, SUPERADMIN');
-    }
-
     return this.usersService.update(id, updateUserDto, req.user.id);
   }
 
   /**
    * Soft delete user
    * DELETE /api/v1/users/:id
-   * Permissions: CHR, SUPERADMIN
+   * Permissions: users.user.deactivate, hr.employee.deactivate
    */
   @Delete(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CHR', 'SUPERADMIN')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions('users.user.deactivate', 'hr.employee.deactivate')
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(
     @Param('id') id: string,
@@ -157,11 +227,11 @@ export class UsersController {
   /**
    * Assign role to user
    * POST /api/v1/users/:id/roles
-   * Permissions: CHR, SUPERADMIN
+   * Permissions: users.user.edit
    */
   @Post(':id/roles')
-  @UseGuards(RolesGuard)
-  @Roles('CHR', 'SUPERADMIN')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions('users.user.edit')
   @HttpCode(HttpStatus.OK)
   async assignRole(
     @Param('id') userId: string,
@@ -174,11 +244,11 @@ export class UsersController {
   /**
    * Remove role from user
    * DELETE /api/v1/users/:id/roles/:roleId
-   * Permissions: CHR, SUPERADMIN
+   * Permissions: users.user.edit
    */
   @Delete(':id/roles/:roleId')
-  @UseGuards(RolesGuard)
-  @Roles('CHR', 'SUPERADMIN')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions('users.user.edit')
   @HttpCode(HttpStatus.NO_CONTENT)
   async removeRole(
     @Param('id') userId: string,
@@ -191,11 +261,11 @@ export class UsersController {
   /**
    * Reactivate a banned user
    * POST /api/v1/users/:id/reactivate
-   * Permissions: SPV, HS, CHR
+   * Permissions: users.user.edit, users.user.deactivate
    */
   @Post(':id/reactivate')
-  @UseGuards(RolesGuard)
-  @Roles('SPV', 'HS', 'CHR')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions('users.user.edit', 'users.user.deactivate')
   @HttpCode(HttpStatus.OK)
   async reactivate(
     @Param('id') id: string,
@@ -217,10 +287,15 @@ export class UsersController {
     // Allow users to view their own permissions
     if (
       id !== req.user.id &&
-      !req.user.roles.includes('CHR') &&
-      !req.user.roles.includes('SUPERADMIN')
+      !hasAnyUserPermission(req.user, [
+        'users.user.view',
+        'users.user.edit',
+        'roles.role.view',
+      ])
     ) {
-      throw new Error('Access denied. You can only view your own permissions');
+      throw new ForbiddenException(
+        'Access denied. You can only view your own permissions',
+      );
     }
 
     const permissions = await this.usersService.getUserPermissions(id);

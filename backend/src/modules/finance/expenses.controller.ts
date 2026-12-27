@@ -17,7 +17,10 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../shared/guards/permissions.guard';
 import { Permissions } from '../../shared/decorators/permissions.decorator';
-import { resolveBranchFilter } from '../../common/branch-access.util';
+import {
+  assertBranchAllowed,
+  resolveBranchFilter,
+} from '../../common/branch-access.util';
 import { ExpensesService } from './services/expenses.service';
 import { CreateExpenseDto } from './dto/create-expense.dto';
 import { UpdateExpenseDto } from './dto/update-expense.dto';
@@ -37,6 +40,7 @@ export class ExpensesController {
   @Post()
   @Permissions('finance.expense.create')
   async create(@Body() dto: CreateExpenseDto, @Request() req: any) {
+    assertBranchAllowed(req, dto.branch_id);
     return this.expensesService.createExpense(dto, req.user.id);
   }
 
@@ -96,6 +100,12 @@ export class ExpensesController {
     @Body() dto: UpdateExpenseDto,
     @Request() req: any,
   ) {
+    const branchFilter = resolveBranchFilter(req);
+    const existing = await this.expensesService.findById(id, branchFilter);
+    assertBranchAllowed(req, existing?.branchId);
+    if (dto.branch_id !== undefined) {
+      assertBranchAllowed(req, dto.branch_id);
+    }
     return this.expensesService.update(id, dto, req.user.id);
   }
 
@@ -105,7 +115,12 @@ export class ExpensesController {
    */
   @Delete(':id')
   @Permissions('finance.expense.delete', 'finance.expense.create')
-  async remove(@Param('id') id: string) {
+  async remove(@Param('id') id: string, @Request() req: any) {
+    const existing = await this.expensesService.findById(
+      id,
+      resolveBranchFilter(req),
+    );
+    assertBranchAllowed(req, existing?.branchId);
     return this.expensesService.deleteExpense(id);
   }
 
@@ -115,7 +130,12 @@ export class ExpensesController {
    */
   @Post(':id/submit')
   @Permissions('finance.expense.create')
-  async submit(@Param('id') id: string) {
+  async submit(@Param('id') id: string, @Request() req: any) {
+    const existing = await this.expensesService.findById(
+      id,
+      resolveBranchFilter(req),
+    );
+    assertBranchAllowed(req, existing?.branchId);
     return this.expensesService.submitExpense(id);
   }
 
@@ -130,6 +150,11 @@ export class ExpensesController {
     @Body() dto: ApproveExpenseDto,
     @Request() req: any,
   ) {
+    const existing = await this.expensesService.findById(
+      id,
+      resolveBranchFilter(req),
+    );
+    assertBranchAllowed(req, existing?.branchId);
     return this.expensesService.approveExpense(id, req.user.id, dto);
   }
 
@@ -144,6 +169,11 @@ export class ExpensesController {
     @Body() dto: RejectExpenseDto,
     @Request() req: any,
   ) {
+    const existing = await this.expensesService.findById(
+      id,
+      resolveBranchFilter(req),
+    );
+    assertBranchAllowed(req, existing?.branchId);
     return this.expensesService.rejectExpense(id, dto, req.user.id);
   }
 
@@ -158,6 +188,11 @@ export class ExpensesController {
     @Body() dto: PayExpenseDto,
     @Request() req: any,
   ) {
+    const existing = await this.expensesService.findById(
+      id,
+      resolveBranchFilter(req),
+    );
+    assertBranchAllowed(req, existing?.branchId);
     return this.expensesService.payExpense(id, dto, req.user.id);
   }
 
@@ -174,12 +209,18 @@ export class ExpensesController {
   )
   async uploadReceipt(
     @Param('id') id: string,
+    @Request() req: any,
     @UploadedFile()
     file?: { originalname: string; mimetype: string; size: number; buffer: Buffer },
   ) {
     if (!file) {
       throw new BadRequestException('Receipt file is required (field: file)');
     }
+    const existing = await this.expensesService.findById(
+      id,
+      resolveBranchFilter(req),
+    );
+    assertBranchAllowed(req, existing?.branchId);
     return this.expensesService.uploadReceipt(id, file);
   }
 }

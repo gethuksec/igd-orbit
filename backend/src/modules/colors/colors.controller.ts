@@ -20,8 +20,8 @@ import type { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Request as ExpressRequest } from 'express';
 import { ColorsService } from './colors.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
 import {
   CreateColorDto,
   UpdateColorDto,
@@ -29,12 +29,24 @@ import {
   ConfirmColorImportDto,
 } from './dto';
 
+const COLORS_READ_PERMS = [
+  'master_data.color.view',
+  'master_data.product.view',
+  'master_data.*.view',
+  'action.service.smart_repair.create',
+  'action.service.smart_repair.work',
+  'action.service.smart_repair.queue_all',
+  'service.order.view',
+  'action.pos.create',
+  'action.pos.edit',
+];
+
 /**
  * Colors Controller
  * Handles color management endpoints
  */
 @Controller('colors')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class ColorsController {
   constructor(private readonly colorsService: ColorsService) {}
 
@@ -44,8 +56,7 @@ export class ColorsController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'CS', 'TC')
+  @Permissions(...COLORS_READ_PERMS)
   async findAll(@Query() query: ListColorsDto) {
     try {
       return await this.colorsService.findAll(query);
@@ -62,8 +73,7 @@ export class ColorsController {
    * NOTE: Must be before @Get(':id') to avoid route conflict
    */
   @Get('import/template')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions(...COLORS_READ_PERMS)
   async downloadImportTemplate(@Res() res: Response): Promise<void> {
     const buffer = await this.colorsService.buildColorImportTemplate();
     res.setHeader(
@@ -80,8 +90,7 @@ export class ColorsController {
    * Permissions: CSO, CMO, SPV, ASA
    */
   @Post('import/preview')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'ASA')
+  @Permissions('master_data.color.view', 'master_data.product.edit', 'master_data.attribute.create', 'master_data.attribute.edit', 'master_data.attribute.delete')
   @UseInterceptors(FileInterceptor('file'))
   @HttpCode(HttpStatus.OK)
   async previewImport(
@@ -103,8 +112,7 @@ export class ColorsController {
    * Permissions: CSO, CMO, SPV, ASA
    */
   @Post('import/confirm')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'ASA')
+  @Permissions('master_data.color.view', 'master_data.product.edit', 'master_data.attribute.create', 'master_data.attribute.edit', 'master_data.attribute.delete')
   @HttpCode(HttpStatus.OK)
   async confirmImport(
     @Body() dto: ConfirmColorImportDto,
@@ -120,8 +128,7 @@ export class ColorsController {
    * NOTE: Must be before @Get(':id') to avoid route conflict
    */
   @Get('import/export')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions(...COLORS_READ_PERMS)
   async exportImport(@Res() res: Response): Promise<void> {
     const buffer = await this.colorsService.exportColorsToXlsx();
     res.setHeader(
@@ -138,8 +145,7 @@ export class ColorsController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'CS', 'TC')
+  @Permissions(...COLORS_READ_PERMS)
   async findById(@Param('id') id: string) {
     return this.colorsService.findById(id);
   }
@@ -150,8 +156,7 @@ export class ColorsController {
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.color.view', 'master_data.product.edit', 'master_data.attribute.create', 'master_data.attribute.edit', 'master_data.attribute.delete')
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() createColorDto: CreateColorDto) {
     return this.colorsService.create(createColorDto);
@@ -163,8 +168,7 @@ export class ColorsController {
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
   @Put(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.color.view', 'master_data.product.edit', 'master_data.attribute.create', 'master_data.attribute.edit', 'master_data.attribute.delete')
   async update(
     @Param('id') id: string,
     @Body() updateColorDto: UpdateColorDto,
@@ -178,8 +182,7 @@ export class ColorsController {
    * Permissions: CSO, SPV
    */
   @Delete(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'SPV')
+  @Permissions('master_data.color.view', 'master_data.product.edit', 'master_data.attribute.create', 'master_data.attribute.edit', 'master_data.attribute.delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(@Param('id') id: string) {
     await this.colorsService.delete(id);

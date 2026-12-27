@@ -1,23 +1,29 @@
 import { Body, Controller, Get, Param, Put, Request, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators';
 import { ApprovalSettingsService } from './approval-settings.service';
 import { UpsertApprovalSettingDto } from './dto/upsert-approval-setting.dto';
 
+const APPROVAL_SETTINGS_PERMISSIONS = [
+  'admin.approval.view',
+  'purchasing.approval.view',
+  'roles.role.view',
+] as const;
+
 @Controller('approval-settings')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class ApprovalSettingsController {
   constructor(private readonly approvalSettingsService: ApprovalSettingsService) {}
 
   @Get()
-  @Roles('SUPERADMIN', 'OWNER', 'CHR', 'CFO', 'MGR')
+  @Permissions(...APPROVAL_SETTINGS_PERMISSIONS)
   findAll() {
     return this.approvalSettingsService.findAll();
   }
 
   @Put(':category')
-  @Roles('SUPERADMIN', 'OWNER', 'CHR', 'CFO', 'MGR')
+  @Permissions(...APPROVAL_SETTINGS_PERMISSIONS)
   upsert(
     @Param('category') category: string,
     @Body() dto: UpsertApprovalSettingDto,

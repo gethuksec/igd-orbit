@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../../shared/services/prisma.service';
 import { Decimal } from '@prisma/client/runtime/library';
+import { isGlobalBranchUser } from '../../../common/branch-access.util';
 
 /**
  * KPI master per division (IGDERP-266, assign/edit flow rework).
@@ -52,7 +53,6 @@ function slugCode(name: string): string {
 // Legacy 'locked' rows read as approved; legacy 'open' reads as assigned.
 
 const APPROVED_STATUSES = ['approved', 'locked'];
-const FULL_SCOPE_ROLES = ['SUPERADMIN', 'OWNER', 'CHR', 'CFO'];
 
 function isApproved(status?: string | null): boolean {
   return !!status && APPROVED_STATUSES.includes(status);
@@ -99,8 +99,19 @@ export class KPIService {
     return { division, config };
   }
 
-  async upsertConfig(divisionId: string, data: { default_amount?: number; is_active?: boolean }, scope?: { userId: string; roles?: string[] }) {
-    if (scope) await this.assertDivisionScope(scope.userId, scope.roles ?? [], divisionId);
+  async upsertConfig(
+    divisionId: string,
+    data: { default_amount?: number; is_active?: boolean },
+    scope?: { userId: string; roles?: string[]; branchIds?: string[] | null },
+  ) {
+    if (scope) {
+      await this.assertDivisionScope(
+        scope.userId,
+        scope.roles ?? [],
+        divisionId,
+        scope.branchIds,
+      );
+    }
     const division = await (this.prisma as any).division.findUnique({ where: { id: divisionId } });
     if (!division) throw new NotFoundException('Division not found');
     if (data.default_amount !== undefined && data.default_amount < 0) {
@@ -125,8 +136,22 @@ export class KPIService {
   // sits in that subtree are in scope, plus the head's own divisionId as
   // fallback (accounts without a department keep legacy own-division scope).
 
-  async scopeDivisionIds(userId: string, roles: string[] = []): Promise<string[] | null> {
-    if (roles.some((r) => FULL_SCOPE_ROLES.includes(r))) return null;
+  private resolveBranchScope(roles: string[] = [], branchIds?: string[] | null): string[] | undefined {
+    if (isGlobalBranchUser({ roles })) return undefined;
+    if (branchIds === undefined) return undefined;
+    if (!Array.isArray(branchIds) || branchIds.length === 0) {
+      throw new ForbiddenException('No active contract branch scope for this account');
+    }
+    return branchIds;
+  }
+
+  async scopeDivisionIds(
+    userId: string,
+    roles: string[] = [],
+    branchIds?: string[] | null,
+  ): Promise<string[] | null> {
+    if (isGlobalBranchUser({ roles })) return null;
+    const branchScope = this.resolveBranchScope(roles, branchIds);
     const emp = await (this.prisma as any).employee.findUnique({ where: { userId } });
     if (!emp) throw new ForbiddenException('No division scope for this account');
     if (emp.departmentId) {
@@ -152,7 +177,12 @@ export class KPIService {
         }
       }
       const divisions: Array<{ id: string }> = await (this.prisma as any).division.findMany({
-        where: { departmentId: { in: [...deptIds] } },
+        where: {
+          departmentId: { in: [...deptIds] },
+          ...(branchScope
+            ? { department: { OR: [{ branchId: { in: branchScope } }, { branchId: null }] } }
+            : {}),
+        },
         select: { id: true },
       });
       const ids = new Set<string>(divisions.map((d) => d.id));
@@ -164,16 +194,22 @@ export class KPIService {
     return [emp.divisionId];
   }
 
-  async assertDivisionScope(userId: string, roles: string[] = [], divisionId: string): Promise<void> {
-    const scope = await this.scopeDivisionIds(userId, roles);
+  async assertDivisionScope(
+    userId: string,
+    roles: string[] = [],
+    divisionId: string,
+    branchIds?: string[] | null,
+  ): Promise<void> {
+    const scope = await this.scopeDivisionIds(userId, roles, branchIds);
     if (scope && !scope.includes(divisionId)) {
       throw new ForbiddenException('Division is outside your scope');
     }
   }
 
   // Division list with current-month status (Belum assign / Assigned / Approved by HR).
-  async listDivisions(userId: string, roles: string[] = []) {
-    const scope = await this.scopeDivisionIds(userId, roles);
+  async listDivisions(userId: string, roles: string[] = [], branchIds?: string[] | null) {
+    const scope = await this.scopeDivisionIds(userId, roles, branchIds);
+    const branchScope = this.resolveBranchScope(roles, branchIds);
     const divisions = await (this.prisma as any).division.findMany({
       where: scope ? { id: { in: scope } } : {},
       orderBy: { name: 'asc' },
@@ -186,7 +222,11 @@ export class KPIService {
       });
       const status = !shell ? 'unassigned' : isApproved(shell.status) ? 'approved' : 'assigned';
       const employeeCount = await (this.prisma as any).employee.count({
-        where: { divisionId: d.id, isActive: true },
+        where: {
+          divisionId: d.id,
+          isActive: true,
+          ...(branchScope ? { branchId: { in: branchScope } } : {}),
+        },
       });
       out.push({ division: d, periodMonth: month, periodYear: year, status, employeeCount });
     }
@@ -194,8 +234,13 @@ export class KPIService {
   }
 
   // Assign step 1 context: master aspects + prefill from the latest previous period.
-  async getAssignContext(divisionId: string, userId: string, roles: string[] = []) {
-    await this.assertDivisionScope(userId, roles, divisionId);
+  async getAssignContext(
+    divisionId: string,
+    userId: string,
+    roles: string[] = [],
+    branchIds?: string[] | null,
+  ) {
+    await this.assertDivisionScope(userId, roles, divisionId, branchIds);
     const division = await (this.prisma as any).division.findUnique({ where: { id: divisionId } });
     if (!division) throw new NotFoundException('Division not found');
     const { month, year } = currentPeriod();
@@ -247,8 +292,14 @@ export class KPIService {
   }
 
   // Assign step 2 Simpan: creates the period shell once, then writes the grid.
-  async assignPeriod(divisionId: string, dto: SaveGridDto, userId: string, roles: string[] = []) {
-    await this.assertDivisionScope(userId, roles, divisionId);
+  async assignPeriod(
+    divisionId: string,
+    dto: SaveGridDto,
+    userId: string,
+    roles: string[] = [],
+    branchIds?: string[] | null,
+  ) {
+    await this.assertDivisionScope(userId, roles, divisionId, branchIds);
     assertCurrentPeriod(dto.period_month, dto.period_year);
     const month = dto.period_month;
     const year = dto.period_year;
@@ -266,7 +317,7 @@ export class KPIService {
       data: { divisionId, periodMonth: month, periodYear: year, status: 'assigned' },
     });
     await this.writeGrid(divisionId, month, year, dto, userId, aspects);
-    return this.getGrid(divisionId, month, year);
+    return this.getGrid(divisionId, month, year, branchIds);
   }
 
   // ---------- aspects ----------
@@ -309,9 +360,16 @@ export class KPIService {
       is_kolektif?: boolean;
       sort_order?: number;
     },
-    scope?: { userId: string; roles?: string[] },
+    scope?: { userId: string; roles?: string[]; branchIds?: string[] | null },
   ) {
-    if (scope) await this.assertDivisionScope(scope.userId, scope.roles ?? [], divisionId);
+    if (scope) {
+      await this.assertDivisionScope(
+        scope.userId,
+        scope.roles ?? [],
+        divisionId,
+        scope.branchIds,
+      );
+    }
     const division = await (this.prisma as any).division.findUnique({ where: { id: divisionId } });
     if (!division) throw new NotFoundException('Division not found');
     // New aspects from the trimmed UI are always per-employee with a fixed
@@ -373,8 +431,19 @@ export class KPIService {
    * Drag-drop ordering: ids must be the FULL ordered aspect list of the
    * division. sortOrder is metadata, so the D6 freeze does not block it.
    */
-  async reorderAspects(divisionId: string, ids: string[], scope?: { userId: string; roles?: string[] }) {
-    if (scope) await this.assertDivisionScope(scope.userId, scope.roles ?? [], divisionId);
+  async reorderAspects(
+    divisionId: string,
+    ids: string[],
+    scope?: { userId: string; roles?: string[]; branchIds?: string[] | null },
+  ) {
+    if (scope) {
+      await this.assertDivisionScope(
+        scope.userId,
+        scope.roles ?? [],
+        divisionId,
+        scope.branchIds,
+      );
+    }
     const division = await (this.prisma as any).division.findUnique({ where: { id: divisionId } });
     if (!division) throw new NotFoundException('Division not found');
     if (!Array.isArray(ids) || ids.length === 0) {
@@ -412,11 +481,18 @@ export class KPIService {
       sort_order?: number;
       is_active?: boolean;
     }>,
-    scope?: { userId: string; roles?: string[] },
+    scope?: { userId: string; roles?: string[]; branchIds?: string[] | null },
   ) {
     const existing = await (this.prisma as any).kpiAspect.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Aspect not found');
-    if (scope) await this.assertDivisionScope(scope.userId, scope.roles ?? [], existing.divisionId);
+    if (scope) {
+      await this.assertDivisionScope(
+        scope.userId,
+        scope.roles ?? [],
+        existing.divisionId,
+        scope.branchIds,
+      );
+    }
     this.assertAspectPayload({
       weight: data.weight,
       targetType: data.target_type,
@@ -481,9 +557,14 @@ export class KPIService {
 
   // ---------- grid ----------
 
-  private async rosterOf(divisionId: string) {
+  private async rosterOf(divisionId: string, branchIds?: string[] | null) {
+    const branchScope = Array.isArray(branchIds) && branchIds.length > 0 ? branchIds : undefined;
     return (this.prisma as any).employee.findMany({
-      where: { divisionId, isActive: true },
+      where: {
+        divisionId,
+        isActive: true,
+        ...(branchScope ? { branchId: { in: branchScope } } : {}),
+      },
       include: { user: true },
       orderBy: { nip: 'asc' },
     });
@@ -500,7 +581,7 @@ export class KPIService {
     return map;
   }
 
-  async getGrid(divisionId: string, month: number, year: number) {
+  async getGrid(divisionId: string, month: number, year: number, branchIds?: string[] | null) {
     const { division, config } = await this.getConfig(divisionId);
     const aspects = await (this.prisma as any).kpiAspect.findMany({
       where: { divisionId, isActive: true },
@@ -544,7 +625,7 @@ export class KPIService {
     const noteByEmp: Record<string, { notes: string | null; updatedBy: string | null }> = {};
     for (const n of notes) noteByEmp[n.employeeId] = { notes: n.notes, updatedBy: n.updatedBy ?? null };
 
-    const roster = await this.rosterOf(divisionId);
+    const roster = await this.rosterOf(divisionId, branchIds);
     const contractTypes = await this.activeContractTypes(roster.map((e: any) => e.id));
     const weightsSum = aspects.reduce((s: number, a: any) => s + toNum(a.weight), 0);
 
@@ -602,8 +683,14 @@ export class KPIService {
     };
   }
 
-  async saveGrid(divisionId: string, dto: SaveGridDto, userId: string, roles: string[] = []) {
-    await this.assertDivisionScope(userId, roles, divisionId);
+  async saveGrid(
+    divisionId: string,
+    dto: SaveGridDto,
+    userId: string,
+    roles: string[] = [],
+    branchIds?: string[] | null,
+  ) {
+    await this.assertDivisionScope(userId, roles, divisionId, branchIds);
     assertCurrentPeriod(dto.period_month, dto.period_year);
     const month = dto.period_month;
     const year = dto.period_year;
@@ -621,7 +708,7 @@ export class KPIService {
     }
     const aspects = await (this.prisma as any).kpiAspect.findMany({ where: { divisionId, isActive: true } });
     await this.writeGrid(divisionId, month, year, dto, userId, aspects);
-    return this.getGrid(divisionId, month, year);
+    return this.getGrid(divisionId, month, year, branchIds);
   }
 
   // Shared period writer (assign + edit). Aspects are loaded by the caller.
@@ -705,10 +792,17 @@ export class KPIService {
     }
   }
 
-  async approvePeriod(divisionId: string, month: number, year: number, userId: string, roles: string[] = []) {
-    await this.assertDivisionScope(userId, roles, divisionId);
+  async approvePeriod(
+    divisionId: string,
+    month: number,
+    year: number,
+    userId: string,
+    roles: string[] = [],
+    branchIds?: string[] | null,
+  ) {
+    await this.assertDivisionScope(userId, roles, divisionId, branchIds);
     assertCurrentPeriod(month, year);
-    const grid: any = await this.getGrid(divisionId, month, year);
+    const grid: any = await this.getGrid(divisionId, month, year, branchIds);
     const gaps: string[] = [];
     const amount = grid.config ? toNum(grid.config.defaultAmount) : 0;
     if (!(amount > 0)) gaps.push('division default_amount is not set (> 0 required)');

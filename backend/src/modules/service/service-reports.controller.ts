@@ -1,6 +1,5 @@
 import {
   Controller,
-  ForbiddenException,
   Get,
   Param,
   Query,
@@ -9,30 +8,28 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response, Request as ExpressRequest } from 'express';
-import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
-import { resolveBranchFilter } from '../../common/branch-access.util';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
+import {
+  assertBranchAllowed,
+  isGlobalBranchUser,
+  resolveBranchFilter,
+} from '../../common/branch-access.util';
 import { ServiceReportsService } from './service-reports.service';
 
-// GLOBAL_ROLES is module-local in branch-access.util today; keep the same catalog locally.
-const GLOBAL_ROLES: string[] = ['SUPERADMIN', 'OWNER', 'CFO'];
+const SERVICE_REPORT_PERMS = [
+  'report.service.view',
+  'service.order.view',
+  'action.service.smart_repair.queue_all',
+];
 
 @Controller('service-reports')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class ServiceReportsController {
   constructor(private readonly serviceReportsService: ServiceReportsService) {}
 
-  private isGlobalUser(user: any): boolean {
-    const roles: string[] = [
-      ...(Array.isArray(user?.roles) ? user.roles : []),
-      ...(user?.role?.code ? [user.role.code] : []),
-    ];
-    return roles.some((role) => GLOBAL_ROLES.includes(role));
-  }
-
   @Get('technicians')
-  @Roles('CS', 'TC', 'HS', 'SPV', 'MGR', 'CMO', 'CFO', 'CHR', 'OWNER', 'SUPERADMIN')
+  @Permissions(...SERVICE_REPORT_PERMS)
   async getTechnicians(
     @Request() req: ExpressRequest & { user: any },
     @Query('branchId') branchId?: string,
@@ -48,7 +45,7 @@ export class ServiceReportsController {
   }
 
   @Get('technicians/export')
-  @Roles('CS', 'TC', 'HS', 'SPV', 'MGR', 'CMO', 'CFO', 'CHR', 'OWNER', 'SUPERADMIN')
+  @Permissions(...SERVICE_REPORT_PERMS)
   async exportTechnicians(
     @Request() req: ExpressRequest & { user: any },
     @Res() res: Response,
@@ -75,7 +72,7 @@ export class ServiceReportsController {
   }
 
   @Get('notes')
-  @Roles('CS', 'TC', 'HS', 'SPV', 'MGR', 'CMO', 'CFO', 'CHR', 'OWNER', 'SUPERADMIN')
+  @Permissions(...SERVICE_REPORT_PERMS)
   async getNotes(
     @Request() req: ExpressRequest & { user: any },
     @Query('branchId') branchId?: string,
@@ -101,21 +98,14 @@ export class ServiceReportsController {
   }
 
   @Get('notes/:id')
-  @Roles('CS', 'TC', 'HS', 'SPV', 'MGR', 'CMO', 'CFO', 'CHR', 'OWNER', 'SUPERADMIN')
+  @Permissions(...SERVICE_REPORT_PERMS)
   async getNoteDetail(
     @Param('id') id: string,
     @Request() req: ExpressRequest & { user: any },
   ) {
     const scope = await this.serviceReportsService.getNoteAccessScope(id);
-    const user = req.user as any;
-    if (!this.isGlobalUser(user)) {
-      if (
-        !scope.branchId ||
-        !Array.isArray(user?.branchIds) ||
-        !user.branchIds.includes(scope.branchId)
-      ) {
-        throw new ForbiddenException('Anda tidak memiliki akses ke cabang order ini');
-      }
+    if (!isGlobalBranchUser(req.user)) {
+      assertBranchAllowed(req, scope.branchId ?? '');
     }
     return this.serviceReportsService.getNoteDetail(id);
   }

@@ -14,6 +14,10 @@ import {
 import { Decimal } from '@prisma/client/runtime/library';
 import { buildPerWordSearch, rankByPhrase } from '../../shared/services/search.utils';
 import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
+import {
+  assertBranchAllowed,
+  resolveBranchFilter,
+} from '../../common/branch-access.util';
 
 interface MergedLine {
   productId: string;
@@ -23,6 +27,18 @@ interface MergedLine {
 @Injectable()
 export class TransferStockService {
   constructor(private prisma: PrismaService) {}
+
+  private async assertWarehouseBranchAllowed(
+    req: any,
+    warehouseId?: string | null,
+  ) {
+    if (!req || !warehouseId) return;
+    const warehouse = await this.prisma.warehouse.findUnique({
+      where: { id: warehouseId },
+      select: { outletId: true },
+    });
+    assertBranchAllowed(req, warehouse?.outletId ?? null);
+  }
 
   private generateDocumentNumber(): string {
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -63,7 +79,7 @@ export class TransferStockService {
    * created — the movement is quantity-only.
    * Central/outlet + outlet↔outlet moves belong to Mutasi (IGDERP-140).
    */
-  async create(dto: CreateTransferStockDto, userId: string) {
+  async create(dto: CreateTransferStockDto, userId: string, req?: any) {
     if (!dto.items || dto.items.length === 0) {
       throw new BadRequestException('At least one product line is required');
     }
@@ -98,6 +114,9 @@ export class TransferStockService {
       throw new BadRequestException(
         'Source warehouse must belong to the selected source outlet',
       );
+    }
+    if (req) {
+      assertBranchAllowed(req, fromWarehouse.outletId);
     }
 
     // ── Destination: GOOD/OUTLET warehouse of the SAME outlet, different from source ──
@@ -313,27 +332,49 @@ export class TransferStockService {
     page?: number;
     limit?: number;
     outletId?: string;
+    branchIds?: string[];
     warehouseId?: string;
     transferType?: string;
-  }) {
+  }, req?: any) {
     const page = query.page && query.page > 0 ? query.page : 1;
     const limit = query.limit && query.limit > 0 ? Math.min(query.limit, 100) : 20;
     const skip = (page - 1) * limit;
+
+    await this.assertWarehouseBranchAllowed(req, query.warehouseId);
+
+    let outletId = query.outletId;
+    let branchIds = query.branchIds;
+    if (req) {
+      const filter = resolveBranchFilter(req, query.outletId);
+      outletId = filter.branchId;
+      branchIds = filter.all ? undefined : filter.branchIds;
+    }
 
     const where: any = {};
     if (query.transferType) {
       where.transferType = query.transferType;
     }
-    if (query.outletId) {
+    if (outletId) {
       where.OR = [
-        { fromWarehouse: { outletId: query.outletId } },
-        { toWarehouse: { outletId: query.outletId } },
+        { fromWarehouse: { outletId } },
+        { toWarehouse: { outletId } },
       ];
     }
     if (query.warehouseId) {
       where.OR = [
         { fromWarehouseId: query.warehouseId },
         { toWarehouseId: query.warehouseId },
+      ];
+    }
+    if (branchIds?.length) {
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
+        {
+          OR: [
+            { fromWarehouse: { outletId: { in: branchIds } } },
+            { toWarehouse: { outletId: { in: branchIds } } },
+          ],
+        },
       ];
     }
 
@@ -377,7 +418,7 @@ export class TransferStockService {
     };
   }
 
-  async findById(id: string) {
+  async findById(id: string, req?: any) {
     const doc = await this.prisma.stockTransfer.findUnique({
       where: { id },
       include: {
@@ -388,6 +429,12 @@ export class TransferStockService {
     });
     if (!doc) {
       throw new NotFoundException('Transfer document not found');
+    }
+    if (req) {
+      assertBranchAllowed(
+        req,
+        doc.fromWarehouse?.outletId ?? doc.toWarehouse?.outletId ?? null,
+      );
     }
 
     let picName: string | null = null;
@@ -426,14 +473,20 @@ export class TransferStockService {
    * Used for both the source warehouse and the destination warehouse
    * (outlet mode).
    */
-  async findWarehouses(outletId?: string) {
+  async findWarehouses(outletId?: string, req?: any) {
     const where: any = {
       type: 'GOOD',
       scope: 'OUTLET',
       isActive: true,
       outlet: { is: outletOnlyWhere() },
     };
-    if (outletId) where.outletId = outletId;
+    if (req) {
+      const filter = resolveBranchFilter(req, outletId);
+      if (filter.branchId) where.outletId = filter.branchId;
+      else if (!filter.all && filter.branchIds) where.outletId = { in: filter.branchIds };
+    } else if (outletId) {
+      where.outletId = outletId;
+    }
 
     return this.prisma.warehouse.findMany({
       where,
@@ -447,7 +500,8 @@ export class TransferStockService {
    * warehouse) is provided, each result carries the available quantity in
    * that warehouse so the picker can show remaining stock.
    */
-  async searchProducts(q?: string, limit = 15, warehouseId?: string) {
+  async searchProducts(q?: string, limit = 15, warehouseId?: string, req?: any) {
+    await this.assertWarehouseBranchAllowed(req, warehouseId);
     const where: any = {
       isActive: true,
       deletedAt: null,

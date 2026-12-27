@@ -11,8 +11,9 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators';
+import { resolveBranchFilter } from '../../common/branch-access.util';
 import { PayrollService } from './services/payroll.service';
 import { CalculatePayrollDto } from './dto/calculate-payroll.dto';
 import { SetPayslipPinDto, UnlockPayslipDto } from './dto/payslip-pin.dto';
@@ -21,8 +22,12 @@ interface ExpressRequest extends Request {
   user: {
     id: string;
     roles: string[];
+    branchIds?: string[] | null;
+    permissions?: string[];
   };
 }
+
+const PAYROLL_ADMIN_PERMISSIONS = ['hr.payroll.view', 'hr.*.view'] as const;
 
 @Controller('payroll')
 @UseGuards(JwtAuthGuard)
@@ -34,8 +39,8 @@ export class PayrollController {
    * POST /api/v1/payroll/calculate
    */
   @Post('calculate')
-  @UseGuards(RolesGuard)
-  @Roles('CHR', 'CFO')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...PAYROLL_ADMIN_PERMISSIONS)
   async calculatePayroll(
     @Request() req: ExpressRequest,
     @Body() dto: CalculatePayrollDto,
@@ -48,20 +53,29 @@ export class PayrollController {
    * GET /api/v1/payroll
    */
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles('CHR', 'CFO', 'OWNER')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...PAYROLL_ADMIN_PERMISSIONS)
   async findAll(
+    @Request() req: ExpressRequest,
     @Query('employeeId') employeeId?: string,
     @Query('periodMonth') periodMonth?: string,
     @Query('periodYear') periodYear?: string,
     @Query('status') status?: string,
+    @Query('branchId') branchId?: string,
   ) {
-    return this.payrollService.findAll(
+    const filter = resolveBranchFilter(req, branchId);
+    const result: any = await this.payrollService.findAll(
       employeeId,
       periodMonth ? parseInt(periodMonth, 10) : undefined,
       periodYear ? parseInt(periodYear, 10) : undefined,
       status,
     );
+    if (filter.all) return result;
+    const allowed = filter.branchId ? [filter.branchId] : filter.branchIds ?? [];
+    const data = (result?.data ?? []).filter((row: any) =>
+      allowed.includes(row?.employee?.branchId),
+    );
+    return { ...result, data, total: data.length };
   }
 
   /**
@@ -69,6 +83,8 @@ export class PayrollController {
    * GET /api/v1/payroll/:id
    */
   @Get(':id')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...PAYROLL_ADMIN_PERMISSIONS)
   async findById(@Param('id') id: string) {
     return this.payrollService.findById(id);
   }
@@ -78,8 +94,8 @@ export class PayrollController {
    * POST /api/v1/payroll/:id/approve
    */
   @Post(':id/approve')
-  @UseGuards(RolesGuard)
-  @Roles('CHR', 'CFO')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...PAYROLL_ADMIN_PERMISSIONS)
   async approvePayroll(@Request() req: ExpressRequest, @Param('id') id: string) {
     return this.payrollService.approvePayroll(id, req.user.id, req.user.roles);
   }
@@ -89,8 +105,8 @@ export class PayrollController {
    * POST /api/v1/payroll/:id/process
    */
   @Post(':id/process')
-  @UseGuards(RolesGuard)
-  @Roles('CFO')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...PAYROLL_ADMIN_PERMISSIONS)
   async processPayment(@Request() req: ExpressRequest, @Param('id') id: string) {
     return this.payrollService.processPayment(id, req.user.id, req.user.roles);
   }
@@ -100,8 +116,8 @@ export class PayrollController {
    * POST /api/v1/payroll/:id/cancel
    */
   @Post(':id/cancel')
-  @UseGuards(RolesGuard)
-  @Roles('CHR', 'CFO')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...PAYROLL_ADMIN_PERMISSIONS)
   async cancelPayroll(
     @Request() req: ExpressRequest,
     @Param('id') id: string,
@@ -115,6 +131,8 @@ export class PayrollController {
    * GET /api/v1/payroll/:id/slip
    */
   @Get(':id/slip')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...PAYROLL_ADMIN_PERMISSIONS)
   async generatePayslip(@Param('id') id: string) {
     const payslipUrl = await this.payrollService.generatePayslip(id);
     return { payslipUrl };
@@ -153,4 +171,3 @@ export class PayrollController {
     return this.payrollService.unlockSlip(req.user.id, id, dto.pin, dto.password);
   }
 }
-

@@ -8,19 +8,19 @@ import {
 } from '@nestjs/common';
 import type { Response, Request as ExpressRequest } from 'express';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators/permissions.decorator';
 import { resolveBranchFilter } from '../../common/branch-access.util';
 import { SalesReportsService } from './sales-reports.service';
 import type { SalesReportFilterQuery } from './dto/sales-reports.dto';
 
 @Controller('sales-reports')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class SalesReportsController {
   constructor(private readonly salesReportsService: SalesReportsService) {}
 
   @Get('recap')
-  @Roles('CS', 'CR', 'HS', 'SPV', 'MGR', 'CMO', 'CFO', 'OWNER', 'SUPERADMIN')
+  @Permissions('report.sales.view', 'sales.history.view', 'sales.*.view')
   async getRecap(
     @Request() req: ExpressRequest & { user: any },
     @Query() query: SalesReportFilterQuery,
@@ -30,7 +30,7 @@ export class SalesReportsController {
   }
 
   @Get('recap/export')
-  @Roles('CS', 'CR', 'HS', 'SPV', 'MGR', 'CMO', 'CFO', 'OWNER', 'SUPERADMIN')
+  @Permissions('report.sales.view', 'sales.history.view', 'sales.*.view')
   async exportRecap(
     @Request() req: ExpressRequest & { user: any },
     @Res() res: Response,
@@ -51,7 +51,7 @@ export class SalesReportsController {
   }
 
   @Get('product-stats')
-  @Roles('CS', 'CR', 'HS', 'SPV', 'MGR', 'CMO', 'CFO', 'OWNER', 'SUPERADMIN')
+  @Permissions('report.sales.view', 'sales.history.view', 'sales.*.view')
   async getProductStats(
     @Request() req: ExpressRequest & { user: any },
     @Query() query: SalesReportFilterQuery,
@@ -61,7 +61,7 @@ export class SalesReportsController {
   }
 
   @Get('product-stats/export')
-  @Roles('CS', 'CR', 'HS', 'SPV', 'MGR', 'CMO', 'CFO', 'OWNER', 'SUPERADMIN')
+  @Permissions('report.sales.view', 'sales.history.view', 'sales.*.view')
   async exportProductStats(
     @Request() req: ExpressRequest & { user: any },
     @Res() res: Response,

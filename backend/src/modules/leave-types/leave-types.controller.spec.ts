@@ -1,7 +1,8 @@
+import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { LeaveTypesController } from './leave-types.controller';
 import { LeaveTypesService } from './leave-types.service';
-import { ROLES_KEY } from '../../shared/decorators/roles.decorator';
+import { ROLES_KEY, PERMISSIONS_KEY } from '../../shared/decorators';
 
 describe('LeaveTypesController (IGDERP-308 self-service lookup)', () => {
   let controller: LeaveTypesController;
@@ -18,7 +19,10 @@ describe('LeaveTypesController (IGDERP-308 self-service lookup)', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [LeaveTypesController],
-      providers: [{ provide: LeaveTypesService, useValue: service }],
+      providers: [
+        { provide: LeaveTypesService, useValue: service },
+        { provide: ConfigService, useValue: { get: jest.fn() } },
+      ],
     }).compile();
 
     controller = module.get<LeaveTypesController>(LeaveTypesController);
@@ -30,25 +34,16 @@ describe('LeaveTypesController (IGDERP-308 self-service lookup)', () => {
     expect(res).toHaveLength(1);
   });
 
-  it('leaves GET /leave-types/active outside RolesGuard (no roles metadata)', () => {
+  it('leaves GET /leave-types/active outside PermissionsGuard (no roles/permissions metadata)', () => {
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, controller.findActiveOptions)).toBeUndefined();
     expect(Reflect.getMetadata(ROLES_KEY, controller.findActiveOptions)).toBeUndefined();
   });
 
-  it('keeps master list/detail/create/update/delete behind HR roles', () => {
-    expect(Reflect.getMetadata(ROLES_KEY, controller.findAll)).toEqual(
-      expect.arrayContaining(['HR', 'SPV-HRD', 'HS']),
-    );
-    expect(Reflect.getMetadata(ROLES_KEY, controller.findById)).toEqual(
-      expect.arrayContaining(['HR', 'SPV-HRD', 'HS']),
-    );
-    expect(Reflect.getMetadata(ROLES_KEY, controller.create)).toEqual(
-      expect.arrayContaining(['HR', 'SPV-HRD']),
-    );
-    expect(Reflect.getMetadata(ROLES_KEY, controller.update)).toEqual(
-      expect.arrayContaining(['HR', 'SPV-HRD']),
-    );
-    expect(Reflect.getMetadata(ROLES_KEY, controller.delete)).toEqual(
-      expect.arrayContaining(['HR', 'SPV-HRD']),
-    );
+  it('keeps master list/detail/create/update/delete behind HR permissions', () => {
+    const expectedPermissions = ['hr.leave_type.view', 'hr.leave.view', 'hr.*.view'];
+    for (const method of ['findAll', 'findById', 'create', 'update', 'delete'] as const) {
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, controller[method])).toEqual(expectedPermissions);
+      expect(Reflect.getMetadata(ROLES_KEY, controller[method])).toBeUndefined();
+    }
   });
 });

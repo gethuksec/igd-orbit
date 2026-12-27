@@ -1,11 +1,11 @@
 import { Body, Controller, Get, Param, Post, Query, Request, UseGuards } from '@nestjs/common';
 import { ShiftRosterService, AuthedShiftUser } from './shift-roster.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators';
 import { DivisionOverlayQueryDto, RosterQueryDto, SubmitRosterDto } from './dto';
 
-const READ_ROLES = ['SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'MS', 'HS', 'CHR'];
-const WRITE_ROLES = ['SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'CHR'];
+const ROSTER_PERMISSIONS = ['hr.shift.view', 'hr.attendance.view', 'hr.*.view'] as const;
 
 interface AuthedRequest extends Request {
   user: AuthedShiftUser;
@@ -21,22 +21,22 @@ export class ShiftRosterController {
   constructor(private readonly svc: ShiftRosterService) {}
 
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles(...READ_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...ROSTER_PERMISSIONS)
   async getRoster(@Query() query: RosterQueryDto, @Request() req: AuthedRequest) {
     return this.svc.getRoster(req.user, query);
   }
 
   @Get('division')
-  @UseGuards(RolesGuard)
-  @Roles(...READ_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...ROSTER_PERMISSIONS)
   async getDivisionOverlay(@Query() query: DivisionOverlayQueryDto, @Request() req: AuthedRequest) {
     return this.svc.getDivisionOverlay(req.user, query);
   }
 
   @Get('assign/:employeeId')
-  @UseGuards(RolesGuard)
-  @Roles(...READ_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...ROSTER_PERMISSIONS)
   async getAssignContext(
     @Param('employeeId') employeeId: string,
     @Query('start') start: string,
@@ -47,8 +47,8 @@ export class ShiftRosterController {
   }
 
   @Post('submit')
-  @UseGuards(RolesGuard)
-  @Roles(...WRITE_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...ROSTER_PERMISSIONS)
   async submitRoster(@Body() dto: SubmitRosterDto, @Request() req: AuthedRequest) {
     return this.svc.submitRoster(req.user, dto);
   }

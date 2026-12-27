@@ -11,9 +11,9 @@ import {
   Request,
   UseGuards,
 } from '@nestjs/common';
-import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
+import { resolveBranchFilter } from '../../common/branch-access.util';
 import { StockRequestsService } from './stock-requests.service';
 import { CreateStockRequestDto } from './dto/create-stock-request.dto';
 import { QuickAddIntakeCustomerDto } from './dto/intake-customer.dto';
@@ -22,22 +22,6 @@ import {
   UpdateStockRequestStatusDto,
 } from './dto/update-stock-request-status.dto';
 import { IntakeRateLimitGuard } from './guards/intake-rate-limit.guard';
-
-/** Sidebar mirror (Inventory > Request): view for outlet + back-office roles. */
-const VIEW_ROLES = [
-  'SUPERADMIN',
-  'OWNER',
-  'CFO',
-  'MGR',
-  'CSO',
-  'SPV',
-  'HS',
-  'ASA',
-  'SODO',
-];
-
-/** Status transitions + PO linking: SODO owns the flow, MGR/OWNER supervise. */
-const APPROVE_ROLES = ['SUPERADMIN', 'OWNER', 'MGR', 'SODO'];
 
 @Controller('stock-requests')
 export class StockRequestsController {
@@ -120,64 +104,78 @@ export class StockRequestsController {
   // ─── Outlet token admin (guarded) ───
 
   @Post('intake-tokens')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(...APPROVE_ROLES)
-  async rotateIntakeToken(@Body() dto: RotateIntakeTokenDto) {
-    return this.stockRequestsService.rotateIntakeToken(dto.branchId);
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions('inventory.request.approve')
+  async rotateIntakeToken(@Body() dto: RotateIntakeTokenDto, @Request() req: any) {
+    resolveBranchFilter(req, dto.branchId);
+    return this.stockRequestsService.rotateIntakeToken(dto.branchId, req);
   }
 
   // ─── SODO review (guarded) ───
 
   @Get('stats')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(...VIEW_ROLES)
-  async getStats() {
-    return this.stockRequestsService.getStats();
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions('inventory.request.view', 'inventory.request.approve', 'inventory.*.view')
+  async getStats(@Request() req: any) {
+    const filter = resolveBranchFilter(req);
+    const branchIds = filter.all ? undefined : filter.branchIds;
+    return this.stockRequestsService.getStats(branchIds);
   }
 
   @Get()
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(...VIEW_ROLES)
-  async findAll(@Query() query: any) {
-    return this.stockRequestsService.findAll({
-      page: query.page ? parseInt(query.page, 10) : undefined,
-      limit: query.limit ? parseInt(query.limit, 10) : undefined,
-      search: query.search,
-      status: query.status,
-      branchId: query.branchId,
-      requestType: query.requestType,
-    });
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions('inventory.request.view', 'inventory.request.approve', 'inventory.*.view')
+  async findAll(@Query() query: any, @Request() req: any) {
+    const filter = resolveBranchFilter(req, query.branchId);
+    const branchIds = filter.all ? undefined : filter.branchIds;
+    return this.stockRequestsService.findAll(
+      {
+        page: query.page ? parseInt(query.page, 10) : undefined,
+        limit: query.limit ? parseInt(query.limit, 10) : undefined,
+        search: query.search,
+        status: query.status,
+        branchId: query.branchId,
+        branchIds,
+        requestType: query.requestType,
+      },
+      req,
+    );
   }
 
   @Get('intake-links')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(...APPROVE_ROLES)
-  async listIntakeLinks() {
-    return this.stockRequestsService.listIntakeLinks();
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions('inventory.request.view', 'inventory.request.approve', 'inventory.*.view')
+  async listIntakeLinks(@Request() req: any) {
+    const filter = resolveBranchFilter(req);
+    const branchIds = filter.all ? undefined : filter.branchIds;
+    return this.stockRequestsService.listIntakeLinks(branchIds, req);
   }
 
   @Get(':id')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(...VIEW_ROLES)
-  async findById(@Param('id') id: string) {
-    return this.stockRequestsService.findById(id);
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions('inventory.request.view', 'inventory.request.approve', 'inventory.*.view')
+  async findById(@Param('id') id: string, @Request() req: any) {
+    resolveBranchFilter(req);
+    return this.stockRequestsService.findById(id, req);
   }
 
   @Patch(':id/approve')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(...APPROVE_ROLES)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions('inventory.request.approve')
   async approve(@Param('id') id: string, @Request() req: any) {
-    return this.stockRequestsService.approve(id, req.user?.id);
+    resolveBranchFilter(req);
+    return this.stockRequestsService.approve(id, req.user?.id, req);
   }
 
   @Patch(':id/status')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(...APPROVE_ROLES)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions('inventory.request.approve')
   async updateStatus(
     @Param('id') id: string,
     @Body() dto: UpdateStockRequestStatusDto,
     @Request() req: any,
   ) {
-    return this.stockRequestsService.updateStatus(id, dto, req.user?.id);
+    resolveBranchFilter(req);
+    return this.stockRequestsService.updateStatus(id, dto, req.user?.id, req);
   }
 }

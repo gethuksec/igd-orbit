@@ -27,6 +27,10 @@ import {
   normalizeWilayahPart,
 } from '../../shared/utils/wilayah';
 import { findLowestActiveTierId } from '../../shared/utils/tier-pricing';
+import {
+  assertBranchAllowed,
+  resolveBranchFilter,
+} from '../../common/branch-access.util';
 
 /** Forward chain; REJECTED only from SUBMITTED, CANCELLED from any non-terminal. */
 const NEXT_STEP: Record<string, string> = {
@@ -602,21 +606,23 @@ export class StockRequestsService {
 
   // ─── SODO review (guarded) ───
 
-  async getStats() {
+  async getStats(branchIds?: string[]) {
     const monthStart = new Date();
     monthStart.setDate(1);
     monthStart.setHours(0, 0, 0, 0);
+    const branchWhere = branchIds?.length ? { branchId: { in: branchIds } } : {};
     const [waiting, inProgress, received] = await Promise.all([
-      this.prisma.stockRequest.count({ where: { status: 'SUBMITTED' } }),
+      this.prisma.stockRequest.count({ where: { ...branchWhere, status: 'SUBMITTED' } }),
       this.prisma.stockRequest.count({
         where: {
+          ...branchWhere,
           status: {
             in: ['APPROVED', 'WAITING_FOR_PO', 'CHECKOUT', 'KEEP_RESERVED', 'IN_TRANSIT'],
           },
         },
       }),
       this.prisma.stockRequest.count({
-        where: { status: 'RECEIVED', createdAt: { gte: monthStart } },
+        where: { ...branchWhere, status: 'RECEIVED', createdAt: { gte: monthStart } },
       }),
     ]);
     return { waiting, inProgress, receivedThisMonth: received };
@@ -628,13 +634,22 @@ export class StockRequestsService {
     search?: string;
     status?: string;
     branchId?: string;
+    branchIds?: string[];
     requestType?: string;
-  }) {
+  }, req?: any) {
     const page = Math.max(query.page || 1, 1);
     const limit = Math.min(Math.max(query.limit || 20, 1), 100);
+    let branchId = query.branchId;
+    let branchIds = query.branchIds;
+    if (req) {
+      const filter = resolveBranchFilter(req, query.branchId);
+      branchId = filter.branchId;
+      branchIds = filter.all ? undefined : filter.branchIds;
+    }
     const where: any = {};
     if (query.status) where.status = query.status.toUpperCase();
-    if (query.branchId) where.branchId = query.branchId;
+    if (branchId) where.branchId = branchId;
+    else if (branchIds?.length) where.branchId = { in: branchIds };
     if (query.requestType) where.requestType = query.requestType.toUpperCase();
     const search = (query.search || '').trim();
     if (search) {
@@ -656,10 +671,10 @@ export class StockRequestsService {
         include: { _count: { select: { items: true } } },
       }),
     ]);
-    const branchIds = [...new Set(docs.map((d: any) => d.branchId))];
-    const branches = branchIds.length
+    const docBranchIds = [...new Set(docs.map((d: any) => d.branchId))];
+    const branches = docBranchIds.length
       ? await this.prisma.branch.findMany({
-          where: { id: { in: branchIds } },
+          where: { id: { in: docBranchIds } },
           select: { id: true, code: true, name: true },
         })
       : [];
@@ -674,12 +689,15 @@ export class StockRequestsService {
     };
   }
 
-  async findById(id: string) {
+  async findById(id: string, authReq?: any) {
     const doc: any = await this.prisma.stockRequest.findUnique({
       where: { id },
       include: { items: { orderBy: { sortOrder: 'asc' } } },
     });
     if (!doc) throw new NotFoundException('Request tidak ditemukan.');
+    if (authReq) {
+      assertBranchAllowed(authReq, doc.branchId);
+    }
     const outlet = await this.prisma.branch.findUnique({
       where: { id: doc.branchId },
       select: { id: true, code: true, name: true },
@@ -687,13 +705,16 @@ export class StockRequestsService {
     return { ...doc, outlet };
   }
 
-  async approve(id: string, decidedBy?: string) {
-    return this.updateStatus(id, { status: 'APPROVED' } as UpdateStockRequestStatusDto, decidedBy);
+  async approve(id: string, decidedBy?: string, authReq?: any) {
+    return this.updateStatus(id, { status: 'APPROVED' } as UpdateStockRequestStatusDto, decidedBy, authReq);
   }
 
-  async updateStatus(id: string, dto: UpdateStockRequestStatusDto, decidedBy?: string) {
+  async updateStatus(id: string, dto: UpdateStockRequestStatusDto, decidedBy?: string, authReq?: any) {
     const req: any = await this.prisma.stockRequest.findUnique({ where: { id } });
     if (!req) throw new NotFoundException('Request tidak ditemukan.');
+    if (authReq) {
+      assertBranchAllowed(authReq, req.branchId);
+    }
     const current = req.status;
     const target = (dto.status || '').toUpperCase();
     if (TERMINAL_STATUS.has(current)) {
@@ -734,7 +755,10 @@ export class StockRequestsService {
     return updated;
   }
 
-  async rotateIntakeToken(branchId: string) {
+  async rotateIntakeToken(branchId: string, req?: any) {
+    if (req) {
+      assertBranchAllowed(req, branchId);
+    }
     const branch = await this.prisma.branch.findUnique({
       where: { id: branchId },
       select: { id: true, code: true, name: true, intakeSlug: true, type: true },
@@ -779,9 +803,16 @@ export class StockRequestsService {
   }
 
   /** Active outlet intake links for the SODO review page (tokens stay server-side until here). */
-  async listIntakeLinks() {
+  async listIntakeLinks(branchIds?: string[], req?: any) {
+    let scopeIds = branchIds;
+    if (req) {
+      const filter = resolveBranchFilter(req);
+      if (!filter.all) scopeIds = filter.branchIds;
+    }
     const branches = await this.prisma.branch.findMany({
-      where: outletOnlyWhere(),
+      where: outletOnlyWhere(
+        scopeIds?.length ? { id: { in: scopeIds } } : {},
+      ),
       select: { id: true, code: true, name: true, intakeToken: true, intakeSlug: true },
       orderBy: { code: 'asc' },
     });

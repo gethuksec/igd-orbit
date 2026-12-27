@@ -27,6 +27,12 @@ import {
 
 const API_URL = import.meta.env.VITE_API_URL?.replace('/api/v1', '') || 'http://localhost:3000';
 
+const getApiErrorMessage = (err: any) => {
+  const msg = err?.response?.data?.message;
+  if (Array.isArray(msg)) return msg.join(', ');
+  return msg || err?.message || 'Terjadi kesalahan saat memuat data dashboard.';
+};
+
 export function ExecutiveDashboard() {
   const { t } = useTranslation();
   const { branchId, setBranchId } = useBranchFilter({ scope: 'sales' });
@@ -36,48 +42,7 @@ export function ExecutiveDashboard() {
   });
   const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
   const queryClient = useQueryClient();
-  
-  // Check if user has access (tier 1-3 only: SUPERADMIN, OWNER, CFO, MGR, CSO, CMO, CHR, SPV, HS)
-  // Tier 4 (staff level) should not access executive dashboard
-  const getUser = () => {
-    try {
-      const userStr = localStorage.getItem('user');
-      if (userStr) return JSON.parse(userStr);
-    } catch {
-      // Ignore
-    }
-    return null;
-  };
-  
-  const user = getUser();
-  const userRoles = user?.roles || (user?.role?.code ? [user.role.code] : []);
-  
-  // Executive roles (Tier 0-3): SUPERADMIN, OWNER, CFO, MGR, CSO, CMO, CHR, SPV, HS
-  // Staff roles (Tier 4): CS, CR, TC, AR, ASA, SODO, SMO, AS, etc.
-  const executiveRoles = ['SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'CHR', 'SPV', 'HS'];
-  const hasExecutiveAccess = userRoles.some((role: string) => executiveRoles.includes(role));
-  
-  // Redirect tier 4 users (they should see different dashboard or service orders)
-  useEffect(() => {
-    if (user && !hasExecutiveAccess) {
-      // Tier 4 users should be redirected to their default route
-      const defaultRoute = userRoles.includes('TC') ? '/services/smart-repair/queue' :
-                          (userRoles.includes('HS') || userRoles.includes('SPV')) ? '/service-orders' :
-                          '/service-orders';
-      window.location.href = defaultRoute;
-    }
-  }, [user, hasExecutiveAccess, userRoles]);
-  
-  if (user && !hasExecutiveAccess) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="text-center">
-          <p className="text-gray-600 dark:text-gray-400">Akses ditolak. Dashboard eksekutif hanya untuk tier 1-3.</p>
-        </div>
-      </div>
-    );
-  }
-  
+
   // WebSocket connection for real-time updates (with error handling)
   useEffect(() => {
     let newSocket: ReturnType<typeof io> | null = null;
@@ -127,7 +92,7 @@ export function ExecutiveDashboard() {
   }, [queryClient]);
 
   // Fetch KPIs
-  const { data: kpis, isLoading: kpisLoading } = useQuery({
+  const { data: kpis, isLoading: kpisLoading, error: kpisError } = useQuery({
     queryKey: ['dashboard', 'kpis', dateRange, branchId],
     queryFn: () =>
       dashboardService.getKPIs({
@@ -138,13 +103,13 @@ export function ExecutiveDashboard() {
   });
 
   // Fetch revenue trend
-  const { data: revenueTrend } = useQuery({
+  const { data: revenueTrend, error: revenueTrendError } = useQuery({
     queryKey: ['dashboard', 'revenue-trend', branchId],
     queryFn: () => dashboardService.getRevenueTrend(30, branchId || undefined),
   });
 
   // Fetch sales by category
-  const { data: salesByCategory } = useQuery({
+  const { data: salesByCategory, error: salesByCategoryError } = useQuery({
     queryKey: ['dashboard', 'sales-by-category', dateRange, branchId],
     queryFn: () =>
       dashboardService.getSalesByCategory({
@@ -155,13 +120,13 @@ export function ExecutiveDashboard() {
   });
 
   // Fetch top products
-  const { data: topProducts } = useQuery({
+  const { data: topProducts, error: topProductsError } = useQuery({
     queryKey: ['dashboard', 'top-products', branchId],
     queryFn: () => dashboardService.getTopProducts(30, 10, branchId || undefined),
   });
 
   // Fetch branch performance
-  const { data: branchPerformance } = useQuery({
+  const { data: branchPerformance, error: branchPerformanceError } = useQuery({
     queryKey: ['dashboard', 'branch-performance', dateRange, branchId],
     queryFn: () =>
       dashboardService.getBranchPerformance({
@@ -172,27 +137,45 @@ export function ExecutiveDashboard() {
   });
 
   // Fetch recent transactions
-  const { data: recentTransactions } = useQuery({
+  const { data: recentTransactions, error: recentTransactionsError } = useQuery({
     queryKey: ['dashboard', 'recent-transactions', branchId],
     queryFn: () => dashboardService.getRecentTransactions(10, branchId || undefined),
   });
 
   // Fetch pending approvals
-  const { data: pendingApprovals } = useQuery({
-    queryKey: ['dashboard', 'pending-approvals'],
-    queryFn: () => dashboardService.getPendingApprovals(),
+  const { data: pendingApprovals, error: pendingApprovalsError } = useQuery({
+    queryKey: ['dashboard', 'pending-approvals', branchId],
+    queryFn: () => dashboardService.getPendingApprovals(branchId || undefined),
   });
 
   // Fetch additional metrics
-  const { data: serviceKPIs } = useQuery({
+  const { data: serviceKPIs, error: serviceKPIsError } = useQuery({
     queryKey: ['dashboard', 'service-kpis', branchId],
-    queryFn: () => dashboardService.getServiceKPIs(),
+    queryFn: () => dashboardService.getServiceKPIs(branchId || undefined),
   });
 
-  const { data: inventoryKPIs } = useQuery({
+  const { data: inventoryKPIs, error: inventoryKPIsError } = useQuery({
     queryKey: ['dashboard', 'inventory-kpis', branchId],
-    queryFn: () => dashboardService.getInventoryKPIs(),
+    queryFn: () => dashboardService.getInventoryKPIs(branchId || undefined),
   });
+
+  const dashboardErrors = Array.from(
+    new Set(
+      [
+        kpisError,
+        revenueTrendError,
+        salesByCategoryError,
+        topProductsError,
+        branchPerformanceError,
+        recentTransactionsError,
+        pendingApprovalsError,
+        serviceKPIsError,
+        inventoryKPIsError,
+      ]
+        .filter(Boolean)
+        .map(getApiErrorMessage),
+    ),
+  );
 
   const handleRefresh = () => {
     queryClient.invalidateQueries({ queryKey: ['dashboard'] });
@@ -235,6 +218,16 @@ export function ExecutiveDashboard() {
           />
         </div>
       </div>
+
+      {dashboardErrors.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+        >
+          <span className="font-medium">Gagal memuat data dashboard:</span>{' '}
+          {dashboardErrors.join('; ')}
+        </div>
+      )}
 
       {/* KPI Cards - Row 1 */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">

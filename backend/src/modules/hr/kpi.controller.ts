@@ -12,8 +12,8 @@ import {
   ParseIntPipe,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators';
 import { KPIService } from './services/kpi.service';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { CreateAspectDto, ReorderAspectsDto, UpdateAspectDto, UpsertConfigDto } from './dto/kpi-aspect.dto';
@@ -23,10 +23,22 @@ interface ExpressRequest extends Request {
   user: {
     id: string;
     roles: string[];
+    branchIds?: string[] | null;
+    permissions?: string[];
   };
 }
 
-const SCORERS = ['CHR', 'CFO', 'OWNER', 'HS', 'SPV'] as const;
+const KPI_READ_PERMISSIONS = [
+  'hr.kpi.view',
+  'hr.kpi.create',
+  'hr.kpi.score',
+  'hr.kpi.lock',
+  'hr.kpi_aspect.view',
+  'hr.*.view',
+] as const;
+const KPI_MANAGE_PERMISSIONS = ['hr.kpi.create', 'hr.kpi_aspect.view'] as const;
+const KPI_SCORE_PERMISSIONS = ['hr.kpi.score', 'hr.kpi.create'] as const;
+const KPI_LOCK_PERMISSIONS = ['hr.kpi.lock', 'hr.kpi.create'] as const;
 
 /**
  * KPI assign/edit flow (IGDERP-266 rework).
@@ -45,123 +57,171 @@ export class KPIController {
   // ---------- division list (scoped: all for super roles, own for superiors) ----------
 
   @Get('divisions')
-  @UseGuards(RolesGuard)
-  @Roles(...SCORERS)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...KPI_READ_PERMISSIONS)
   async listDivisions(@Request() req: ExpressRequest) {
-    return this.kpiService.listDivisions(req.user.id, req.user.roles);
+    return this.kpiService.listDivisions(req.user.id, req.user.roles, req.user.branchIds);
   }
 
   // ---------- aspects (master, scoped to division) ----------
 
   @Get('divisions/:divisionId/aspects')
-  @UseGuards(RolesGuard)
-  @Roles(...SCORERS)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...KPI_READ_PERMISSIONS)
   async listAspects(@Request() req: ExpressRequest, @Param('divisionId') divisionId: string) {
-    await this.kpiService.assertDivisionScope(req.user.id, req.user.roles, divisionId);
+    await this.kpiService.assertDivisionScope(
+      req.user.id,
+      req.user.roles,
+      divisionId,
+      req.user.branchIds,
+    );
     return this.kpiService.listAspects(divisionId);
   }
 
   @Post('divisions/:divisionId/aspects')
-  @UseGuards(RolesGuard)
-  @Roles('CHR', 'HS', 'SPV')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...KPI_MANAGE_PERMISSIONS)
   async createAspect(
     @Request() req: ExpressRequest,
     @Param('divisionId') divisionId: string,
     @Body() dto: CreateAspectDto,
   ) {
-    return this.kpiService.createAspect(divisionId, dto, { userId: req.user.id, roles: req.user.roles });
+    return this.kpiService.createAspect(divisionId, dto, {
+      userId: req.user.id,
+      roles: req.user.roles,
+      branchIds: req.user.branchIds,
+    });
   }
 
   @Put('aspects/:id')
-  @UseGuards(RolesGuard)
-  @Roles('CHR', 'HS', 'SPV')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...KPI_MANAGE_PERMISSIONS)
   async updateAspect(@Request() req: ExpressRequest, @Param('id') id: string, @Body() dto: UpdateAspectDto) {
-    return this.kpiService.updateAspect(id, dto, { userId: req.user.id, roles: req.user.roles });
+    return this.kpiService.updateAspect(id, dto, {
+      userId: req.user.id,
+      roles: req.user.roles,
+      branchIds: req.user.branchIds,
+    });
   }
 
   @Put('divisions/:divisionId/aspects/order')
-  @UseGuards(RolesGuard)
-  @Roles('CHR', 'HS', 'SPV')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...KPI_MANAGE_PERMISSIONS)
   async reorderAspects(
     @Request() req: ExpressRequest,
     @Param('divisionId') divisionId: string,
     @Body() dto: ReorderAspectsDto,
   ) {
-    return this.kpiService.reorderAspects(divisionId, dto.ids, { userId: req.user.id, roles: req.user.roles });
+    return this.kpiService.reorderAspects(divisionId, dto.ids, {
+      userId: req.user.id,
+      roles: req.user.roles,
+      branchIds: req.user.branchIds,
+    });
   }
 
   // ---------- division config (default amount) ----------
 
   @Get('divisions/:divisionId/config')
-  @UseGuards(RolesGuard)
-  @Roles(...SCORERS)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...KPI_READ_PERMISSIONS)
   async getConfig(@Request() req: ExpressRequest, @Param('divisionId') divisionId: string) {
-    await this.kpiService.assertDivisionScope(req.user.id, req.user.roles, divisionId);
+    await this.kpiService.assertDivisionScope(
+      req.user.id,
+      req.user.roles,
+      divisionId,
+      req.user.branchIds,
+    );
     return this.kpiService.getConfig(divisionId);
   }
 
   @Put('divisions/:divisionId/config')
-  @UseGuards(RolesGuard)
-  @Roles('CHR', 'HS', 'SPV')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...KPI_MANAGE_PERMISSIONS)
   async upsertConfig(
     @Request() req: ExpressRequest,
     @Param('divisionId') divisionId: string,
     @Body() dto: UpsertConfigDto,
   ) {
-    return this.kpiService.upsertConfig(divisionId, dto, { userId: req.user.id, roles: req.user.roles });
+    return this.kpiService.upsertConfig(divisionId, dto, {
+      userId: req.user.id,
+      roles: req.user.roles,
+      branchIds: req.user.branchIds,
+    });
   }
 
   // ---------- assign wizard ----------
 
   @Get('divisions/:divisionId/assign-context')
-  @UseGuards(RolesGuard)
-  @Roles('CHR', 'HS', 'SPV')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...KPI_MANAGE_PERMISSIONS)
   async assignContext(@Request() req: ExpressRequest, @Param('divisionId') divisionId: string) {
-    return this.kpiService.getAssignContext(divisionId, req.user.id, req.user.roles);
+    return this.kpiService.getAssignContext(
+      divisionId,
+      req.user.id,
+      req.user.roles,
+      req.user.branchIds,
+    );
   }
 
   @Post('divisions/:divisionId/assign')
-  @UseGuards(RolesGuard)
-  @Roles('CHR', 'HS', 'SPV')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...KPI_MANAGE_PERMISSIONS)
   async assignPeriod(
     @Request() req: ExpressRequest,
     @Param('divisionId') divisionId: string,
     @Body() dto: SaveGridDto,
   ) {
-    return this.kpiService.assignPeriod(divisionId, dto, req.user.id, req.user.roles);
+    return this.kpiService.assignPeriod(
+      divisionId,
+      dto,
+      req.user.id,
+      req.user.roles,
+      req.user.branchIds,
+    );
   }
 
   // ---------- scoring grid (edit) ----------
 
   @Get('divisions/:divisionId/grid')
-  @UseGuards(RolesGuard)
-  @Roles(...SCORERS)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...KPI_READ_PERMISSIONS)
   async getGrid(
     @Request() req: ExpressRequest,
     @Param('divisionId') divisionId: string,
     @Query('month', ParseIntPipe) month: number,
     @Query('year', ParseIntPipe) year: number,
   ) {
-    await this.kpiService.assertDivisionScope(req.user.id, req.user.roles, divisionId);
-    return this.kpiService.getGrid(divisionId, month, year);
+    await this.kpiService.assertDivisionScope(
+      req.user.id,
+      req.user.roles,
+      divisionId,
+      req.user.branchIds,
+    );
+    return this.kpiService.getGrid(divisionId, month, year, req.user.branchIds);
   }
 
   @Put('divisions/:divisionId/grid')
-  @UseGuards(RolesGuard)
-  @Roles('HS', 'SPV', 'CHR')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...KPI_SCORE_PERMISSIONS)
   async saveGrid(
     @Request() req: ExpressRequest,
     @Param('divisionId') divisionId: string,
     @Body() dto: SaveGridDto,
   ) {
-    return this.kpiService.saveGrid(divisionId, dto, req.user.id, req.user.roles);
+    return this.kpiService.saveGrid(
+      divisionId,
+      dto,
+      req.user.id,
+      req.user.roles,
+      req.user.branchIds,
+    );
   }
 
   // ---------- HR approve (immutable + payroll gate) ----------
 
   @Post('divisions/:divisionId/approve')
-  @UseGuards(RolesGuard)
-  @Roles('CHR')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...KPI_LOCK_PERMISSIONS)
   async approvePeriod(
     @Request() req: ExpressRequest,
     @Param('divisionId') divisionId: string,
@@ -173,12 +233,15 @@ export class KPIController {
       body.period_year,
       req.user.id,
       req.user.roles,
+      req.user.branchIds,
     );
   }
 
   // ---------- staff view (read-only) ----------
 
   @Get('employee/:userId')
+  @UseGuards(PermissionsGuard)
+  @Permissions(...KPI_READ_PERMISSIONS)
   async getEmployeeKpi(
     @Param('userId') userId: string,
     @Query('month') month?: string,

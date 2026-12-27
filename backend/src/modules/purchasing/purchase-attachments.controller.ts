@@ -12,9 +12,8 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
-import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
 import { PurchaseAttachmentsService } from './services/purchase-attachments.service';
 
 interface ExpressRequest extends Request {
@@ -26,8 +25,16 @@ interface ExpressRequest extends Request {
  * Files land in volume-backed ./uploads/purchase-docs served at /uploads/*.
  */
 @Controller('purchasing/attachments')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'SPV', 'HS', 'SODO')
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+@Permissions(
+  'purchasing.po.view',
+  'purchasing.po.create',
+  'purchasing.po.approve',
+  'purchasing.goods_receipt.view',
+  'purchasing.po.receive',
+  'purchasing.return.view',
+  'purchasing.*.view',
+)
 export class PurchaseAttachmentsController {
   constructor(private readonly attachmentsService: PurchaseAttachmentsService) {}
 

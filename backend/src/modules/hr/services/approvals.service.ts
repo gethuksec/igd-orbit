@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../shared/services/prisma.service';
+import { isGlobalBranchUser } from '../../../common/branch-access.util';
+import { hasUserPermission } from '../../../shared/utils/permissions.util';
 
 /**
  * IGDERP-275: unified pending-approvals inbox for dashboard + HP app.
@@ -27,29 +29,42 @@ export interface PendingItem {
   endDate?: Date;
 }
 
-const LIBUR_WRITE_ROLES = ['SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'CHR'];
-
-// Titles that can sit on the approval line (L2-L5 + legacy codes).
-// Visibility only — canDecide is resolved per row against the N+1 holder.
+// Active approval-line titles. Visibility only — canDecide is resolved per
+// row against the N+1 holder.
 const LINE_ROLES = [
   'MU', 'MM', 'MO', 'MS',
   'SPV-MKT', 'HS', 'SPV-SC', 'SPV-FO', 'SPV-HRD',
-  'AS-SE', 'AS-SRV', 'MGR', 'SPV',
+  'AS-SE', 'AS-SRV',
 ];
 
 @Injectable()
 export class ApprovalsService {
   constructor(private prisma: PrismaService) {}
 
-  async pendingApprovals(userId: string, roles: string[], branchIds?: string[] | null) {
+  async pendingApprovals(
+    userId: string,
+    roles: string[],
+    branchIds?: string[] | null,
+    permissions: string[] = [],
+  ) {
     const db: any = this.prisma;
-    const isLine = LINE_ROLES.some((r) => roles.includes(r));
-    const isHr = roles.includes('CHR');
-    // IGDERP-314 follow-up: no CHR user exists on prod — SPV-HRD (HR head)
-    // finalizes step 2. Scoped to their branches (unlike CHR, no see-all).
-    const isHrdFinalizer = roles.includes('SPV-HRD');
-    const isAdmin = ['SUPERADMIN', 'OWNER'].some((r) => roles.includes(r));
-    const canDecideLiburHr = roles.some((r) => LIBUR_WRITE_ROLES.includes(r));
+    const user = { roles, permissions, branchIds };
+    const isAdmin = isGlobalBranchUser(user);
+    const hasPermission = (permission: string) =>
+      hasUserPermission(user, permission);
+    const canApproveLeaveHr = hasPermission('hr.leave.approve');
+    const canApproveOvertimeHr = hasPermission('hr.overtime.approve');
+    const canApproveShiftSwapHr = hasPermission('hr.shift_swap.approve');
+    const canApproveAttendance = hasPermission('hr.attendance.approve');
+    const canDecideLiburHr = hasPermission('hr.libur.approve');
+    const isLine =
+      LINE_ROLES.some((r) => roles.includes(r)) || canApproveAttendance;
+
+    // Fail closed: a non-global user with no active contract branches sees
+    // nothing rather than every branch.
+    if (!isAdmin && (!Array.isArray(branchIds) || branchIds.length === 0)) {
+      return { data: [], total: 0, awaitingDecision: 0 };
+    }
 
     // Caller identity for the N+1 holder check (per-row below).
     const callerEmp = await db.employee.findUnique({
@@ -58,7 +73,9 @@ export class ApprovalsService {
     });
     const callerBranchRows: Array<{ branchId: string }> =
       (await db.userBranch.findMany({ where: { userId }, select: { branchId: true } })) ?? [];
-    const callerBranches = callerBranchRows.map((r) => r.branchId);
+    const callerBranches = isAdmin
+      ? callerBranchRows.map((r) => r.branchId)
+      : (branchIds as string[]);
     const n1Can = (reqEmp: any, requestedBy: string) => {
       if (requestedBy === userId) return false;
       if (isAdmin) return true; // emergency bypass
@@ -71,9 +88,8 @@ export class ApprovalsService {
       return rb === null || cb === null || cb === rb || callerBranches.includes(rb);
     };
 
-    // Managers are scoped to their branches; HR/admin see everything.
-    const branchScope =
-      !isAdmin && !isHr && branchIds && branchIds.length > 0 ? { branchId: { in: branchIds } } : {};
+    // Non-global managers/HR are scoped to their active contract branches.
+    const branchScope = isAdmin ? {} : { branchId: { in: branchIds as string[] } };
 
     const requesterOf = (e: any) => ({
       employeeId: e?.id ?? '',
@@ -87,9 +103,11 @@ export class ApprovalsService {
 
     // ── Leave ──
     const leaveStatuses =
-      isAdmin || isHr
+      isAdmin || canApproveLeaveHr
         ? ['pending', 'manager_approved']
-        : [...(isLine ? ['pending'] : []), ...(isHrdFinalizer ? ['manager_approved'] : [])];
+        : isLine
+          ? ['pending']
+          : [];
     if (leaveStatuses.length) {
       const rows = await db.leaveRequest.findMany({
         where: { status: { in: leaveStatuses }, employee: branchScope },
@@ -100,7 +118,7 @@ export class ApprovalsService {
         const step1 = r.status === 'pending';
         const canDecide = step1
           ? n1Can(r.employee, r.requestedBy)
-          : (isAdmin || isHr || isHrdFinalizer) && r.requestedBy !== userId;
+          : (isAdmin || canApproveLeaveHr) && r.requestedBy !== userId;
         items.push({
           kind: 'leave',
           id: r.id,
@@ -118,7 +136,11 @@ export class ApprovalsService {
 
     // ── Overtime ──
     const otStatuses =
-      isAdmin || isHr ? ['pending', 'manager_approved'] : isLine ? ['pending'] : [];
+      isAdmin || canApproveOvertimeHr
+        ? ['pending', 'manager_approved']
+        : isLine
+          ? ['pending']
+          : [];
     if (otStatuses.length) {
       const rows = await db.overtimeRequest.findMany({
         where: { status: { in: otStatuses }, employee: branchScope },
@@ -127,7 +149,9 @@ export class ApprovalsService {
       });
       for (const r of rows) {
         const step1 = r.status === 'pending';
-        const canDecide = step1 ? n1Can(r.employee, r.requestedBy) : (isAdmin || isHr) && r.requestedBy !== userId;
+        const canDecide = step1
+          ? n1Can(r.employee, r.requestedBy)
+          : (isAdmin || canApproveOvertimeHr) && r.requestedBy !== userId;
         items.push({
           kind: 'overtime',
           id: r.id,
@@ -145,7 +169,11 @@ export class ApprovalsService {
 
     // ── Shift swap ──
     const swapStatuses =
-      isAdmin || isHr ? ['pending', 'manager_approved'] : isLine ? ['pending'] : [];
+      isAdmin || canApproveShiftSwapHr
+        ? ['pending', 'manager_approved']
+        : isLine
+          ? ['pending']
+          : [];
     if (swapStatuses.length) {
       const rows = await db.shiftSwapRequest.findMany({
         where: { status: { in: swapStatuses }, employee: branchScope },
@@ -159,7 +187,9 @@ export class ApprovalsService {
       });
       for (const r of rows) {
         const step1 = r.status === 'pending';
-        const canDecide = step1 ? n1Can(r.employee, r.requestedBy) : (isAdmin || isHr) && r.requestedBy !== userId;
+        const canDecide = step1
+          ? n1Can(r.employee, r.requestedBy)
+          : (isAdmin || canApproveShiftSwapHr) && r.requestedBy !== userId;
         items.push({
           kind: 'shift_swap',
           id: r.id,
@@ -176,7 +206,7 @@ export class ApprovalsService {
     }
 
     // ── Libur: atasan step (N+1) then HR-final ──
-    if (isAdmin || isHr || canDecideLiburHr || isLine) {
+    if (isAdmin || canDecideLiburHr || isLine) {
       const rows = await db.liburRequest.findMany({
         where: { status: 'pending', employee: branchScope },
         include: { employee: { include: withPosition } },
@@ -185,7 +215,7 @@ export class ApprovalsService {
       for (const r of rows) {
         const atasanDone = (r as any).atasanStatus === 'approved';
         const canDecide = atasanDone
-          ? (isAdmin || isHr || canDecideLiburHr) && r.requestedBy !== userId
+          ? (isAdmin || canDecideLiburHr) && r.requestedBy !== userId
           : n1Can(r.employee, r.requestedBy);
         items.push({
           kind: 'libur',

@@ -4,8 +4,90 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { LogIn, Mail, Lock, AlertCircle, Crown, ArrowLeft, KeyRound } from 'lucide-react';
 import { api } from '../../services/api';
 import { getHostApp, getSmartRepairLandingPath } from '../../utils/hostApp';
+import { matchesAnyPermission } from '../../utils/permission-visibility';
 
-const getDefaultRouteForUser = (user: any): string => {
+// Ordered fallback candidates used to pick the first permitted module route
+// when a user has no dashboard / Smart Repair landing permission.
+const MODULE_ROUTE_CANDIDATES: Array<{ path: string; keys: string[] }> = [
+  { path: '/pos', keys: ['action.pos.create', 'action.pos.edit'] },
+  { path: '/sales/history', keys: ['sales.history.view'] },
+  { path: '/sales/returns', keys: ['sales.retur.view', 'sales.retur.create'] },
+  { path: '/service-orders', keys: ['service.order.view', 'action.service.create', 'action.service.edit', 'action.service.delete', 'action.service.assign'] },
+  { path: '/service-returns', keys: ['service.return.view', 'service.return.create', 'service.return.edit', 'service.return.approve'] },
+  { path: '/customers', keys: ['master_data.customer.view', 'master_data.customer.create', 'master_data.customer.edit', 'master_data.customer.delete'] },
+  { path: '/customer-types', keys: ['master_data.customer_type.view'] },
+  { path: '/customer-tiers', keys: ['master_data.customer_tier.view'] },
+  { path: '/payment-terms', keys: ['master_data.payment_term.view'] },
+  { path: '/payment-methods', keys: ['master_data.payment_method.view'] },
+  { path: '/products', keys: ['master_data.product.view', 'master_data.product.create', 'master_data.product.edit', 'master_data.product.delete'] },
+  { path: '/categories', keys: ['master_data.category.view', 'master_data.category.create', 'master_data.category.edit', 'master_data.category.delete'] },
+  { path: '/brands', keys: ['master_data.brand.view', 'master_data.brand.create', 'master_data.brand.edit', 'master_data.brand.delete'] },
+  { path: '/colors', keys: ['master_data.color.view'] },
+  { path: '/units', keys: ['master_data.unit.view'] },
+  { path: '/sizes', keys: ['master_data.size.view'] },
+  { path: '/product-grades', keys: ['master_data.product_grade.view'] },
+  { path: '/racks', keys: ['master_data.rack.view'] },
+  { path: '/suppliers', keys: ['master_data.supplier.view', 'master_data.supplier.create', 'master_data.supplier.edit', 'master_data.supplier.delete'] },
+  { path: '/expeditions', keys: ['master_data.expedition.view'] },
+  { path: '/branches', keys: ['master_data.branch.view'] },
+  { path: '/warehouses', keys: ['master_data.warehouse.view'] },
+  { path: '/warehouses/corrections', keys: ['master_data.stock_correction.view'] },
+  { path: '/service-types', keys: ['master_data.service_type.view', 'master_data.service_type.create', 'master_data.service_type.edit', 'master_data.service_type.delete'] },
+  { path: '/service-checkpoints', keys: ['master_data.service_checkpoint.view'] },
+  { path: '/device-types', keys: ['master_data.device_type.view'] },
+  { path: '/purchasing/po', keys: ['purchasing.po.view', 'purchasing.po.create', 'purchasing.po.approve', 'purchasing.edit_after_approval'] },
+  { path: '/purchasing/goods-receipt', keys: ['purchasing.goods_receipt.view', 'purchasing.po.receive'] },
+  { path: '/purchasing/returns', keys: ['purchasing.return.view'] },
+  { path: '/purchasing/approval', keys: ['purchasing.approval.view'] },
+  { path: '/inventory/stock', keys: ['inventory.stock.view', 'inventory.stock.adjust'] },
+  { path: '/inventory/requests', keys: ['inventory.request.view', 'inventory.request.approve'] },
+  { path: '/inventory/stock-in', keys: ['inventory.stock_in.view', 'inventory.stock_in.create'] },
+  { path: '/inventory/stock-out', keys: ['inventory.stock_out.view', 'inventory.stock_out.create'] },
+  { path: '/inventory/transfer', keys: ['inventory.transfer.view', 'inventory.transfer.create', 'inventory.transfer.approve'] },
+  { path: '/inventory/mutasi', keys: ['inventory.mutasi.view', 'inventory.mutasi.create'] },
+  { path: '/inventory/opname', keys: ['inventory.opname.view', 'inventory.opname.create', 'inventory.opname.approve'] },
+  { path: '/inventory/movements', keys: ['inventory.history.view'] },
+  { path: '/inventory/alerts', keys: ['inventory.alert.view'] },
+  { path: '/finance/coa', keys: ['finance.coa.view', 'finance.coa.create', 'finance.coa.edit'] },
+  { path: '/finance/journal', keys: ['finance.journal.view', 'finance.journal.create'] },
+  { path: '/finance/cash-transfer', keys: ['finance.cash_transfer.view', 'finance.cash_transfer.create'] },
+  { path: '/finance/ap', keys: ['finance.ap.view'] },
+  { path: '/finance/expenses', keys: ['finance.expense.view', 'finance.expense.create', 'finance.expense.approve', 'finance.expense.pay', 'finance.expense.delete'] },
+  { path: '/finance/ar', keys: ['finance.ar.view', 'finance.ar.create'] },
+  { path: '/finance/assets', keys: ['finance.asset.view'] },
+  { path: '/finance/prive', keys: ['finance.prive.view'] },
+  { path: '/finance/petty-cash', keys: ['finance.petty_cash.view', 'finance.petty_cash.create'] },
+  { path: '/finance/reports', keys: ['finance.report.view'] },
+  { path: '/hr/employees', keys: ['hr.employee.view', 'hr.employee.create', 'hr.employee.edit', 'hr.employee.deactivate'] },
+  { path: '/hr/attendance', keys: ['hr.attendance.view', 'hr.attendance.approve'] },
+  { path: '/hr/contracts', keys: ['hr.contract.view'] },
+  { path: '/hr/kpi', keys: ['hr.kpi.view', 'hr.kpi.create', 'hr.kpi.score', 'hr.kpi.lock'] },
+  { path: '/hr/payroll', keys: ['hr.payroll.view'] },
+  { path: '/hr/libur', keys: ['hr.libur.view', 'hr.libur.approve'] },
+  { path: '/hr/shifting', keys: ['hr.shift.view', 'hr.shift_swap.approve'] },
+  { path: '/hr/approval/cuti', keys: ['hr.leave.view', 'hr.leave.approve'] },
+  { path: '/hr/approval/lembur', keys: ['hr.overtime.view', 'hr.overtime.approve'] },
+  { path: '/users', keys: ['users.user.view', 'users.user.create', 'users.user.edit', 'users.user.deactivate', 'users.password.approve'] },
+  { path: '/roles', keys: ['roles.role.view', 'roles.role.create', 'roles.role.edit', 'roles.role.delete'] },
+  { path: '/mandatory-rules', keys: ['roles.mandatory.view'] },
+  { path: '/admin/activity-logs', keys: ['admin.audit_log.view'] },
+  { path: '/admin/approval', keys: ['admin.approval.view'] },
+  { path: '/admin/general/barcode', keys: ['admin.general.barcode.view'] },
+  { path: '/admin/general/notifications', keys: ['admin.general.notifications.view'] },
+  { path: '/admin/general', keys: ['admin.general.view'] },
+  { path: '/admin/sync/whatsapp', keys: ['admin.sync.whatsapp.view'] },
+  { path: '/admin/sync/marketplace', keys: ['admin.sync.marketplace.view'] },
+  { path: '/admin/sync/website', keys: ['admin.sync.website.view'] },
+  { path: '/admin/sync/platform', keys: ['admin.sync.platform.view'] },
+  { path: '/reports/purchase', keys: ['report.purchase.view'] },
+  { path: '/reports/sales', keys: ['report.sales.view'] },
+  { path: '/reports/service', keys: ['report.service.view'] },
+  { path: '/reports/inventory', keys: ['report.inventory.view'] },
+  { path: '/reports/staff', keys: ['report.staff.view'] },
+  { path: '/reports/outlet', keys: ['report.outlet.view'] },
+];
+
+export const getDefaultRouteForUser = (user: any): string => {
   const hostApp = getHostApp();
   if (hostApp === 'repair') {
     return getSmartRepairLandingPath(user);
@@ -19,23 +101,32 @@ const getDefaultRouteForUser = (user: any): string => {
 
   const roles: string[] =
     user?.roles || (user?.role?.code ? [user.role.code] : []);
-  const hasSpvRole = roles.some((r) => String(r).startsWith('SPV'));
-  const hasNonTcElevatedRole = roles.some(
-    (r) =>
-      ['HS', 'SPV', 'CS', 'OWNER', 'SUPERADMIN'].includes(r) ||
-      String(r).startsWith('SPV'),
-  );
+  if (roles.includes('SUPERADMIN')) {
+    return '/admin';
+  }
 
-  if (roles.includes('TC') && !hasNonTcElevatedRole) {
+  const permissions: string[] = Array.isArray(user?.permissions) ? user.permissions : [];
+  const has = (key: string) => matchesAnyPermission(permissions, [key]);
+
+  if (has('dashboard.view')) return '/admin';
+  if (has('dashboard.sales.view')) return '/admin/sales';
+  if (has('dashboard.inventory.view')) return '/admin/inventory';
+  if (has('dashboard.service.view')) return '/admin/service';
+  if (has('action.service.smart_repair.create')) return '/services/smart-repair';
+  if (
+    has('action.service.smart_repair.work') ||
+    has('action.service.smart_repair.queue_all')
+  ) {
     return '/services/smart-repair/queue';
   }
 
-  if (roles.includes('HS') || hasSpvRole) {
-    return '/service-orders';
+  for (const candidate of MODULE_ROUTE_CANDIDATES) {
+    if (matchesAnyPermission(permissions, candidate.keys)) {
+      return candidate.path;
+    }
   }
 
-  // Default executive / other roles -> admin
-  return '/admin';
+  return '/profile';
 };
 
 // T22 — a safe destination from the ?next= query param (local paths only)

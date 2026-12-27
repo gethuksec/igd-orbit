@@ -191,7 +191,12 @@ function apiErrorMessage(error: any, fallback: string): string {
 // ─── Component ───────────────────────────────────
 
 export default function POSTransaksi() {
-  const { hasPermission } = usePermissions();
+  const { hasPermission, userRoles } = usePermissions();
+  const roleList = Array.isArray(userRoles) ? userRoles : [];
+  const isGlobalUser = roleList.some((role: any) => {
+    const code = String(typeof role === 'string' ? role : role?.code || '').toUpperCase();
+    return code === 'SUPERADMIN' || code === 'OWNER';
+  });
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -1201,14 +1206,31 @@ export default function POSTransaksi() {
     }
   }, []);
 
-  const { data: branches = [], isLoading: branchesLoading } = useQuery({
+  const {
+    data: branches = [],
+    isLoading: branchesLoading,
+    error: branchesError,
+  } = useQuery({
     queryKey: ['pos-branches'],
     networkMode: 'always', // IGDERP-244: run queryFn offline (local catalog fallback)
     queryFn: async () => {
-      const rows = await cachedFetch('pos-branches', '/api/v1/pos/branches');
-      return (Array.isArray(rows) ? rows : []).filter((b: any) => b?.type !== 'NON_SALES');
+      const filterSales = (rows: any[]) =>
+        (Array.isArray(rows) ? rows : []).filter((b: any) => b?.type !== 'NON_SALES');
+      if (!navigator.onLine) {
+        return filterSales((await posCatalogCache.get<any[]>('pos-branches', CATALOG_TTL)) ?? []);
+      }
+      try {
+        const res = await api.get('/pos/branches');
+        const rows = Array.isArray(res.data) ? res.data : res.data?.data || [];
+        await posCatalogCache.set('pos-branches', rows);
+        return filterSales(rows);
+      } catch (err: any) {
+        if (err?.response) throw err;
+        return filterSales((await posCatalogCache.get<any[]>('pos-branches', CATALOG_TTL)) ?? []);
+      }
     },
   });
+  const singleBranchLocked = !isGlobalUser && branches.length === 1;
 
   const { data: paymentTerms = [] } = useQuery({
     queryKey: ['pos-payment-terms'],
@@ -1434,17 +1456,18 @@ export default function POSTransaksi() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [salesPersons, enforced]);
 
-  // D5: auto-select outlet when only one branch exists (decision #32)
+  // D5: auto-select outlet when only one branch exists (decision #32).
+  // For non-global users the backend only returns active contract SALES
+  // branches, so a single branch is auto-selected and locked.
   useEffect(() => {
     if (branches.length === 1 && !form.outletPenjual) {
       setForm((prev) => ({ ...prev, outletPenjual: branches[0].id }));
     }
   }, [branches, form.outletPenjual]);
 
-  // IGDERP-351: outlet OFF = locked to the cashier's home branch. The old
-  // code only disabled the select and left it empty ('Please select'), which
-  // also starved Gudang + product search. Resolve home from the auth
-  // assignment (branchIds/userBranches), else the first available sales branch.
+  // IGDERP-351: outlet OFF = locked to the cashier's home branch. Resolve home
+  // from the auth assignment (branchIds/userBranches); never guess branches[0]
+  // when the user has no branch assignment.
   useEffect(() => {
     if (!enforced || !locked('outlet') || form.outletPenjual || branches.length === 0) return;
     let homeId = '';
@@ -1459,10 +1482,7 @@ export default function POSTransaksi() {
       const inList = ids.find((id) => (branches as any[]).some((b) => b.id === id));
       if (inList) homeId = inList;
     } catch {
-      // corrupt user cache — fall through to first-branch fallback
-    }
-    if (!homeId) {
-      homeId = (branches as any[])[0]?.id || '';
+      // corrupt user cache — leave outlet unselected rather than guessing
     }
     if (homeId) setForm((prev) => (prev.outletPenjual ? prev : { ...prev, outletPenjual: homeId }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1748,11 +1768,24 @@ export default function POSTransaksi() {
 
   // ── Render ──
 
+  if (!branchesLoading && branchesError) {
+    return (
+      <div className="flex flex-1 min-h-0 items-center justify-center bg-gray-50 p-6 dark:bg-gray-950">
+        <div
+          role="alert"
+          className="max-w-md rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-center text-sm text-red-700 shadow-sm dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+        >
+          Gagal memuat daftar outlet: {apiErrorMessage(branchesError, 'Akses ditolak.')}
+        </div>
+      </div>
+    );
+  }
+
   if (!branchesLoading && branches.length === 0) {
     return (
       <div className="flex flex-1 min-h-0 items-center justify-center bg-gray-50 p-6 dark:bg-gray-950">
         <div className="max-w-md rounded-lg border border-gray-200 bg-white px-4 py-3 text-center text-sm text-gray-700 shadow-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
-          Akun Anda tidak memiliki akses ke cabang penjualan (outlet).
+          Akun Anda tidak memiliki cabang kontrak aktif (outlet).
         </div>
       </div>
     );
@@ -1903,7 +1936,7 @@ export default function POSTransaksi() {
                 <FormSelect
                   value={form.outletPenjual}
                   onChange={(e) => handleOutletChange(e.target.value)}
-                  disabled={locked('outlet')}
+                  disabled={locked('outlet') || singleBranchLocked}
                 >
                   <option value="">Please select</option>
                   {branches.map((b: any) => (

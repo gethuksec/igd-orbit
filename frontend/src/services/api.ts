@@ -112,6 +112,28 @@ const doRefresh = async (): Promise<string | null> => {
     const newToken = data.accessToken || data.access_token;
     if (newToken) {
       localStorage.setItem('access_token', newToken);
+
+      // Sync permissions / roles / branchIds after a silent refresh so the UI
+      // immediately reflects role or contract changes without re-login.
+      try {
+        const meRes = await axios.get(`${api.defaults.baseURL}/auth/me`, {
+          headers: { Authorization: `Bearer ${newToken}` },
+        });
+        const payload = meRes.data?.data ?? meRes.data;
+        const meUser = payload?.user ?? payload;
+        if (meUser && typeof meUser === 'object') {
+          let existingUser: Record<string, unknown> = {};
+          try {
+            existingUser = JSON.parse(localStorage.getItem('user') || '{}') || {};
+          } catch {
+            existingUser = {};
+          }
+          localStorage.setItem('user', JSON.stringify({ ...existingUser, ...meUser }));
+          window.dispatchEvent(new Event('auth:user-updated'));
+        }
+      } catch {
+        // Refresh must never fail just because /auth/me hiccupped.
+      }
     }
     return newToken || null;
   } catch (e) {

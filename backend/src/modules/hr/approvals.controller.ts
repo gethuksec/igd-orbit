@@ -7,6 +7,7 @@ interface ExpressRequest extends Request {
     id: string;
     roles: string[];
     branchIds?: string[] | null;
+    permissions?: string[];
   };
 }
 
@@ -24,6 +25,11 @@ export class ApprovalsController {
    */
   @Get('pending')
   async pending(@Request() req: ExpressRequest) {
-    return this.approvalsService.pendingApprovals(req.user.id, req.user.roles || [], req.user.branchIds);
+    return this.approvalsService.pendingApprovals(
+      req.user.id,
+      req.user.roles || [],
+      req.user.branchIds,
+      req.user.permissions || [],
+    );
   }
 }

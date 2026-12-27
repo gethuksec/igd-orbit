@@ -12,16 +12,28 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { BrandsService } from './brands.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
 import { CreateBrandDto, UpdateBrandDto, ListBrandsDto } from './dto';
+
+const BRANDS_READ_PERMS = [
+  'master_data.brand.view',
+  'master_data.product.view',
+  'master_data.*.view',
+  'action.service.smart_repair.create',
+  'action.service.smart_repair.work',
+  'action.service.smart_repair.queue_all',
+  'service.order.view',
+  'action.pos.create',
+  'action.pos.edit',
+];
 
 /**
  * Brands Controller
  * Handles brand management endpoints
  */
 @Controller('brands')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class BrandsController {
   constructor(private readonly brandsService: BrandsService) {}
 
@@ -31,8 +43,7 @@ export class BrandsController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'CS', 'TC')
+  @Permissions(...BRANDS_READ_PERMS)
   async findAll(@Query() query: ListBrandsDto) {
     try {
       return await this.brandsService.findAll(query);
@@ -48,8 +59,7 @@ export class BrandsController {
    * NOTE: registered before ':id' — Express matches routes in order.
    */
   @Get('generate-code')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'CS', 'TC')
+  @Permissions(...BRANDS_READ_PERMS)
   async generateCode() {
     return { code: await this.brandsService.generateCode() };
   }
@@ -60,8 +70,7 @@ export class BrandsController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'CS', 'TC')
+  @Permissions(...BRANDS_READ_PERMS)
   async findById(@Param('id') id: string) {
     return this.brandsService.findById(id);
   }
@@ -72,8 +81,7 @@ export class BrandsController {
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.brand.create')
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() createBrandDto: CreateBrandDto) {
     return this.brandsService.create(createBrandDto);
@@ -85,8 +93,7 @@ export class BrandsController {
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
   @Put(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.brand.edit')
   async update(
     @Param('id') id: string,
     @Body() updateBrandDto: UpdateBrandDto,
@@ -100,8 +107,7 @@ export class BrandsController {
    * Permissions: CSO, SPV
    */
   @Delete(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'SPV')
+  @Permissions('master_data.brand.delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(@Param('id') id: string) {
     await this.brandsService.delete(id);

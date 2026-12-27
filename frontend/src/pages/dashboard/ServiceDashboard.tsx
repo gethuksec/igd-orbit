@@ -21,10 +21,18 @@ import { DateRangePicker } from '../../components/dashboard/DateRangePicker';
 import { RefreshButton } from '../../components/dashboard/RefreshButton';
 import { dashboardService } from '../../services/dashboard.service';
 import { formatNumber } from '../../utils/format';
+import { useBranchFilter, BranchFilterSelect } from '@/components/branch/BranchFilter';
+
+const getApiErrorMessage = (err: any) => {
+  const msg = err?.response?.data?.message;
+  if (Array.isArray(msg)) return msg.join(', ');
+  return msg || err?.message || 'Terjadi kesalahan saat memuat data dashboard.';
+};
 
 export function ServiceDashboard() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const { branchId, setBranchId } = useBranchFilter({ scope: 'sales' });
   const [dateRange, setDateRange] = useState<{ startDate: Date; endDate: Date }>({
     startDate: new Date(),
     endDate: new Date(),
@@ -33,8 +41,8 @@ export function ServiceDashboard() {
 
   // Fetch Service KPIs
   const { data: serviceKPIs, isLoading: kpisLoading, error: kpisError } = useQuery({
-    queryKey: ['dashboard', 'service', 'kpis'],
-    queryFn: () => dashboardService.getServiceKPIs(),
+    queryKey: ['dashboard', 'service', 'kpis', branchId],
+    queryFn: () => dashboardService.getServiceKPIs(branchId || undefined),
   });
 
   // Debug logging
@@ -48,50 +56,68 @@ export function ServiceDashboard() {
   }, [serviceKPIs, kpisError]);
 
   // Fetch Service Pipeline
-  const { data: servicePipeline } = useQuery({
-    queryKey: ['dashboard', 'service', 'pipeline'],
-    queryFn: () => dashboardService.getServicePipeline(),
+  const { data: servicePipeline, error: pipelineError } = useQuery({
+    queryKey: ['dashboard', 'service', 'pipeline', branchId],
+    queryFn: () => dashboardService.getServicePipeline(branchId || undefined),
   });
 
   // Fetch Service Types Distribution
-  const { data: serviceTypesDistribution } = useQuery({
-    queryKey: ['dashboard', 'service', 'types', dateRange],
+  const { data: serviceTypesDistribution, error: typesError } = useQuery({
+    queryKey: ['dashboard', 'service', 'types', dateRange, branchId],
     queryFn: () =>
       dashboardService.getServiceTypesDistribution({
         startDate: dateRange.startDate.toISOString(),
         endDate: dateRange.endDate.toISOString(),
+        branchId: branchId || undefined,
       }),
   });
 
   // Fetch Workload by Technician
-  const { data: workloadByTechnician } = useQuery({
-    queryKey: ['dashboard', 'service', 'workload'],
-    queryFn: () => dashboardService.getWorkloadByTechnician(),
+  const { data: workloadByTechnician, error: workloadError } = useQuery({
+    queryKey: ['dashboard', 'service', 'workload', branchId],
+    queryFn: () => dashboardService.getWorkloadByTechnician(branchId || undefined),
   });
 
   // Fetch Performance Metrics
-  const { data: performanceMetrics } = useQuery({
-    queryKey: ['dashboard', 'service', 'performance'],
-    queryFn: () => dashboardService.getPerformanceMetrics(30),
+  const { data: performanceMetrics, error: performanceError } = useQuery({
+    queryKey: ['dashboard', 'service', 'performance', branchId],
+    queryFn: () => dashboardService.getPerformanceMetrics(30, branchId || undefined),
   });
 
   // Fetch Overdue Services
-  const { data: overdueServices } = useQuery({
-    queryKey: ['dashboard', 'service', 'overdue'],
-    queryFn: () => dashboardService.getOverdueServices(),
+  const { data: overdueServices, error: overdueError } = useQuery({
+    queryKey: ['dashboard', 'service', 'overdue', branchId],
+    queryFn: () => dashboardService.getOverdueServices(branchId || undefined),
   });
 
   // Fetch Most Used Parts
-  const { data: mostUsedParts } = useQuery({
-    queryKey: ['dashboard', 'service', 'most-used-parts'],
-    queryFn: () => dashboardService.getMostUsedParts(30, 10),
+  const { data: mostUsedParts, error: mostUsedPartsError } = useQuery({
+    queryKey: ['dashboard', 'service', 'most-used-parts', branchId],
+    queryFn: () => dashboardService.getMostUsedParts(30, 10, branchId || undefined),
   });
 
   // Fetch SLA Compliance
-  const { data: slaCompliance } = useQuery({
-    queryKey: ['dashboard', 'service', 'sla-compliance'],
-    queryFn: () => dashboardService.getSLACompliance(),
+  const { data: slaCompliance, error: slaError } = useQuery({
+    queryKey: ['dashboard', 'service', 'sla-compliance', branchId],
+    queryFn: () => dashboardService.getSLACompliance(branchId || undefined),
   });
+
+  const dashboardErrors = Array.from(
+    new Set(
+      [
+        kpisError,
+        pipelineError,
+        typesError,
+        workloadError,
+        performanceError,
+        overdueError,
+        mostUsedPartsError,
+        slaError,
+      ]
+        .filter(Boolean)
+        .map(getApiErrorMessage),
+    ),
+  );
 
   const COLORS = ['#dc2626', '#fca5a5', '#fee2e2', '#fef2f2', '#3b82f6'];
 
@@ -108,6 +134,7 @@ export function ServiceDashboard() {
           {t('dashboard.service.title')}
         </h1>
         <div className="flex items-center gap-4">
+          <BranchFilterSelect value={branchId} onChange={setBranchId} scope="sales" allowAll />
           <DateRangePicker onRangeChange={setDateRange} />
           <RefreshButton
             onRefresh={handleRefresh}
@@ -116,6 +143,16 @@ export function ServiceDashboard() {
           />
         </div>
       </div>
+
+      {dashboardErrors.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+        >
+          <span className="font-medium">Gagal memuat data dashboard:</span>{' '}
+          {dashboardErrors.join('; ')}
+        </div>
+      )}
 
       {/* Service KPIs */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">

@@ -14,8 +14,8 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators';
 import { LeaveService } from './services/leave.service';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { LeaveRequestDto } from './dto/leave-request.dto';
@@ -102,7 +102,6 @@ export class LeaveController {
    * POST /api/v1/leave/approve
    */
   @Post('approve')
-  @UseGuards(RolesGuard)
   // N+1: the service enforces the direct-atasan check; the gate stays open
   // so L5/L4/L3 atasans (AS-SE, SPV-*, HS, MO, ...) are not blocked.
   // SUPERADMIN still bypasses at guard level; OWNER via service bypass.
@@ -119,10 +118,8 @@ export class LeaveController {
    * POST /api/v1/leave/approve-hr?id=
    */
   @Post('approve-hr')
-  @UseGuards(RolesGuard)
-  // IGDERP-314 follow-up: SPV-HRD finalizes as HR head (no CHR user on
-  // prod); must mirror LeaveService.approveLeaveHr.
-  @Roles('CHR', 'SPV-HRD')
+  @UseGuards(PermissionsGuard)
+  @Permissions('hr.leave.approve')
   async approveLeaveHr(
     @Request() req: ExpressRequest,
     @Query('id') leaveId: string,
@@ -135,7 +132,6 @@ export class LeaveController {
    * POST /api/v1/leave/reject
    */
   @Post('reject')
-  @UseGuards(RolesGuard)
   // N+1: pending rejects are atasan-only (service-enforced, CHR included
   // only after manager approval); the gate stays open for line atasans.
   async rejectLeave(

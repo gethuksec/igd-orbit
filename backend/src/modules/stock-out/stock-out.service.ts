@@ -26,6 +26,11 @@ import type { ImportPreviewRow } from '../stock-in/stock-in.service';
 import { removeFromRacks } from '../warehouses/rack-codegen';
 import { buildPerWordSearch, rankByPhrase } from '../../shared/services/search.utils';
 import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
+import {
+  assertBranchAllowed,
+  isGlobalBranchUser,
+  resolveBranchFilter,
+} from '../../common/branch-access.util';
 
 interface MergedLine {
   productId: string;
@@ -42,6 +47,18 @@ export class StockOutService {
     @Optional() private coaResolver?: CoaResolverService,
     @Optional() private journalEntries?: JournalEntriesService,
   ) {}
+
+  private async assertWarehouseBranchAllowed(
+    req: any,
+    warehouseId?: string | null,
+  ) {
+    if (!req || !warehouseId) return;
+    const warehouse = await this.prisma.warehouse.findUnique({
+      where: { id: warehouseId },
+      select: { outletId: true },
+    });
+    assertBranchAllowed(req, warehouse?.outletId ?? null);
+  }
 
   private generateDocumentNumber(): string {
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -86,7 +103,7 @@ export class StockOutService {
    * - StockMovement OUT rows (referenceType STOCK_OUT, negative quantityChange)
    * No GL / cash / sales / purchase / finance transaction is created.
    */
-  async create(dto: CreateStockOutDto, userId: string) {
+  async create(dto: CreateStockOutDto, userId: string, req?: any) {
     if (!dto.items || dto.items.length === 0) {
       throw new BadRequestException('At least one product line is required');
     }
@@ -134,6 +151,10 @@ export class StockOutService {
       throw new BadRequestException(
         'Selected warehouse must be an outlet GOOD warehouse or the Central Bad Stock warehouse',
       );
+    }
+
+    if (req) {
+      assertBranchAllowed(req, outletId);
     }
 
     // ── Products + stock value defaults (FIFO cost, legacy → Harga Modal) ──
@@ -367,17 +388,29 @@ export class StockOutService {
     page?: number;
     limit?: number;
     outletId?: string;
+    branchIds?: string[];
     warehouseId?: string;
     operator?: string;
     startDate?: string;
     endDate?: string;
-  }) {
+  }, req?: any) {
     const page = query.page && query.page > 0 ? query.page : 1;
     const limit = query.limit && query.limit > 0 ? Math.min(query.limit, 100) : 20;
     const skip = (page - 1) * limit;
 
+    await this.assertWarehouseBranchAllowed(req, query.warehouseId);
+
+    let outletId = query.outletId;
+    let branchIds = query.branchIds;
+    if (req) {
+      const filter = resolveBranchFilter(req, query.outletId);
+      outletId = filter.branchId;
+      branchIds = filter.all ? undefined : filter.branchIds;
+    }
+
     const where: any = {};
-    if (query.outletId) where.outletId = query.outletId;
+    if (outletId) where.outletId = outletId;
+    else if (branchIds?.length) where.outletId = { in: branchIds };
     if (query.warehouseId) where.warehouseId = query.warehouseId;
     if (query.operator?.trim()) {
       const operators = await this.prisma.user.findMany({
@@ -425,7 +458,7 @@ export class StockOutService {
     };
   }
 
-  async findById(id: string) {
+  async findById(id: string, req?: any) {
     const doc = await this.prisma.stockOut.findUnique({
       where: { id },
       include: {
@@ -436,6 +469,9 @@ export class StockOutService {
     });
     if (!doc) {
       throw new NotFoundException('Stock Out document not found');
+    }
+    if (req) {
+      assertBranchAllowed(req, doc.outletId);
     }
     return { ...this.serialize(doc), operatorName: await this.operatorNameOf(doc.createdBy) };
   }
@@ -481,14 +517,22 @@ export class StockOutService {
    * scoped to an outlet) PLUS the single system-scoped Central Bad Stock
    * warehouse (which does not require an outlet).
    */
-  async findSourceWarehouses(outletId?: string) {
+  async findSourceWarehouses(outletId?: string, req?: any) {
     const goodsWhere: any = {
       type: 'GOOD',
       scope: 'OUTLET',
       isActive: true,
       outlet: { is: outletOnlyWhere() },
     };
-    if (outletId) goodsWhere.outletId = outletId;
+    let includeSystem = true;
+    if (req) {
+      const filter = resolveBranchFilter(req, outletId);
+      if (filter.branchId) goodsWhere.outletId = filter.branchId;
+      else if (!filter.all && filter.branchIds) goodsWhere.outletId = { in: filter.branchIds };
+      includeSystem = filter.all || isGlobalBranchUser(req.user);
+    } else if (outletId) {
+      goodsWhere.outletId = outletId;
+    }
 
     const [goods, systemBad] = await Promise.all([
       this.prisma.warehouse.findMany({
@@ -496,11 +540,13 @@ export class StockOutService {
         select: { id: true, code: true, name: true, type: true, scope: true, outletId: true },
         orderBy: { name: 'asc' },
       }),
-      this.prisma.warehouse.findMany({
-        where: { type: 'BAD', scope: 'SYSTEM', isActive: true },
-        select: { id: true, code: true, name: true, type: true, scope: true, outletId: true },
-        orderBy: { name: 'asc' },
-      }),
+      includeSystem
+        ? this.prisma.warehouse.findMany({
+            where: { type: 'BAD', scope: 'SYSTEM', isActive: true },
+            select: { id: true, code: true, name: true, type: true, scope: true, outletId: true },
+            orderBy: { name: 'asc' },
+          })
+        : Promise.resolve([]),
     ]);
 
     return [...goods, ...systemBad];
@@ -511,7 +557,8 @@ export class StockOutService {
    * When warehouseId is provided, each result also carries the available
    * quantity in that warehouse so the picker can show remaining stock.
    */
-  async searchProducts(q?: string, limit = 15, warehouseId?: string) {
+  async searchProducts(q?: string, limit = 15, warehouseId?: string, req?: any) {
+    await this.assertWarehouseBranchAllowed(req, warehouseId);
     const where: any = {
       isActive: true,
       deletedAt: null,
@@ -583,7 +630,8 @@ export class StockOutService {
    * merged (quantities summed) BEFORE the availability check, so the
    * over-qty flag reflects the true total per product.
    */
-  async previewImport(buffer: Buffer, warehouseId: string) {
+  async previewImport(buffer: Buffer, warehouseId: string, req?: any) {
+    await this.assertWarehouseBranchAllowed(req, warehouseId);
     let raw: RawImportRow[];
     try {
       raw = await parseImportBuffer(buffer);
@@ -689,7 +737,7 @@ export class StockOutService {
    * the reduce-to-target path (REPLACE); over-qty rows are SKIPPED and
    * reported per product — never partial row writes.
    */
-  async confirmImport(dto: ConfirmImportDto, userId: string) {
+  async confirmImport(dto: ConfirmImportDto, userId: string, req?: any) {
     if (!dto.rows || dto.rows.length === 0) {
       throw new BadRequestException('Tidak ada baris valid untuk diimport');
     }
@@ -698,6 +746,9 @@ export class StockOutService {
     }
     const warehouse = await this.prisma.warehouse.findUnique({ where: { id: dto.warehouseId } });
     if (!warehouse) throw new NotFoundException('Warehouse not found');
+    if (req) {
+      assertBranchAllowed(req, warehouse.outletId);
+    }
     const stocks = await this.prisma.productStock.findMany({
       where: { productId: { in: dto.rows.map((r) => r.productId) }, warehouseId: dto.warehouseId },
       select: { productId: true, quantityAvailable: true },
@@ -757,6 +808,7 @@ export class StockOutService {
                 })),
               },
               userId,
+              req,
             )
           : await this.confirmReplace(dto, effective, reason, warehouse, userId);
       const log = await this.prisma.stockImportLog.create({
@@ -960,9 +1012,12 @@ export class StockOutService {
   }
 
   /** Current warehouse stock as xlsx — identical columns to the template. */
-  async exportSnapshot(warehouseId: string) {
+  async exportSnapshot(warehouseId: string, req?: any) {
     const warehouse = await this.prisma.warehouse.findUnique({ where: { id: warehouseId } });
     if (!warehouse) throw new NotFoundException('Warehouse not found');
+    if (req) {
+      assertBranchAllowed(req, warehouse.outletId);
+    }
     const stocks = await this.prisma.productStock.findMany({
       where: { warehouseId },
       include: {

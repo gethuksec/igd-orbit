@@ -226,7 +226,7 @@ async function main() {
   for (const r of ROLE_TREE) {
     const saved = await prisma.role.upsert({
       where: { code: r.code },
-      update: { name: r.name, description: r.description, level: r.level, defaultPermissions: r.permissions, isActive: true },
+      update: { name: r.name, description: r.description, level: r.level, isActive: true },
       // IGDERP-383: showOnPos is create-only by design (like isSystemRole) —
       // reseed must never clobber an admin's toggle. Existing rows converge
       // via migration 20261208150000_role_show_on_pos_r383 backfill.
@@ -336,7 +336,7 @@ async function main() {
   const moduleWildcards = [
     'dashboard.*.view', 'master_data.*.view', 'sales.*.view', 'service.*.view',
     'inventory.*.view', 'finance.*.view', 'hr.*.view', 'purchasing.*.view',
-    'users.*.view', 'roles.*.view',
+    'report.*.view', 'admin.*.view', 'users.*.view', 'roles.*.view',
   ];
   const moduleAccessByRole: Record<string, string[]> = {
     SUPERADMIN: moduleWildcards,

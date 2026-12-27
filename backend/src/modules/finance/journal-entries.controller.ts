@@ -11,15 +11,15 @@ import {
   Request,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators/permissions.decorator';
 import { JournalEntriesService } from './services/journal-entries.service';
 import { CreateJournalEntryDto } from './dto/create-journal-entry.dto';
 import { UpdateJournalEntryDto } from './dto/update-journal-entry.dto';
 import { ReverseJournalEntryDto } from './dto/reverse-journal-entry.dto';
 
 @Controller('journal-entries')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class JournalEntriesController {
   constructor(private readonly journalEntriesService: JournalEntriesService) {}
 
@@ -29,7 +29,7 @@ export class JournalEntriesController {
    * Permissions: SUPERADMIN, OWNER, SPV-FO, AO
    */
   @Post()
-  @Roles('SUPERADMIN', 'OWNER', 'SPV-FO', 'AO')
+  @Permissions('finance.journal.create')
   async create(@Body() dto: CreateJournalEntryDto, @Request() req: any) {
     return this.journalEntriesService.create(dto, req.user.id);
   }
@@ -40,7 +40,7 @@ export class JournalEntriesController {
    * Permissions: SUPERADMIN, OWNER, MU, MS, SPV-FO, AO
    */
   @Get()
-  @Roles('SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'AO')
+  @Permissions('finance.journal.view', 'finance.journal.create', 'finance.*.view')
   async findAll(
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
@@ -65,7 +65,7 @@ export class JournalEntriesController {
    * Permissions: SUPERADMIN, OWNER, MU, MS, SPV-FO, AO
    */
   @Get(':id')
-  @Roles('SUPERADMIN', 'OWNER', 'MU', 'MS', 'SPV-FO', 'AO')
+  @Permissions('finance.journal.view', 'finance.journal.create', 'finance.*.view')
   async findById(@Param('id') id: string) {
     return this.journalEntriesService.findById(id);
   }
@@ -76,7 +76,7 @@ export class JournalEntriesController {
    * Permissions: SUPERADMIN, OWNER, SPV-FO, AO
    */
   @Put(':id')
-  @Roles('SUPERADMIN', 'OWNER', 'SPV-FO', 'AO')
+  @Permissions('finance.journal.create')
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateJournalEntryDto,
@@ -91,7 +91,7 @@ export class JournalEntriesController {
    * Permissions: SUPERADMIN, OWNER, SPV-FO, AO
    */
   @Delete(':id')
-  @Roles('SUPERADMIN', 'OWNER', 'SPV-FO', 'AO')
+  @Permissions('finance.journal.create')
   async delete(@Param('id') id: string) {
     return this.journalEntriesService.delete(id);
   }
@@ -102,7 +102,7 @@ export class JournalEntriesController {
    * Permissions: SUPERADMIN, OWNER, SPV-FO
    */
   @Post(':id/post')
-  @Roles('SUPERADMIN', 'OWNER', 'SPV-FO')
+  @Permissions('finance.journal.create')
   async post(@Param('id') id: string, @Request() req: any) {
     return this.journalEntriesService.post(id, req.user.id);
   }
@@ -113,7 +113,7 @@ export class JournalEntriesController {
    * Permissions: SUPERADMIN, OWNER, SPV-FO
    */
   @Post(':id/reverse')
-  @Roles('SUPERADMIN', 'OWNER', 'SPV-FO')
+  @Permissions('finance.journal.create')
   async reverse(
     @Param('id') id: string,
     @Body() dto: ReverseJournalEntryDto,

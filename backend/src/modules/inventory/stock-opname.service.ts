@@ -16,18 +16,18 @@ import { AddAssignmentDto } from './dto/add-assignment.dto';
 import { UpsertApproverSettingDto } from './dto/upsert-approver-setting.dto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { NotificationsService, RecipientResolverService } from '../notifications';
+import { isGlobalBranchUser, assertBranchAllowed } from '../../common/branch-access.util';
+import { hasUserPermission } from '../../shared/utils/permissions.util';
 
 const ACTIVE_STATUSES = ['draft', 'counting'] as const;
 
-/**
- * IGDERP-234 (OP2): roles that may see system/expected/variance on opname
- * reads. Everyone else (counters: HS/ASA/SODO/…) gets a blind view —
- * product identity + their saved physical counts only.
- * Callers that pass no viewer (internal flows: export, approval) keep full.
- */
-const FULL_VIEW_ROLES = ['SPV', 'CSO', 'OWNER', 'SUPERADMIN'];
+export type OpnameAuthViewer = {
+  roles?: string[];
+  permissions?: string[];
+  role?: { code?: string };
+};
 
-export type OpnameViewer = { id: string; roles?: string[] };
+export type OpnameViewer = OpnameAuthViewer & { id: string };
 
 type ActiveStatus = (typeof ACTIVE_STATUSES)[number];
 
@@ -212,13 +212,35 @@ export class StockOpnameService {
 
   /**
    * IGDERP-234 (OP2): blind-count enforcement. No viewer (internal callers)
-   * keeps full visibility; an explicit role list without a reviewer role is
-   * blind. Counters must never see system/expected/variance — not even via
-   * product costPrice (variance value is derivable from it).
+   * keeps full visibility; everyone else needs the opname approve permission
+   * (or a global branch role). Counters must never see system/expected/variance
+   * — not even via product costPrice (variance value is derivable from it).
    */
-  private canSeeVariance(roles?: string[]): boolean {
-    if (!roles) return true;
-    return roles.some((r) => FULL_VIEW_ROLES.includes(r));
+  private canSeeVariance(
+    viewer?: OpnameAuthViewer | string[],
+    permissions?: string[],
+  ): boolean {
+    if (!viewer) return true;
+    const user = Array.isArray(viewer)
+      ? { roles: viewer, permissions }
+      : viewer;
+    return (
+      isGlobalBranchUser(user) ||
+      hasUserPermission(user, 'inventory.opname.approve')
+    );
+  }
+
+  private async assertOpnameBranchAllowed(req: any, opname: any) {
+    if (!req) return;
+    let branchId = opname?.warehouse?.outletId;
+    if (branchId === undefined && opname?.warehouseId) {
+      const warehouse = await this.prisma.warehouse.findUnique({
+        where: { id: opname.warehouseId },
+        select: { outletId: true },
+      });
+      branchId = warehouse?.outletId ?? null;
+    }
+    assertBranchAllowed(req, branchId ?? null);
   }
 
   /** IGDERP-234 (OP2): strip system/expected/variance + cost from a loaded opname. */
@@ -282,7 +304,7 @@ export class StockOpnameService {
     return [{ ...base, physicalQuantity: item.physicalQuantity, condition: item.condition }];
   }
 
-  async startOpname(dto: StartOpnameDto, userId: string) {
+  async startOpname(dto: StartOpnameDto, userId: string, req?: any) {
     const { warehouseId, branchId: legacyBranchId, opnameDate, notes, approverId, assignments } = dto;
     // IGDERP-233 (OP1): default FREEZE preserves the old implicit-freeze behaviour
     const opnameType = dto.opnameType ?? 'FREEZE';
@@ -310,6 +332,10 @@ export class StockOpnameService {
 
     if (!warehouse.isActive) {
       throw new BadRequestException('Cannot start opname for an inactive warehouse');
+    }
+
+    if (req) {
+      assertBranchAllowed(req, warehouse.outletId);
     }
 
     const effectiveBranchId = warehouse.outletId;
@@ -495,7 +521,7 @@ export class StockOpnameService {
     return this.hydrateOpnameBranch(result);
   }
 
-  async findAll(branchId?: string, status?: string, branchIds?: string[], viewer?: { roles?: string[] }, startDate?: string, endDate?: string) {
+  async findAll(branchId?: string, status?: string, branchIds?: string[], viewer?: OpnameAuthViewer, startDate?: string, endDate?: string) {
     const where: any = {};
 
     if (branchId) {
@@ -535,14 +561,14 @@ export class StockOpnameService {
     });
 
     // IGDERP-234 (OP2): counters get blind list rows (no system/variance).
-    const blind = !this.canSeeVariance(viewer?.roles);
+    const blind = !this.canSeeVariance(viewer);
     const withLive = await Promise.all(
       opnames.map(async (o) => this.hydrateOpnameBranch(await this.attachLiveQuantities(o))),
     );
     return blind ? withLive.map((o) => this.stripBlindView(o)) : withLive;
   }
 
-  async findById(id: string, viewer?: { roles?: string[] }) {
+  async findById(id: string, viewer?: OpnameAuthViewer, req?: any) {
     const opname = await this.prisma.stockOpname.findUnique({
       where: { id },
       include: {
@@ -565,16 +591,18 @@ export class StockOpnameService {
       throw new NotFoundException('Opname not found');
     }
 
+    await this.assertOpnameBranchAllowed(req, opname);
+
     // IGDERP-234 (OP2): blind view for counters (API-level enforcement).
     const withLive = this.hydrateOpnameBranch(await this.attachLiveQuantities(opname));
-    return this.canSeeVariance(viewer?.roles) ? withLive : this.stripBlindView(withLive);
+    return this.canSeeVariance(viewer) ? withLive : this.stripBlindView(withLive);
   }
 
   /**
    * IGDERP-233 (OP1): join a session by its short code (Menu > Opname > Count > Code).
    * Blind-count clients use the id from here for subsequent calls.
    */
-  async findByCode(code: string, viewer?: { roles?: string[] }) {
+  async findByCode(code: string, viewer?: OpnameAuthViewer, req?: any) {
     const normalized = code.trim().toUpperCase();
     const opname = await this.prisma.stockOpname.findFirst({
       where: { code: normalized },
@@ -585,7 +613,7 @@ export class StockOpnameService {
       throw new NotFoundException('Opname session not found for this code');
     }
 
-    return this.findById(opname.id, viewer);
+    return this.findById(opname.id, viewer, req);
   }
 
   /**
@@ -593,8 +621,8 @@ export class StockOpnameService {
    * caller's assignments and blind to system/expected/variance unless the
    * caller holds a reviewer role. Manual refresh (draft model, no push).
    */
-  async getCountView(opnameId: string, viewer: OpnameViewer) {
-    const opname: any = await this.findById(opnameId);
+  async getCountView(opnameId: string, viewer: OpnameViewer, req?: any) {
+    const opname: any = await this.findById(opnameId, undefined, req);
     const scope = await this.getUserScope(this.prisma, opnameId, viewer.id);
     const assignments = await this.prisma.opnameAssignment.findMany({
       where: { opnameId },
@@ -605,7 +633,7 @@ export class StockOpnameService {
       ? (opname.items ?? []).filter((i: any) => scope.includes(i.product?.categoryId))
       : (opname.items ?? []);
     const view = { ...opname, items, myCategoryIds: scope, assignments };
-    return this.canSeeVariance(viewer.roles) ? view : this.stripBlindView(view);
+    return this.canSeeVariance(viewer) ? view : this.stripBlindView(view);
   }
 
   /**
@@ -614,7 +642,7 @@ export class StockOpnameService {
    * (FE shows the exception popup and logs); lines outside the caller's
    * assignment are a 403 with no log. Never creates a count line.
    */
-  async resolveBarcode(opnameId: string, rawBarcode: string, viewer: OpnameViewer) {
+  async resolveBarcode(opnameId: string, rawBarcode: string, viewer: OpnameViewer, req?: any) {
     const barcode = (rawBarcode ?? '').trim();
     if (!barcode) {
       throw new BadRequestException('Barcode is required');
@@ -628,6 +656,7 @@ export class StockOpnameService {
     if (!opname) {
       throw new NotFoundException('Opname not found');
     }
+    await this.assertOpnameBranchAllowed(req, opname);
     this.assertActive(opname, 'scan items in');
 
     const upper = barcode.toUpperCase();
@@ -672,11 +701,12 @@ export class StockOpnameService {
    * IGDERP-234 (OP2): assign a counter to categories. Addable mid-session;
    * existing rows are kept (no duplicates). Returns the session roster.
    */
-  async addAssignments(opnameId: string, dto: AddAssignmentDto) {
+  async addAssignments(opnameId: string, dto: AddAssignmentDto, req?: any) {
     const opname = await this.prisma.stockOpname.findUnique({ where: { id: opnameId } });
     if (!opname) {
       throw new NotFoundException('Opname not found');
     }
+    await this.assertOpnameBranchAllowed(req, opname);
     this.assertActive(opname, 'change assignments in');
 
     // No category pick in the UI (IGDERP-260) → member joins the whole
@@ -705,14 +735,15 @@ export class StockOpnameService {
     return this.listAssignments(opnameId);
   }
 
-  async listAssignments(opnameId: string) {
+  async listAssignments(opnameId: string, req?: any) {
     const opname = await this.prisma.stockOpname.findUnique({
       where: { id: opnameId },
-      select: { id: true },
+      select: { id: true, warehouseId: true },
     });
     if (!opname) {
       throw new NotFoundException('Opname not found');
     }
+    await this.assertOpnameBranchAllowed(req, opname);
     return this.prisma.opnameAssignment.findMany({
       where: { opnameId },
       include: { category: true },
@@ -725,11 +756,12 @@ export class StockOpnameService {
    * the user entirely. Items they already counted keep countedBy + scans
    * stay — removal never deletes count history.
    */
-  async removeAssignment(opnameId: string, userId: string, categoryId?: string) {
+  async removeAssignment(opnameId: string, userId: string, categoryId?: string, req?: any) {
     const opname = await this.prisma.stockOpname.findUnique({ where: { id: opnameId } });
     if (!opname) {
       throw new NotFoundException('Opname not found');
     }
+    await this.assertOpnameBranchAllowed(req, opname);
     this.assertActive(opname, 'change assignments in');
 
     if (categoryId) {
@@ -750,11 +782,12 @@ export class StockOpnameService {
    * IGDERP-234 (OP2): log an unknown-barcode attempt for the coordinator.
    * Never creates a count line.
    */
-  async logException(opnameId: string, rawBarcode: string, userId: string) {
+  async logException(opnameId: string, rawBarcode: string, userId: string, req?: any) {
     const opname = await this.prisma.stockOpname.findUnique({ where: { id: opnameId } });
     if (!opname) {
       throw new NotFoundException('Opname not found');
     }
+    await this.assertOpnameBranchAllowed(req, opname);
     this.assertActive(opname, 'log exceptions in');
     const barcode = (rawBarcode ?? '').trim().slice(0, 64);
     if (!barcode) {
@@ -763,14 +796,15 @@ export class StockOpnameService {
     return this.prisma.opnameException.create({ data: { opnameId, barcode, scannedBy: userId } });
   }
 
-  async listExceptions(opnameId: string) {
+  async listExceptions(opnameId: string, req?: any) {
     const opname = await this.prisma.stockOpname.findUnique({
       where: { id: opnameId },
-      select: { id: true },
+      select: { id: true, warehouseId: true },
     });
     if (!opname) {
       throw new NotFoundException('Opname not found');
     }
+    await this.assertOpnameBranchAllowed(req, opname);
     return this.prisma.opnameException.findMany({
       where: { opnameId },
       orderBy: { createdAt: 'desc' },
@@ -914,28 +948,30 @@ export class StockOpnameService {
     };
   }
 
-  async listApprovals(opnameId: string) {
+  async listApprovals(opnameId: string, req?: any) {
     const opname = await this.prisma.stockOpname.findUnique({
       where: { id: opnameId },
-      select: { id: true },
+      select: { id: true, warehouseId: true },
     });
     if (!opname) {
       throw new NotFoundException('Opname not found');
     }
+    await this.assertOpnameBranchAllowed(req, opname);
     return this.prisma.opnameApproval.findMany({
       where: { opnameId },
       orderBy: { createdAt: 'desc' },
     });
   }
 
-  async listCorrections(opnameId: string) {
+  async listCorrections(opnameId: string, req?: any) {
     const opname = await this.prisma.stockOpname.findUnique({
       where: { id: opnameId },
-      select: { id: true },
+      select: { id: true, warehouseId: true },
     });
     if (!opname) {
       throw new NotFoundException('Opname not found');
     }
+    await this.assertOpnameBranchAllowed(req, opname);
     return this.prisma.opnameCorrection.findMany({
       where: { opnameId },
       include: { product: { select: { id: true, name: true, sku: true } } },
@@ -949,7 +985,7 @@ export class StockOpnameService {
    * (manual refresh / poll); there is deliberately no push channel — the
    * draft model (IGDERP-92) keeps refresh manual.
    */
-  async getProgress(opnameId: string) {
+  async getProgress(opnameId: string, req?: any) {
     const opname: any = await this.prisma.stockOpname.findUnique({
       where: { id: opnameId },
       include: {
@@ -967,6 +1003,7 @@ export class StockOpnameService {
     if (!opname) {
       throw new NotFoundException('Opname not found');
     }
+    await this.assertOpnameBranchAllowed(req, opname);
     const [scans, assignments, exceptionsCount] = await Promise.all([
       this.prisma.opnameScan.findMany({
         where: { opnameId },
@@ -1035,7 +1072,7 @@ export class StockOpnameService {
    * Products are aggregated across condition rows with a good/damaged/expired
    * breakdown; groups come out selisih-first for the C2 layout.
    */
-  async getReview(opnameId: string, viewer?: { roles?: string[] }) {
+  async getReview(opnameId: string, viewer?: OpnameAuthViewer, req?: any) {
     const opname: any = await this.prisma.stockOpname.findUnique({
       where: { id: opnameId },
       include: {
@@ -1047,6 +1084,7 @@ export class StockOpnameService {
     if (!opname) {
       throw new NotFoundException('Opname not found');
     }
+    await this.assertOpnameBranchAllowed(req, opname);
 
     const isOpen = opname.opnameType === 'OPEN';
     const byProduct = new Map<string, any[]>();
@@ -1143,7 +1181,7 @@ export class StockOpnameService {
       cocok,
       belumDihitung,
     };
-    return this.canSeeVariance(viewer?.roles) ? review : this.stripBlindReview(review);
+    return this.canSeeVariance(viewer) ? review : this.stripBlindReview(review);
   }
 
   /** IGDERP-235 (OP3): review without system/expected/variance for counters. */
@@ -1167,10 +1205,10 @@ export class StockOpnameService {
    * Header meta + variance summary + one row per counted line
    * (one row per product+condition after IGDERP-175).
    */
-  async exportOpname(id: string): Promise<{ buffer: Buffer; filename: string }> {
+  async exportOpname(id: string, req?: any): Promise<{ buffer: Buffer; filename: string }> {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const ExcelJS = require('exceljs');
-    const opname: any = await this.findById(id);
+    const opname: any = await this.findById(id, undefined, req);
 
     // IGDERP-235 (OP3): OPEN sessions show Expected (= snapshot + movements)
     // alongside system/physical so the sheet matches the C2 review math.
@@ -1242,7 +1280,7 @@ export class StockOpnameService {
   }
 
   /** Draft model: add a product to an ongoing (draft/counting) opname. */
-  async addItem(opnameId: string, productId: string, viewer?: OpnameViewer) {
+  async addItem(opnameId: string, productId: string, viewer?: OpnameViewer, req?: any) {
     const opname = await this.prisma.stockOpname.findUnique({
       where: { id: opnameId },
     });
@@ -1250,6 +1288,7 @@ export class StockOpnameService {
     if (!opname) {
       throw new NotFoundException('Opname not found');
     }
+    await this.assertOpnameBranchAllowed(req, opname);
     this.assertActive(opname, 'add items to');
 
     const product = await this.prisma.product.findFirst({
@@ -1289,7 +1328,7 @@ export class StockOpnameService {
   }
 
   /** Draft model: remove a row from an ongoing (draft/counting) opname. IGDERP-175: item-id based (one row per product+condition). */
-  async removeItem(opnameId: string, itemId: string, viewer?: OpnameViewer) {
+  async removeItem(opnameId: string, itemId: string, viewer?: OpnameViewer, req?: any) {
     const opname = await this.prisma.stockOpname.findUnique({
       where: { id: opnameId },
     });
@@ -1297,6 +1336,7 @@ export class StockOpnameService {
     if (!opname) {
       throw new NotFoundException('Opname not found');
     }
+    await this.assertOpnameBranchAllowed(req, opname);
     this.assertActive(opname, 'remove items from');
 
     const item = await this.prisma.stockOpnameItem.findFirst({
@@ -1325,7 +1365,7 @@ export class StockOpnameService {
   }
 
   /** Cancel/void an ongoing opname, freeing the outlet for a new one. */
-  async cancelOpname(opnameId: string, userId: string) {
+  async cancelOpname(opnameId: string, userId: string, req?: any) {
     const opname = await this.prisma.stockOpname.findUnique({
       where: { id: opnameId },
       include: { warehouse: { include: { outlet: true } } },
@@ -1334,6 +1374,7 @@ export class StockOpnameService {
     if (!opname) {
       throw new NotFoundException('Opname not found');
     }
+    await this.assertOpnameBranchAllowed(req, opname);
     // Cancellable = anything not yet terminal. Deliberately NOT assertActive:
     // a 'completed' (counted, unapproved) session must be cancellable too,
     // otherwise it blocks the outlet forever with no escape.
@@ -1379,7 +1420,14 @@ export class StockOpnameService {
     return this.hydrateOpnameBranch(updated);
   }
 
-  async recordCount(opnameId: string, dto: RecordCountDto, userId: string, userRoles?: string[]) {
+  async recordCount(
+    opnameId: string,
+    dto: RecordCountDto,
+    userId: string,
+    userRoles?: string[],
+    userPermissions?: string[],
+    req?: any,
+  ) {
     const opname = await this.prisma.stockOpname.findUnique({
       where: { id: opnameId },
       include: {
@@ -1395,6 +1443,8 @@ export class StockOpnameService {
     if (!opname) {
       throw new NotFoundException('Opname not found');
     }
+
+    await this.assertOpnameBranchAllowed(req, opname);
 
     if (opname.status !== 'counting') {
       throw new BadRequestException(`Cannot record count for opname with status: ${opname.status}`);
@@ -1578,10 +1628,14 @@ export class StockOpnameService {
     });
 
     // IGDERP-234 (OP2): counters get their scoped blind view back.
-    return this.getCountView(opnameId, { id: userId, roles: userRoles });
+    return this.getCountView(opnameId, {
+      id: userId,
+      roles: userRoles,
+      permissions: userPermissions,
+    });
   }
 
-  async completeOpname(opnameId: string, userId: string) {
+  async completeOpname(opnameId: string, userId: string, req?: any) {
     const opname = await this.prisma.stockOpname.findUnique({
       where: { id: opnameId },
       include: {
@@ -1593,6 +1647,8 @@ export class StockOpnameService {
     if (!opname) {
       throw new NotFoundException('Opname not found');
     }
+
+    await this.assertOpnameBranchAllowed(req, opname);
 
     if (opname.status !== 'counting') {
       throw new BadRequestException(`Cannot complete opname with status: ${opname.status}`);
@@ -1663,7 +1719,13 @@ export class StockOpnameService {
    * quantity_available into quantity_damaged, even when the quantity
    * discrepancy is zero.
    */
-  async approveOpname(opnameId: string, userId: string, userRoles?: string[], note?: string) {
+  async approveOpname(
+    opnameId: string,
+    userId: string,
+    userRoles?: string[],
+    note?: string,
+    req?: any,
+  ) {
     const opname = await this.prisma.stockOpname.findUnique({
       where: { id: opnameId },
       include: {
@@ -1680,6 +1742,8 @@ export class StockOpnameService {
     if (!opname) {
       throw new NotFoundException('Opname not found');
     }
+
+    await this.assertOpnameBranchAllowed(req, opname);
 
     if (opname.status !== 'completed') {
       throw new BadRequestException(`Cannot approve opname with status: ${opname.status}`);

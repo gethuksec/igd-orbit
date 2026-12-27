@@ -13,8 +13,8 @@ import {
 } from '@nestjs/common';
 import { ServiceTypesService } from './service-types.service';
 import { Public } from '../../shared/decorators/public.decorator';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
 import { CreateServiceTypeDto } from './dto/create-service-type.dto';
 import { UpdateServiceTypeDto } from './dto/update-service-type.dto';
 
@@ -58,8 +58,8 @@ export class ServiceTypesController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS
    */
   @Post()
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions('master_data.service_type.create')
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() createServiceTypeDto: CreateServiceTypeDto) {
     return this.serviceTypesService.create(createServiceTypeDto);
@@ -71,8 +71,8 @@ export class ServiceTypesController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS
    */
   @Put(':id')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions('master_data.service_type.edit')
   async update(
     @Param('id') id: string,
     @Body() updateServiceTypeDto: UpdateServiceTypeDto,
@@ -86,8 +86,8 @@ export class ServiceTypesController {
    * Permissions: OWNER, CFO, MGR, CSO, SPV
    */
   @Delete(':id')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'SPV')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions('master_data.service_type.delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(@Param('id') id: string) {
     await this.serviceTypesService.delete(id);

@@ -13,9 +13,14 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
-import { resolveBranchFilter } from '../../common/branch-access.util';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators';
+import {
+  resolveBranchFilter,
+  isGlobalBranchUser,
+  BranchFilter,
+} from '../../common/branch-access.util';
+import { hasAnyUserPermission } from '../../shared/utils/permissions.util';
 import { AttendanceService } from './services/attendance.service';
 import { ClockInDto } from './dto/clock-in.dto';
 import { ClockOutDto } from './dto/clock-out.dto';
@@ -31,15 +36,11 @@ interface ExpressRequest extends Request {
   user: {
     id: string;
     roles: string[];
+    permissions?: string[];
+    branchIds?: string[] | null;
+    role?: { code?: string };
   };
 }
-
-/**
- * Roles that see presensi across all staff (no self-scoping).
- * SUPERADMIN included: the god account has no employee row, so scoping
- * it to "self" would return an empty roster (WS-290b).
- */
-const MANAGERIAL_ROLES = ['OWNER', 'CFO', 'CHR', 'HS', 'SPV', 'SUPERADMIN'];
 
 @Controller('attendance')
 @UseGuards(JwtAuthGuard)
@@ -72,7 +73,6 @@ export class AttendanceController {
    * POST /api/v1/attendance/overtime/reject?id= (body: { reason })
    */
   @Post('overtime/reject')
-  @UseGuards(RolesGuard)
   // N+1: pending rejects are atasan-only (service-enforced); gate stays open.
   async rejectOvertime(
     @Request() req: ExpressRequest,
@@ -99,9 +99,14 @@ export class AttendanceController {
     @Query('search') search?: string,
     @Query('status') status?: string,
   ) {
-    const hasHighLevelRole = MANAGERIAL_ROLES.some((role) => req.user.roles.includes(role));
-    const userId = hasHighLevelRole ? undefined : req.user.id;
-    const filter = resolveBranchFilter(req, branchId);
+    const canViewAll =
+      isGlobalBranchUser(req.user) ||
+      hasAnyUserPermission(req.user, ['hr.attendance.view', 'hr.attendance.approve', 'hr.*.view']);
+    const userId = canViewAll ? undefined : req.user.id;
+    const filter: BranchFilter =
+      canViewAll || branchId
+        ? resolveBranchFilter(req, branchId)
+        : { all: false };
     const branchIds = filter.all ? undefined : filter.branchIds;
     return this.attendanceService.getRoster(date || new Date(), {
       userId,
@@ -129,12 +134,16 @@ export class AttendanceController {
   ) {
     const start = startDate ? new Date(startDate) : undefined;
     const end = endDate ? new Date(endDate) : undefined;
-    // Only filter by userId if user doesn't have high-level roles (for viewing all)
-    const hasHighLevelRole = MANAGERIAL_ROLES.some((role) => req.user.roles.includes(role));
-    const userId = hasHighLevelRole ? undefined : req.user.id;
+    const canViewAll =
+      isGlobalBranchUser(req.user) ||
+      hasAnyUserPermission(req.user, ['hr.attendance.view', 'hr.attendance.approve', 'hr.*.view']);
+    const userId = canViewAll ? undefined : req.user.id;
     // "Semua Cabang" default (22-Agu-2026): no branchId → restrict to user's branches.
     // Explicit branchId is validated for all roles (global roles always allowed).
-    const filter = resolveBranchFilter(req, branchId);
+    const filter: BranchFilter =
+      canViewAll || branchId
+        ? resolveBranchFilter(req, branchId)
+        : { all: false };
     const branchIds = filter.all ? undefined : filter.branchIds;
     return this.attendanceService.findAll(
       userId,
@@ -171,8 +180,8 @@ export class AttendanceController {
    * GET /api/v1/attendance/overtime/requests
    */
   @Get('overtime/requests')
-  @UseGuards(RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'MS', 'HS', 'CHR', 'SPV')
+  @UseGuards(PermissionsGuard)
+  @Permissions('hr.attendance.view', 'hr.overtime.view', 'hr.overtime.approve', 'hr.*.view')
   async listOvertimeRequests(@Query('status') status?: string) {
     return this.attendanceService.listOvertimeRequests(status);
   }
@@ -182,8 +191,8 @@ export class AttendanceController {
    * POST /api/v1/attendance/:id/adjust
    */
   @Post(':id/adjust')
-  @UseGuards(RolesGuard)
-  @Roles('HS', 'SPV', 'CHR')
+  @UseGuards(PermissionsGuard)
+  @Permissions('hr.attendance.approve', 'hr.attendance.view')
   async manualAdjustment(
     @Request() req: ExpressRequest,
     @Param('id') id: string,
@@ -201,8 +210,8 @@ export class AttendanceController {
    * POST /api/v1/attendance/:id/approve (body: { reason? })
    */
   @Post(':id/approve')
-  @UseGuards(RolesGuard)
-  @Roles('HS', 'SPV', 'CHR', 'SUPERADMIN')
+  @UseGuards(PermissionsGuard)
+  @Permissions('hr.attendance.approve', 'hr.attendance.view')
   async approveAttendance(
     @Request() req: ExpressRequest,
     @Param('id') id: string,
@@ -216,8 +225,8 @@ export class AttendanceController {
    * POST /api/v1/attendance/:id/reject (body: { reason? })
    */
   @Post(':id/reject')
-  @UseGuards(RolesGuard)
-  @Roles('HS', 'SPV', 'CHR', 'SUPERADMIN')
+  @UseGuards(PermissionsGuard)
+  @Permissions('hr.attendance.approve', 'hr.attendance.view')
   async rejectAttendance(
     @Request() req: ExpressRequest,
     @Param('id') id: string,
@@ -262,7 +271,6 @@ export class AttendanceController {
    * POST /api/v1/attendance/overtime/approve?id=
    */
   @Post('overtime/approve')
-  @UseGuards(RolesGuard)
   // N+1: service enforces the direct-atasan check; gate stays open.
   async approveOvertime(
     @Request() req: ExpressRequest,
@@ -280,8 +288,8 @@ export class AttendanceController {
    * POST /api/v1/attendance/overtime/approve-hr?id=
    */
   @Post('overtime/approve-hr')
-  @UseGuards(RolesGuard)
-  @Roles('CHR')
+  @UseGuards(PermissionsGuard)
+  @Permissions('hr.overtime.approve', 'hr.attendance.approve', 'hr.*.view')
   async approveOvertimeHr(
     @Request() req: ExpressRequest,
     @Query('id') overtimeId: string,
@@ -310,26 +318,30 @@ export class AttendanceController {
   }
 
   @Get('corrections/pending')
+  @UseGuards(PermissionsGuard)
+  @Permissions('hr.attendance.approve', 'hr.attendance.view')
   async pendingCorrections(@Request() req: ExpressRequest) {
-    this.correctionService.assertManager(req.user.roles);
     const filter = resolveBranchFilter(req as any);
     return this.correctionService.pending(filter.all ? undefined : filter.branchIds);
   }
 
   @Post('corrections/:id/approve')
+  @UseGuards(PermissionsGuard)
+  @Permissions('hr.attendance.approve', 'hr.attendance.view')
   async approveCorrection(@Request() req: ExpressRequest, @Param('id') id: string) {
-    this.correctionService.assertManager(req.user.roles);
+    this.correctionService.assertManager(req.user);
     return this.correctionService.approve(id, req.user.id);
   }
 
   @Post('corrections/:id/reject')
+  @UseGuards(PermissionsGuard)
+  @Permissions('hr.attendance.approve', 'hr.attendance.view')
   async rejectCorrection(
     @Request() req: ExpressRequest,
     @Param('id') id: string,
     @Body() body: RejectAttendanceCorrectionDto,
   ) {
-    this.correctionService.assertManager(req.user.roles);
+    this.correctionService.assertManager(req.user);
     return this.correctionService.reject(id, req.user.id, body?.reason);
   }
 }
-

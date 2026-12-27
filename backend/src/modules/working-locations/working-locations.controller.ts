@@ -12,27 +12,33 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { WorkingLocationsService } from './services/working-locations.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators';
 import { CreateWorkingLocationDto } from './dto/create-working-location.dto';
 import { UpdateWorkingLocationDto } from './dto/update-working-location.dto';
+
+const WORKING_LOCATION_PERMISSIONS = [
+  'hr.shift.view',
+  'hr.attendance.view',
+  'hr.contract.view',
+  'master_data.branch.view',
+  'hr.*.view',
+] as const;
 
 /**
  * Working Locations Controller (IGDERP-270)
  * Manual CRUD for HQ-like work sites. Readable by HR roles + HS (clock-in
  * validation reads these); writes stay with HR admins.
  */
-const READ_ROLES = ['SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'MS', 'HS'];
-const WRITE_ROLES = ['SUPERADMIN', 'OWNER', 'HR', 'SPV-HRD', 'MS'];
-
 @Controller('working-locations')
 @UseGuards(JwtAuthGuard)
 export class WorkingLocationsController {
   constructor(private readonly svc: WorkingLocationsService) {}
 
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles(...READ_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...WORKING_LOCATION_PERMISSIONS)
   async findAll(
     @Query('page') page?: string,
     @Query('limit') limit?: string,
@@ -45,30 +51,30 @@ export class WorkingLocationsController {
   }
 
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles(...READ_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...WORKING_LOCATION_PERMISSIONS)
   async findById(@Param('id') id: string) {
     return this.svc.findById(id);
   }
 
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles(...WRITE_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...WORKING_LOCATION_PERMISSIONS)
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() dto: CreateWorkingLocationDto) {
     return this.svc.create(dto);
   }
 
   @Put(':id')
-  @UseGuards(RolesGuard)
-  @Roles(...WRITE_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...WORKING_LOCATION_PERMISSIONS)
   async update(@Param('id') id: string, @Body() dto: UpdateWorkingLocationDto) {
     return this.svc.update(id, dto);
   }
 
   @Delete(':id')
-  @UseGuards(RolesGuard)
-  @Roles(...WRITE_ROLES)
+  @UseGuards(PermissionsGuard)
+  @Permissions(...WORKING_LOCATION_PERMISSIONS)
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(@Param('id') id: string) {
     await this.svc.remove(id);

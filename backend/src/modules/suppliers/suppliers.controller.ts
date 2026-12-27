@@ -16,8 +16,8 @@ import { Request as ExpressRequest } from 'express';
 import { SuppliersService } from './suppliers.service';
 import { PrismaService } from '../../shared/services';
 import { resolveProductPriceView } from '../../shared/utils/tier-pricing';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
 import {
   CreateSupplierDto,
   UpdateSupplierDto,
@@ -30,7 +30,7 @@ import {
  * this controller never touches customers. Supplier-only terminology.
  */
 @Controller('suppliers')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class SuppliersController {
   constructor(
     private readonly suppliersService: SuppliersService,
@@ -224,8 +224,7 @@ export class SuppliersController {
    * Permissions: CMO, SPV, HS, CS, ASA, CR
    */
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles('CMO', 'SPV', 'HS', 'CS', 'ASA', 'CR')
+  @Permissions('master_data.supplier.create', 'purchasing.supplier.create')
   @HttpCode(HttpStatus.CREATED)
   async create(
     @Body() createSupplierDto: CreateSupplierDto,
@@ -240,8 +239,7 @@ export class SuppliersController {
    * Permissions: CMO, SPV, HS, CS, ASA
    */
   @Put(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CMO', 'SPV', 'HS', 'CS', 'ASA')
+  @Permissions('master_data.supplier.edit', 'purchasing.supplier.edit')
   async update(
     @Param('id') id: string,
     @Body() updateSupplierDto: UpdateSupplierDto,
@@ -256,8 +254,7 @@ export class SuppliersController {
    * Permissions: CMO, SPV
    */
   @Delete(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CMO', 'SPV')
+  @Permissions('master_data.supplier.delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(
     @Param('id') id: string,

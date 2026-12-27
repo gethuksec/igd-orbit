@@ -21,6 +21,10 @@ import {
 } from '../warehouses/rack-codegen';
 import { buildPerWordSearch, rankByPhrase } from '../../shared/services/search.utils';
 import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
+import {
+  assertBranchAllowed,
+  resolveBranchFilter,
+} from '../../common/branch-access.util';
 
 interface MergedLine {
   productId: string;
@@ -56,6 +60,32 @@ export class MutasiService {
     private prisma: PrismaService,
     @Optional() private costing?: CostingService,
   ) {}
+
+  private async assertWarehouseBranchAllowed(
+    req: any,
+    warehouseId?: string | null,
+  ) {
+    if (!req || !warehouseId) return;
+    const warehouse = await this.prisma.warehouse.findUnique({
+      where: { id: warehouseId },
+      select: { outletId: true },
+    });
+    assertBranchAllowed(req, warehouse?.outletId ?? null);
+  }
+
+  private assertMutasiBranchAllowed(req: any, doc: any) {
+    if (!req) return;
+    const filter = resolveBranchFilter(req);
+    if (filter.all) return;
+    const allowed = filter.branchIds ?? [];
+    const branchIds = [
+      doc?.fromWarehouse?.outletId,
+      doc?.toWarehouse?.outletId,
+    ].filter((id): id is string => typeof id === 'string' && id.length > 0);
+    if (!branchIds.some((id) => allowed.includes(id))) {
+      assertBranchAllowed(req, branchIds[0] ?? null);
+    }
+  }
 
   private generateDocumentNumber(): string {
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -136,7 +166,7 @@ export class MutasiService {
    * only (sent/received are filled by send()/receive()).
    * No GL / cash / sales / purchase / finance transaction is created.
    */
-  async create(dto: CreateMutasiDto, userId: string) {
+  async create(dto: CreateMutasiDto, userId: string, req?: any) {
     if (!dto.items || dto.items.length === 0) {
       throw new BadRequestException('At least one product line is required');
     }
@@ -147,6 +177,10 @@ export class MutasiService {
     );
     const toWarehouse = await this.resolveWarehouse(dto.toWarehouseId, 'Destination');
     this.validatePair(fromWarehouse, toWarehouse);
+    if (req) {
+      assertBranchAllowed(req, fromWarehouse.outletId);
+      assertBranchAllowed(req, toWarehouse.outletId);
+    }
 
     const lines = this.mergeItems(dto.items);
 
@@ -404,8 +438,11 @@ export class MutasiService {
    * IGDERP-173 — send (pending → sent). Goods leave the source now;
    * quantitySent defaults to requested and may be lowered per line.
    */
-  async send(id: string, dto: { items?: Array<{ itemId: string; quantitySent?: number }> }, userId: string) {
+  async send(id: string, dto: { items?: Array<{ itemId: string; quantitySent?: number }> }, userId: string, req?: any) {
     const doc = await this.loadMutasiDoc(id);
+    if (req) {
+      assertBranchAllowed(req, doc.fromWarehouse?.outletId ?? null);
+    }
     if (doc.status !== 'pending') {
       throw new BadRequestException(`Only pending documents can be sent (status: ${doc.status})`);
     }
@@ -511,8 +548,12 @@ export class MutasiService {
       }>;
     },
     userId: string,
+    req?: any,
   ) {
     const doc = await this.loadMutasiDoc(id);
+    if (req) {
+      assertBranchAllowed(req, doc.toWarehouse?.outletId ?? null);
+    }
     if (doc.status !== 'sent') {
       throw new BadRequestException(`Only sent documents can be received (status: ${doc.status})`);
     }
@@ -720,8 +761,11 @@ export class MutasiService {
    * IGDERP-173 — cancel. Pending docs reverse nothing; sent docs return
    * the in-transit units to the source. Received docs are final.
    */
-  async cancel(id: string, userId: string) {
+  async cancel(id: string, userId: string, req?: any) {
     const doc = await this.loadMutasiDoc(id);
+    if (req) {
+      assertBranchAllowed(req, doc.fromWarehouse?.outletId ?? null);
+    }
     if (doc.status !== 'pending' && doc.status !== 'sent') {
       throw new BadRequestException(`Only pending/sent documents can be cancelled (status: ${doc.status})`);
     }
@@ -805,12 +849,21 @@ export class MutasiService {
     page?: number;
     limit?: number;
     outletId?: string;
+    branchIds?: string[];
     warehouseId?: string;
     status?: string;
-  }) {
+  }, req?: any) {
     const page = query.page && query.page > 0 ? query.page : 1;
     const limit = query.limit && query.limit > 0 ? Math.min(query.limit, 100) : 20;
     const skip = (page - 1) * limit;
+
+    await this.assertWarehouseBranchAllowed(req, query.warehouseId);
+
+    let branchIds = query.branchIds;
+    if (req) {
+      const filter = resolveBranchFilter(req, query.outletId);
+      if (!filter.all) branchIds = filter.branchIds;
+    }
 
     const where: any = { transferType: 'mutasi' };
     if (query.status) {
@@ -827,6 +880,17 @@ export class MutasiService {
         ...(where.OR || []),
         { fromWarehouseId: query.warehouseId },
         { toWarehouseId: query.warehouseId },
+      ];
+    }
+    if (branchIds?.length) {
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
+        {
+          OR: [
+            { fromWarehouse: { outletId: { in: branchIds } } },
+            { toWarehouse: { outletId: { in: branchIds } } },
+          ],
+        },
       ];
     }
 
@@ -870,7 +934,7 @@ export class MutasiService {
     };
   }
 
-  async findById(id: string) {
+  async findById(id: string, req?: any) {
     const doc = await this.prisma.stockTransfer.findUnique({
       where: { id },
       include: {
@@ -882,6 +946,7 @@ export class MutasiService {
     if (!doc || doc.transferType !== 'mutasi') {
       throw new NotFoundException('Mutasi document not found');
     }
+    this.assertMutasiBranchAllowed(req, doc);
 
     let picName: string | null = null;
     if (doc.requestedBy) {
@@ -919,15 +984,28 @@ export class MutasiService {
    * (central-good / central-bad) + outlet GOOD warehouses, each carrying its
    * outlet info so the UI can group/sort them (central first, then per outlet).
    */
-  async findWarehouses() {
+  async findWarehouses(req?: any) {
+    let where: any = {
+      isActive: true,
+      OR: [
+        { scope: 'SYSTEM' },
+        { type: 'GOOD', scope: 'OUTLET', outlet: { is: outletOnlyWhere() } },
+      ],
+    };
+    if (req) {
+      const filter = resolveBranchFilter(req);
+      if (!filter.all) {
+        where = {
+          isActive: true,
+          type: 'GOOD',
+          scope: 'OUTLET',
+          outletId: { in: filter.branchIds ?? [] },
+          outlet: { is: outletOnlyWhere() },
+        };
+      }
+    }
     return this.prisma.warehouse.findMany({
-      where: {
-        isActive: true,
-        OR: [
-          { scope: 'SYSTEM' },
-          { type: 'GOOD', scope: 'OUTLET', outlet: { is: outletOnlyWhere() } },
-        ],
-      },
+      where,
       select: {
         id: true,
         code: true,
@@ -946,12 +1024,15 @@ export class MutasiService {
    * IGDERP-173 (§2): destination availability per line for the create form
    * ("form mutasi menampilkan stok asal + stok tujuan").
    */
-  async findDestinationStock(warehouseId: string, productIds: string[]) {
+  async findDestinationStock(warehouseId: string, productIds: string[], req?: any) {
     const warehouse = await this.prisma.warehouse.findUnique({
       where: { id: warehouseId },
     });
     if (!warehouse || !this.isValidMoveWarehouse(warehouse as WarehouseRow)) {
       throw new BadRequestException('Destination warehouse is not a valid move endpoint');
+    }
+    if (req) {
+      assertBranchAllowed(req, warehouse.outletId ?? null);
     }
     if (!productIds || productIds.length === 0) {
       return [];
@@ -973,7 +1054,8 @@ export class MutasiService {
    * Product search for the line picker, with available quantity in the
    * selected source warehouse.
    */
-  async searchProducts(q?: string, limit = 15, warehouseId?: string) {
+  async searchProducts(q?: string, limit = 15, warehouseId?: string, req?: any) {
+    await this.assertWarehouseBranchAllowed(req, warehouseId);
     const where: any = {
       isActive: true,
       deletedAt: null,

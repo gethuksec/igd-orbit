@@ -14,8 +14,8 @@ import {
 } from '@nestjs/common';
 import { ProductGradesService } from './product-grades.service';
 import { CreateProductGradeDto, UpdateProductGradeDto } from './dto';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
 
 /**
  * Product Grades Controller (IGDERP-333)
@@ -23,7 +23,7 @@ import { Roles } from '../../shared/decorators';
  * retired per-category grade routes; role gates are unchanged.
  */
 @Controller('product-grades')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class ProductGradesController {
   constructor(private readonly productGradesService: ProductGradesService) {}
 
@@ -34,8 +34,7 @@ export class ProductGradesController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get('generate-code')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.product_grade.view', 'master_data.product.view', 'master_data.*.view')
   async generateGradeCode() {
     return { code: await this.productGradesService.generateGradeCode() };
   }
@@ -46,8 +45,7 @@ export class ProductGradesController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.product_grade.view', 'master_data.product.view', 'master_data.*.view')
   async listGrades(
     @Query('activeOnly') activeOnly?: string,
     @Query('search') search?: string,
@@ -61,8 +59,7 @@ export class ProductGradesController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA
    */
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.product_grade.view', 'master_data.product.view', 'master_data.*.view')
   async findById(@Param('id') id: string) {
     const grades = await this.productGradesService.listGrades(false);
     const grade = grades.find((g) => g.id === id);
@@ -78,8 +75,7 @@ export class ProductGradesController {
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.product_grade.view', 'master_data.product.edit', 'master_data.attribute.create')
   @HttpCode(HttpStatus.CREATED)
   async createGrade(@Body() dto: CreateProductGradeDto) {
     return this.productGradesService.createGrade(dto);
@@ -91,8 +87,7 @@ export class ProductGradesController {
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
   @Put(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.product_grade.view', 'master_data.product.edit', 'master_data.attribute.edit')
   async updateGrade(@Param('id') id: string, @Body() dto: UpdateProductGradeDto) {
     return this.productGradesService.updateGrade(id, dto);
   }
@@ -103,8 +98,7 @@ export class ProductGradesController {
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
   @Delete(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.product_grade.view', 'master_data.product.edit', 'master_data.attribute.delete')
   async deleteGrade(@Param('id') id: string) {
     await this.productGradesService.deleteGrade(id);
     return { success: true };

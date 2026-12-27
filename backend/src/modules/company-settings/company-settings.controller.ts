@@ -7,8 +7,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators';
 import { CompanySettingsService } from './company-settings.service';
 import { UpdateCompanySettingsDto } from './dto/update-company-settings.dto';
 
@@ -25,8 +25,8 @@ export class CompanySettingsController {
   }
 
   @Patch()
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('SUPERADMIN', 'OWNER')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @Permissions('admin.general.view')
   updateSettings(
     @Body() dto: UpdateCompanySettingsDto,
     @Request() req: any,

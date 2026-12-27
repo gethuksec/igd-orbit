@@ -13,8 +13,8 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { PaymentTermsService } from './payment-terms.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
 import { CreatePaymentTermDto, UpdatePaymentTermDto, ListPaymentTermsDto } from './dto';
 
 /**
@@ -22,7 +22,7 @@ import { CreatePaymentTermDto, UpdatePaymentTermDto, ListPaymentTermsDto } from 
  * Handles payment term master data endpoints
  */
 @Controller('payment-terms')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class PaymentTermsController {
   constructor(private readonly paymentTermsService: PaymentTermsService) {}
 
@@ -32,8 +32,7 @@ export class PaymentTermsController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA, SODO
    */
   @Get()
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions('master_data.payment_term.view', 'master_data.customer.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work')
   async findAll(@Query() query: ListPaymentTermsDto) {
     try {
       return await this.paymentTermsService.findAll(query);
@@ -59,8 +58,7 @@ export class PaymentTermsController {
    * Permissions: OWNER, CFO, MGR, CSO, CMO, SPV, HS, ASA, SODO
    */
   @Get(':id')
-  @UseGuards(RolesGuard)
-  @Roles('OWNER', 'CFO', 'MGR', 'CSO', 'CMO', 'SPV', 'HS', 'ASA', 'SODO')
+  @Permissions('master_data.payment_term.view', 'master_data.customer.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work')
   async findById(@Param('id') id: string) {
     return this.paymentTermsService.findById(id);
   }
@@ -71,8 +69,7 @@ export class PaymentTermsController {
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
   @Post()
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.payment_term.view', 'master_data.customer.edit', 'master_data.attribute.create')
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() createPaymentTermDto: CreatePaymentTermDto) {
     return this.paymentTermsService.create(createPaymentTermDto);
@@ -84,8 +81,7 @@ export class PaymentTermsController {
    * Permissions: CSO, CMO, SPV, HS, ASA
    */
   @Put(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'CMO', 'SPV', 'HS', 'ASA')
+  @Permissions('master_data.payment_term.view', 'master_data.customer.edit', 'master_data.attribute.edit')
   async update(
     @Param('id') id: string,
     @Body() updatePaymentTermDto: UpdatePaymentTermDto,
@@ -99,8 +95,7 @@ export class PaymentTermsController {
    * Permissions: CSO, SPV
    */
   @Delete(':id')
-  @UseGuards(RolesGuard)
-  @Roles('CSO', 'SPV')
+  @Permissions('master_data.payment_term.view', 'master_data.customer.edit', 'master_data.attribute.delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(@Param('id') id: string) {
     await this.paymentTermsService.delete(id);

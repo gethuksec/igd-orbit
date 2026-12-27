@@ -49,6 +49,11 @@ const isoLocal = (date = new Date()) => {
   const offset = date.getTimezoneOffset() * 60000;
   return new Date(date.getTime() - offset).toISOString().slice(0, 16);
 };
+const getApiErrorMessage = (err: any, fallback: string) => {
+  const msg = err?.response?.data?.message;
+  if (Array.isArray(msg)) return msg.join(', ');
+  return msg || err?.message || fallback;
+};
 
 // Tag combobox pindah ke komponen shared (dipakai intake + detail tambah layanan)
 import TagCombobox from '@/components/services/TagCombobox';
@@ -77,32 +82,16 @@ function initialForm(outlet = '', warehouseId = '') {
   };
 }
 
-function getStoredUser(): any {
-  try {
-    const raw = localStorage.getItem('user');
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
 export default function SmartRepairPage() {
-  const { hasPermission, userRoles } = usePermissions();
-  const user = getStoredUser();
+  const { hasPermission, hasAnyPermission } = usePermissions();
+  const canCreate = hasPermission('action.service.smart_repair.create');
+  const canWork = hasPermission('action.service.smart_repair.work');
+  const canQueueAll = hasAnyPermission([
+    'action.service.smart_repair.queue_all',
+    'service.order.view',
+  ]);
 
-  // Option-1 rollout safety: live DB roles may not yet carry action.service.smart_repair.* keys.
-  const hasConfiguredSr =
-    Array.isArray(user?.permissions) &&
-    user.permissions.some((p: string) => p.startsWith('action.service.smart_repair.'));
-
-  const canCreate =
-    hasPermission('action.service.smart_repair.create') ||
-    (!hasConfiguredSr && userRoles.some((r: string) => ['SUPERADMIN', 'OWNER', 'CS', 'HS', 'SPV', 'MGR'].includes(r)));
-  const canWork =
-    hasPermission('action.service.smart_repair.work') ||
-    (!hasConfiguredSr && userRoles.some((r: string) => ['SUPERADMIN', 'OWNER', 'CS', 'TC', 'HS', 'SPV', 'MGR'].includes(r)));
-
-  if (!canCreate && canWork) {
+  if (!canCreate && (canWork || canQueueAll)) {
     return <Navigate to="/services/smart-repair/queue" replace />;
   }
 
@@ -248,18 +237,36 @@ function SmartRepairIntake() {
     const cacheKey = 'sr:' + path;
     try {
       const res = await fetch(path, { headers: authHeader() });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
+      if (!res.ok) {
+        let message = 'HTTP ' + res.status;
+        try {
+          const body = await res.json();
+          const rawMessage = body?.message || body?.error;
+          if (Array.isArray(rawMessage)) message = rawMessage.join(', ');
+          else if (rawMessage) message = String(rawMessage);
+        } catch {
+          // ignore non-json error body
+        }
+        const err: any = new Error(message);
+        err.response = { status: res.status, data: { message } };
+        throw err;
+      }
       const json = await res.json();
       const rows = Array.isArray(json) ? json : json.data || [];
       posCatalogCache.set(cacheKey, rows);
       return rows;
-    } catch {
+    } catch (err: any) {
+      if (err?.response) throw err;
       const cached = await posCatalogCache.get<any[]>(cacheKey, 7 * 24 * 3600 * 1000);
       return cached || [];
     }
   }, [authHeader]);
 
-  const { data: branches = [], isLoading: branchesLoading } = useQuery({
+  const {
+    data: branches = [],
+    isLoading: branchesLoading,
+    error: branchesError,
+  } = useQuery({
     queryKey: ['smart-repair', 'branches'],
     queryFn: async () => {
       const rows = await fetchList('/api/v1/pos/branches');
@@ -305,8 +312,14 @@ function SmartRepairIntake() {
   const { data: checkpointsMaster = [] } = useQuery({ queryKey: ['smart-repair', 'checkpoints'], queryFn: () => fetchList('/api/v1/service-checkpoints/active') });
   // IGDERP-169: device types strictly from master (no free "lainnya")
   const { data: deviceTypesMaster = [] } = useQuery({ queryKey: ['smart-repair', 'device-types'], queryFn: () => fetchList('/api/v1/device-types/active') });
-  const { data: colorsRes } = useQuery({ queryKey: ['smart-repair', 'colors'], queryFn: () => colorsService.getAll({ status: 'active', limit: 100 }) });
-  const { data: brandsRes } = useQuery({ queryKey: ['smart-repair', 'brands'], queryFn: () => brandsService.getAll({ limit: 100 }) });
+  const {
+    data: colorsRes,
+    error: colorsError,
+  } = useQuery({ queryKey: ['smart-repair', 'colors'], queryFn: () => colorsService.getAll({ status: 'active', limit: 100 }) });
+  const {
+    data: brandsRes,
+    error: brandsError,
+  } = useQuery({ queryKey: ['smart-repair', 'brands'], queryFn: () => brandsService.getAll({ limit: 100 }) });
   const colorNames = useMemo(() => Array.from(new Set(((colorsRes as any)?.data || []).map((c: any) => c.name).filter(Boolean))) as string[], [colorsRes]);
   const brandNames = useMemo(() => Array.from(new Set(((brandsRes as any)?.data || []).map((b: any) => b.name).filter(Boolean))) as string[], [brandsRes]);
   const suggestDeviceUnit = useCallback(
@@ -580,11 +593,35 @@ function SmartRepairIntake() {
     return { ...next, total: (next.quantity ?? 0) * (next.price ?? 0) };
   }));
 
+  const referenceErrors = Array.from(
+    new Set(
+      [
+        colorsError &&
+          `Warna: ${getApiErrorMessage(colorsError, 'gagal memuat data referensi warna')}`,
+        brandsError &&
+          `Merek: ${getApiErrorMessage(brandsError, 'gagal memuat data referensi merek')}`,
+      ].filter((message): message is string => Boolean(message)),
+    ),
+  );
+
+  if (!branchesLoading && branchesError) {
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center bg-gray-50 p-6 dark:bg-gray-950">
+        <div
+          role="alert"
+          className="max-w-md rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-center text-sm text-red-700 shadow-sm dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+        >
+          Gagal memuat daftar outlet: {getApiErrorMessage(branchesError, 'Akses ditolak.')}
+        </div>
+      </div>
+    );
+  }
+
   if (!branchesLoading && branches.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center bg-gray-50 p-6 dark:bg-gray-950">
         <div className="max-w-md rounded-lg border border-gray-200 bg-white px-4 py-3 text-center text-sm text-gray-700 shadow-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
-          Akun Anda tidak memiliki akses ke cabang penjualan (outlet).
+          Akun Anda tidak memiliki cabang kontrak aktif (outlet).
         </div>
       </div>
     );
@@ -601,6 +638,14 @@ function SmartRepairIntake() {
           </div>
         </div>
       </div>
+      {referenceErrors.length > 0 && (
+        <div
+          role="alert"
+          className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
+        >
+          Sebagian data referensi gagal dimuat: {referenceErrors.join('; ')}
+        </div>
+      )}
       {/* IGDERP-240: offline mode + pending-queue banners */}
       {!isOnline && (
         <div className="border-b border-yellow-200 dark:border-yellow-800 bg-yellow-50 dark:bg-yellow-950 px-4 py-2 text-center text-sm text-yellow-800 dark:text-yellow-200">
@@ -617,7 +662,7 @@ function SmartRepairIntake() {
       )}
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
         <Card><CardContent className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div><Label><span className="text-red-500 dark:text-red-400">*</span> Outlet</Label><FormSelect value={form.outlet} onValueChange={handleOutletChange} className="mt-1"><option value="">Pilih Outlet</option>{branches.map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}</FormSelect></div>
+          <div><Label><span className="text-red-500 dark:text-red-400">*</span> Outlet</Label><FormSelect value={form.outlet} onValueChange={handleOutletChange} disabled={branches.length === 1} className="mt-1"><option value="">Pilih Outlet</option>{branches.map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}</FormSelect></div>
           <div><Label><span className="text-red-500 dark:text-red-400">*</span> Gudang</Label><FormSelect value={form.warehouseId} onValueChange={handleWarehouseChange} disabled={!form.outlet} className="mt-1"><option value="">Pilih Gudang</option>{warehouses.map((w: any) => <option key={w.id} value={w.id} disabled={!!w.hasActiveOpname}>{w.name}{w.hasActiveOpname ? ` · opname ${w.activeOpnameNumber || 'berjalan'}` : ''}</option>)}</FormSelect></div>
           <div><Label>Tgl Terima <span className="text-muted-foreground">(otomatis hari ini)</span></Label><Input type="datetime-local" value={form.receivedDate} disabled title="Terisi otomatis — tanggal & jam hari ini" className="mt-1" /></div>
           <div><Label>Estimasi Selesai <span className="text-muted-foreground">(auto)</span></Label><Input type="datetime-local" value={form.promisedDate} onChange={(e) => { setEstimasiAuto(false); setF({ promisedDate: e.target.value }); }} className="mt-1" /></div>

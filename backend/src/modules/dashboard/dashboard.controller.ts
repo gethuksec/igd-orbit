@@ -8,59 +8,32 @@ import {
   Param,
   UseGuards,
   Req,
-  ForbiddenException,
 } from '@nestjs/common';
 import { Request } from 'express';
 import { DashboardService } from './dashboard.service';
-import { JwtAuthGuard, RolesGuard } from '../../shared/guards';
-import { Roles } from '../../shared/decorators';
+import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
+import { Permissions } from '../../shared/decorators';
+import { resolveBranchFilter } from '../../common/branch-access.util';
 
 @Controller('dashboard')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) {}
-
-  /**
-   * Helper to ensure user has access to requested branch (prevents IDOR).
-   * Owner & CFO are considered global and can access all branches.
-   */
-  private ensureBranchAccess(req: Request & { user?: any }, branchId?: string) {
-    if (!branchId) return;
-    const user = req.user as any;
-    if (!user) return;
-
-    const roles: string[] = Array.isArray(user.roles) ? user.roles : [];
-    const isGlobalRole =
-      roles.includes('SUPERADMIN') ||
-      roles.includes('OWNER') ||
-      roles.includes('CFO') ||
-      (user.role?.code && ['SUPERADMIN', 'OWNER', 'CFO'].includes(user.role.code));
-
-    if (isGlobalRole) return;
-
-    const allowedBranchIds: string[] = Array.isArray(user.branchIds)
-      ? user.branchIds
-      : [];
-
-    if (allowedBranchIds.length > 0 && !allowedBranchIds.includes(branchId)) {
-      throw new ForbiddenException('You do not have access to this branch');
-    }
-  }
 
   /**
    * Get Dashboard KPIs
    * GET /api/v1/dashboard/kpis
    */
   @Get('kpis')
-  @Roles('OWNER', 'CFO', 'CMO', 'CSO', 'CHR', 'MGR')
+  @Permissions('dashboard.view', 'dashboard.*.view')
   async getKPIs(
     @Req() req: Request & { user?: any },
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
     @Query('branchId') branchId?: string,
   ) {
-    this.ensureBranchAccess(req, branchId);
-    return this.dashboardService.getKPIs(startDate, endDate, branchId);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getKPIs(startDate, endDate, branchFilter);
   }
 
   /**
@@ -68,15 +41,15 @@ export class DashboardController {
    * GET /api/v1/dashboard/revenue-trend
    */
   @Get('revenue-trend')
-  @Roles('OWNER', 'CFO', 'CMO', 'CSO', 'CHR', 'MGR')
+  @Permissions('dashboard.view', 'dashboard.*.view')
   async getRevenueTrend(
     @Req() req: Request & { user?: any },
     @Query('days') days?: string,
     @Query('branchId') branchId?: string,
   ) {
     const daysNum = days ? parseInt(days, 10) : 30;
-    this.ensureBranchAccess(req, branchId);
-    return this.dashboardService.getRevenueTrend(daysNum, branchId);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getRevenueTrend(daysNum, branchFilter);
   }
 
   /**
@@ -84,7 +57,7 @@ export class DashboardController {
    * GET /api/v1/dashboard/sales-by-category
    */
   @Get('sales-by-category')
-  @Roles('OWNER', 'CFO', 'CMO', 'CSO', 'CHR', 'MGR')
+  @Permissions('dashboard.view', 'dashboard.*.view')
   async getSalesByCategory(
     @Req() req: Request & { user?: any },
     @Query('startDate') startDate?: string,
@@ -93,12 +66,12 @@ export class DashboardController {
     @Query('branchId') branchId?: string,
   ) {
     const limitNum = limit ? parseInt(limit, 10) : 5;
-    this.ensureBranchAccess(req, branchId);
+    const branchFilter = resolveBranchFilter(req, branchId);
     return this.dashboardService.getSalesByCategory(
       startDate,
       endDate,
       limitNum,
-      branchId,
+      branchFilter,
     );
   }
 
@@ -107,7 +80,7 @@ export class DashboardController {
    * GET /api/v1/dashboard/top-products
    */
   @Get('top-products')
-  @Roles('OWNER', 'CFO', 'CMO', 'CSO', 'CHR', 'MGR')
+  @Permissions('dashboard.view', 'dashboard.*.view')
   async getTopProducts(
     @Req() req: Request & { user?: any },
     @Query('days') days?: string,
@@ -116,8 +89,12 @@ export class DashboardController {
   ) {
     const daysNum = days ? parseInt(days, 10) : 30;
     const limitNum = limit ? parseInt(limit, 10) : 10;
-    this.ensureBranchAccess(req, branchId);
-    return this.dashboardService.getTopProducts(daysNum, limitNum, branchId);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getTopProducts(
+      daysNum,
+      limitNum,
+      branchFilter,
+    );
   }
 
   /**
@@ -125,12 +102,19 @@ export class DashboardController {
    * GET /api/v1/dashboard/branch-performance
    */
   @Get('branch-performance')
-  @Roles('OWNER', 'CFO', 'CMO', 'CSO', 'CHR', 'MGR')
+  @Permissions('dashboard.view', 'dashboard.*.view')
   async getBranchPerformance(
+    @Req() req: Request & { user?: any },
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
+    @Query('branchId') branchId?: string,
   ) {
-    return this.dashboardService.getBranchPerformance(startDate, endDate);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getBranchPerformance(
+      startDate,
+      endDate,
+      branchFilter,
+    );
   }
 
   /**
@@ -138,10 +122,15 @@ export class DashboardController {
    * GET /api/v1/dashboard/recent-transactions
    */
   @Get('recent-transactions')
-  @Roles('OWNER', 'CFO', 'CMO', 'CSO', 'CHR', 'MGR')
-  async getRecentTransactions(@Query('limit') limit?: string) {
+  @Permissions('dashboard.view', 'dashboard.*.view')
+  async getRecentTransactions(
+    @Req() req: Request & { user?: any },
+    @Query('limit') limit?: string,
+    @Query('branchId') branchId?: string,
+  ) {
     const limitNum = limit ? parseInt(limit, 10) : 10;
-    return this.dashboardService.getRecentTransactions(limitNum);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getRecentTransactions(limitNum, branchFilter);
   }
 
   /**
@@ -149,9 +138,13 @@ export class DashboardController {
    * GET /api/v1/dashboard/pending-approvals
    */
   @Get('pending-approvals')
-  @Roles('OWNER', 'CFO', 'CMO', 'CSO', 'CHR', 'MGR')
-  async getPendingApprovals() {
-    return this.dashboardService.getPendingApprovals();
+  @Permissions('dashboard.view', 'dashboard.*.view')
+  async getPendingApprovals(
+    @Req() req: Request & { user?: any },
+    @Query('branchId') branchId?: string,
+  ) {
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getPendingApprovals(branchFilter);
   }
 
   // ============================================
@@ -163,12 +156,19 @@ export class DashboardController {
    * GET /api/v1/dashboard/sales/kpis
    */
   @Get('sales/kpis')
-  @Roles('OWNER', 'CFO', 'MGR', 'CS')
+  @Permissions('dashboard.sales.view', 'dashboard.view', 'dashboard.*.view')
   async getSalesKPIs(
+    @Req() req: Request & { user?: any },
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
+    @Query('branchId') branchId?: string,
   ) {
-    return this.dashboardService.getSalesKPIs(startDate, endDate);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getSalesKPIs(
+      startDate,
+      endDate,
+      branchFilter,
+    );
   }
 
   /**
@@ -176,9 +176,14 @@ export class DashboardController {
    * GET /api/v1/dashboard/sales/hourly
    */
   @Get('sales/hourly')
-  @Roles('OWNER', 'CFO', 'MGR', 'CS')
-  async getHourlySales(@Query('date') date?: string) {
-    return this.dashboardService.getHourlySales(date);
+  @Permissions('dashboard.sales.view', 'dashboard.view', 'dashboard.*.view')
+  async getHourlySales(
+    @Req() req: Request & { user?: any },
+    @Query('date') date?: string,
+    @Query('branchId') branchId?: string,
+  ) {
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getHourlySales(date, branchFilter);
   }
 
   /**
@@ -186,10 +191,15 @@ export class DashboardController {
    * GET /api/v1/dashboard/sales/daily
    */
   @Get('sales/daily')
-  @Roles('OWNER', 'CFO', 'MGR', 'CS')
-  async getDailySales(@Query('days') days?: string) {
+  @Permissions('dashboard.sales.view', 'dashboard.view', 'dashboard.*.view')
+  async getDailySales(
+    @Req() req: Request & { user?: any },
+    @Query('days') days?: string,
+    @Query('branchId') branchId?: string,
+  ) {
     const daysNum = days ? parseInt(days, 10) : 30;
-    return this.dashboardService.getDailySales(daysNum);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getDailySales(daysNum, branchFilter);
   }
 
   /**
@@ -197,12 +207,19 @@ export class DashboardController {
    * GET /api/v1/dashboard/sales/payment-method
    */
   @Get('sales/payment-method')
-  @Roles('OWNER', 'CFO', 'MGR', 'CS')
+  @Permissions('dashboard.sales.view', 'dashboard.view', 'dashboard.*.view')
   async getSalesByPaymentMethod(
+    @Req() req: Request & { user?: any },
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
+    @Query('branchId') branchId?: string,
   ) {
-    return this.dashboardService.getSalesByPaymentMethod(startDate, endDate);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getSalesByPaymentMethod(
+      startDate,
+      endDate,
+      branchFilter,
+    );
   }
 
   /**
@@ -210,12 +227,19 @@ export class DashboardController {
    * GET /api/v1/dashboard/sales/customer-type
    */
   @Get('sales/customer-type')
-  @Roles('OWNER', 'CFO', 'MGR', 'CS')
+  @Permissions('dashboard.sales.view', 'dashboard.view', 'dashboard.*.view')
   async getSalesByCustomerType(
+    @Req() req: Request & { user?: any },
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
+    @Query('branchId') branchId?: string,
   ) {
-    return this.dashboardService.getSalesByCustomerType(startDate, endDate);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getSalesByCustomerType(
+      startDate,
+      endDate,
+      branchFilter,
+    );
   }
 
   /**
@@ -223,10 +247,15 @@ export class DashboardController {
    * GET /api/v1/dashboard/sales/top-customers
    */
   @Get('sales/top-customers')
-  @Roles('OWNER', 'CFO', 'MGR', 'CS')
-  async getTopCustomers(@Query('limit') limit?: string) {
+  @Permissions('dashboard.sales.view', 'dashboard.view', 'dashboard.*.view')
+  async getTopCustomers(
+    @Req() req: Request & { user?: any },
+    @Query('limit') limit?: string,
+    @Query('branchId') branchId?: string,
+  ) {
     const limitNum = limit ? parseInt(limit, 10) : 10;
-    return this.dashboardService.getTopCustomers(limitNum);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getTopCustomers(limitNum, branchFilter);
   }
 
   /**
@@ -234,12 +263,19 @@ export class DashboardController {
    * GET /api/v1/dashboard/sales/cashier
    */
   @Get('sales/cashier')
-  @Roles('OWNER', 'CFO', 'MGR')
+  @Permissions('dashboard.sales.view', 'dashboard.view', 'dashboard.*.view')
   async getSalesByCashier(
+    @Req() req: Request & { user?: any },
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
+    @Query('branchId') branchId?: string,
   ) {
-    return this.dashboardService.getSalesByCashier(startDate, endDate);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getSalesByCashier(
+      startDate,
+      endDate,
+      branchFilter,
+    );
   }
 
   // ============================================
@@ -251,9 +287,13 @@ export class DashboardController {
    * GET /api/v1/dashboard/inventory/kpis
    */
   @Get('inventory/kpis')
-  @Roles('OWNER', 'CFO', 'MGR')
-  async getInventoryKPIs() {
-    return this.dashboardService.getInventoryKPIs();
+  @Permissions('dashboard.inventory.view', 'dashboard.view', 'dashboard.*.view')
+  async getInventoryKPIs(
+    @Req() req: Request & { user?: any },
+    @Query('branchId') branchId?: string,
+  ) {
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getInventoryKPIs(branchFilter);
   }
 
   /**
@@ -261,9 +301,13 @@ export class DashboardController {
    * GET /api/v1/dashboard/inventory/stock-by-branch
    */
   @Get('inventory/stock-by-branch')
-  @Roles('OWNER', 'CFO', 'MGR')
-  async getStockStatusByBranch() {
-    return this.dashboardService.getStockStatusByBranch();
+  @Permissions('dashboard.inventory.view', 'dashboard.view', 'dashboard.*.view')
+  async getStockStatusByBranch(
+    @Req() req: Request & { user?: any },
+    @Query('branchId') branchId?: string,
+  ) {
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getStockStatusByBranch(branchFilter);
   }
 
   /**
@@ -271,10 +315,15 @@ export class DashboardController {
    * GET /api/v1/dashboard/inventory/movement
    */
   @Get('inventory/movement')
-  @Roles('OWNER', 'CFO', 'MGR')
-  async getStockMovement(@Query('days') days?: string) {
+  @Permissions('dashboard.inventory.view', 'dashboard.view', 'dashboard.*.view')
+  async getStockMovement(
+    @Req() req: Request & { user?: any },
+    @Query('days') days?: string,
+    @Query('branchId') branchId?: string,
+  ) {
     const daysNum = days ? parseInt(days, 10) : 30;
-    return this.dashboardService.getStockMovement(daysNum);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getStockMovement(daysNum, branchFilter);
   }
 
   /**
@@ -282,14 +331,21 @@ export class DashboardController {
    * GET /api/v1/dashboard/inventory/top-moving
    */
   @Get('inventory/top-moving')
-  @Roles('OWNER', 'CFO', 'MGR')
+  @Permissions('dashboard.inventory.view', 'dashboard.view', 'dashboard.*.view')
   async getTopMovingProducts(
+    @Req() req: Request & { user?: any },
     @Query('days') days?: string,
     @Query('limit') limit?: string,
+    @Query('branchId') branchId?: string,
   ) {
     const daysNum = days ? parseInt(days, 10) : 30;
     const limitNum = limit ? parseInt(limit, 10) : 10;
-    return this.dashboardService.getTopMovingProducts(daysNum, limitNum);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getTopMovingProducts(
+      daysNum,
+      limitNum,
+      branchFilter,
+    );
   }
 
   /**
@@ -297,9 +353,13 @@ export class DashboardController {
    * GET /api/v1/dashboard/inventory/low-stock
    */
   @Get('inventory/low-stock')
-  @Roles('OWNER', 'CFO', 'MGR')
-  async getLowStockAlerts() {
-    return this.dashboardService.getLowStockAlerts();
+  @Permissions('dashboard.inventory.view', 'dashboard.view', 'dashboard.*.view')
+  async getLowStockAlerts(
+    @Req() req: Request & { user?: any },
+    @Query('branchId') branchId?: string,
+  ) {
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getLowStockAlerts(branchFilter);
   }
 
   /**
@@ -307,9 +367,13 @@ export class DashboardController {
    * GET /api/v1/dashboard/inventory/pending-transfers
    */
   @Get('inventory/pending-transfers')
-  @Roles('OWNER', 'CFO', 'MGR')
-  async getPendingTransfers() {
-    return this.dashboardService.getPendingTransfers();
+  @Permissions('dashboard.inventory.view', 'dashboard.view', 'dashboard.*.view')
+  async getPendingTransfers(
+    @Req() req: Request & { user?: any },
+    @Query('branchId') branchId?: string,
+  ) {
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getPendingTransfers(branchFilter);
   }
 
   /**
@@ -317,10 +381,15 @@ export class DashboardController {
    * GET /api/v1/dashboard/inventory/slow-moving
    */
   @Get('inventory/slow-moving')
-  @Roles('OWNER', 'CFO', 'MGR')
-  async getSlowMovingItems(@Query('days') days?: string) {
+  @Permissions('dashboard.inventory.view', 'dashboard.view', 'dashboard.*.view')
+  async getSlowMovingItems(
+    @Req() req: Request & { user?: any },
+    @Query('days') days?: string,
+    @Query('branchId') branchId?: string,
+  ) {
     const daysNum = days ? parseInt(days, 10) : 90;
-    return this.dashboardService.getSlowMovingItems(daysNum);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getSlowMovingItems(daysNum, branchFilter);
   }
 
   // ============================================
@@ -332,9 +401,13 @@ export class DashboardController {
    * GET /api/v1/dashboard/service/kpis
    */
   @Get('service/kpis')
-  @Roles('OWNER', 'MGR', 'CS')
-  async getServiceKPIs() {
-    return this.dashboardService.getServiceKPIs();
+  @Permissions('dashboard.service.view', 'dashboard.view', 'dashboard.*.view')
+  async getServiceKPIs(
+    @Req() req: Request & { user?: any },
+    @Query('branchId') branchId?: string,
+  ) {
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getServiceKPIs(branchFilter);
   }
 
   /**
@@ -342,9 +415,13 @@ export class DashboardController {
    * GET /api/v1/dashboard/service/pipeline
    */
   @Get('service/pipeline')
-  @Roles('OWNER', 'MGR', 'CS')
-  async getServicePipeline() {
-    return this.dashboardService.getServicePipeline();
+  @Permissions('dashboard.service.view', 'dashboard.view', 'dashboard.*.view')
+  async getServicePipeline(
+    @Req() req: Request & { user?: any },
+    @Query('branchId') branchId?: string,
+  ) {
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getServicePipeline(branchFilter);
   }
 
   /**
@@ -352,12 +429,19 @@ export class DashboardController {
    * GET /api/v1/dashboard/service/types
    */
   @Get('service/types')
-  @Roles('OWNER', 'MGR', 'CS')
+  @Permissions('dashboard.service.view', 'dashboard.view', 'dashboard.*.view')
   async getServiceTypesDistribution(
+    @Req() req: Request & { user?: any },
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
+    @Query('branchId') branchId?: string,
   ) {
-    return this.dashboardService.getServiceTypesDistribution(startDate, endDate);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getServiceTypesDistribution(
+      startDate,
+      endDate,
+      branchFilter,
+    );
   }
 
   /**
@@ -365,9 +449,13 @@ export class DashboardController {
    * GET /api/v1/dashboard/service/workload
    */
   @Get('service/workload')
-  @Roles('OWNER', 'MGR')
-  async getWorkloadByTechnician() {
-    return this.dashboardService.getWorkloadByTechnician();
+  @Permissions('dashboard.service.view', 'dashboard.view', 'dashboard.*.view')
+  async getWorkloadByTechnician(
+    @Req() req: Request & { user?: any },
+    @Query('branchId') branchId?: string,
+  ) {
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getWorkloadByTechnician(branchFilter);
   }
 
   /**
@@ -375,10 +463,15 @@ export class DashboardController {
    * GET /api/v1/dashboard/service/performance
    */
   @Get('service/performance')
-  @Roles('OWNER', 'MGR')
-  async getPerformanceMetrics(@Query('days') days?: string) {
+  @Permissions('dashboard.service.view', 'dashboard.view', 'dashboard.*.view')
+  async getPerformanceMetrics(
+    @Req() req: Request & { user?: any },
+    @Query('days') days?: string,
+    @Query('branchId') branchId?: string,
+  ) {
     const daysNum = days ? parseInt(days, 10) : 30;
-    return this.dashboardService.getPerformanceMetrics(daysNum);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getPerformanceMetrics(daysNum, branchFilter);
   }
 
   /**
@@ -386,9 +479,13 @@ export class DashboardController {
    * GET /api/v1/dashboard/service/overdue
    */
   @Get('service/overdue')
-  @Roles('OWNER', 'MGR', 'CS')
-  async getOverdueServices() {
-    return this.dashboardService.getOverdueServices();
+  @Permissions('dashboard.service.view', 'dashboard.view', 'dashboard.*.view')
+  async getOverdueServices(
+    @Req() req: Request & { user?: any },
+    @Query('branchId') branchId?: string,
+  ) {
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getOverdueServices(branchFilter);
   }
 
   /**
@@ -396,14 +493,21 @@ export class DashboardController {
    * GET /api/v1/dashboard/service/most-used-parts
    */
   @Get('service/most-used-parts')
-  @Roles('OWNER', 'MGR', 'CS')
+  @Permissions('dashboard.service.view', 'dashboard.view', 'dashboard.*.view')
   async getMostUsedParts(
+    @Req() req: Request & { user?: any },
     @Query('days') days?: string,
     @Query('limit') limit?: string,
+    @Query('branchId') branchId?: string,
   ) {
     const daysNum = days ? parseInt(days, 10) : 30;
     const limitNum = limit ? parseInt(limit, 10) : 10;
-    return this.dashboardService.getMostUsedParts(daysNum, limitNum);
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getMostUsedParts(
+      daysNum,
+      limitNum,
+      branchFilter,
+    );
   }
 
   /**
@@ -411,9 +515,13 @@ export class DashboardController {
    * GET /api/v1/dashboard/service/sla-compliance
    */
   @Get('service/sla-compliance')
-  @Roles('OWNER', 'MGR')
-  async getSLACompliance() {
-    return this.dashboardService.getSLACompliance();
+  @Permissions('dashboard.service.view', 'dashboard.view', 'dashboard.*.view')
+  async getSLACompliance(
+    @Req() req: Request & { user?: any },
+    @Query('branchId') branchId?: string,
+  ) {
+    const branchFilter = resolveBranchFilter(req, branchId);
+    return this.dashboardService.getSLACompliance(branchFilter);
   }
 
   /**
@@ -421,7 +529,7 @@ export class DashboardController {
    * POST /api/v1/dashboard/custom-graph
    */
   @Post('custom-graph')
-  @Roles('OWNER', 'CFO', 'CMO', 'CSO', 'MGR')
+  @Permissions('dashboard.view', 'dashboard.*.view')
   async createCustomGraph(@Body() body: any) {
     return this.dashboardService.createCustomGraph(body);
   }
@@ -431,18 +539,20 @@ export class DashboardController {
    * GET /api/v1/dashboard/custom-graph/data
    */
   @Get('custom-graph/data')
-  @Roles('OWNER', 'CFO', 'CMO', 'CSO', 'MGR')
+  @Permissions('dashboard.view', 'dashboard.*.view')
   async getCustomGraphData(
+    @Req() req: Request & { user?: any },
     @Query('tableName') tableName: string,
     @Query('dataFields') dataFields: string,
     @Query('groupBy') groupBy?: string,
     @Query('branchId') branchId?: string,
   ) {
+    const branchFilter = resolveBranchFilter(req, branchId);
     return this.dashboardService.getCustomGraphData(
       tableName,
       dataFields,
       groupBy,
-      branchId,
+      branchFilter,
     );
   }
 
@@ -451,9 +561,8 @@ export class DashboardController {
    * DELETE /api/v1/dashboard/custom-graph/:id
    */
   @Delete('custom-graph/:id')
-  @Roles('OWNER', 'CFO', 'CMO', 'CSO', 'MGR')
+  @Permissions('dashboard.view', 'dashboard.*.view')
   async deleteCustomGraph(@Param('id') id: string) {
     return this.dashboardService.deleteCustomGraph(id);
   }
 }
-

@@ -8,23 +8,13 @@ import {
 } from '@nestjs/common';
 import type { Request as ExpressRequest, Response } from 'express';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
-import { RolesGuard } from '../../shared/guards/roles.guard';
-import { Roles } from '../../shared/decorators/roles.decorator';
+import { PermissionsGuard } from '../../shared/guards/permissions.guard';
+import { Permissions } from '../../shared/decorators/permissions.decorator';
 import { SalesReportDetailService } from './sales-report-detail.service';
 
 @Controller('sales-reports')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(
-  'CS',
-  'CR',
-  'HS',
-  'SPV',
-  'MGR',
-  'CMO',
-  'CFO',
-  'OWNER',
-  'SUPERADMIN',
-)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+@Permissions('report.sales.view', 'sales.history.view', 'sales.*.view')
 export class SalesReportDetailController {
   constructor(
     private readonly salesReportDetailService: SalesReportDetailService,

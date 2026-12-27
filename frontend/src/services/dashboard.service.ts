@@ -1,5 +1,29 @@
 import { api, handleApiError } from './api';
 
+const handleDashboardError = <T>(error: any, fallback: T): T => {
+  const status = error?.response?.status;
+  if (
+    status === 401 ||
+    status === 403 ||
+    (typeof status === 'number' && status >= 500)
+  ) {
+    throw error;
+  }
+  return handleApiError(error, fallback);
+};
+
+const withBranchParam = (
+  path: string,
+  params: Record<string, string | number | undefined> = {},
+): string => {
+  const search = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== '') search.append(key, String(value));
+  });
+  const query = search.toString();
+  return `${path}${query ? `?${query}` : ''}`;
+};
+
 export interface DashboardKPIs {
   todayRevenue: number;
   yesterdayRevenue: number;
@@ -68,7 +92,7 @@ export const dashboardService = {
       const response = await api.get(`/dashboard/kpis${query ? `?${query}` : ''}`);
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, {
+      return handleDashboardError(error, {
         todayRevenue: 0,
         yesterdayRevenue: 0,
         totalTransactions: 0,
@@ -94,7 +118,7 @@ export const dashboardService = {
       const response = await api.get(`/dashboard/revenue-trend?${params}`);
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
@@ -111,7 +135,7 @@ export const dashboardService = {
       const response = await api.get(`/dashboard/sales-by-category?${params.toString()}`);
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
@@ -128,7 +152,7 @@ export const dashboardService = {
       const response = await api.get(`/dashboard/top-products?${params.toString()}`);
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
@@ -146,7 +170,7 @@ export const dashboardService = {
       );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
@@ -161,16 +185,18 @@ export const dashboardService = {
       const response = await api.get(`/dashboard/recent-transactions?${params.toString()}`);
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
-  async getPendingApprovals(): Promise<PendingApproval[]> {
+  async getPendingApprovals(branchId?: string): Promise<PendingApproval[]> {
     try {
-      const response = await api.get('/dashboard/pending-approvals');
+      const response = await api.get(
+        withBranchParam('/dashboard/pending-approvals', { branchId }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
@@ -179,7 +205,7 @@ export const dashboardService = {
   // ============================================
 
   async getSalesKPIs(
-    dateRange?: { startDate: string; endDate: string },
+    dateRange?: { startDate: string; endDate: string; branchId?: string },
   ): Promise<{
     totalSales: number;
     totalOrders: number;
@@ -187,13 +213,15 @@ export const dashboardService = {
     conversionRate: number;
   }> {
     try {
-      const params = dateRange
-        ? `?startDate=${dateRange.startDate}&endDate=${dateRange.endDate}`
-        : '';
-      const response = await api.get(`/dashboard/sales/kpis${params}`);
+      const params = withBranchParam('/dashboard/sales/kpis', {
+        startDate: dateRange?.startDate,
+        endDate: dateRange?.endDate,
+        branchId: dateRange?.branchId,
+      });
+      const response = await api.get(params);
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, {
+      return handleDashboardError(error, {
         totalSales: 0,
         totalOrders: 0,
         averageOrderValue: 0,
@@ -202,56 +230,69 @@ export const dashboardService = {
     }
   },
 
-  async getHourlySales(date?: string): Promise<Array<{ hour: string; sales: number }>> {
+  async getHourlySales(
+    date?: string,
+    branchId?: string,
+  ): Promise<Array<{ hour: string; sales: number }>> {
     try {
-      const params = date ? `?date=${date}` : '';
-      const response = await api.get(`/dashboard/sales/hourly${params}`);
+      const response = await api.get(
+        withBranchParam('/dashboard/sales/hourly', { date, branchId }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
-  async getDailySales(days: number = 30): Promise<
-    Array<{ date: string; sales: number; lastMonth: number }>
-  > {
+  async getDailySales(
+    days: number = 30,
+    branchId?: string,
+  ): Promise<Array<{ date: string; sales: number; lastMonth: number }>> {
     try {
-      const response = await api.get(`/dashboard/sales/daily?days=${days}`);
+      const response = await api.get(
+        withBranchParam('/dashboard/sales/daily', { days, branchId }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
   async getSalesByPaymentMethod(
-    dateRange?: { startDate: string; endDate: string },
+    dateRange?: { startDate: string; endDate: string; branchId?: string },
   ): Promise<Array<{ name: string; value: number; amount: number }>> {
     try {
-      const params = dateRange
-        ? `?startDate=${dateRange.startDate}&endDate=${dateRange.endDate}`
-        : '';
-      const response = await api.get(`/dashboard/sales/payment-method${params}`);
+      const response = await api.get(
+        withBranchParam('/dashboard/sales/payment-method', {
+          startDate: dateRange?.startDate,
+          endDate: dateRange?.endDate,
+          branchId: dateRange?.branchId,
+        }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
   async getSalesByCustomerType(
-    dateRange?: { startDate: string; endDate: string },
+    dateRange?: { startDate: string; endDate: string; branchId?: string },
   ): Promise<Array<{ type: string; count: number; value: number }>> {
     try {
-      const params = dateRange
-        ? `?startDate=${dateRange.startDate}&endDate=${dateRange.endDate}`
-        : '';
-      const response = await api.get(`/dashboard/sales/customer-type${params}`);
+      const response = await api.get(
+        withBranchParam('/dashboard/sales/customer-type', {
+          startDate: dateRange?.startDate,
+          endDate: dateRange?.endDate,
+          branchId: dateRange?.branchId,
+        }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
-  async getTopCustomers(limit: number = 10): Promise<
+  async getTopCustomers(limit: number = 10, branchId?: string): Promise<
     Array<{
       name: string;
       tier: string;
@@ -261,15 +302,17 @@ export const dashboardService = {
     }>
   > {
     try {
-      const response = await api.get(`/dashboard/sales/top-customers?limit=${limit}`);
+      const response = await api.get(
+        withBranchParam('/dashboard/sales/top-customers', { limit, branchId }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
   async getSalesByCashier(
-    dateRange?: { startDate: string; endDate: string },
+    dateRange?: { startDate: string; endDate: string; branchId?: string },
   ): Promise<
     Array<{
       name: string;
@@ -280,13 +323,16 @@ export const dashboardService = {
     }>
   > {
     try {
-      const params = dateRange
-        ? `?startDate=${dateRange.startDate}&endDate=${dateRange.endDate}`
-        : '';
-      const response = await api.get(`/dashboard/sales/cashier${params}`);
+      const response = await api.get(
+        withBranchParam('/dashboard/sales/cashier', {
+          startDate: dateRange?.startDate,
+          endDate: dateRange?.endDate,
+          branchId: dateRange?.branchId,
+        }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
@@ -294,17 +340,19 @@ export const dashboardService = {
   // INVENTORY DASHBOARD
   // ============================================
 
-  async getInventoryKPIs(): Promise<{
+  async getInventoryKPIs(branchId?: string): Promise<{
     totalSKUs: number;
     totalStockValue: number;
     lowStockItems: number;
     outOfStockItems: number;
   }> {
     try {
-      const response = await api.get('/dashboard/inventory/kpis');
+      const response = await api.get(
+        withBranchParam('/dashboard/inventory/kpis', { branchId }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, {
+      return handleDashboardError(error, {
         totalSKUs: 0,
         totalStockValue: 0,
         lowStockItems: 0,
@@ -313,31 +361,37 @@ export const dashboardService = {
     }
   },
 
-  async getStockStatusByBranch(): Promise<
+  async getStockStatusByBranch(branchId?: string): Promise<
     Array<{ name: string; available: number; reserved: number; damaged: number }>
   > {
     try {
-      const response = await api.get('/dashboard/inventory/stock-by-branch');
+      const response = await api.get(
+        withBranchParam('/dashboard/inventory/stock-by-branch', { branchId }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
-  async getStockMovement(days: number = 30): Promise<
-    Array<{ date: string; in: number; out: number }>
-  > {
+  async getStockMovement(
+    days: number = 30,
+    branchId?: string,
+  ): Promise<Array<{ date: string; in: number; out: number }>> {
     try {
-      const response = await api.get(`/dashboard/inventory/movement?days=${days}`);
+      const response = await api.get(
+        withBranchParam('/dashboard/inventory/movement', { days, branchId }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
   async getTopMovingProducts(
     days: number = 30,
     limit: number = 10,
+    branchId?: string,
   ): Promise<
     Array<{
       product: string;
@@ -350,15 +404,19 @@ export const dashboardService = {
   > {
     try {
       const response = await api.get(
-        `/dashboard/inventory/top-moving?days=${days}&limit=${limit}`,
+        withBranchParam('/dashboard/inventory/top-moving', {
+          days,
+          limit,
+          branchId,
+        }),
       );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
-  async getLowStockAlerts(): Promise<
+  async getLowStockAlerts(branchId?: string): Promise<
     Array<{
       product: string;
       currentQty: number;
@@ -368,32 +426,39 @@ export const dashboardService = {
     }>
   > {
     try {
-      const response = await api.get('/dashboard/inventory/low-stock');
+      const response = await api.get(
+        withBranchParam('/dashboard/inventory/low-stock', { branchId }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
-  async getPendingTransfers(): Promise<
+  async getPendingTransfers(branchId?: string): Promise<
     Array<{ id: string; from: string; to: string; items: number; status: string }>
   > {
     try {
-      const response = await api.get('/dashboard/inventory/pending-transfers');
+      const response = await api.get(
+        withBranchParam('/dashboard/inventory/pending-transfers', { branchId }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
-  async getSlowMovingItems(days: number = 90): Promise<
-    Array<{ product: string; daysNoMovement: number; stockValue: number }>
-  > {
+  async getSlowMovingItems(
+    days: number = 90,
+    branchId?: string,
+  ): Promise<Array<{ product: string; daysNoMovement: number; stockValue: number }>> {
     try {
-      const response = await api.get(`/dashboard/inventory/slow-moving?days=${days}`);
+      const response = await api.get(
+        withBranchParam('/dashboard/inventory/slow-moving', { days, branchId }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
@@ -401,17 +466,19 @@ export const dashboardService = {
   // SERVICE DASHBOARD
   // ============================================
 
-  async getServiceKPIs(): Promise<{
+  async getServiceKPIs(branchId?: string): Promise<{
     activeServices: number;
     completedToday: number;
     averageTAT: number;
     customerRating: number;
   }> {
     try {
-      const response = await api.get('/dashboard/service/kpis');
+      const response = await api.get(
+        withBranchParam('/dashboard/service/kpis', { branchId }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, {
+      return handleDashboardError(error, {
         activeServices: 0,
         completedToday: 0,
         averageTAT: 0,
@@ -420,30 +487,37 @@ export const dashboardService = {
     }
   },
 
-  async getServicePipeline(): Promise<Array<{ stage: string; count: number }>> {
+  async getServicePipeline(
+    branchId?: string,
+  ): Promise<Array<{ stage: string; count: number }>> {
     try {
-      const response = await api.get('/dashboard/service/pipeline');
+      const response = await api.get(
+        withBranchParam('/dashboard/service/pipeline', { branchId }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
   async getServiceTypesDistribution(
-    dateRange?: { startDate: string; endDate: string },
+    dateRange?: { startDate: string; endDate: string; branchId?: string },
   ): Promise<Array<{ type: string; count: number; revenue: number }>> {
     try {
-      const params = dateRange
-        ? `?startDate=${dateRange.startDate}&endDate=${dateRange.endDate}`
-        : '';
-      const response = await api.get(`/dashboard/service/types${params}`);
+      const response = await api.get(
+        withBranchParam('/dashboard/service/types', {
+          startDate: dateRange?.startDate,
+          endDate: dateRange?.endDate,
+          branchId: dateRange?.branchId,
+        }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
-  async getWorkloadByTechnician(): Promise<
+  async getWorkloadByTechnician(branchId?: string): Promise<
     Array<{
       name: string;
       active: number;
@@ -453,14 +527,19 @@ export const dashboardService = {
     }>
   > {
     try {
-      const response = await api.get('/dashboard/service/workload');
+      const response = await api.get(
+        withBranchParam('/dashboard/service/workload', { branchId }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
-  async getPerformanceMetrics(days: number = 30): Promise<
+  async getPerformanceMetrics(
+    days: number = 30,
+    branchId?: string,
+  ): Promise<
     Array<{
       name: string;
       completed: number;
@@ -470,14 +549,16 @@ export const dashboardService = {
     }>
   > {
     try {
-      const response = await api.get(`/dashboard/service/performance?days=${days}`);
+      const response = await api.get(
+        withBranchParam('/dashboard/service/performance', { days, branchId }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
-  async getOverdueServices(): Promise<
+  async getOverdueServices(branchId?: string): Promise<
     Array<{
       serviceNumber: string;
       customer: string;
@@ -488,33 +569,42 @@ export const dashboardService = {
     }>
   > {
     try {
-      const response = await api.get('/dashboard/service/overdue');
+      const response = await api.get(
+        withBranchParam('/dashboard/service/overdue', { branchId }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
   async getMostUsedParts(
     days: number = 30,
     limit: number = 10,
+    branchId?: string,
   ): Promise<Array<{ part: string; qtyUsed: number; stockStatus: string }>> {
     try {
       const response = await api.get(
-        `/dashboard/service/most-used-parts?days=${days}&limit=${limit}`,
+        withBranchParam('/dashboard/service/most-used-parts', {
+          days,
+          limit,
+          branchId,
+        }),
       );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, []);
+      return handleDashboardError(error, []);
     }
   },
 
-  async getSLACompliance(): Promise<number> {
+  async getSLACompliance(branchId?: string): Promise<number> {
     try {
-      const response = await api.get('/dashboard/service/sla-compliance');
+      const response = await api.get(
+        withBranchParam('/dashboard/service/sla-compliance', { branchId }),
+      );
       return response.data;
     } catch (error: any) {
-      return handleApiError(error, 0);
+      return handleDashboardError(error, 0);
     }
   },
 

@@ -49,53 +49,32 @@ import { serviceOrdersService } from '@/services/service-orders.service';
 import { usePermissions } from '@/hooks/usePermissions';
 import { formatCurrency } from '@/utils/format';
 
-const getUserRoles = (): string[] => {
-  try {
-    const raw = localStorage.getItem('user');
-    const user = raw ? JSON.parse(raw) : null;
-    const roles: string[] = [];
-    if (Array.isArray(user?.roles)) {
-      user.roles.forEach((r: any) => {
-        const code = typeof r === 'string' ? r : r?.code;
-        if (code) roles.push(String(code));
-      });
-    }
-    if (typeof user?.role === 'string') {
-      roles.push(user.role);
-    } else if (user?.role?.code) {
-      roles.push(String(user.role.code));
-    }
-    return roles.map((r) => r.toUpperCase());
-  } catch {
-    return [];
-  }
-};
-
 export default function SmartRepairDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { hasPermission } = usePermissions();
 
-  const userRoles = getUserRoles();
-  const hasRole = (allowed: string[]) =>
-    userRoles.includes('SUPERADMIN') || allowed.some((r) => userRoles.includes(r));
-  const canAdvanceStatus = hasRole(['TC', 'HS', 'SPV']);
-  const canQc = hasRole(['TC', 'HS', 'SPV']);
-  const canAddTime = hasRole(['TC', 'HS', 'SPV']);
-  const canCancel = hasRole(['TC', 'HS', 'SPV']);
-  const canFastClose = hasRole(['TC', 'HS', 'SPV']);
-  const canAssignTech = hasRole(['HS', 'SPV']);
-  const canManageLayanan = hasRole(['CS', 'TC', 'HS', 'SPV']);
-  const canAddParts = hasRole(['CS', 'HS', 'SPV']);
-  const canRemoveParts = hasRole(['HS', 'SPV']);
-  const canUploadPhotos = hasRole(['CS', 'TC', 'HS', 'SPV']);
-  const canRevealLock = hasRole(['TC', 'HS', 'SPV']);
   const canWork =
     hasPermission('action.service.smart_repair.work') ||
-    hasRole(['CS', 'TC', 'HS', 'SPV']);
-  const canProcessPayment = hasRole(['CS', 'HS', 'SPV', 'CMO', 'CFO', 'OWNER']);
-  const canVoidPayment = hasRole(['CS', 'TC', 'HS', 'SPV', 'CMO', 'CFO', 'OWNER']);
+    hasPermission('action.service.edit');
+  const canAssign =
+    hasPermission('action.service.smart_repair.work') ||
+    hasPermission('action.service.assign');
+  const canEditPrice = hasPermission('service.price.edit');
+  const canAdvanceStatus = canWork;
+  const canQc = canWork;
+  const canAddTime = canWork;
+  const canCancel = canWork;
+  const canFastClose = canWork;
+  const canAssignTech = canAssign;
+  const canManageLayanan = canWork;
+  const canAddParts = canWork;
+  const canRemoveParts = canWork;
+  const canUploadPhotos = canWork;
+  const canRevealLock = canWork;
+  const canProcessPayment = canWork;
+  const canVoidPayment = canWork;
   const canCreateReturn = hasPermission('service.return.create');
 
   const [openCancel, setOpenCancel] = useState(false);
@@ -135,7 +114,7 @@ export default function SmartRepairDetailPage() {
   const [bayarPickedUp, setBayarPickedUp] = useState('');
   const [bayarTermId, setBayarTermId] = useState('');
 
-  const { data: order, isLoading } = useQuery({
+  const { data: order, isLoading, error: orderError } = useQuery({
     queryKey: ['service-order', id],
     queryFn: () => serviceOrdersService.getById(id!),
     enabled: !!id,
@@ -429,6 +408,23 @@ export default function SmartRepairDetailPage() {
   });
 
   if (isLoading) return <div className="p-10 text-center text-gray-500 dark:text-gray-400">Memuat…</div>;
+  if (orderError) {
+    const err: any = orderError;
+    const forbidden = err?.response?.status === 403;
+    const message =
+      err?.response?.data?.message ||
+      'Anda tidak memiliki akses untuk melihat service order ini';
+    return (
+      <div className="p-10 text-center">
+        <p className="font-medium text-red-600 dark:text-red-400">
+          {forbidden ? 'Akses ditolak' : 'Gagal memuat service order'}
+        </p>
+        <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
+          {Array.isArray(message) ? message.join(', ') : message}
+        </p>
+      </div>
+    );
+  }
   if (!order) return <div className="p-10 text-center text-gray-500 dark:text-gray-400">Service order tidak ditemukan</div>;
 
   const status = String(order.status || 'pending').toLowerCase();
@@ -1036,6 +1032,7 @@ export default function SmartRepairDetailPage() {
                           <CurrencyInput
                             className="w-28 text-right"
                             placeholder="0"
+                            disabled={!canEditPrice}
                             value={toNullableNumber(r.price)}
                             onValueChange={(price) =>
                               setBarangRows((rows) =>
