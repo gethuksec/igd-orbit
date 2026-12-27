@@ -126,7 +126,6 @@ export class AuthService {
     await this.assertActiveContract({ ...user, userBranches: activeUserBranches });
 
     // Verify password
-    console.log('🔑 Login attempt:', { email, passwordLen: password.length, password });
     const isPasswordValid = await this.passwordService.comparePassword(
       password,
       user.passwordHash,
@@ -625,8 +624,6 @@ export class AuthService {
     await this.redis.set(resetTokenKey, user.id, 'EX', 3600);
 
     // TODO: Send email with reset link
-    // For now, we'll just log it (in production, use email service)
-    console.log(`Password reset token for ${user.email}: ${resetToken}`);
     // In production: await this.emailService.sendPasswordResetEmail(user.email, resetToken);
   }
 
