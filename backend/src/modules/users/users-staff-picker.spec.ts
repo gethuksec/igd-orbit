@@ -14,23 +14,59 @@ describe('UsersService.findStaff (IGDERP-393)', () => {
     jest.clearAllMocks();
   });
 
-  it('pos usage filters by showOnPosPicker', async () => {
+  it('pos usage filters by showOnPosPicker scoped to the outlet', async () => {
     await service.findStaff({ branchId: 'br-1', usage: 'pos' });
 
     const where = prisma.user.findMany.mock.calls[0][0].where;
-    expect(where.userBranches).toEqual({ some: { branchId: 'br-1' } });
-    expect(where.OR).toEqual(
-      expect.arrayContaining([{ employee: { position: { showOnPosPicker: true } } }]),
+    const outletBranch = where.OR.find(
+      (branch: any) => branch.userBranches?.some?.branchId === 'br-1',
+    );
+    expect(outletBranch.OR).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          employee: { position: { showOnPosPicker: true } },
+        }),
+      ]),
     );
     expect(JSON.stringify(where)).not.toContain('showOnSrPicker');
+  });
+
+  it('allows global-role candidates for any outlet when position or role is eligible', async () => {
+    await service.findStaff({ branchId: 'br-1', usage: 'pos' });
+
+    const where = prisma.user.findMany.mock.calls[0][0].where;
+    const globalBranch = where.OR.find((branch: any) =>
+      JSON.stringify(branch).includes('SUPERADMIN'),
+    );
+    expect(globalBranch).toEqual(
+      expect.objectContaining({
+        userBranches: {
+          some: { role: { code: { in: ['SUPERADMIN', 'OWNER'] } } },
+        },
+      }),
+    );
+    expect(JSON.stringify(globalBranch)).toContain('OWNER');
+    expect(globalBranch.OR).toEqual(
+      expect.arrayContaining([
+        { employee: { position: { showOnPosPicker: true } } },
+        { userBranches: { some: { role: { showOnPos: true } } } },
+      ]),
+    );
   });
 
   it('sr usage filters by showOnSrPicker', async () => {
     await service.findStaff({ branchId: 'br-1', usage: 'sr' });
 
     const where = prisma.user.findMany.mock.calls[0][0].where;
-    expect(where.OR).toEqual(
-      expect.arrayContaining([{ employee: { position: { showOnSrPicker: true } } }]),
+    const outletBranch = where.OR.find(
+      (branch: any) => branch.userBranches?.some?.branchId === 'br-1',
+    );
+    expect(outletBranch.OR).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          employee: { position: { showOnSrPicker: true } },
+        }),
+      ]),
     );
   });
 
@@ -38,7 +74,10 @@ describe('UsersService.findStaff (IGDERP-393)', () => {
     await service.findStaff({ branchId: 'br-1' });
 
     const where = prisma.user.findMany.mock.calls[0][0].where;
-    expect(where.OR).toEqual(
+    const outletBranch = where.OR.find(
+      (branch: any) => branch.userBranches?.some?.branchId === 'br-1',
+    );
+    expect(outletBranch.OR).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           employee: null,

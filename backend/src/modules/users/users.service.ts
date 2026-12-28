@@ -9,6 +9,7 @@ import { PrismaService } from '../../shared/services';
 import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
 import { isGlobalBranchUser } from '../../common/branch-access.util';
 import { buildPerWordSearch } from '../../shared/services/search.utils';
+import { buildStaffPickerWhere } from '../pos/pos-staff-eligibility';
 import { PasswordService } from '../../shared/services';
 import {
   UpdateUserDto,
@@ -109,20 +110,13 @@ export class UsersService {
    */
   async findStaff(options: { branchId?: string; usage?: 'pos' | 'sr'; search?: string } = {}) {
     const { branchId, usage, search } = options;
-    const flagFilter = usage === 'sr' ? { showOnSrPicker: true } : { showOnPosPicker: true };
+    const flagKey = usage === 'sr' ? 'showOnSrPicker' : 'showOnPosPicker';
     const outletFilter = branchId ? { branchId } : {};
 
     const where: Prisma.UserWhereInput = {
       isActive: true,
       deletedAt: null,
-      userBranches: { some: { ...outletFilter } },
-      OR: [
-        { employee: { position: flagFilter } },
-        {
-          employee: null,
-          userBranches: { some: { role: { showOnPos: true }, ...outletFilter } },
-        },
-      ],
+      ...buildStaffPickerWhere(flagKey, outletFilter),
     };
 
     if (search) {

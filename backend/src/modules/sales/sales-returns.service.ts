@@ -21,6 +21,10 @@ import { StorageService } from '../../shared/services/storage.service';
 import { BranchFilter } from '../../common/branch-access.util';
 import { CreateSalesReturnDto } from './dto';
 import { buildPerWordOrSearch } from '../../shared/services/search.utils';
+import {
+  formatLinkedSalesReturnNumber,
+  nextManualSalesReturnNumber,
+} from './invoice-number.util';
 
 /**
  * Kept for backward-compatible imports/reference only. The service resolves
@@ -90,14 +94,6 @@ export class SalesReturnsService {
 
   private centsToNumber(cents: number): number {
     return Math.round(cents) / 100;
-  }
-
-  private generateReturnNumber(): string {
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const random = Math.floor(Math.random() * 1000000)
-      .toString()
-      .padStart(6, '0');
-    return `RET-${dateStr}-${random}`;
   }
 
   private normalizeBranchFilter(raw: any): BranchFilter | undefined {
@@ -1120,8 +1116,14 @@ export class SalesReturnsService {
             }
           }
 
+          const returnNumber = transaction?.id
+            ? formatLinkedSalesReturnNumber(
+                transaction.transactionNumber,
+                priorReturns.length + 1,
+              )
+            : await nextManualSalesReturnNumber(tx);
           const returnData = {
-            returnNumber: this.generateReturnNumber(),
+            returnNumber,
             transactionId: transaction?.id ?? null,
             branchId: targetBranchId,
             customerId: targetCustomerId,

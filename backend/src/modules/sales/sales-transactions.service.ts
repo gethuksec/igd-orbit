@@ -22,10 +22,13 @@ import { CoaResolverService } from '../finance/services/coa-resolver.service';
 import { MandatoryRulesService } from '../mandatory-rules/mandatory-rules.service';
 import { CostingService } from '../costing/costing.service';
 import { resolvePaymentMethodOrThrow } from '../payment-methods/payment-methods.service';
-import { randomBytes } from 'crypto';
 import { Decimal } from '@prisma/client/runtime/library';
 import { buildSalesReceiptHtml } from './receipt-html';
 import { outletOnlyWhere } from '../../shared/utils/outlet-scope';
+import {
+  nextSalesInvoiceNumber,
+  retryOnUniqueCollision,
+} from './invoice-number.util';
 
 /**
  * Transaction Calculation Result
@@ -57,79 +60,12 @@ export class SalesTransactionsService {
   ) {}
 
   /**
-   * Generate unique transaction number
-   * Format: TRX-{YYYYMMDD}-{UserInitials}-{sequence}
-   * @param userId - User ID to get initials from
-   * @returns Generated transaction number
+   * Generate unique transaction number.
+   * Format: SP{YY}{MM}{DD}-{NNN} (global WIB daily sequence).
+   * @param _userId - Kept for backward-compatible callers/spies.
    */
-  async generateTransactionNumber(userId?: string): Promise<string> {
-    const today = new Date();
-    const dateStr = today.toISOString().slice(0, 10).replace(/-/g, '');
-    
-    // Get user initials if userId provided
-    let userInitials = '';
-    if (userId) {
-      try {
-        const user = await this.prisma.user.findUnique({
-          where: { id: userId },
-          select: { fullName: true },
-        });
-        
-        if (user?.fullName) {
-          // Extract initials from fullName (first 2 letters, uppercase)
-          const nameParts = user.fullName.trim().split(/\s+/);
-          if (nameParts.length >= 2) {
-            // First letter of first name + first letter of last name
-            userInitials = (nameParts[0][0] + nameParts[nameParts.length - 1][0]).toUpperCase();
-          } else if (nameParts.length === 1 && nameParts[0].length >= 2) {
-            // First 2 letters of single name
-            userInitials = nameParts[0].substring(0, 2).toUpperCase();
-          } else {
-            // Fallback: use first 2 characters
-            userInitials = user.fullName.substring(0, 2).toUpperCase().padEnd(2, 'X');
-          }
-        }
-      } catch (error) {
-        console.error('Error getting user initials:', error);
-        // Continue with empty initials if error
-      }
-    }
-    
-    // Generate sequence number (4 digits, zero-padded)
-    // Count transactions for today with same user initials
-    const startOfDay = new Date(today);
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date(today);
-    endOfDay.setHours(23, 59, 59, 999);
-    
-    let sequence = 1;
-    if (userInitials) {
-      try {
-        const todayTransactions = await this.prisma.salesTransaction.count({
-          where: {
-            transactionNumber: {
-              startsWith: `TRX-${dateStr}-${userInitials}-`,
-            },
-            createdAt: {
-              gte: startOfDay,
-              lte: endOfDay,
-            },
-          },
-        });
-        sequence = todayTransactions + 1;
-      } catch (error) {
-        console.error('Error counting transactions:', error);
-        // Use random fallback
-        const random = randomBytes(2).toString('hex').toUpperCase();
-        return `TRX-${dateStr}-${userInitials || 'XX'}-${random}`;
-      }
-    } else {
-      // Fallback: use random if no user initials
-      const random = randomBytes(2).toString('hex').toUpperCase();
-      return `TRX-${dateStr}-XX-${random}`;
-    }
-    
-    return `TRX-${dateStr}-${userInitials || 'XX'}-${sequence.toString().padStart(4, '0')}`;
+  async generateTransactionNumber(_userId?: string): Promise<string> {
+    return nextSalesInvoiceNumber(this.prisma);
   }
 
   /**
@@ -458,9 +394,6 @@ export class SalesTransactionsService {
       }
     }
 
-    // Generate transaction number with user initials (import may override with No Faktur)
-    const transactionNumber = opts?.transactionNumberOverride || await this.generateTransactionNumber(userId);
-
     // IGDERP-387: due date derived from the term (Tunai carries none).
     const invoiceDate = createDto.invoiceDate ? new Date(createDto.invoiceDate) : new Date();
     const derivedDueDate =
@@ -470,8 +403,12 @@ export class SalesTransactionsService {
           ? new Date(createDto.dueDate)
           : null;
 
-    // Start database transaction
-    const result = await this.prisma.$transaction(async (tx) => {
+    // Start database transaction (import may override No Faktur; retry on sequence collision)
+    const result = await retryOnUniqueCollision(async () => {
+      const transactionNumber =
+        opts?.transactionNumberOverride ||
+        (await this.generateTransactionNumber(userId));
+      return this.prisma.$transaction(async (tx) => {
       // Create sales transaction
       let transaction;
       try {
@@ -927,6 +864,7 @@ export class SalesTransactionsService {
       }
 
       return updatedTransaction;
+      });
     });
 
     const customerId = result
@@ -984,7 +922,6 @@ export class SalesTransactionsService {
     dueDate?: Date | null;
   }) {
     const { serviceOrderId, branchId, warehouseId, customerId, userId, serviceNumber, parts } = args;
-    const transactionNumber = await this.generateTransactionNumber(userId);
 
     const items = parts.map((p) => {
       const quantity = new Decimal(p.quantity);
@@ -1004,30 +941,33 @@ export class SalesTransactionsService {
 
     const subtotal = items.reduce((sum, i) => sum.add(i.subtotal), new Decimal(0));
 
-    return this.prisma.salesTransaction.create({
-      data: {
-        transactionNumber,
-        transactionType: 'service',
-        branchId,
-        customerId: customerId || null,
-        cashierId: userId,
-        warehouseId: warehouseId || null,
-        serviceOrderId,
-        status: 'pending',
-        subtotal,
-        discountAmount: new Decimal(0),
-        taxAmount: new Decimal(0),
-        taxPercentage: new Decimal(0),
-        total: subtotal,
-        paymentStatus: 'pending',
-        // IGDERP-387: credit term carried from the SR order (Tunai = null).
-        paymentTermId: args.paymentTermId ?? null,
-        dueDate: args.dueDate ?? null,
-        receiptNotes: `No Service — Smart Repair (${serviceNumber || serviceOrderId})`,
-        internalNotes: `Auto-generated from service order ${serviceNumber || serviceOrderId} at Done (IGDERP-138)`,
-        items: { create: items as any },
-      },
-      include: { items: true },
+    return retryOnUniqueCollision(async () => {
+      const transactionNumber = await this.generateTransactionNumber(userId);
+      return this.prisma.salesTransaction.create({
+        data: {
+          transactionNumber,
+          transactionType: 'service',
+          branchId,
+          customerId: customerId || null,
+          cashierId: userId,
+          warehouseId: warehouseId || null,
+          serviceOrderId,
+          status: 'pending',
+          subtotal,
+          discountAmount: new Decimal(0),
+          taxAmount: new Decimal(0),
+          taxPercentage: new Decimal(0),
+          total: subtotal,
+          paymentStatus: 'pending',
+          // IGDERP-387: credit term carried from the SR order (Tunai = null).
+          paymentTermId: args.paymentTermId ?? null,
+          dueDate: args.dueDate ?? null,
+          receiptNotes: `No Service — Smart Repair (${serviceNumber || serviceOrderId})`,
+          internalNotes: `Auto-generated from service order ${serviceNumber || serviceOrderId} at Done (IGDERP-138)`,
+          items: { create: items as any },
+        },
+        include: { items: true },
+      });
     });
   }
 

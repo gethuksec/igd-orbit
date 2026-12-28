@@ -158,14 +158,13 @@ export function productT0(p: any): number | null {
 }
 
 export function productT1(p: any, tier?: { id?: string; code?: string; name?: string } | null): number | null {
-  if (p?.t1 !== undefined && p?.t1 !== null) {
-    const v = numVal(p.t1);
-    if (v !== null) return v;
-  }
-  // Pivot rows first (post-pivot catalogs/search), legacy blob fallback.
+  // Pivot rows first (post-pivot catalogs/search), legacy blob fallback, then T0.
+  // Never trust a stale p.t1 shortcut: it may belong to a previous customer tier.
   const pivot = resolvePivotPrice(p?.tierPrices, tier?.id);
   if (pivot !== null) return pivot;
-  return resolveMemberPrice(p?.memberPricing, tier);
+  const memberPrice = resolveMemberPrice(p?.memberPricing, tier);
+  if (memberPrice !== null) return memberPrice;
+  return productT0(p);
 }
 
 export function filterProducts(

@@ -81,6 +81,9 @@ interface ItemRow {
   refCode: string;
   quantity: number | null;
   price: number | null;
+  basePrice: number | null;
+  tierPrices: any[];
+  isManualPrice: boolean;
   discount: number | null;
   total: number;
 }
@@ -127,8 +130,19 @@ function createEmptyRow(): ItemRow {
     refCode: '',
     quantity: null,
     price: null,
+    basePrice: null,
+    tierPrices: [],
+    isManualPrice: false,
     discount: null,
     total: 0,
+  };
+}
+
+function productRowPricing(product: any) {
+  return {
+    basePrice: productT0(product),
+    tierPrices: Array.isArray(product?.tierPrices) ? product.tierPrices : [],
+    isManualPrice: false,
   };
 }
 
@@ -390,6 +404,70 @@ export default function POSTransaksi() {
   const selectedTier = form.pelangganTierId
     ? { id: form.pelangganTierId, name: form.pelangganTierName || undefined }
     : null;
+  const latestTierRef = useRef<{ id?: string; code?: string; name?: string } | null>(null);
+
+  const repriceRowsForTier = useCallback(
+    (tier: { id?: string; code?: string; name?: string } | null) => {
+      latestTierRef.current = tier;
+      const apply = (catalogProducts: any[] | null | undefined) => {
+        if (latestTierRef.current !== tier) return;
+        const byId = new Map<string, any>(
+          (catalogProducts ?? []).filter(Boolean).map((p: any) => [String(p.id), p]),
+        );
+        setRows((prev) =>
+          prev.map((row) => {
+            if (!row.productId || row.isManualPrice) return row;
+            const catalogProduct = byId.get(String(row.productId));
+            const storedTierPrices = Array.isArray(row.tierPrices)
+              ? row.tierPrices
+              : [];
+            const catalogTierPrices = Array.isArray(catalogProduct?.tierPrices)
+              ? catalogProduct.tierPrices
+              : [];
+            const tierId = tier?.id ? String(tier.id) : null;
+            const includesTier = (list: any[]) =>
+              !tierId ||
+              list.some((r: any) => String(r?.tierId) === tierId);
+            const tierPrices =
+              storedTierPrices.length > 0 && includesTier(storedTierPrices)
+                ? storedTierPrices
+                : catalogTierPrices.length > 0 &&
+                    includesTier(catalogTierPrices)
+                  ? catalogTierPrices
+                  : storedTierPrices.length > 0
+                    ? storedTierPrices
+                    : catalogTierPrices;
+            const basePrice =
+              row.basePrice ??
+              (catalogProduct ? productT0(catalogProduct) : null) ??
+              row.price;
+            const resolved = productT1({ t0: basePrice, tierPrices }, tier);
+            const nextPrice = toNullableNumber(resolved ?? basePrice ?? 0);
+            const qty = row.quantity ?? 0;
+            const discount = row.discount ?? 0;
+            return {
+              ...row,
+              basePrice,
+              tierPrices,
+              price: nextPrice,
+              total: Math.max(0, qty * (nextPrice ?? 0) - discount),
+            };
+          }),
+        );
+      };
+      apply(catalogRef.current?.products);
+      getCachedCatalog(gudangRef.current)
+        .then((cached) => {
+          if (!cached?.products || latestTierRef.current !== tier) return;
+          if (!catalogRef.current?.products?.length) {
+            catalogRef.current = cached;
+          }
+          apply(cached.products);
+        })
+        .catch(() => {});
+    },
+    [],
+  );
 
   // ── Barcode scanner buffer ──
   const [barcodeBuffer, setBarcodeBuffer] = useState('');
@@ -415,8 +493,9 @@ export default function POSTransaksi() {
         refCode: product.sku || product.productSku || '',
         quantity: qty,
         price,
+        ...productRowPricing(product),
         discount: null,
-        total: qty * (price ?? 0),
+        total: Math.max(0, qty * (price ?? 0)),
         productSearch: product.name || product.productName || '',
       };
       return next;
@@ -449,7 +528,7 @@ export default function POSTransaksi() {
                   const t0 = productT0(product) ?? 0;
                   const t1 = productT1(product, selectedTier);
                   const price = toNullableNumber(t1 ?? t0);
-                  setRows((prev) => [...prev, { ...createEmptyRow(), productId: product.id, productName: product.name || product.productName || '', barcode: product.barcode || '', refCode: product.sku || product.productSku || '', quantity: 1, price, discount: null, total: price ?? 0 }]);
+                  setRows((prev) => [...prev, { ...createEmptyRow(), ...productRowPricing(product), productId: product.id, productName: product.name || product.productName || '', barcode: product.barcode || '', refCode: product.sku || product.productSku || '', quantity: 1, price, discount: null, total: Math.max(0, price ?? 0) }]);
                 }
                 setBarcodeBuffer('');
                 setQuickSearch('');
@@ -479,7 +558,7 @@ export default function POSTransaksi() {
       const t0 = productT0(product) ?? 0;
       const t1 = productT1(product, selectedTier);
       const price = toNullableNumber(t1 ?? t0);
-      const newRow = { ...createEmptyRow(), productId: product.id, productName: product.name || product.productName || '', barcode: product.barcode || '', refCode: product.sku || product.productSku || '', quantity: qty, price, discount: null, total: qty * (price ?? 0) };
+      const newRow = { ...createEmptyRow(), ...productRowPricing(product), productId: product.id, productName: product.name || product.productName || '', barcode: product.barcode || '', refCode: product.sku || product.productSku || '', quantity: qty, price, discount: null, total: Math.max(0, qty * (price ?? 0)) };
       setRows((prev) => [...prev, newRow]);
     }
     setQuickSearch('');
@@ -491,6 +570,9 @@ export default function POSTransaksi() {
       const next = [...prev];
       const row = { ...next[index] };
       (row as any)[field] = value;
+      if (field === 'price') {
+        row.isManualPrice = true;
+      }
 
       // Recalculate total
       if (field === 'quantity' || field === 'price' || field === 'discount') {
@@ -830,8 +912,12 @@ export default function POSTransaksi() {
         const quantity = toNullableNumber(item.quantity);
         const price = toNullableNumber(item.unitPrice);
         const discount = toNullableNumber(item.discountAmount);
+        const catalogProduct = catalogRef.current?.products?.find(
+          (p: any) => String(p.id) === String(item.productId),
+        );
         return {
           ...createEmptyRow(),
+          ...(catalogProduct ? productRowPricing(catalogProduct) : {}),
           productId: item.productId,
           productSearch: item.productName || '',
           productName: item.productName || '',
@@ -839,6 +925,7 @@ export default function POSTransaksi() {
           refCode: item.sku || '',
           quantity,
           price,
+          basePrice: catalogProduct ? productT0(catalogProduct) : null,
           discount,
           total: Math.max(0, (quantity ?? 0) * (price ?? 0) - (discount ?? 0)),
         };
@@ -1302,13 +1389,14 @@ export default function POSTransaksi() {
         : null);
     const kontak = customerKontak(c) || c.email || '';
     const tier = customerTierName(c);
+    const nextTierId = c.tierId || c.tier?.id || '';
     setSelectedCustomerLinkedBranchId(linkedBranchId);
     setSelectedCustomerLinkedBranchName(linkedBranchId ? linkedBranchName : null);
     setForm((prev) => ({
       ...prev,
       pelanggan: c.name || c.fullName,
       pelangganId: c.id,
-      pelangganTierId: c.tierId || c.tier?.id || '',
+      pelangganTierId: nextTierId,
       pelangganTierName: customerTierName(c) || '',
       ...(prev.transferOutlet && prev.pelangganId && prev.pelangganId !== c.id
         ? {
@@ -1323,9 +1411,28 @@ export default function POSTransaksi() {
         ? { shippingAddress: customerAddress }
         : {}),
     }));
+    repriceRowsForTier(
+      nextTierId ? { id: nextTierId, name: customerTierName(c) || undefined } : null,
+    );
     setCustomerSearch(
       tier ? `${c.name || c.fullName} (${tier}) — ${kontak}` : `${c.name || c.fullName} — ${kontak}`,
     );
+  };
+
+  const handleCustomerSearchChange = (value: string) => {
+    setCustomerSearch(value);
+    if (!value.trim() && form.pelangganId) {
+      setForm((prev) => ({
+        ...prev,
+        pelanggan: '',
+        pelangganId: '',
+        pelangganTierId: '',
+        pelangganTierName: '',
+      }));
+      setSelectedCustomerLinkedBranchId(null);
+      setSelectedCustomerLinkedBranchName(null);
+      repriceRowsForTier(null);
+    }
   };
 
   // Transfer Outlet eligibility — all guards must pass.
@@ -1541,6 +1648,7 @@ export default function POSTransaksi() {
     if (locked('pelanggan')) {
       setSelectedCustomerLinkedBranchId(null);
       setSelectedCustomerLinkedBranchName(null);
+      repriceRowsForTier(null);
     }
     if (locked('metode_bayar')) setPaymentMethod('cash');
     if (locked('pengiriman')) setShippingModalOpen(false);
@@ -1692,15 +1800,31 @@ export default function POSTransaksi() {
         const subtotal =
           toNullableNumber(item.subtotal) ??
           ((quantity ?? 0) * (price ?? 0) - (discount ?? 0));
+        const productId = String(item.productId ?? product.id ?? '');
+        const catalogProduct =
+          catalogRef.current?.products?.find(
+            (p: any) => String(p.id) === productId,
+          ) ??
+          (product?.id ? product : undefined);
+        const storedTierPrices = Array.isArray(item.tierPrices)
+          ? item.tierPrices
+          : Array.isArray(catalogProduct?.tierPrices)
+            ? catalogProduct.tierPrices
+            : [];
         return {
           id: crypto.randomUUID(),
-          productId: String(item.productId ?? product.id ?? ''),
+          productId,
           productSearch: item.productName ?? product.name ?? '',
           barcode: item.barcode ?? product.barcode ?? '',
           productName: item.productName ?? product.name ?? '',
           refCode: item.productSku ?? item.sku ?? product.sku ?? '',
           quantity,
           price,
+          basePrice:
+            toNullableNumber(item.basePrice) ??
+            (catalogProduct ? productT0(catalogProduct) : null),
+          tierPrices: storedTierPrices,
+          isManualPrice: item.isManualPrice === true,
           discount,
           total: Math.max(0, subtotal),
         };
@@ -2088,7 +2212,7 @@ export default function POSTransaksi() {
                 <div className="flex items-center gap-1.5">
                   <CustomerSearchCombobox
                     value={customerSearch}
-                    onChange={setCustomerSearch}
+                    onChange={handleCustomerSearchChange}
                     results={customerResults}
                     onSelect={handleSelectCustomer}
                     disabled={locked('pelanggan')}
