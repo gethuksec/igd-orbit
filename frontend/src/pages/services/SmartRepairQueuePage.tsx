@@ -28,6 +28,17 @@ const STATUS_FILTERS: Array<{ key: QueueStatus; label: string }> = [
 
 const TERMINAL_STATUSES = new Set(['done', 'completed', 'delivered', 'cancelled']);
 
+const STATUS_SEARCH_LABELS: Record<string, string> = {
+  pending: 'pending receive menunggu',
+  diagnosed: 'diagnosed diagnose diagnosa',
+  'in-progress': 'in-progress in progress dikerjakan',
+  qc: 'qc quality control',
+  ready: 'ready siap diambil',
+  'ready-cancel': 'ready-cancel ready cancel batal',
+  done: 'done completed delivered selesai',
+  cancelled: 'cancelled canceled cancel batal dibatalkan',
+};
+
 function getApiErrorMessage(err: any, fallback: string) {
   const msg = err?.response?.data?.message;
   if (Array.isArray(msg)) return msg.join(', ');
@@ -83,6 +94,8 @@ export default function SmartRepairQueuePage() {
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [status, setStatus] = useState<QueueStatus>('active');
+  const [receivedFrom, setReceivedFrom] = useState('');
+  const [receivedTo, setReceivedTo] = useState('');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const { branchId, setBranchId } = useBranchFilter({ scope: 'sales' });
@@ -100,12 +113,14 @@ export default function SmartRepairQueuePage() {
   const backendStatus = status === 'active' || status === 'all' ? undefined : status;
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ['smart-repair-queue', branchId, backendStatus, technicianId, effectiveScope],
+    queryKey: ['smart-repair-queue', branchId, backendStatus, technicianId, effectiveScope, receivedFrom, receivedTo],
     queryFn: () =>
       serviceOrdersService.getAll({
         status: backendStatus,
         branchId: branchId || undefined,
         technicianId: technicianId || undefined,
+        receivedFrom: receivedFrom || undefined,
+        receivedTo: receivedTo || undefined,
       }),
     enabled: effectiveScope !== 'mine' || Boolean(technicianId),
   });
@@ -121,6 +136,7 @@ export default function SmartRepairQueuePage() {
     }
     if (searchQuery) {
       rows = rows.filter((o: any) => {
+        const statusKey = String(o.status || '').toLowerCase();
         const haystack = [
           o.serviceNumber,
           o.internalNumber,
@@ -133,6 +149,10 @@ export default function SmartRepairQueuePage() {
           o.deviceType,
           o.complaint,
           o.serviceType?.name,
+          o.status,
+          STATUS_SEARCH_LABELS[statusKey],
+          o.assignedTechnician?.fullName,
+          o.assignedTechnician?.email,
         ]
           .filter(Boolean)
           .join(' ')
@@ -183,6 +203,8 @@ export default function SmartRepairQueuePage() {
                   status,
                   branchId: branchId || undefined,
                   search: searchInput.trim() || undefined,
+                  receivedFrom: receivedFrom || undefined,
+                  receivedTo: receivedTo || undefined,
                 } as any)
               }
             />
@@ -239,6 +261,49 @@ export default function SmartRepairQueuePage() {
               allowAll
               label="Outlet"
             />
+            <div className="flex items-center gap-1.5">
+              <span className="whitespace-nowrap text-[11px] font-medium text-muted-foreground">
+                Tgl terima
+              </span>
+              <Input
+                type="date"
+                aria-label="Tanggal terima dari"
+                title="Tanggal terima dari"
+                value={receivedFrom}
+                onChange={(e) => {
+                  setReceivedFrom(e.target.value);
+                  resetPage();
+                }}
+                className="h-9 w-[136px] text-xs"
+              />
+              <span className="text-xs text-muted-foreground">–</span>
+              <Input
+                type="date"
+                aria-label="Tanggal terima sampai"
+                title="Tanggal terima sampai"
+                value={receivedTo}
+                onChange={(e) => {
+                  setReceivedTo(e.target.value);
+                  resetPage();
+                }}
+                className="h-9 w-[136px] text-xs"
+              />
+              {(receivedFrom || receivedTo) && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-9 px-2 text-xs"
+                  onClick={() => {
+                    setReceivedFrom('');
+                    setReceivedTo('');
+                    resetPage();
+                  }}
+                >
+                  Reset
+                </Button>
+              )}
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {STATUS_FILTERS.map((f) => (
@@ -288,6 +353,7 @@ export default function SmartRepairQueuePage() {
                     <TableHead className="h-9 px-3 text-[11px]">Pelanggan</TableHead>
                     <TableHead className="h-9 px-3 text-[11px]">Perangkat</TableHead>
                     <TableHead className="h-9 px-3 text-[11px]">Status</TableHead>
+                    <TableHead className="h-9 px-3 text-[11px]">Teknisi</TableHead>
                     <TableHead className="h-9 px-3 text-[11px]">Estimasi Selesai</TableHead>
                     <TableHead className="h-9 px-3 text-right text-[11px]">Biaya</TableHead>
                     <TableHead className="h-9 px-3 text-right text-[11px]">Aksi</TableHead>
@@ -296,7 +362,7 @@ export default function SmartRepairQueuePage() {
                 <TableBody>
                   {pagedOrders.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={7} className="py-10 text-center text-sm text-muted-foreground">
+                      <TableCell colSpan={8} className="py-10 text-center text-sm text-muted-foreground">
                         Tidak ada antrian service
                       </TableCell>
                     </TableRow>
@@ -336,6 +402,11 @@ export default function SmartRepairQueuePage() {
                         </TableCell>
                         <TableCell className="px-3 py-2">
                           <StatusDot tone={getStatusTone(order.status)}>{order.status}</StatusDot>
+                        </TableCell>
+                        <TableCell className="px-3 py-2">
+                          <div className="max-w-[11rem] truncate text-xs text-foreground">
+                            {order.assignedTechnician?.fullName || 'Belum di-assign'}
+                          </div>
                         </TableCell>
                         <TableCell
                           className={cn(
@@ -410,6 +481,14 @@ export default function SmartRepairQueuePage() {
                         {order.customerName || order.customer?.name || 'Walk-in Customer'}
                       </div>
                       {phone && <div className="text-xs text-muted-foreground">{phone}</div>}
+                      <div className="mt-2 flex items-center gap-1.5 text-xs">
+                        <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                          Teknisi
+                        </span>
+                        <span className="font-medium text-foreground">
+                          {order.assignedTechnician?.fullName || 'Belum di-assign'}
+                        </span>
+                      </div>
                       <div className="mt-2.5 grid grid-cols-2 gap-2 rounded-lg bg-muted/40 px-2.5 py-2 text-xs">
                         <div>
                           <div className="text-[10px] uppercase tracking-wide text-muted-foreground">

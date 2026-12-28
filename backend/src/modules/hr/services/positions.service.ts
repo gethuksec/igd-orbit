@@ -278,6 +278,7 @@ export class PositionsService {
         // IGDERP-393: picker eligibility flags
         showOnPosPicker: dto.showOnPosPicker ?? false,
         showOnSrPicker: dto.showOnSrPicker ?? false,
+        showOnTechnicianPicker: dto.showOnTechnicianPicker ?? false,
       },
     });
     const rungIds = await this.defaultRungGradeIds(dto.rank);
@@ -320,6 +321,7 @@ export class PositionsService {
         // IGDERP-393: picker eligibility flags
         showOnPosPicker: dto.showOnPosPicker,
         showOnSrPicker: dto.showOnSrPicker,
+        showOnTechnicianPicker: dto.showOnTechnicianPicker,
       },
       include: this.include,
     });

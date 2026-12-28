@@ -14,6 +14,9 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { FormSelect } from '@/components/ui/form-select';
 import { CurrencyInput } from '@/components/ui/currency-input';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import LockModal, { LOCK_TYPE_LABELS, type LockType } from '@/components/services/LockModal';
+import { usePermissions } from '@/hooks/usePermissions';
 import { toNullableNumber } from '@/utils/numberInput';
 
 // Common device units for combobox suggestions
@@ -52,11 +55,25 @@ const SERVICE_TYPE_DEFAULTS: Record<string, { code: string; hasSubType: boolean 
   'SVC-SOFTWARE': { code: 'SVC-SOFTWARE', hasSubType: true },
 };
 
+const toLocalDateTimeInput = (value?: string | Date | null) => {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
 export default function ServiceOrderForm() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { hasAnyPermission } = usePermissions();
+  const canRevealLock = hasAnyPermission([
+    'action.service.smart_repair.work',
+    'action.service.edit',
+    'action.service.assign',
+  ]);
   const isEdit = !!id;
   const customerIdFromUrl = searchParams.get('customerId');
 
@@ -86,7 +103,6 @@ export default function ServiceOrderForm() {
     deviceColor: '',
     deviceSerial: '',
     deviceImei: '',
-    devicePassword: '',
     deviceCondition: '',
     complaint: '',
     initialDiagnosis: '',
@@ -95,19 +111,20 @@ export default function ServiceOrderForm() {
     estimatedCost: null as number | null,
     priority: 'normal' as 'normal' | 'urgent',
     promisedDate: '',
+    receivedDate: toLocalDateTimeInput(new Date()),
     customerNotes: '',
     assignedTechnicianId: '',
   });
 
-  // Fetch technicians for dropdown
-  const { data: technicians = [] } = useQuery({
-    queryKey: ['technicians'],
-    queryFn: async () => {
-      const res = await api.get('/users', { params: { role: 'TC' } });
-      return res.data.data || res.data || [];
-    },
-    enabled: true,
-  });
+  // IGDERP-185: lock credential lives in a modal, mirroring Smart Repair intake.
+  const [lockType, setLockType] = useState<LockType>('none');
+  const [lockValue, setLockValue] = useState('');
+  const [lockTouched, setLockTouched] = useState(false);
+  const [openLock, setOpenLock] = useState(false);
+  const [openLockView, setOpenLockView] = useState(false);
+  const [lockReveal, setLockReveal] = useState<{ lockType: string; value: string | null } | null>(null);
+  const [showLockValue, setShowLockValue] = useState(false);
+  const [lockLoading, setLockLoading] = useState(false);
 
   // IGDERP-169: device types strictly from master (no free "lainnya")
   const { data: deviceTypes = [] } = useQuery({
@@ -138,6 +155,20 @@ export default function ServiceOrderForm() {
     enabled: !!id,
   });
 
+  // Fetch eligible technicians for the order's outlet
+  const technicianBranchId = (serviceOrder as any)?.branchId as string | undefined;
+  const { data: technicians = [] } = useQuery({
+    queryKey: ['technicians', technicianBranchId],
+    queryFn: async () => {
+      const res = await api.get('/users/technicians', {
+        params: { branchId: technicianBranchId || undefined },
+      });
+      const rows = res.data?.data || res.data || [];
+      return Array.isArray(rows) ? rows : [];
+    },
+    enabled: true,
+  });
+
   const { data: serviceTypes } = useQuery({
     queryKey: ['service-types'],
     queryFn: async () => {
@@ -161,7 +192,6 @@ export default function ServiceOrderForm() {
         deviceColor: (serviceOrder as any).deviceColor || '',
         deviceSerial: (serviceOrder as any).deviceSerial || '',
         deviceImei: (serviceOrder as any).deviceImei || '',
-        devicePassword: '',
         deviceCondition: (serviceOrder as any).deviceCondition || '',
         complaint: (serviceOrder as any).complaint || '',
         initialDiagnosis: (serviceOrder as any).initialDiagnosis || '',
@@ -172,9 +202,17 @@ export default function ServiceOrderForm() {
         promisedDate: (serviceOrder as any).promisedDate 
           ? new Date((serviceOrder as any).promisedDate).toISOString().split('T')[0] 
           : '',
+        receivedDate: toLocalDateTimeInput((serviceOrder as any).receivedDate),
         customerNotes: (serviceOrder as any).customerNotes || '',
         assignedTechnicianId: (serviceOrder as any).assignedTechnicianId || '',
       });
+      const soLockType = ((serviceOrder as any).deviceLockType || 'none') as LockType;
+      setLockType(soLockType);
+      const soPassword = (serviceOrder as any).devicePassword;
+      setLockValue(typeof soPassword === 'string' ? soPassword : '');
+      setLockTouched(false);
+      setLockReveal(null);
+      setShowLockValue(false);
       // Populate pre-form from existing data
       if ((serviceOrder as any).serviceTypeId) {
         setSelectedServiceTypeId((serviceOrder as any).serviceTypeId);
@@ -220,6 +258,57 @@ export default function ServiceOrderForm() {
         unit.toLowerCase().includes(deviceUnitFilter.toLowerCase()),
       )
     : COMMON_DEVICE_UNITS;
+
+  const hasExistingRestrictedLock = Boolean(
+    isEdit &&
+      (serviceOrder as any)?.deviceLockType &&
+      (serviceOrder as any).deviceLockType !== 'none' &&
+      ((serviceOrder as any)?.devicePassword === null ||
+        (serviceOrder as any)?.devicePassword === undefined),
+  );
+  const receivedDateLocked =
+    isEdit &&
+    !['pending', 'diagnosed'].includes(
+      String((serviceOrder as any)?.status || '').toLowerCase(),
+    );
+
+  const technicianOptions: any[] = Array.isArray(technicians) ? [...technicians] : [];
+  const assignedTechnician = (serviceOrder as any)?.assignedTechnician;
+  if (
+    assignedTechnician?.id &&
+    !technicianOptions.some((t: any) => t.id === assignedTechnician.id)
+  ) {
+    technicianOptions.unshift(assignedTechnician);
+  }
+  if (
+    formData.assignedTechnicianId &&
+    !technicianOptions.some((t: any) => t.id === formData.assignedTechnicianId)
+  ) {
+    technicianOptions.unshift({
+      id: formData.assignedTechnicianId,
+      fullName: assignedTechnician?.fullName || 'Teknisi saat ini',
+    });
+  }
+
+  const openLockViewer = () => {
+    setLockReveal(null);
+    setShowLockValue(false);
+    setOpenLockView(true);
+  };
+
+  const handleRevealLock = async () => {
+    if (!id) return;
+    setLockLoading(true);
+    try {
+      const res = await serviceOrdersService.revealLock(id);
+      setLockReveal(res);
+      setShowLockValue(true);
+    } catch (e: any) {
+      toast.error(e.response?.data?.message || 'Tidak dapat membuka kunci');
+    } finally {
+      setLockLoading(false);
+    }
+  };
 
   const handlePreFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -285,9 +374,19 @@ export default function ServiceOrderForm() {
       return;
     }
 
-    // Clean up empty strings for optional fields
-    const submitData = {
-      ...formData,
+    if (lockTouched && lockType !== 'none' && !lockValue) {
+      toast.error('Kunci layar belum diisi');
+      return;
+    }
+
+    // Clean up empty strings for optional fields; never resend an unchanged
+    // existing lock credential (restricted users only receive null).
+    const { receivedDate, ...restFormData } = formData;
+    const submitData: any = {
+      ...restFormData,
+      receivedDate: receivedDate ? new Date(receivedDate).toISOString() : undefined,
+      deviceLockType: lockType,
+      ...(lockTouched && lockType !== 'none' ? { devicePassword: lockValue } : {}),
       estimatedCost: formData.estimatedCost ?? undefined,
     };
 
@@ -701,16 +800,27 @@ export default function ServiceOrderForm() {
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Password Perangkat
+                Kunci Layar Perangkat
               </label>
-              <Input
-                type="password"
-                data-caps="off"
-                value={formData.devicePassword}
-                onChange={(e) => setFormData({ ...formData, devicePassword: e.target.value })}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                placeholder="Password (akan dienkripsi)"
-              />
+              <div className="flex items-center gap-2">
+                {lockType !== 'none' ? (
+                  <span className="text-sm text-gray-700 dark:text-gray-300">
+                    {hasExistingRestrictedLock && !lockTouched
+                      ? `Sudah diatur (${LOCK_TYPE_LABELS[lockType]})`
+                      : `Ada (${LOCK_TYPE_LABELS[lockType]})`}
+                  </span>
+                ) : (
+                  <span className="text-sm text-gray-500 dark:text-gray-400">Tidak ada</span>
+                )}
+                <Button type="button" variant="outline" size="sm" onClick={() => setOpenLock(true)}>
+                  {lockType !== 'none' ? 'Ubah' : 'Isi'}
+                </Button>
+                {hasExistingRestrictedLock && canRevealLock && (
+                  <Button type="button" variant="ghost" size="sm" onClick={openLockViewer}>
+                    Lihat
+                  </Button>
+                )}
+              </div>
             </div>
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
@@ -839,6 +949,23 @@ export default function ServiceOrderForm() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  Tanggal Terima
+                </label>
+                <input
+                  type="datetime-local"
+                  value={formData.receivedDate}
+                  onChange={(e) => setFormData({ ...formData, receivedDate: e.target.value })}
+                  disabled={receivedDateLocked}
+                  className={`w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent ${receivedDateLocked ? 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 cursor-not-allowed' : ''}`}
+                />
+                {receivedDateLocked && (
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                    Terkunci — hanya bisa diubah saat status Pending/Diagnosa
+                  </p>
+                )}
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Estimasi Selesai <span className="text-red-500 dark:text-red-400">*</span>
                 </label>
                 <input
@@ -889,7 +1016,7 @@ export default function ServiceOrderForm() {
                   onChange={(e) => setFormData({ ...formData, assignedTechnicianId: e.target.value })}
                 >
                   <option value="">Pilih Teknisi</option>
-                  {Array.isArray(technicians) && technicians.map((tech: any) => (
+                  {technicianOptions.map((tech: any) => (
                     <option key={tech.id} value={tech.id}>
                       {tech.fullName || tech.name || tech.email}
                     </option>
@@ -1050,6 +1177,60 @@ export default function ServiceOrderForm() {
           </div>
         </div>
       )}
+
+      <LockModal
+        open={openLock}
+        onOpenChange={setOpenLock}
+        initialType={lockType}
+        initialValue={lockValue}
+        onSave={(t, v) => {
+          setLockType(t);
+          setLockValue(v);
+          setLockTouched(true);
+          setOpenLock(false);
+        }}
+      />
+
+      <Dialog open={openLockView} onOpenChange={setOpenLockView}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Kunci Layar Perangkat</DialogTitle>
+          </DialogHeader>
+          {!lockReveal ? (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Kunci tersimpan terenkripsi. Klik Lihat untuk membuka — tercatat di histori.
+              </p>
+              <Button
+                type="button"
+                onClick={handleRevealLock}
+                disabled={lockLoading}
+                className="w-full"
+              >
+                {lockLoading ? 'Membuka...' : 'Lihat'}
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-2 rounded-lg border p-3">
+              <p className="text-xs font-semibold text-muted-foreground">
+                {(LOCK_TYPE_LABELS as any)[lockReveal.lockType] || lockReveal.lockType}
+              </p>
+              <p className="font-mono text-lg tracking-widest break-all">
+                {showLockValue ? lockReveal.value : '••••••'}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowLockValue((v) => !v)}
+              >
+                {showLockValue ? 'Sembunyikan' : 'Lihat'}
+              </Button>
+              <p className="text-xs text-muted-foreground">Tercatat di histori</p>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

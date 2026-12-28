@@ -1,5 +1,5 @@
 import { ServiceOrdersService } from './service-orders.service';
-import { encryptPassword } from './utils/password-encryption.util';
+import { encryptPassword, decryptPassword } from './utils/password-encryption.util';
 import { SalesTransactionsService } from '../sales/sales-transactions.service';
 
 const TEST_SECRET = 'test-secret-0123456789abcdef-test';
@@ -79,5 +79,47 @@ describe('ServiceOrdersService lock credential lifecycle (IGDERP-185)', () => {
 
     expect(out).toEqual({ lockType: 'none', value: null });
     expect(prisma.serviceStatusHistory.create).not.toHaveBeenCalled();
+  });
+
+  it('update preserves unchanged credential when devicePassword is omitted (restricted save)', async () => {
+    prisma.serviceOrder.findUnique.mockResolvedValue({
+      id: 'so-1', status: 'pending', deviceLockType: 'pin', devicePassword: encryptPassword('1234'),
+    });
+    prisma.serviceOrder.update.mockResolvedValue({ id: 'so-1' });
+    const received = '2026-12-01T10:00:00.000Z';
+
+    await service.update('so-1', { deviceLockType: 'pin', receivedDate: received } as any, 'u-1');
+
+    const data = prisma.serviceOrder.update.mock.calls[0][0].data;
+    expect(data.devicePassword).toBeUndefined();
+    expect(data.deviceLockType).toBe('pin');
+    expect(data.receivedDate).toEqual(new Date(received));
+  });
+
+  it('update clears credential when lock type is reset to none', async () => {
+    prisma.serviceOrder.findUnique.mockResolvedValue({
+      id: 'so-1', status: 'pending', deviceLockType: 'pin', devicePassword: encryptPassword('1234'),
+    });
+    prisma.serviceOrder.update.mockResolvedValue({ id: 'so-1' });
+
+    await service.update('so-1', { deviceLockType: 'none' } as any, 'u-1');
+
+    const data = prisma.serviceOrder.update.mock.calls[0][0].data;
+    expect(data.devicePassword).toBeNull();
+    expect(data.deviceLockType).toBe('none');
+  });
+
+  it('update encrypts a replacement credential when provided', async () => {
+    prisma.serviceOrder.findUnique.mockResolvedValue({
+      id: 'so-1', status: 'pending', deviceLockType: 'pin', devicePassword: encryptPassword('1234'),
+    });
+    prisma.serviceOrder.update.mockResolvedValue({ id: 'so-1' });
+
+    await service.update('so-1', { deviceLockType: 'pin', devicePassword: '5678' } as any, 'u-1');
+
+    const data = prisma.serviceOrder.update.mock.calls[0][0].data;
+    expect(data.devicePassword).not.toBe('5678');
+    expect(decryptPassword(data.devicePassword)).toBe('5678');
+    expect(data.deviceLockType).toBe('pin');
   });
 });

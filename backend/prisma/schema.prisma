@@ -527,6 +527,7 @@ model Position {
   // (CS-side) vs the Smart Repair Recipient picker (SE-side + CS).
   showOnPosPicker Boolean @default(false) @map("show_on_pos_picker")
   showOnSrPicker  Boolean @default(false) @map("show_on_sr_picker")
+  showOnTechnicianPicker Boolean @default(false) @map("show_on_technician_picker")
   isActive      Boolean  @default(true) @map("is_active")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")

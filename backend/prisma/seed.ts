@@ -909,6 +909,7 @@ async function main() {
     const pickerFlags = {
       showOnPosPicker: POS_PICKER_CODES.has(t.titleCode),
       showOnSrPicker: SR_PICKER_CODES.has(t.titleCode),
+      showOnTechnicianPicker: t.titleCode === 'TC' || t.name.toLowerCase().includes('teknisi'),
     };
     const saved = await prisma.position.upsert({
       where: { code: t.titleCode },
