@@ -49,6 +49,39 @@ export class CoaBalancesService {
     return new Decimal((value as any) ?? 0);
   }
 
+  /**
+   * Lightweight balance snapshot for ASSET Kas/Bank accounts as of a date:
+   * sum(debit - credit) over posted/locked journal lines with entryDate <= asOfDate.
+   */
+  async getAccountBalanceAtDate(
+    accountId: string,
+    asOfDate: Date | string,
+    branchFilter?: string | BranchFilter,
+    tx?: any,
+  ): Promise<number> {
+    const client = tx ?? this.prisma;
+    const lines = await client.journalEntryLine.findMany({
+      where: {
+        accountId,
+        journalEntry: {
+          status: { in: ENTRY_STATUSES },
+          entryDate: { lte: new Date(asOfDate) },
+        },
+        ...this.branchLineFilter(branchFilter),
+      },
+      select: { debitAmount: true, creditAmount: true },
+    });
+
+    const total = (lines as any[]).reduce(
+      (sum, line) =>
+        sum
+          .plus(this.toDecimal(line.debitAmount))
+          .minus(this.toDecimal(line.creditAmount)),
+      new Decimal(0),
+    );
+    return total.toNumber();
+  }
+
   async getAccountBalances(
     accountId: string,
     branchId?: string | BranchFilter,

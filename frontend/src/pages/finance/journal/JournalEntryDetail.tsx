@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState, type ChangeEvent } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   BreadcrumbHeader,
@@ -17,11 +17,16 @@ import {
   RotateCcw,
   DollarSign,
   Trash2,
+  ExternalLink,
+  FileText,
+  Image as ImageIcon,
+  Upload,
 } from 'lucide-react';
 import { financeService, type JournalEntry, type JournalLine } from '../../../services/finance.service';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -33,6 +38,8 @@ import {
 
 const JOURNAL_MANAGE_ROLES = ['SUPERADMIN', 'OWNER', 'SPV-FO', 'AO'];
 const JOURNAL_POST_ROLES = ['SUPERADMIN', 'OWNER', 'SPV-FO'];
+const ALLOWED_TRANSFER_DOC_TYPES = ['image/jpeg', 'image/png', 'application/pdf'];
+const MAX_TRANSFER_DOC_SIZE = 5 * 1024 * 1024;
 
 const STATUS_LABELS: Record<JournalEntry['status'], string> = {
   draft: 'Draft',
@@ -82,6 +89,7 @@ export default function JournalEntryDetail() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const attachmentInputRef = useRef<HTMLInputElement>(null);
   const roles = getCurrentUserRoles().map((role) => role.toUpperCase());
   const canManage = roles.some((role) => JOURNAL_MANAGE_ROLES.includes(role));
   const canPost = roles.some((role) => JOURNAL_POST_ROLES.includes(role));
@@ -129,12 +137,45 @@ export default function JournalEntryDetail() {
     },
   });
 
+  const uploadAttachmentMutation = useMutation({
+    mutationFn: (file: File) => financeService.uploadCashTransferAttachment(id!, file),
+    onSuccess: () => {
+      toast.success('Dokumen transfer berhasil diunggah');
+      queryClient.invalidateQueries({ queryKey: ['journal-entry', id] });
+      queryClient.invalidateQueries({ queryKey: ['cash-transfers'] });
+    },
+    onError: (error: any) => {
+      toast.error(error?.response?.data?.message || 'Gagal mengunggah dokumen transfer');
+    },
+  });
+
+  const handleAttachmentChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!ALLOWED_TRANSFER_DOC_TYPES.includes(file.type)) {
+      toast.error('Format dokumen harus JPG, PNG, atau PDF');
+      event.target.value = '';
+      return;
+    }
+    if (file.size > MAX_TRANSFER_DOC_SIZE) {
+      toast.error('Ukuran dokumen maksimal 5MB');
+      event.target.value = '';
+      return;
+    }
+    uploadAttachmentMutation.mutate(file);
+    event.target.value = '';
+  };
+
   const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat('id-ID', {
       style: 'currency',
       currency: 'IDR',
       minimumFractionDigits: 0,
     }).format(amount);
+  };
+
+  const formatNullableCurrency = (amount?: number | null) => {
+    return amount === null || amount === undefined ? '—' : formatCurrency(amount);
   };
 
   const calculateTotalDebit = (entry: JournalEntry) => {
@@ -179,6 +220,15 @@ export default function JournalEntryDetail() {
   const totalDebit = calculateTotalDebit(entry);
   const totalCredit = calculateTotalCredit(entry);
   const isBalanced = Math.abs(totalDebit - totalCredit) < 0.01;
+  const isCashTransfer = entry.referenceType === 'cash_transfer';
+  const attachmentContentUrl = entry.attachmentContentUrl || '';
+  const attachmentFileName = entry.attachmentFileName?.trim() || 'Dokumen Transfer';
+  const attachmentIsImage =
+    entry.attachmentMimeType?.toLowerCase().startsWith('image/') ||
+    /\.(png|jpe?g)$/i.test(attachmentFileName);
+  const attachmentIsPdf =
+    entry.attachmentMimeType?.toLowerCase() === 'application/pdf' ||
+    /\.pdf$/i.test(attachmentFileName);
 
   const lineColumns: Column<JournalLine>[] = [
     {
@@ -220,6 +270,32 @@ export default function JournalEntryDetail() {
         </span>
       ),
     },
+    ...(isCashTransfer
+      ? ([
+          {
+            key: 'balanceBefore',
+            header: 'Saldo Sebelum',
+            className: 'text-right',
+            headerClassName: 'text-right',
+            cell: (line) => (
+              <span className="whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground">
+                {formatNullableCurrency(line.balanceBefore)}
+              </span>
+            ),
+          },
+          {
+            key: 'balanceAfter',
+            header: 'Saldo Sesudah',
+            className: 'text-right',
+            headerClassName: 'text-right',
+            cell: (line) => (
+              <span className="whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground">
+                {formatNullableCurrency(line.balanceAfter)}
+              </span>
+            ),
+          },
+        ] as Column<JournalLine>[])
+      : []),
   ];
 
   return (
@@ -413,6 +489,22 @@ export default function JournalEntryDetail() {
                       </span>
                     </div>
                   </div>
+                  {isCashTransfer && (
+                    <div className="grid grid-cols-2 gap-2 border-t border-border pt-2 text-xs">
+                      <div>
+                        <div className="text-muted-foreground">Saldo Sebelum</div>
+                        <div className="font-mono tabular-nums text-foreground">
+                          {formatNullableCurrency(line.balanceBefore)}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-muted-foreground">Saldo Sesudah</div>
+                        <div className="font-mono tabular-nums text-foreground">
+                          {formatNullableCurrency(line.balanceAfter)}
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </article>
               ))}
             </div>
@@ -441,6 +533,116 @@ export default function JournalEntryDetail() {
           </div>
         </div>
       </div>
+
+      {isCashTransfer && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Dokumen Transfer</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <input
+              ref={attachmentInputRef}
+              type="file"
+              accept="image/jpeg,image/png,application/pdf"
+              onChange={handleAttachmentChange}
+              className="hidden"
+            />
+            {attachmentContentUrl ? (
+              <>
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  {attachmentIsImage ? (
+                    <ImageIcon className="h-4 w-4 text-muted-foreground" />
+                  ) : (
+                    <FileText className="h-4 w-4 text-muted-foreground" />
+                  )}
+                  <span className="break-all font-medium text-foreground">
+                    {attachmentFileName}
+                  </span>
+                  <a
+                    href={attachmentContentUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+                  >
+                    {attachmentIsPdf ? 'Buka PDF' : 'Buka Dokumen'}
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                </div>
+
+                {attachmentIsImage && (
+                  <a
+                    href={attachmentContentUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block w-fit"
+                  >
+                    <img
+                      src={attachmentContentUrl}
+                      alt={attachmentFileName}
+                      className="max-h-64 max-w-full rounded-lg border object-contain"
+                    />
+                  </a>
+                )}
+
+                {attachmentIsPdf && (
+                  <div className="overflow-hidden rounded-lg border bg-muted/30">
+                    <div className="flex items-center justify-between gap-3 p-3 text-sm">
+                      <span className="truncate text-muted-foreground">
+                        {attachmentFileName}
+                      </span>
+                      <a
+                        href={attachmentContentUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="shrink-0 font-medium text-primary hover:underline"
+                      >
+                        Buka di tab baru
+                      </a>
+                    </div>
+                  </div>
+                )}
+
+                {canManage && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => attachmentInputRef.current?.click()}
+                    disabled={uploadAttachmentMutation.isPending}
+                  >
+                    {uploadAttachmentMutation.isPending ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Upload className="h-4 w-4" />
+                    )}
+                    Ganti Dokumen
+                  </Button>
+                )}
+              </>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border p-3 text-sm text-muted-foreground">
+                <span>Belum ada dokumen transfer.</span>
+                {canManage && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => attachmentInputRef.current?.click()}
+                    disabled={uploadAttachmentMutation.isPending}
+                  >
+                    {uploadAttachmentMutation.isPending ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Upload className="h-4 w-4" />
+                    )}
+                    Unggah Dokumen
+                  </Button>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Metadata */}
       <div className="rounded-xl border border-border bg-card p-4">

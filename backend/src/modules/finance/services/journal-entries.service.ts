@@ -4,6 +4,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../shared/services/prisma.service';
+import { FileTokenService } from '../../../shared/services/file-token.service';
 import { CreateJournalEntryDto, JournalLineDto } from '../dto/create-journal-entry.dto';
 import { UpdateJournalEntryDto } from '../dto/update-journal-entry.dto';
 import { ReverseJournalEntryDto } from '../dto/reverse-journal-entry.dto';
@@ -31,7 +32,10 @@ export interface PostAutoEntryInput {
 
 @Injectable()
 export class JournalEntriesService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private fileTokens: FileTokenService = new FileTokenService(),
+  ) {}
 
   /**
    * Generate journal entry number: JE-YYYYMMDD-XXXXXX
@@ -43,6 +47,37 @@ export class JournalEntriesService {
       .toString()
       .padStart(6, '0');
     return `JE-${dateStr}-${random}`;
+  }
+
+  private toNumber(value: unknown): number {
+    if (typeof value === 'number') return value;
+    if (value && typeof (value as any).toNumber === 'function') {
+      return (value as any).toNumber();
+    }
+    const parsed = Number(value ?? 0);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  private toNullableNumber(value: unknown): number | null {
+    if (value === null || value === undefined) return null;
+    if (typeof value === 'number') return value;
+    if (typeof (value as any).toNumber === 'function') {
+      return (value as any).toNumber();
+    }
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  private serializeLine(line: any) {
+    return {
+      ...line,
+      debit_amount: this.toNumber(line.debitAmount),
+      credit_amount: this.toNumber(line.creditAmount),
+      debitAmount: undefined,
+      creditAmount: undefined,
+      balanceBefore: this.toNullableNumber(line.balanceBefore),
+      balanceAfter: this.toNullableNumber(line.balanceAfter),
+    };
   }
 
   /**
@@ -112,16 +147,21 @@ export class JournalEntriesService {
   /**
    * Create journal entry
    */
-  async create(dto: CreateJournalEntryDto, userId: string) {
+  async create(
+    dto: CreateJournalEntryDto,
+    userId: string,
+    tx?: Prisma.TransactionClient,
+  ) {
+    const client = (tx ?? this.prisma) as Prisma.TransactionClient;
     // Validate lines
     this.validateJournalLines(dto.lines);
-    await this.validateAccounts(dto.lines);
+    await this.validateAccounts(dto.lines, tx);
 
     // Generate entry number if not provided
     const entryNumber = dto.entry_number || this.generateEntryNumber();
 
     // Check if entry number already exists
-    const existing = await this.prisma.journalEntry.findUnique({
+    const existing = await client.journalEntry.findUnique({
       where: { entryNumber },
     });
 
@@ -130,7 +170,7 @@ export class JournalEntriesService {
     }
 
     // Create journal entry with lines
-    const entry = await this.prisma.journalEntry.create({
+    const entry = await client.journalEntry.create({
       data: {
         entryNumber,
         entryDate: new Date(dto.entry_date),
@@ -142,16 +182,23 @@ export class JournalEntriesService {
         status: 'draft',
         createdBy: userId,
         lines: {
-          create: dto.lines.map((line) => ({
+          create: dto.lines.map((line: any) => ({
             accountId: line.account_id,
             debitAmount: new Decimal(line.debit_amount),
             creditAmount: new Decimal(line.credit_amount),
             lineDescription: line.line_description,
             branchId: line.branch_id,
             departmentId: line.department_id,
+            ...(line.balance_before !== undefined &&
+            line.balance_before !== null
+              ? { balanceBefore: new Decimal(line.balance_before) }
+              : {}),
+            ...(line.balance_after !== undefined && line.balance_after !== null
+              ? { balanceAfter: new Decimal(line.balance_after) }
+              : {}),
           })),
         },
-      },
+      } as any,
       include: {
         lines: {
           include: {
@@ -166,13 +213,7 @@ export class JournalEntriesService {
     // Transform Decimal to number for JSON serialization and convert to snake_case for frontend
     return {
       ...entry,
-      lines: entry.lines.map((line) => ({
-        ...line,
-        debit_amount: line.debitAmount.toNumber(),
-        credit_amount: line.creditAmount.toNumber(),
-        debitAmount: undefined,
-        creditAmount: undefined,
-      })),
+      lines: entry.lines.map((line) => this.serializeLine(line)),
     };
   }
 
@@ -231,13 +272,7 @@ export class JournalEntriesService {
     // Transform Decimal to number for JSON serialization and convert to snake_case for frontend
     const transformedEntries = entries.map((entry) => ({
       ...entry,
-      lines: entry.lines.map((line) => ({
-        ...line,
-        debit_amount: line.debitAmount.toNumber(),
-        credit_amount: line.creditAmount.toNumber(),
-        debitAmount: undefined,
-        creditAmount: undefined,
-      })),
+      lines: entry.lines.map((line) => this.serializeLine(line)),
     }));
 
     return {
@@ -274,16 +309,37 @@ export class JournalEntriesService {
       throw new NotFoundException('Journal entry not found');
     }
 
+    const entryAny = entry as any;
+    const attachmentPath = entryAny.attachmentPath ?? null;
+    const serializedLines = entry.lines.map((line) =>
+      this.serializeLine(line),
+    );
+    const debitLine =
+      serializedLines.find((line) => line.debit_amount > 0) ??
+      serializedLines[0];
+    const creditLine =
+      serializedLines.find((line) => line.credit_amount > 0) ??
+      serializedLines[1];
+    const isCashTransfer = entry.referenceType === 'cash_transfer';
+
     // Transform Decimal to number for JSON serialization and convert to snake_case for frontend
     return {
-      ...entry,
-      lines: entry.lines.map((line) => ({
-        ...line,
-        debit_amount: line.debitAmount.toNumber(),
-        credit_amount: line.creditAmount.toNumber(),
-        debitAmount: undefined,
-        creditAmount: undefined,
-      })),
+      ...entryAny,
+      attachmentFileName: entryAny.attachmentFileName ?? null,
+      attachmentMimeType: entryAny.attachmentMimeType ?? null,
+      attachmentContentUrl:
+        isCashTransfer && attachmentPath
+          ? this.fileTokens.contentUrl('cash-transfer', entry.id)
+          : null,
+      fromBalanceBefore: isCashTransfer
+        ? creditLine?.balanceBefore ?? null
+        : null,
+      fromBalanceAfter: isCashTransfer
+        ? creditLine?.balanceAfter ?? null
+        : null,
+      toBalanceBefore: isCashTransfer ? debitLine?.balanceBefore ?? null : null,
+      toBalanceAfter: isCashTransfer ? debitLine?.balanceAfter ?? null : null,
+      lines: serializedLines,
     };
   }
 
@@ -359,13 +415,7 @@ export class JournalEntriesService {
     // Transform Decimal to number for JSON serialization and convert to snake_case for frontend
     return {
       ...updated,
-      lines: updated.lines.map((line) => ({
-        ...line,
-        debit_amount: line.debitAmount.toNumber(),
-        credit_amount: line.creditAmount.toNumber(),
-        debitAmount: undefined,
-        creditAmount: undefined,
-      })),
+      lines: updated.lines.map((line) => this.serializeLine(line)),
     };
   }
 
@@ -395,8 +445,13 @@ export class JournalEntriesService {
   /**
    * Post journal entry to ledger
    */
-  async post(entryId: string, userId: string) {
-    const entry = await this.prisma.journalEntry.findUnique({
+  async post(
+    entryId: string,
+    userId: string,
+    tx?: Prisma.TransactionClient,
+  ) {
+    const client = (tx ?? this.prisma) as Prisma.TransactionClient;
+    const entry = await client.journalEntry.findUnique({
       where: { id: entryId },
       include: {
         lines: true,
@@ -424,10 +479,11 @@ export class JournalEntriesService {
     );
     await this.validateAccounts(
       entry.lines.map((line) => ({ account_id: line.accountId })),
+      tx,
     );
 
     // Update status to posted
-    const posted = await this.prisma.journalEntry.update({
+    const posted = await client.journalEntry.update({
       where: { id: entryId },
       data: {
         status: 'posted',
@@ -446,13 +502,7 @@ export class JournalEntriesService {
     // Transform Decimal to number for JSON serialization and convert to snake_case for frontend
     return {
       ...posted,
-      lines: posted.lines.map((line) => ({
-        ...line,
-        debit_amount: line.debitAmount.toNumber(),
-        credit_amount: line.creditAmount.toNumber(),
-        debitAmount: undefined,
-        creditAmount: undefined,
-      })),
+      lines: posted.lines.map((line) => this.serializeLine(line)),
     };
   }
 
@@ -528,13 +578,7 @@ export class JournalEntriesService {
     // Transform Decimal to number for JSON serialization and convert to snake_case for frontend
     return {
       ...reversalEntry,
-      lines: reversalEntry.lines.map((line) => ({
-        ...line,
-        debit_amount: line.debitAmount.toNumber(),
-        credit_amount: line.creditAmount.toNumber(),
-        debitAmount: undefined,
-        creditAmount: undefined,
-      })),
+      lines: reversalEntry.lines.map((line) => this.serializeLine(line)),
     };
   }
 

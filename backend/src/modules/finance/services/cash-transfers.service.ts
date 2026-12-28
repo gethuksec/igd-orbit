@@ -3,16 +3,34 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { Decimal } from '@prisma/client/runtime/library';
 import { PrismaService } from '../../../shared/services/prisma.service';
+import { StorageService } from '../../../shared/services/storage.service';
+import { FileTokenService } from '../../../shared/services/file-token.service';
+import { assertFileMagic } from '../../../shared/utils/file-magic';
+import { BranchFilter } from '../../../common/branch-access.util';
 import { CreateCashTransferDto } from '../dto/create-cash-transfer.dto';
 import { ReverseJournalEntryDto } from '../dto/reverse-journal-entry.dto';
 import { JournalEntriesService } from './journal-entries.service';
+import { CoaBalancesService } from './coa-balances.service';
+
+const MAX_ATTACHMENT_SIZE = 5 * 1024 * 1024;
+const ATTACHMENT_EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'application/pdf': 'pdf',
+};
 
 @Injectable()
 export class CashTransfersService {
   constructor(
     private prisma: PrismaService,
     private journalEntriesService: JournalEntriesService,
+    private coaBalancesService: CoaBalancesService = new CoaBalancesService(
+      prisma,
+    ),
+    private storage: StorageService = new StorageService(),
+    private fileTokens: FileTokenService = new FileTokenService(),
   ) {}
 
   /**
@@ -63,6 +81,23 @@ export class CashTransfersService {
     return Number.isFinite(value) ? value : 0;
   }
 
+  private toNullableNumber(value: any): number | null {
+    if (value === null || value === undefined) return null;
+    if (typeof value === 'number') return value;
+    if (typeof value?.toNumber === 'function') return value.toNumber();
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  private getLineBalance(
+    line: any,
+    key: 'balanceBefore' | 'balanceAfter',
+  ): number | null {
+    if (!line) return null;
+    const snakeKey = key === 'balanceBefore' ? 'balance_before' : 'balance_after';
+    return this.toNullableNumber(line[key] ?? line[snakeKey]);
+  }
+
   private normalizeTransfer(entry: any) {
     const lines: any[] = entry?.lines ?? [];
     const debitLine =
@@ -78,6 +113,7 @@ export class CashTransfersService {
       account
         ? { id: account.id, code: account.code, name: account.name }
         : null;
+    const attachmentPath = entry?.attachmentPath ?? null;
 
     return {
       id: entry.id,
@@ -86,64 +122,160 @@ export class CashTransfersService {
       fromAccount: accountShape(fromAccount),
       toAccount: accountShape(toAccount),
       amount,
+      fromBalanceBefore: this.getLineBalance(creditLine, 'balanceBefore'),
+      fromBalanceAfter: this.getLineBalance(creditLine, 'balanceAfter'),
+      toBalanceBefore: this.getLineBalance(debitLine, 'balanceBefore'),
+      toBalanceAfter: this.getLineBalance(debitLine, 'balanceAfter'),
       description: entry.description,
       notes: entry.notes,
       status: entry.status,
       journalEntryId: entry.id,
       createdAt: entry.createdAt,
+      attachmentFileName: entry?.attachmentFileName ?? null,
+      attachmentMimeType: entry?.attachmentMimeType ?? null,
+      attachmentContentUrl: attachmentPath
+        ? this.fileTokens.contentUrl('cash-transfer', entry.id)
+        : null,
     };
   }
 
-  async create(dto: CreateCashTransferDto, userId: string) {
+  async getBalancePreview(
+    accountId: string,
+    asOfDate: string,
+    branchFilter?: string | BranchFilter,
+  ) {
+    const normalizedAccountId = accountId?.trim();
+    if (!normalizedAccountId) {
+      throw new BadRequestException('accountId wajib diisi');
+    }
+    const normalizedDate = asOfDate?.trim();
+    if (!normalizedDate) {
+      throw new BadRequestException('asOfDate wajib diisi');
+    }
+    const parsedDate = new Date(normalizedDate);
+    if (Number.isNaN(parsedDate.getTime())) {
+      throw new BadRequestException('asOfDate tidak valid');
+    }
+
+    const account = await this.prisma.chartOfAccount.findUnique({
+      where: { id: normalizedAccountId },
+    });
+    if (!account) {
+      throw new NotFoundException('Akun tidak ditemukan');
+    }
+
+    const balance = await this.coaBalancesService.getAccountBalanceAtDate(
+      normalizedAccountId,
+      parsedDate,
+      branchFilter,
+    );
+    const branchId =
+      typeof branchFilter === 'string'
+        ? branchFilter
+        : branchFilter?.branchId ?? null;
+
+    return {
+      accountId: normalizedAccountId,
+      asOfDate: normalizedDate,
+      branchId,
+      balance,
+    };
+  }
+
+  async create(
+    dto: CreateCashTransferDto,
+    userId: string,
+    fallbackBranchId?: string,
+  ) {
     if (dto.from_account_id === dto.to_account_id) {
       throw new BadRequestException(
         'Akun sumber dan tujuan tidak boleh sama',
       );
     }
 
-    const [fromAccount, toAccount] = await Promise.all([
-      this.prisma.chartOfAccount.findUnique({
-        where: { id: dto.from_account_id },
-      }),
-      this.prisma.chartOfAccount.findUnique({
-        where: { id: dto.to_account_id },
-      }),
-    ]);
+    const branchId =
+      dto.branch_id?.trim() || fallbackBranchId?.trim() || undefined;
 
-    this.assertValidTransferAccount(fromAccount, 'sumber');
-    this.assertValidTransferAccount(toAccount, 'tujuan');
+    return this.prisma.$transaction(async (tx) => {
+      const [fromAccount, toAccount] = await Promise.all([
+        tx.chartOfAccount.findUnique({
+          where: { id: dto.from_account_id },
+        }),
+        tx.chartOfAccount.findUnique({
+          where: { id: dto.to_account_id },
+        }),
+      ]);
 
-    const entryNumber = this.generateTransferNumber();
-    const created = await this.journalEntriesService.create(
-      {
-        entry_number: entryNumber,
-        entry_date: dto.transfer_date,
-        entry_type: 'auto',
-        description: dto.description,
-        reference_type: 'cash_transfer',
-        notes: dto.notes,
-        lines: [
-          {
-            account_id: dto.to_account_id,
-            debit_amount: dto.amount,
-            credit_amount: 0,
-            line_description: dto.description,
-            branch_id: dto.branch_id,
-          },
-          {
-            account_id: dto.from_account_id,
-            debit_amount: 0,
-            credit_amount: dto.amount,
-            line_description: dto.description,
-            branch_id: dto.branch_id,
-          },
-        ],
-      },
-      userId,
-    );
+      this.assertValidTransferAccount(fromAccount, 'sumber');
+      this.assertValidTransferAccount(toAccount, 'tujuan');
 
-    const posted = await this.journalEntriesService.post(created.id, userId);
-    return this.normalizeTransfer(posted ?? created);
+      const asOfDate = new Date(dto.transfer_date);
+      if (Number.isNaN(asOfDate.getTime())) {
+        throw new BadRequestException('Tanggal transfer tidak valid');
+      }
+
+      const [fromBeforeRaw, toBeforeRaw] = await Promise.all([
+        this.coaBalancesService.getAccountBalanceAtDate(
+          dto.from_account_id,
+          asOfDate,
+          branchId,
+          tx,
+        ),
+        this.coaBalancesService.getAccountBalanceAtDate(
+          dto.to_account_id,
+          asOfDate,
+          branchId,
+          tx,
+        ),
+      ]);
+
+      const amountDecimal = new Decimal(dto.amount);
+      const fromBefore = new Decimal(fromBeforeRaw);
+      const toBefore = new Decimal(toBeforeRaw);
+      const fromAfter = fromBefore.minus(amountDecimal);
+      const toAfter = toBefore.plus(amountDecimal);
+
+      const entryNumber = this.generateTransferNumber();
+      const created = await this.journalEntriesService.create(
+        {
+          entry_number: entryNumber,
+          entry_date: dto.transfer_date,
+          entry_type: 'auto',
+          description: dto.description,
+          reference_type: 'cash_transfer',
+          notes: dto.notes,
+          lines: [
+            {
+              account_id: dto.to_account_id,
+              debit_amount: dto.amount,
+              credit_amount: 0,
+              line_description: dto.description,
+              branch_id: branchId,
+              balance_before: toBefore.toNumber(),
+              balance_after: toAfter.toNumber(),
+            },
+            {
+              account_id: dto.from_account_id,
+              debit_amount: 0,
+              credit_amount: dto.amount,
+              line_description: dto.description,
+              branch_id: branchId,
+              balance_before: fromBefore.toNumber(),
+              balance_after: fromAfter.toNumber(),
+            },
+          ] as any,
+        },
+        userId,
+        tx,
+      );
+
+      const posted = await this.journalEntriesService.post(
+        created.id,
+        userId,
+        tx,
+      );
+      return this.normalizeTransfer(posted ?? created);
+    });
   }
 
   async findAll(query: {
@@ -207,8 +339,8 @@ export class CashTransfersService {
     };
   }
 
-  async reverse(id: string, dto: ReverseJournalEntryDto, userId: string) {
-    const entry = await this.prisma.journalEntry.findUnique({
+  private async findTransferEntry(id: string) {
+    const entry: any = await this.prisma.journalEntry.findUnique({
       where: { id },
     });
 
@@ -218,6 +350,102 @@ export class CashTransfersService {
     if (entry.referenceType !== 'cash_transfer') {
       throw new BadRequestException('Journal entry is not a cash transfer');
     }
+    return entry;
+  }
+
+  async uploadAttachment(
+    id: string,
+    file: {
+      originalname: string;
+      mimetype: string;
+      size: number;
+      buffer: Buffer;
+    },
+  ) {
+    const entry = await this.findTransferEntry(id);
+    if (!file || !file.buffer) {
+      throw new BadRequestException('Attachment file is required');
+    }
+    if ((file.size ?? file.buffer.length) > MAX_ATTACHMENT_SIZE) {
+      throw new BadRequestException('Attachment file must be 5MB or smaller');
+    }
+    const ext = ATTACHMENT_EXTENSIONS[file.mimetype];
+    if (!ext) {
+      throw new BadRequestException('Attachment must be JPEG, PNG, or PDF');
+    }
+    assertFileMagic(
+      file.buffer,
+      file.mimetype,
+      file.originalname || 'attachment',
+    );
+
+    const filename = `${id}-${Date.now()}-${Math.floor(Math.random() * 1e6)}.${ext}`;
+    const storedPath = this.storage.save(
+      'cash-transfer-docs',
+      filename,
+      file.buffer,
+    );
+
+    const updated: any = await this.prisma.journalEntry.update({
+      where: { id },
+      data: {
+        attachmentPath: storedPath,
+        attachmentFileName: file.originalname || filename,
+        attachmentMimeType: file.mimetype,
+      } as any,
+      include: {
+        lines: {
+          include: {
+            account: true,
+          },
+        },
+      },
+    });
+
+    if (entry.attachmentPath && entry.attachmentPath !== storedPath) {
+      try {
+        this.storage.remove(entry.attachmentPath);
+      } catch {
+        // best-effort cleanup only
+      }
+    }
+
+    return this.normalizeTransfer(updated);
+  }
+
+  async deleteAttachment(id: string) {
+    const entry = await this.findTransferEntry(id);
+    const previousPath = entry.attachmentPath ?? null;
+
+    const updated: any = await this.prisma.journalEntry.update({
+      where: { id },
+      data: {
+        attachmentPath: null,
+        attachmentFileName: null,
+        attachmentMimeType: null,
+      } as any,
+      include: {
+        lines: {
+          include: {
+            account: true,
+          },
+        },
+      },
+    });
+
+    if (previousPath) {
+      try {
+        this.storage.remove(previousPath);
+      } catch {
+        // best-effort cleanup only
+      }
+    }
+
+    return this.normalizeTransfer(updated);
+  }
+
+  async reverse(id: string, dto: ReverseJournalEntryDto, userId: string) {
+    await this.findTransferEntry(id);
 
     return this.journalEntriesService.reverse(id, dto, userId);
   }
