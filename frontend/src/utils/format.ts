@@ -140,3 +140,28 @@ export function formatPhone(phone: string): string {
   return phone;
 }
 
+export const INDONESIAN_MONTHS = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+] as const;
+
+export function formatPercent(value: number | null | undefined, decimals = 1): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return '—';
+  return `${value.toFixed(decimals)}%`;
+}
+
+export function formatSignedPercent(value: number | null | undefined, decimals = 1): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return '—';
+  return `${value > 0 ? '+' : ''}${value.toFixed(decimals)}%`;
+}
+

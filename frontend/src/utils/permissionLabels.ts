@@ -216,6 +216,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   'report.inventory.view': 'Lihat Laporan Inventory',
   'report.staff.view': 'Lihat Laporan Staff',
   'report.outlet.view': 'Lihat Laporan Outlet',
+  'report.outlet.manage': 'Kelola Target Outlet',
 
   // Users / Roles / Administration
   'users.user.view': 'Lihat User',

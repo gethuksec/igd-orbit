@@ -223,12 +223,54 @@ model Branch {
   linkedSuppliers    Supplier[]         @relation("SupplierLinkedBranch")
   incomingTransferSales SalesTransaction[] @relation("SalesTargetBranch")
   purchaseReturns    PurchaseReturn[]   @relation("PurchaseReturnBranch")
+  outletTargets       OutletTarget[]
+  outletTargetConfigs OutletTargetConfig[]
 
   @@index([code])
   @@index([type])
   @@index([isActive])
   @@index([headOfServiceId])
   @@map("branches")
+}
+
+model OutletTarget {
+  id         String   @id @default(cuid())
+  branchId   String   @map("branch_id")
+  year       Int
+  month      Int
+  stream     String   // 'SERVICE' | 'SPAREPART'
+  metric     String   // 'OMZET' | 'TRANSAKSI' | 'CUSTOMER'
+  target     Decimal  @default(0) @db.Decimal(15, 2)
+  kontribusi Decimal  @default(0) @db.Decimal(6, 2)
+  updatedBy  String?  @map("updated_by")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+  branch     Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  @@unique([branchId, year, month, stream, metric])
+  @@index([branchId, year])
+  @@map("outlet_targets")
+}
+
+model OutletTargetConfig {
+  id             String   @id @default(cuid())
+  branchId       String   @map("branch_id")
+  year           Int
+  shiftCount     Int      @default(2) @map("shift_count")
+  daysPerMonth   Int      @default(30) @map("days_per_month")
+  csOmzetFactor  Decimal  @default(1.20) @db.Decimal(5, 2) @map("cs_omzet_factor")
+  csTrxFactor    Decimal  @default(1.20) @db.Decimal(5, 2) @map("cs_trx_factor")
+  csRatingFactor Decimal  @default(0.50) @db.Decimal(5, 2) @map("cs_rating_factor")
+  seOmzetFactor  Decimal  @default(1.20) @db.Decimal(5, 2) @map("se_omzet_factor")
+  seTrxFactor    Decimal  @default(1.20) @db.Decimal(5, 2) @map("se_trx_factor")
+  tcDoneFactor   Decimal  @default(0.85) @db.Decimal(5, 2) @map("tc_done_factor")
+  expectedSrvPct Decimal  @default(50.00) @db.Decimal(6, 2) @map("expected_srv_pct")
+  expectedSlsPct Decimal  @default(50.00) @db.Decimal(6, 2) @map("expected_sls_pct")
+  updatedBy      String?  @map("updated_by")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  branch         Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  @@unique([branchId, year])
+  @@map("outlet_target_configs")
 }
 
 model Warehouse {

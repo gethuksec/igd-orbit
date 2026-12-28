@@ -195,6 +195,7 @@ describe('PERMISSION_CATALOG vocabulary', () => {
       'hr.division.view',
       'report.sales.view',
       'report.staff.view',
+      'report.outlet.manage',
       'admin.audit_log.view',
       'admin.sync.platform.view',
       'users.user.view',

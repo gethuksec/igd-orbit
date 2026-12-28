@@ -561,7 +561,10 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
       },
       {
         label: 'Outlet',
-        children: [{ label: 'Lihat Laporan', key: 'report.outlet.view' }],
+        children: [
+          { label: 'Lihat Laporan', key: 'report.outlet.view' },
+          { label: 'Kelola Target Outlet', key: 'report.outlet.manage' },
+        ],
       },
     ],
   },
