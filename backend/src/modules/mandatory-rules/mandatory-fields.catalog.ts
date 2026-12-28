@@ -49,8 +49,9 @@ export const POS_MANDATORY_FIELDS: MandatoryField[] = [
   { key: 'tukar_tambah', label: 'Terima barang tukar tambah' },
 ];
 
-/** Fields known to the system per menu (currently only POS has rules). */
+/** Fields known to the system per menu. */
 export const SERVICE_MANDATORY_FIELDS: MandatoryField[] = [
+  { key: 'tanggal_terima', label: 'Tanggal terima terkunci hari ini' },
   { key: 'termin', label: 'Termin wajib diisi saat pembayaran' },
 ];
 

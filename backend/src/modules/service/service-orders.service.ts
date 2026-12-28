@@ -68,6 +68,11 @@ function formatIdDateTime(d: Date): string {
   return `${p(wib.getUTCDate())} ${ID_MONTHS[wib.getUTCMonth()]} ${wib.getUTCFullYear()} ${p(wib.getUTCHours())}:${p(wib.getUTCMinutes())}`;
 }
 
+const WIB_OFFSET_MS = 7 * 3600 * 1000;
+function wibDateKey(d: Date): string {
+  return new Date(d.getTime() + WIB_OFFSET_MS).toISOString().slice(0, 10);
+}
+
 export interface ServiceOrderListFilters {
   code?: string;
   customerId?: string;
@@ -340,7 +345,12 @@ export class ServiceOrdersService {
     return out;
   }
 
-  async create(dto: CreateServiceOrderDto, userId: string, branchId: string) {
+  async create(
+    dto: CreateServiceOrderDto,
+    userId: string,
+    branchId: string,
+    opts?: { receivedDateLocked?: boolean },
+  ) {
     // IGDERP-240: idempotent replay — offline intake retries with the same
     // clientMutationId return the original order instead of double-creating.
     if (dto.clientMutationId) {
@@ -411,7 +421,29 @@ export class ServiceOrdersService {
       throw new BadRequestException('Teknisi wajib dipilih untuk Smart Repair');
     }
     if ((serviceSubType === 'quick' || serviceSubType === 'inap') && !dto.deviceUnit?.trim()) {
-      throw new BadRequestException('Nama Barang wajib diisi untuk Smart Repair');
+      throw new BadRequestException('Tipe Unit wajib diisi untuk Smart Repair');
+    }
+
+    const receivedDateLocked = opts?.receivedDateLocked === true;
+    const now = new Date();
+    let effectiveReceivedDate: Date;
+    if (receivedDateLocked) {
+      if (
+        dto.receivedDate !== undefined &&
+        dto.receivedDate !== null &&
+        String(dto.receivedDate).trim() !== ''
+      ) {
+        const parsed = new Date(dto.receivedDate);
+        if (Number.isNaN(parsed.getTime()) || wibDateKey(parsed) !== wibDateKey(now)) {
+          throw new BadRequestException('Tanggal terima terkunci hari ini');
+        }
+      }
+      effectiveReceivedDate = now;
+    } else {
+      effectiveReceivedDate = dto.receivedDate ? new Date(dto.receivedDate) : now;
+      if (Number.isNaN(effectiveReceivedDate.getTime())) {
+        throw new BadRequestException('Tanggal terima tidak valid');
+      }
     }
 
     // Validate or create customer
@@ -442,7 +474,7 @@ export class ServiceOrdersService {
       // Calculate SLA — anchored at CS-set Tgl Terima (not server now)
       const baseSlaHours = Number(serviceType.slaHours);
       const slaHours = priority === 'urgent' ? baseSlaHours * 0.5 : baseSlaHours;
-      const receivedForSla = dto.receivedDate ? new Date(dto.receivedDate) : new Date();
+      const receivedForSla = effectiveReceivedDate;
       slaDueDate = new Date(receivedForSla.getTime() + slaHours * 60 * 60 * 1000);
     }
 
@@ -479,7 +511,7 @@ export class ServiceOrdersService {
       // IGDERP-136 round 4: queue SLA (Σ, not max) anchored at Tgl Terima — matches FE queue
       const totalHours = layananRows.reduce((sum, r) => sum + Number(r.slaHours), 0);
       const effHours = priority === 'urgent' ? totalHours * 0.5 : totalHours;
-      const receivedForQueue = dto.receivedDate ? new Date(dto.receivedDate) : new Date();
+      const receivedForQueue = effectiveReceivedDate;
       slaDueDate = new Date(receivedForQueue.getTime() + effHours * 60 * 60 * 1000);
       serviceTypeId = uniqueIds[0];
     }
@@ -660,7 +692,7 @@ export class ServiceOrdersService {
           promisedDate: promisedDate ? new Date(promisedDate) : null,
           slaDueDate,
           // IGDERP-136 v9: CS-settable Tgl Terima (datetime); defaults to now
-          receivedDate: dto.receivedDate ? new Date(dto.receivedDate) : new Date(),
+          receivedDate: effectiveReceivedDate,
           status: 'pending',
           createdBy: userId,
           customerNotes,
@@ -978,7 +1010,7 @@ export class ServiceOrdersService {
       { header: 'Pelanggan', key: 'customerName', width: 24 },
       { header: 'No. HP', key: 'customerPhone', width: 16 },
       { header: 'Jenis Perangkat', key: 'deviceType', width: 16 },
-      { header: 'Nama Barang', key: 'deviceUnit', width: 22 },
+      { header: 'Tipe Unit', key: 'deviceUnit', width: 22 },
       { header: 'Warna', key: 'deviceColor', width: 14 },
       { header: 'Serial Number', key: 'deviceSerial', width: 20 },
       { header: 'Vonis', key: 'diagnosis', width: 28 },
@@ -1174,7 +1206,12 @@ export class ServiceOrdersService {
     return withCreator;
   }
 
-  async update(id: string, dto: Partial<CreateServiceOrderDto>, _userId: string) {
+  async update(
+    id: string,
+    dto: Partial<CreateServiceOrderDto>,
+    _userId: string,
+    opts?: { receivedDateLocked?: boolean },
+  ) {
     const serviceOrder = await this.prisma.serviceOrder.findUnique({
       where: { id },
     });
@@ -1188,6 +1225,28 @@ export class ServiceOrdersService {
       throw new BadRequestException(
         `Cannot update service order with status: ${serviceOrder.status}`,
       );
+    }
+
+    const receivedDateLocked = opts?.receivedDateLocked === true;
+    const existingReceivedDate = serviceOrder.receivedDate
+      ? new Date(serviceOrder.receivedDate)
+      : null;
+    let nextReceivedDate: Date | null = null;
+    if (dto.receivedDate !== undefined) {
+      const parsed = new Date(dto.receivedDate);
+      if (Number.isNaN(parsed.getTime())) {
+        throw new BadRequestException('Tanggal terima tidak valid');
+      }
+      if (receivedDateLocked) {
+        if (
+          !existingReceivedDate ||
+          parsed.getTime() !== existingReceivedDate.getTime()
+        ) {
+          throw new BadRequestException('Tanggal terima terkunci hari ini');
+        }
+      } else {
+        nextReceivedDate = parsed;
+      }
     }
 
     const updateData: any = {};
@@ -1234,6 +1293,7 @@ export class ServiceOrdersService {
       'assignedTechnicianId',
       'parts',
       'completenessItems',
+      'receivedDate',
     ];
     Object.keys(dto).forEach((key) => {
       if (
@@ -1261,6 +1321,64 @@ export class ServiceOrdersService {
     // Handle date fields
     if (dto.promisedDate) {
       updateData.promisedDate = new Date(dto.promisedDate);
+    }
+    if (nextReceivedDate) {
+      updateData.receivedDate = nextReceivedDate;
+      const receivedChanged =
+        !existingReceivedDate ||
+        existingReceivedDate.getTime() !== nextReceivedDate.getTime();
+      if (receivedChanged) {
+        let slaHours: number | null = null;
+        const embeddedLayanan = Array.isArray((serviceOrder as any).layanan)
+          ? (serviceOrder as any).layanan
+          : [];
+        if (embeddedLayanan.length > 0) {
+          slaHours = embeddedLayanan.reduce(
+            (sum: number, row: any) => sum + Number(row.slaHours || 0),
+            0,
+          );
+        } else if (
+          typeof (this.prisma as any).serviceOrderLayanan?.findMany === 'function'
+        ) {
+          const rows = await (this.prisma as any).serviceOrderLayanan.findMany({
+            where: { serviceOrderId: id },
+            select: { slaHours: true },
+          });
+          if (Array.isArray(rows) && rows.length > 0) {
+            slaHours = rows.reduce(
+              (sum: number, row: any) => sum + Number(row.slaHours || 0),
+              0,
+            );
+          }
+        }
+        if (slaHours === null) {
+          const serviceTypeId =
+            dto.serviceTypeId ?? (serviceOrder as any).serviceTypeId;
+          if (serviceTypeId) {
+            const serviceType =
+              (serviceOrder as any).serviceType?.id === serviceTypeId
+                ? (serviceOrder as any).serviceType
+                : await this.prisma.serviceType?.findUnique?.({
+                    where: { id: serviceTypeId },
+                  });
+            if (
+              serviceType?.slaHours !== undefined &&
+              serviceType?.slaHours !== null
+            ) {
+              slaHours = Number(serviceType.slaHours);
+            }
+          }
+        }
+        if (slaHours !== null) {
+          const priority =
+            dto.priority ?? (serviceOrder as any).priority ?? 'normal';
+          const effectiveHours =
+            priority === 'urgent' ? slaHours * 0.5 : slaHours;
+          updateData.slaDueDate = new Date(
+            nextReceivedDate.getTime() + effectiveHours * 3600 * 1000,
+          );
+        }
+      }
     }
 
     // Handle parts replacement (E-FE): resolve cost prices, recompute partsCost

@@ -15,6 +15,7 @@ import {
   Request,
   Res,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import type { Request as ExpressRequest, Response } from 'express';
@@ -31,6 +32,7 @@ import {
   hasUserPermission,
 } from '../../shared/utils/permissions.util';
 import { ServiceOrdersService } from './service-orders.service';
+import { MandatoryRulesService } from '../mandatory-rules/mandatory-rules.service';
 import { CreateServiceOrderDto } from './dto/create-service-order.dto';
 import { UpdateStatusDto } from './dto/update-status.dto';
 import { AddServiceTimeDto } from './dto/add-service-time.dto';
@@ -57,7 +59,20 @@ type ListScopeMode = 'all' | 'mine_tech' | 'mine_creator';
 
 @Controller('service-orders')
 export class ServiceOrdersController {
-  constructor(private readonly serviceOrdersService: ServiceOrdersService) {}
+  constructor(
+    private readonly serviceOrdersService: ServiceOrdersService,
+    @Optional() private readonly mandatoryRules?: MandatoryRulesService,
+  ) {}
+
+  private async isReceivedDateLocked(user: any): Promise<boolean> {
+    const roles: string[] = Array.isArray(user?.roles) ? user.roles : [];
+    if (roles.includes('SUPERADMIN')) return false;
+    const resolver = this.mandatoryRules;
+    if (typeof resolver?.resolveForRequest !== 'function') return false;
+    const resolved = await resolver.resolveForRequest(roles, 'service');
+    const enforced = !!resolved && !resolved.legacy && resolved.configured;
+    return enforced && resolved.caps?.tanggal_terima !== true;
+  }
 
   private hasAnyPermission(user: any, permissions: string[]): boolean {
     return permissions.length === 1
@@ -181,7 +196,13 @@ export class ServiceOrdersController {
         'action.service.create',
       ]);
     }
-    return this.serviceOrdersService.create(dto, req.user.id, branchId);
+    if (!this.mandatoryRules) {
+      return this.serviceOrdersService.create(dto, req.user.id, branchId);
+    }
+    const receivedDateLocked = await this.isReceivedDateLocked(req.user);
+    return this.serviceOrdersService.create(dto, req.user.id, branchId, {
+      receivedDateLocked,
+    });
   }
 
   @Get()
@@ -412,7 +433,13 @@ export class ServiceOrdersController {
     await this.assertOrderAccess(req, id, {
       requirePermissions: SMART_REPAIR_MUTATION_PERMS,
     });
-    return this.serviceOrdersService.update(id, dto, req.user.id);
+    if (!this.mandatoryRules) {
+      return this.serviceOrdersService.update(id, dto, req.user.id);
+    }
+    const receivedDateLocked = await this.isReceivedDateLocked(req.user);
+    return this.serviceOrdersService.update(id, dto, req.user.id, {
+      receivedDateLocked,
+    });
   }
 
   @Post(':id/assign')

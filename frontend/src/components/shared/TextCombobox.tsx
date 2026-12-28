@@ -87,6 +87,22 @@ export function TextCombobox({
     return out;
   }, [remote, suggestions, value, maxSuggestions]);
 
+  const typed = value.trim();
+  const hasExactSuggestion = useMemo(() => {
+    if (!typed) return false;
+    const q = typed.toLowerCase();
+    return [...remote, ...suggestions].some(
+      (raw) => String(raw ?? '').trim().toLowerCase() === q,
+    );
+  }, [remote, suggestions, typed]);
+  const showUseTyped = typed.length > 0 && !hasExactSuggestion;
+
+  const commitTyped = (next = typed) => {
+    const text = next.trim();
+    if (text && text !== value) onChange(text);
+    setOpen(false);
+  };
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -104,10 +120,14 @@ export function TextCombobox({
           onFocus={() => setOpen(true)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') setOpen(false);
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              commitTyped();
+            }
           }}
         />
       </PopoverTrigger>
-      {open && (merged.length > 0 || loading) && (
+      {open && (merged.length > 0 || loading || showUseTyped) && (
         <PopoverContent
           align="start"
           sideOffset={4}
@@ -129,7 +149,17 @@ export function TextCombobox({
                 {s}
               </button>
             ))}
-            {loading && merged.length === 0 && (
+            {showUseTyped && (
+              <button
+                type="button"
+                className="block w-full border-t px-3 py-1.5 text-left text-sm font-medium hover:bg-muted"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => commitTyped()}
+              >
+                Gunakan &quot;{typed}&quot;
+              </button>
+            )}
+            {loading && merged.length === 0 && !showUseTyped && (
               <div className="px-3 py-2 text-xs text-muted-foreground">Mencari…</div>
             )}
           </div>

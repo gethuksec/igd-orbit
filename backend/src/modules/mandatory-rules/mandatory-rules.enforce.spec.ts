@@ -71,6 +71,22 @@ describe('MandatoryRules enforcement (IGDERP-334)', () => {
     expect(Object.keys(res.caps)).toHaveLength(28);
   });
 
+  it('service resolve exposes tanggal_terima capability from role rows', async () => {
+    prisma.role.findMany.mockResolvedValue([{ id: 'role-cs' }]);
+    prisma.mandatoryRule.findMany.mockResolvedValue([
+      { fieldKey: 'tanggal_terima', isRequired: false },
+    ]);
+    const locked = await service.resolveForRequest(['CS'], 'service');
+    expect(locked.configured).toBe(true);
+    expect(locked.caps.tanggal_terima).toBe(false);
+
+    prisma.mandatoryRule.findMany.mockResolvedValue([
+      { fieldKey: 'tanggal_terima', isRequired: true },
+    ]);
+    const unlocked = await service.resolveForRequest(['CS'], 'service');
+    expect(unlocked.caps.tanggal_terima).toBe(true);
+  });
+
   it('ON + missing field → 400 naming the field', () => {
     const caps = { pelanggan: true, gudang: true, jumlah: true };
     const dto: any = { ...fullPayload(), customerId: undefined, warehouseId: undefined };

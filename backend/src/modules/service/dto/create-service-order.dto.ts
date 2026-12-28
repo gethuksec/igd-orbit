@@ -114,8 +114,8 @@ export class CreateServiceOrderDto {
 
   // Device info
   @IsNotEmpty()
-  @IsEnum(['handphone', 'laptop', 'tablet', 'other'])
-  deviceType!: 'handphone' | 'laptop' | 'tablet' | 'other';
+  @IsString()
+  deviceType!: string;
 
   @IsString()
   @IsOptional()

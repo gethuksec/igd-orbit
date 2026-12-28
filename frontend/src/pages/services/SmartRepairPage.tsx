@@ -21,6 +21,7 @@ import { formatCurrency } from '@/utils/format';
 import { toNullableNumber } from '@/utils/numberInput';
 import { usePermissions } from '@/hooks/usePermissions';
 import { serviceOrdersService } from '@/services/service-orders.service';
+import { mandatoryRulesService } from '@/services/mandatory-rules.service';
 import { colorsService } from '@/services/colors.service';
 import { brandsService } from '@/services/brands.service';
 import type { CompletenessItem, ServicePartItem, SmartRepairPayload } from '@/types/service';
@@ -58,7 +59,7 @@ const getApiErrorMessage = (err: any, fallback: string) => {
 // Tag combobox pindah ke komponen shared (dipakai intake + detail tambah layanan)
 import TagCombobox from '@/components/services/TagCombobox';
 import LockModal, { LOCK_TYPE_LABELS, type LockType } from '@/components/services/LockModal';
-import { KELENGKAPAN_ISSUE_PRESETS } from '@/components/services/smart-repair-constants';
+import CameraCaptureDialog from '@/components/services/CameraCaptureDialog';
 
 const completenessStatus = (item: CompletenessItem): 'ok' | 'issue' | 'unchecked' =>
   item.status ?? (item.checked ? 'ok' : 'unchecked');
@@ -133,6 +134,7 @@ function SmartRepairIntake() {
   const [newLayananTags, setNewLayananTags] = useState<string[]>([]);
   const [estimasiValue, setEstimasiValue] = useState('');
   const [estimasiManual, setEstimasiManual] = useState(false);
+  const [openCamera, setOpenCamera] = useState(false);
 
   // ── IGDERP-240: offline intake (queue + draft + auto-sync) ──
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
@@ -140,6 +142,20 @@ function SmartRepairIntake() {
   const [syncing, setSyncing] = useState(false);
   // Idempotency key for the in-progress intake — stable across retries, rotated after save/queue
   const intakeKeyRef = useRef(crypto.randomUUID());
+
+  // Mandatory Rules: service tanggal_terima lock (mirrors POSTransaksi caps)
+  const { data: capsData } = useQuery({
+    queryKey: ['service-capabilities'],
+    queryFn: () => mandatoryRulesService.resolve('service'),
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
+    networkMode: 'always',
+  });
+  const enforced = !!capsData && !capsData.legacy && capsData.configured;
+  const caps: Record<string, boolean> = capsData?.caps ?? {};
+  const receivedDateLocked = enforced && !caps.tanggal_terima;
+  const receivedDateLockedRef = useRef(receivedDateLocked);
+  receivedDateLockedRef.current = receivedDateLocked;
 
   const refreshPending = useCallback(async () => {
     try {
@@ -220,8 +236,14 @@ function SmartRepairIntake() {
   useEffect(() => {
     serviceDraftStore.loadManual().then((d) => {
       if (!d) return;
-      // Tgl Terima auto hari ini — jangan restore tanggal basi dari draft kemarin
-      setForm((f) => ({ ...f, ...d.form, receivedDate: isoLocal() }));
+      // Locked: force today; unlocked: preserve the operator's chosen Tgl Terima.
+      setForm((f) => ({
+        ...f,
+        ...d.form,
+        receivedDate: receivedDateLockedRef.current
+          ? isoLocal()
+          : d.form?.receivedDate || isoLocal(),
+      }));
       setRows(d.rows || []);
       setSelectedLayanan(d.selectedLayanan || []);
       setChecklist(d.checklist || []);
@@ -230,6 +252,11 @@ function SmartRepairIntake() {
       if (d.photoBlobs?.length) setDocFiles(d.photoBlobs as unknown as File[]);
     });
   }, []);
+
+  useEffect(() => {
+    if (!receivedDateLocked) return;
+    setForm((f) => ({ ...f, receivedDate: isoLocal() }));
+  }, [receivedDateLocked]);
 
   const authHeader = useCallback(() => ({ Authorization: 'Bearer ' + localStorage.getItem('access_token') }), []);
   // IGDERP-240: masters fall back to IndexedDB cache when offline (max 7 hari)
@@ -327,6 +354,23 @@ function SmartRepairIntake() {
     [],
   );
   const docUrls = useMemo(() => docFiles.map((f) => URL.createObjectURL(f)), [docFiles]);
+  const addDocFiles = useCallback(async (files: File[]) => {
+    if (!files.length) return;
+    try {
+      const compressed = await Promise.all(
+        files.map(async (file) => {
+          const blob = await compressImage(file);
+          if (blob === file) return file;
+          return new File([blob], file.name || `foto-${Date.now()}.jpg`, {
+            type: blob.type || 'image/jpeg',
+          });
+        }),
+      );
+      setDocFiles((current) => [...current, ...compressed]);
+    } catch {
+      setDocFiles((current) => [...current, ...files]);
+    }
+  }, []);
 
   useEffect(() => {
     if (branches.length === 1 && !form.outlet) setForm((f) => ({ ...f, outlet: branches[0].id }));
@@ -398,7 +442,16 @@ function SmartRepairIntake() {
       }
       if (orderId && docFiles.length > 0) {
         try {
-          await serviceOrdersService.uploadPhotoFiles(orderId, docFiles, 'intake');
+          const uploadFiles = await Promise.all(
+            docFiles.map(async (file) => {
+              const blob = await compressImage(file);
+              if (blob === file) return file;
+              return new File([blob], file.name || `foto-${Date.now()}.jpg`, {
+                type: blob.type || 'image/jpeg',
+              });
+            }),
+          );
+          await serviceOrdersService.uploadPhotoFiles(orderId, uploadFiles, 'intake');
           toast.success(`Dokumentasi (${docFiles.length} foto) tersimpan di tahap Intake`);
         } catch {
           toast.warning('Order tersimpan, tapi dokumentasi gagal diupload — tambah manual di detail');
@@ -498,7 +551,7 @@ function SmartRepairIntake() {
     });
     if (invalidQtyRow) return toast.error('Qty barang ' + (invalidQtyRow.productName || '') + ' minimal 1');
     if (!form.technicianId) return toast.error('Teknisi wajib dipilih');
-    if (!form.deviceUnit.trim()) return toast.error('Nama Barang wajib diisi');
+    if (!form.deviceUnit.trim()) return toast.error('Tipe Unit wajib diisi');
     if (lockType !== 'none' && !lockValue) return toast.error('Kunci layar belum diisi');
     if (!estimasiEfektif) return toast.error('Estimasi biaya wajib diisi');
     if (estimasiEfektif < estimatedAuto) return toast.error('Estimasi tidak boleh di bawah total layanan + barang');
@@ -511,7 +564,10 @@ function SmartRepairIntake() {
       deviceSerial: form.deviceSerial || undefined, deviceCondition: form.complaint, complaint: form.complaint,
       serviceSubType: 'quick', assignedTechnicianId: form.technicianId || undefined, recipientStaffId: form.recipientStaffId || undefined, layananIds: selectedLayanan,
       layananItems: selectedLayanan.map((id) => ({ serviceTypeId: id, estimatedCost: toNullableNumber(layananCost[id]) ?? 0, notes: (layananNotes[id] || []).join(', ') || undefined })),
-      receivedDate: new Date().toISOString(), promisedDate: form.promisedDate ? new Date(form.promisedDate).toISOString() : undefined,
+      receivedDate: new Date(
+        receivedDateLocked ? isoLocal() : (form.receivedDate || isoLocal()),
+      ).toISOString(),
+      promisedDate: form.promisedDate ? new Date(form.promisedDate).toISOString() : undefined,
       estimatedCost: estimasiEfektif, finalPrice: estimasiEfektif, downPayment: downPayment || undefined, warrantyDays: Math.max(0, toNullableNumber(form.warrantyDays) ?? 30),
       deviceLockType: lockType, devicePassword: lockValue || undefined,
       taxPpn: false, taxIncPpn: false, taxPph22: false, taxPph23: false,
@@ -558,7 +614,7 @@ function SmartRepairIntake() {
   };
   const addCompleteness = () => {
     if (!newCompleteness.name.trim()) return toast.error('Nama kelengkapan wajib diisi');
-    setChecklist((items) => [...items, { name: newCompleteness.name.trim(), checked: true, status: 'ok' as const, conditionNote: newCompleteness.conditionNote }]);
+    setChecklist((items) => [...items, { name: newCompleteness.name.trim(), checked: false, status: 'unchecked' as const, conditionNote: newCompleteness.conditionNote }]);
     setNewCompleteness({ name: '', conditionNote: '' }); setOpenKelengkapan(false);
   };
   const toggleCompletenessStatus = (index: number, next: 'ok' | 'issue') => {
@@ -664,7 +720,7 @@ function SmartRepairIntake() {
         <Card><CardContent className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
           <div><Label><span className="text-red-500 dark:text-red-400">*</span> Outlet</Label><FormSelect value={form.outlet} onValueChange={handleOutletChange} disabled={branches.length === 1} className="mt-1"><option value="">Pilih Outlet</option>{branches.map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}</FormSelect></div>
           <div><Label><span className="text-red-500 dark:text-red-400">*</span> Gudang</Label><FormSelect value={form.warehouseId} onValueChange={handleWarehouseChange} disabled={!form.outlet} className="mt-1"><option value="">Pilih Gudang</option>{warehouses.map((w: any) => <option key={w.id} value={w.id} disabled={!!w.hasActiveOpname}>{w.name}{w.hasActiveOpname ? ` · opname ${w.activeOpnameNumber || 'berjalan'}` : ''}</option>)}</FormSelect></div>
-          <div><Label>Tgl Terima <span className="text-muted-foreground">(otomatis hari ini)</span></Label><Input type="datetime-local" value={form.receivedDate} disabled title="Terisi otomatis — tanggal & jam hari ini" className="mt-1" /></div>
+          <div><Label>Tgl Terima{receivedDateLocked ? ' (terkunci hari ini)' : ''}</Label><Input type="datetime-local" value={form.receivedDate} onChange={(e) => setF({ receivedDate: e.target.value })} disabled={receivedDateLocked} title={receivedDateLocked ? 'Terisi otomatis — tanggal & jam hari ini' : undefined} className="mt-1" /></div>
           <div><Label>Estimasi Selesai <span className="text-muted-foreground">(auto)</span></Label><Input type="datetime-local" value={form.promisedDate} onChange={(e) => { setEstimasiAuto(false); setF({ promisedDate: e.target.value }); }} className="mt-1" /></div>
           <p className="text-xs text-muted-foreground lg:col-span-4">Estimasi selesai = antrian SLA (utama dulu, berikut menumpuk) — tetap bisa diubah manual.</p>
         </CardContent></Card>
@@ -675,8 +731,8 @@ function SmartRepairIntake() {
         </CardContent></Card>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <Card><CardContent className="p-4"><div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><div><Label><span className="text-red-500 dark:text-red-400">*</span> Jenis Perangkat</Label><FormSelect value={form.deviceType} onValueChange={(deviceType) => setF({ deviceType })} className="mt-1">{(deviceTypesMaster as any[]).map((d: any) => <option key={d.id} value={d.code}>{d.name}</option>)}{!(deviceTypesMaster as any[]).some((d: any) => d.code === form.deviceType) && form.deviceType && <option value={form.deviceType}>{form.deviceType}</option>}</FormSelect></div><div><Label><span className="text-red-500 dark:text-red-400">*</span> Nama Barang / Tipe</Label><TextCombobox value={form.deviceUnit} onChange={(deviceUnit) => setF({ deviceUnit })} suggestFn={suggestDeviceUnit} suggestions={brandNames} placeholder="Samsung A54 / iPhone 13..." inputClassName="mt-1" /></div><div><Label>Serial Number</Label><Input value={form.deviceSerial} onChange={(e) => setF({ deviceSerial: e.target.value })} data-caps="off" className="mt-1" /></div><div><Label>Warna</Label><TextCombobox value={form.deviceColor} onChange={(deviceColor) => setF({ deviceColor })} suggestions={colorNames} placeholder="Hitam..." inputClassName="mt-1" /></div></div><div className="mt-3"><Label><span className="text-red-500 dark:text-red-400">*</span> Vonis</Label><Textarea value={form.complaint} onChange={(e) => setF({ complaint: e.target.value })} className="mt-1 min-h-20" /></div><div className="mt-3"><Label>Catatan Internal (khusus tim — tampil di timeline)</Label><Textarea value={form.internalNotes} onChange={(e) => setF({ internalNotes: e.target.value })} placeholder="Mis. customer minta ganti ori, confirmed via WA…" className="mt-1 min-h-16" /></div><div className="mt-3 flex items-center gap-2"><Label>Masa garansi servis</Label><NumberInput integer={true} value={toNullableNumber(form.warrantyDays)} onValueChange={(warrantyDays) => setF({ warrantyDays })} className="h-8 w-20" /><span className="text-xs text-muted-foreground">hari (berlaku sejak serah terima)</span></div><div className="mt-3 flex items-center gap-2"><Label>Kunci layar</Label>{lockType !== 'none' ? <span className="text-xs text-muted-foreground">Ada ({LOCK_TYPE_LABELS[lockType]})</span> : <span className="text-xs text-muted-foreground">Tidak ada</span>}<Button variant="outline" size="sm" onClick={() => setOpenLock(true)}>{lockType !== 'none' ? 'Ubah' : 'Isi'}</Button></div></CardContent></Card>
-          <Card><CardHeader className="pb-3"><CardTitle className="text-sm">Dokumentasi (foto awal)</CardTitle><p className="text-xs text-muted-foreground">Wadah upload — kompres &lt;1MB + thumbnail</p></CardHeader><CardContent><div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><Button variant="outline" className="flex h-20 cursor-pointer items-center justify-center border-dashed"><label className="flex cursor-pointer items-center"><Camera className="mr-2 h-4 w-4" /> Foto langsung<input type="file" accept="image/*" capture="environment" multiple className="hidden" onChange={(e) => { setDocFiles((f) => [...f, ...Array.from(e.target.files || [])]); e.target.value = ''; }} /></label></Button><Button variant="outline" className="flex h-20 cursor-pointer items-center justify-center border-dashed"><label className="flex cursor-pointer items-center"><Upload className="mr-2 h-4 w-4" /> Upload file<input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { setDocFiles((f) => [...f, ...Array.from(e.target.files || [])]); e.target.value = ''; }} /></label></Button></div>{docFiles.length > 0 && <><p className="mt-3 text-xs font-medium">Preview ({docFiles.length})</p><div className="mt-2 grid grid-cols-4 gap-2">{docUrls.map((url, i) => <div key={i} className="relative h-16 overflow-hidden rounded-md border bg-muted"><img src={url} alt={docFiles[i]?.name || `foto-${i + 1}`} className="h-full w-full object-cover" /><button type="button" onClick={() => setDocFiles((files) => files.filter((_, x) => x !== i))} className="absolute right-0.5 top-0.5 rounded bg-black/60 p-0.5"><X className="h-3 w-3 text-white" /></button></div>)}</div></>}<div className="mt-3 rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 p-2 text-xs text-amber-800 dark:text-amber-200">⚠ Belum ada foto — disarankan 2 (kondisi luar &amp; kerusakan). Bisa simpan dulu, tambah kemudian.</div></CardContent></Card>
+          <Card><CardContent className="p-4"><div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><div><Label><span className="text-red-500 dark:text-red-400">*</span> Jenis Perangkat</Label><FormSelect value={form.deviceType} onValueChange={(deviceType) => setF({ deviceType })} className="mt-1">{(deviceTypesMaster as any[]).map((d: any) => <option key={d.id} value={d.code}>{d.name}</option>)}{!(deviceTypesMaster as any[]).some((d: any) => d.code === form.deviceType) && form.deviceType && <option value={form.deviceType}>{form.deviceType}</option>}</FormSelect></div><div><Label><span className="text-red-500 dark:text-red-400">*</span> Tipe Unit</Label><TextCombobox value={form.deviceUnit} onChange={(deviceUnit) => setF({ deviceUnit })} suggestFn={suggestDeviceUnit} suggestions={brandNames} placeholder="Samsung A54 / iPhone 13..." inputClassName="mt-1" /></div><div><Label>Serial Number</Label><Input value={form.deviceSerial} onChange={(e) => setF({ deviceSerial: e.target.value })} data-caps="off" className="mt-1" /></div><div><Label>Warna</Label><TextCombobox value={form.deviceColor} onChange={(deviceColor) => setF({ deviceColor })} suggestions={colorNames} placeholder="Hitam..." inputClassName="mt-1" /></div></div><div className="mt-3"><Label><span className="text-red-500 dark:text-red-400">*</span> Vonis</Label><Textarea value={form.complaint} onChange={(e) => setF({ complaint: e.target.value })} className="mt-1 min-h-20" /></div><div className="mt-3"><Label>Catatan Internal (khusus tim — tampil di timeline)</Label><Textarea value={form.internalNotes} onChange={(e) => setF({ internalNotes: e.target.value })} placeholder="Mis. customer minta ganti ori, confirmed via WA…" className="mt-1 min-h-16" /></div><div className="mt-3 flex items-center gap-2"><Label>Masa garansi servis</Label><NumberInput integer={true} value={toNullableNumber(form.warrantyDays)} onValueChange={(warrantyDays) => setF({ warrantyDays })} className="h-8 w-20" /><span className="text-xs text-muted-foreground">hari (berlaku sejak serah terima)</span></div><div className="mt-3 flex items-center gap-2"><Label>Kunci layar</Label>{lockType !== 'none' ? <span className="text-xs text-muted-foreground">Ada ({LOCK_TYPE_LABELS[lockType]})</span> : <span className="text-xs text-muted-foreground">Tidak ada</span>}<Button variant="outline" size="sm" onClick={() => setOpenLock(true)}>{lockType !== 'none' ? 'Ubah' : 'Isi'}</Button></div></CardContent></Card>
+          <Card><CardHeader className="pb-3"><CardTitle className="text-sm">Dokumentasi (foto awal)</CardTitle><p className="text-xs text-muted-foreground">Wadah upload — kompres &lt;1MB + thumbnail</p></CardHeader><CardContent><div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><Button type="button" variant="outline" className="flex h-20 cursor-pointer items-center justify-center border-dashed" onClick={() => setOpenCamera(true)}><Camera className="mr-2 h-4 w-4" /> Foto langsung</Button><Button variant="outline" className="flex h-20 cursor-pointer items-center justify-center border-dashed"><label className="flex cursor-pointer items-center"><Upload className="mr-2 h-4 w-4" /> Upload file<input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { void addDocFiles(Array.from(e.target.files || [])); e.target.value = ''; }} /></label></Button></div>{docFiles.length > 0 && <><p className="mt-3 text-xs font-medium">Preview ({docFiles.length})</p><div className="mt-2 grid grid-cols-4 gap-2">{docUrls.map((url, i) => <div key={i} className="relative h-16 overflow-hidden rounded-md border bg-muted"><img src={url} alt={docFiles[i]?.name || `foto-${i + 1}`} className="h-full w-full object-cover" /><button type="button" onClick={() => setDocFiles((files) => files.filter((_, x) => x !== i))} className="absolute right-0.5 top-0.5 rounded bg-black/60 p-0.5"><X className="h-3 w-3 text-white" /></button></div>)}</div></>}<div className="mt-3 rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 p-2 text-xs text-amber-800 dark:text-amber-200">⚠ Belum ada foto — disarankan 2 (kondisi luar &amp; kerusakan). Bisa simpan dulu, tambah kemudian.</div></CardContent></Card>
         </div>
 
         <Card><CardHeader className="flex-row items-center justify-between space-y-0 pb-3"><CardTitle className="text-sm">✓ Kelengkapan <span className="font-normal text-muted-foreground">({okCount}/{checklist.length} baik{issueCount > 0 ? ` · ${issueCount} bermasalah` : ''})</span></CardTitle><Button variant="outline" size="sm" className="border-primary text-primary" onClick={() => setOpenKelengkapan(true)}><Plus className="h-4 w-4" /> Tambah</Button></CardHeader><CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">{checklist.map((item, index) => {
@@ -688,10 +744,15 @@ function SmartRepairIntake() {
                 <Button type="button" variant="outline" size="sm" aria-label={`${item.name} bermasalah`} title="Bermasalah" onClick={() => toggleCompletenessStatus(index, 'issue')} className={`h-7 w-7 shrink-0 p-0 ${status === 'issue' ? 'border-red-500 bg-red-100 text-red-700 hover:bg-red-100 dark:border-red-700 dark:bg-red-950 dark:text-red-300' : 'text-muted-foreground'}`}><X className="h-3.5 w-3.5" /></Button>
               </div>
               <span className="w-28 shrink-0 break-words text-sm">{item.name}</span>
-              {status === 'issue' && <>
-                <FormSelect value={KELENGKAPAN_ISSUE_PRESETS.find((p) => p === item.conditionNote) ?? ''} onValueChange={(conditionNote) => setChecklist((items) => items.map((x, i) => i === index ? { ...x, conditionNote } : x))} placeholder="Pilih..." selectSize="sm" wrapperClassName="w-28 shrink-0" />
-                <Input value={item.conditionNote || ''} onChange={(e) => setChecklist((items) => items.map((x, i) => i === index ? { ...x, conditionNote: e.target.value } : x))} placeholder="Detail kerusakan..." className="h-7 text-xs" />
-              </>}
+              {status === 'issue' && (
+                <TextCombobox
+                  value={item.conditionNote || ''}
+                  onChange={(conditionNote) => setChecklist((items) => items.map((x, i) => i === index ? { ...x, conditionNote } : x))}
+                  suggestions={['Belum Cek']}
+                  placeholder="Belum Cek / detail kerusakan..."
+                  inputClassName="h-7 flex-1 text-xs"
+                />
+              )}
               {status === 'ok' && <Input value={item.conditionNote || ''} onChange={(e) => setChecklist((items) => items.map((x, i) => i === index ? { ...x, conditionNote: e.target.value } : x))} placeholder="Kondisi..." className="h-7 text-xs" />}
               {!item.checkpointId && <button type="button" onClick={() => setChecklist((items) => items.filter((_, i) => i !== index))}><X className="h-4 w-4 text-red-500 dark:text-red-400" /></button>}
             </div>
@@ -721,6 +782,11 @@ function SmartRepairIntake() {
         }}
       />
       <QuickAddCustomerDialog open={openCustomer} onOpenChange={setOpenCustomer} onCreated={(customer) => chooseCustomer(customer)} />
+      <CameraCaptureDialog
+        open={openCamera}
+        onOpenChange={setOpenCamera}
+        onCapture={(files) => { void addDocFiles(files); }}
+      />
       <Dialog open={openKelengkapan} onOpenChange={setOpenKelengkapan}><DialogContent><DialogHeader><DialogTitle>Tambah Kelengkapan</DialogTitle></DialogHeader><div className="space-y-3"><div><Label><span className="text-red-500 dark:text-red-400">*</span> Nama kelengkapan</Label><Input value={newCompleteness.name} onChange={(e) => setNewCompleteness({ ...newCompleteness, name: e.target.value })} placeholder="Mis. Anti gores" className="mt-1" /></div><div><Label>Kondisi awal</Label><Input value={newCompleteness.conditionNote} onChange={(e) => setNewCompleteness({ ...newCompleteness, conditionNote: e.target.value })} className="mt-1" /></div></div><DialogFooter><Button variant="outline" onClick={() => setOpenKelengkapan(false)}>Batal</Button><Button onClick={addCompleteness}>Simpan</Button></DialogFooter></DialogContent></Dialog>
       <Dialog open={openLayanan} onOpenChange={setOpenLayanan}><DialogContent><DialogHeader><DialogTitle>Tambah Layanan</DialogTitle></DialogHeader><div className="space-y-3"><div><Label><span className="text-red-500 dark:text-red-400">*</span> Layanan</Label><FormSelect value={newLayanan} onValueChange={(id) => { setNewLayanan(id); if (id) { const st = (layananList as any[]).find((l) => l.id === id); setNewLayananCost(tierPriceOf(st)); } }} className="mt-1"><option value="">Pilih layanan</option>{(layananList as any[]).filter((l) => !selectedLayanan.includes(l.id)).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</FormSelect></div><div><Label><span className="text-red-500 dark:text-red-400">*</span> Biaya (Rp)</Label><CurrencyInput value={newLayananCost} onValueChange={setNewLayananCost} placeholder="0" className="mt-1" disabled={!canEditPrice} /></div><div><Label>Tag / mapping kerusakan</Label><div className="mt-1"><TagCombobox value={newLayananTags} onChange={setNewLayananTags} localSuggestions={allTags.filter((t) => !newLayananTags.includes(t))} suggestRemote={suggestTags} placeholder="Mis. Lcd, Bootloop..." /></div></div>{newLayanan && <div className="flex items-center gap-2 rounded-md border bg-muted p-2 text-xs"><span className="font-mono text-xs text-muted-foreground">{Number((layananList as any[]).find((l) => l.id === newLayanan)?.slaHours || 0)}h</span>{Number((layananList as any[]).find((l) => l.id === newLayanan)?.durationHours || 0) > 0 && <span className="font-mono text-xs text-muted-foreground">Durasi {Number((layananList as any[]).find((l) => l.id === newLayanan)?.durationHours)}h</span>} Estimasi selesai mengikuti total antrian SLA.</div>}</div><DialogFooter><Button variant="outline" onClick={() => setOpenLayanan(false)}>Batal</Button><Button onClick={addLayanan}>Tambah</Button></DialogFooter></DialogContent></Dialog>
       <Dialog open={openBarang} onOpenChange={setOpenBarang}><DialogContent><DialogHeader><DialogTitle>Tambah Barang</DialogTitle></DialogHeader><div className="space-y-3"><div><Label><span className="text-red-500 dark:text-red-400">*</span> Gudang sumber</Label><FormSelect value={barangWarehouseId} onValueChange={(id) => { setBarangWarehouseId(id); setProductDraft(null); setProductSearch(''); }} disabled={!form.outlet} className="mt-1"><option value="">{form.outlet ? 'Pilih Gudang' : 'Pilih Outlet dulu di form utama'}</option>{(warehouses as any[]).map((w: any) => <option key={w.id} value={w.id} disabled={!!w.hasActiveOpname}>{w.name}{w.hasActiveOpname ? ` · opname ${w.activeOpnameNumber || 'berjalan'}` : ''}</option>)}</FormSelect></div><div className="relative"><Label>Cari produk</Label><Input value={productSearch} onChange={(e) => { setProductSearch(e.target.value); setProductDraft(null); }} data-caps="off" className="mt-1" /><Search className="absolute right-3 top-8 h-4 w-4 text-muted-foreground" />{productResults.length > 0 && !productDraft && <div className="absolute z-10 mt-1 max-h-40 w-full overflow-auto rounded-md border bg-white dark:bg-gray-900 shadow">{productResults.map((p: any) => <button key={p.id} type="button" className="block w-full border-b px-3 py-2 text-left text-sm hover:bg-muted" onClick={() => selectProduct(p)}>{p.name} · {formatCurrency(Number(p.sellingPrice || 0))}</button>)}</div>}</div>{productDraft && <><div className="rounded-md border bg-muted p-2 text-sm">{productDraft.name}<span className="float-right text-green-700 dark:text-green-300">Stok: {productDraft.available ?? '—'}</span></div><div className="grid grid-cols-3 gap-3"><div><Label>Harga</Label><Input value={formatCurrency(Number(productDraft.sellingPrice || 0))} readOnly className="mt-1" /></div><div><Label>Qty</Label><NumberInput integer={true} value={productDraftQty} onValueChange={setProductDraftQty} placeholder="1" className="mt-1" /></div><div><Label>Garansi</Label><NumberInput integer={true} value={productDraftWarranty} onValueChange={setProductDraftWarranty} placeholder="0" className="mt-1" /></div></div><div className="flex justify-end border-t pt-3 text-sm">Subtotal: <b className="ml-2">{formatCurrency(Number(productDraft.sellingPrice || 0) * (productDraftQty ?? 0))}</b></div></>}</div><DialogFooter><Button variant="outline" onClick={() => setOpenBarang(false)}>Batal</Button><Button onClick={addProduct} disabled={!productDraft}>Tambah</Button></DialogFooter></DialogContent></Dialog>

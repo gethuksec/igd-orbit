@@ -1,6 +1,9 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { MandatoryRulesService } from './mandatory-rules.service';
-import { POS_MANDATORY_FIELDS } from './mandatory-fields.catalog';
+import {
+  POS_MANDATORY_FIELDS,
+  SERVICE_MANDATORY_FIELDS,
+} from './mandatory-fields.catalog';
 
 /**
  * IGDERP-329/330 — MandatoryRulesService unit tests (mocked Prisma).
@@ -25,6 +28,13 @@ describe('MandatoryRulesService (IGDERP-329/330)', () => {
   it('exposes the 28-row POS catalog', () => {
     expect(POS_MANDATORY_FIELDS).toHaveLength(28);
     expect(POS_MANDATORY_FIELDS.map((f) => f.key)).toContain('pelanggan');
+  });
+
+  it('exposes tanggal_terima in the service catalog', () => {
+    expect(SERVICE_MANDATORY_FIELDS).toContainEqual({
+      key: 'tanggal_terima',
+      label: 'Tanggal terima terkunci hari ini',
+    });
   });
 
   it('getRules merges catalog with stored overrides and counts required', async () => {

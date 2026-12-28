@@ -38,6 +38,8 @@ import PatternPad from '@/components/services/PatternPad';
 import QcModal from '@/components/services/QcModal';
 import { LOCK_TYPE_LABELS } from '@/components/services/LockModal';
 import ServiceOrderReadOnlyView from '@/components/services/ServiceOrderReadOnlyView';
+import CameraCaptureDialog from '@/components/services/CameraCaptureDialog';
+import { compressImage } from '@/lib/offline-db';
 import {
   SR_FLOW,
   SR_NEXT_LABEL,
@@ -95,6 +97,7 @@ export default function SmartRepairDetailPage() {
   const [openBarang, setOpenBarang] = useState(false);
   const [barangSearch, setBarangSearch] = useState('');
   const [barangRows, setBarangRows] = useState<any[]>([]);
+  const [photoCameraStage, setPhotoCameraStage] = useState<string | null>(null);
   const [openBayar, setOpenBayar] = useState(false);
   // IGDERP-168: QC popup state
   const [openQc, setOpenQc] = useState(false);
@@ -373,8 +376,18 @@ export default function SmartRepairDetailPage() {
   });
 
   const uploadPhotoMutation = useMutation({
-    mutationFn: ({ files, photoType }: { files: File[]; photoType: string }) =>
-      serviceOrdersService.uploadPhotoFiles(id!, files, photoType),
+    mutationFn: async ({ files, photoType }: { files: File[]; photoType: string }) => {
+      const compressed = await Promise.all(
+        files.map(async (file) => {
+          const blob = await compressImage(file);
+          if (blob === file) return file;
+          return new File([blob], file.name || `foto-${Date.now()}.jpg`, {
+            type: blob.type || 'image/jpeg',
+          });
+        }),
+      );
+      return serviceOrdersService.uploadPhotoFiles(id!, compressed, photoType);
+    },
     onSuccess: (_res, vars) => {
       toast.success(`Foto ${vars.photoType} terunggah`);
       queryClient.invalidateQueries({ queryKey: ['service-order', id] });
@@ -582,17 +595,26 @@ export default function SmartRepairDetailPage() {
         renderPhotoUpload={
           canUploadPhotos
             ? (stage) => (
-                <label className="text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer">
-                  + Foto
-                  <input
-                    type="file" accept="image/*" multiple className="hidden"
-                    onChange={(e) => {
-                      const files = Array.from(e.target.files || []);
-                      e.target.value = '';
-                      if (files.length > 0) uploadPhotoMutation.mutate({ files, photoType: stage });
-                    }}
-                  />
-                </label>
+                <span className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    className="text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer"
+                    onClick={() => setPhotoCameraStage(stage)}
+                  >
+                    + Foto
+                  </button>
+                  <label className="text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer">
+                    Upload file
+                    <input
+                      type="file" accept="image/*" multiple className="hidden"
+                      onChange={(e) => {
+                        const files = Array.from(e.target.files || []);
+                        e.target.value = '';
+                        if (files.length > 0) uploadPhotoMutation.mutate({ files, photoType: stage });
+                      }}
+                    />
+                  </label>
+                </span>
               )
             : undefined
         }
@@ -1406,6 +1428,19 @@ export default function SmartRepairDetailPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <CameraCaptureDialog
+        open={!!photoCameraStage}
+        onOpenChange={(open) => {
+          if (!open) setPhotoCameraStage(null);
+        }}
+        onCapture={(files) => {
+          const stage = photoCameraStage;
+          setPhotoCameraStage(null);
+          if (stage && files.length > 0) {
+            uploadPhotoMutation.mutate({ files, photoType: stage });
+          }
+        }}
+      />
     </>
   );
 }

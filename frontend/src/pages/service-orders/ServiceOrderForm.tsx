@@ -624,7 +624,7 @@ export default function ServiceOrderForm() {
             </div>
             <div className="relative">
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Unit Perangkat
+                Tipe Unit
               </label>
               <Input
                 type="text"
@@ -640,7 +640,7 @@ export default function ServiceOrderForm() {
                   setTimeout(() => setShowDeviceUnits(false), 200);
                 }}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                placeholder="Cari atau ketik unit perangkat..."
+                placeholder="Cari atau ketik tipe unit..."
               />
               {showDeviceUnits && filteredDeviceUnits.length > 0 && (
                 <div className="absolute left-0 right-0 mt-1 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg max-h-48 overflow-y-auto z-50">
