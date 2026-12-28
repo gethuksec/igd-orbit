@@ -1,5 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { StorageService } from '../../shared/services/storage.service';
+import { FileTokenService } from '../../shared/services/file-token.service';
 import {
   BranchesService,
   slugifyBranchName,
@@ -699,6 +702,201 @@ describe('BranchesService intake identity', () => {
         }),
       );
       expect(tx.customer.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('print branding', () => {
+    let brandingService: BranchesService;
+    let brandingPrisma: any;
+    let storage: { save: jest.Mock; remove: jest.Mock };
+    let fileTokens: { contentUrl: jest.Mock };
+
+    const pngBuffer = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    beforeEach(async () => {
+      brandingPrisma = {
+        branch: {
+          findUnique: jest.fn(),
+          findFirst: jest.fn(),
+          update: jest.fn(),
+        },
+        warehouse: { findMany: jest.fn().mockResolvedValue([]) },
+        user: { findUnique: jest.fn() },
+        salesTransaction: { count: jest.fn() },
+        serviceOrder: { count: jest.fn() },
+      };
+      storage = {
+        save: jest.fn().mockReturnValue('/uploads/branch-logos/new-logo.png'),
+        remove: jest.fn(),
+      };
+      fileTokens = {
+        contentUrl: jest.fn(
+          (kind: string, id: string) =>
+            `/api/v1/files/${kind}/${id}?token=signed`,
+        ),
+      };
+      const module: TestingModule = await Test.createTestingModule({
+        providers: [
+          BranchesService,
+          { provide: PrismaService, useValue: brandingPrisma },
+          { provide: StorageService, useValue: storage },
+          { provide: FileTokenService, useValue: fileTokens },
+        ],
+      }).compile();
+      brandingService = module.get<BranchesService>(BranchesService);
+    });
+
+    it('findById attaches signed printLogoContentUrl and header text', async () => {
+      brandingPrisma.branch.findUnique.mockResolvedValue({
+        id: 'b1',
+        code: 'BR-1',
+        name: 'Outlet 1',
+        isActive: true,
+        type: 'SALES',
+        printLogoPath: '/uploads/branch-logos/b1.png',
+        printHeaderTitle: 'IGD Ponsel Jember',
+        printHeaderSubtitle: 'by: IGD Service Center',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        _count: {
+          userBranches: 0,
+          salesTransactions: 0,
+          serviceOrders: 0,
+          employees: 0,
+        },
+      });
+
+      const res: any = await brandingService.findById('b1');
+
+      expect(res.printLogoContentUrl).toBe(
+        '/api/v1/files/branch-logo/b1?token=signed',
+      );
+      expect(res.printHeaderTitle).toBe('IGD Ponsel Jember');
+      expect(res.printHeaderSubtitle).toBe('by: IGD Service Center');
+      expect(fileTokens.contentUrl).toHaveBeenCalledWith('branch-logo', 'b1');
+    });
+
+    it('update persists header text and never accepts raw printLogoPath', async () => {
+      brandingPrisma.branch.findUnique.mockResolvedValue({
+        id: 'b1',
+        code: 'BR-1',
+        name: 'Outlet 1',
+        type: 'SALES',
+        isActive: true,
+      });
+      brandingPrisma.branch.update.mockImplementation(async ({ data }: any) => ({
+        id: 'b1',
+        code: 'BR-1',
+        name: 'Outlet 1',
+        type: 'SALES',
+        isActive: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        ...data,
+      }));
+
+      const res: any = await brandingService.update('b1', {
+        printHeaderTitle: 'Kop Baru',
+        printHeaderSubtitle: 'Sub Baru',
+        printLogoPath: '/uploads/branch-logos/hacked.png',
+      } as any);
+
+      const updateArgs = brandingPrisma.branch.update.mock.calls[0][0];
+      expect(updateArgs.data.printHeaderTitle).toBe('Kop Baru');
+      expect(updateArgs.data.printHeaderSubtitle).toBe('Sub Baru');
+      expect(updateArgs.data).not.toHaveProperty('printLogoPath');
+      expect(res.printHeaderTitle).toBe('Kop Baru');
+      expect(res.printHeaderSubtitle).toBe('Sub Baru');
+      expect(res.printLogoContentUrl).toBeNull();
+    });
+
+    it('uploadPrintLogo stores valid PNG, updates branch and removes old file', async () => {
+      brandingPrisma.branch.findUnique.mockResolvedValue({
+        id: 'b1',
+        printLogoPath: '/uploads/branch-logos/old.png',
+        printHeaderTitle: 'Kop',
+        printHeaderSubtitle: 'Sub',
+      });
+      brandingPrisma.branch.update.mockResolvedValue({
+        id: 'b1',
+        printLogoPath: '/uploads/branch-logos/new-logo.png',
+        printHeaderTitle: 'Kop',
+        printHeaderSubtitle: 'Sub',
+      });
+
+      const res: any = await brandingService.uploadPrintLogo('b1', {
+        originalname: 'logo.png',
+        mimetype: 'image/png',
+        size: pngBuffer.length,
+        buffer: pngBuffer,
+      });
+
+      expect(storage.save).toHaveBeenCalledWith(
+        'branch-logos',
+        expect.stringMatching(/^b1-\d+-\d+\.png$/),
+        pngBuffer,
+      );
+      expect(brandingPrisma.branch.update).toHaveBeenCalledWith({
+        where: { id: 'b1' },
+        data: { printLogoPath: '/uploads/branch-logos/new-logo.png' },
+      });
+      expect(storage.remove).toHaveBeenCalledWith(
+        '/uploads/branch-logos/old.png',
+      );
+      expect(res.printLogoContentUrl).toBe(
+        '/api/v1/files/branch-logo/b1?token=signed',
+      );
+    });
+
+    it('uploadPrintLogo rejects unsupported mime and fake PNG bytes', async () => {
+      brandingPrisma.branch.findUnique.mockResolvedValue({ id: 'b1' });
+
+      await expect(
+        brandingService.uploadPrintLogo('b1', {
+          originalname: 'logo.gif',
+          mimetype: 'image/gif',
+          size: 10,
+          buffer: Buffer.from('GIF89a'),
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      await expect(
+        brandingService.uploadPrintLogo('b1', {
+          originalname: 'fake.png',
+          mimetype: 'image/png',
+          size: 6,
+          buffer: Buffer.from('notpng'),
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(storage.save).not.toHaveBeenCalled();
+      expect(brandingPrisma.branch.update).not.toHaveBeenCalled();
+    });
+
+    it('deletePrintLogo clears the path and removes the old file best-effort', async () => {
+      brandingPrisma.branch.findUnique.mockResolvedValue({
+        id: 'b1',
+        printLogoPath: '/uploads/branch-logos/old.png',
+        printHeaderTitle: 'Kop',
+        printHeaderSubtitle: 'Sub',
+      });
+      brandingPrisma.branch.update.mockResolvedValue({
+        id: 'b1',
+        printLogoPath: null,
+        printHeaderTitle: 'Kop',
+        printHeaderSubtitle: 'Sub',
+      });
+
+      const res: any = await brandingService.deletePrintLogo('b1');
+
+      expect(brandingPrisma.branch.update).toHaveBeenCalledWith({
+        where: { id: 'b1' },
+        data: { printLogoPath: null },
+      });
+      expect(storage.remove).toHaveBeenCalledWith(
+        '/uploads/branch-logos/old.png',
+      );
+      expect(res.printLogoContentUrl).toBeNull();
     });
   });
 

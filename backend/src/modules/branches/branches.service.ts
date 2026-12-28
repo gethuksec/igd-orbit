@@ -3,15 +3,25 @@ import {
   NotFoundException,
   ConflictException,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { StorageService } from '../../shared/services/storage.service';
+import { FileTokenService } from '../../shared/services/file-token.service';
+import { assertFileMagic } from '../../shared/utils/file-magic';
 import { CreateBranchDto } from './dto/create-branch.dto';
 import { UpdateBranchDto } from './dto/update-branch.dto';
 import { LinkInternalEntitiesDto } from './dto/link-internal-entities.dto';
 import { randomBytes } from 'crypto';
 import { buildPerWordSearch } from '../../shared/services/search.utils';
 import { normalizeWilayahPart } from '../../shared/utils/wilayah';
+
+const PRINT_LOGO_MAX_BYTES = 2 * 1024 * 1024;
+const PRINT_LOGO_EXTENSIONS: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+};
 
 /** URL-safe base slug from a branch name, e.g. "Jember Pusat" -> "jember-pusat". */
 export function slugifyBranchName(name: string): string {
@@ -40,7 +50,34 @@ export function generateIntakeToken(): string {
 
 @Injectable()
 export class BranchesService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private readonly storage?: StorageService,
+    @Optional() private readonly fileTokens?: FileTokenService,
+  ) {}
+
+  private get storageService(): StorageService {
+    return this.storage ?? new StorageService();
+  }
+
+  private get fileTokenService(): FileTokenService {
+    return this.fileTokens ?? new FileTokenService();
+  }
+
+  private printBrandingResponse(branch: {
+    id: string;
+    printLogoPath?: string | null;
+    printHeaderTitle?: string | null;
+    printHeaderSubtitle?: string | null;
+  }) {
+    return {
+      printHeaderTitle: branch.printHeaderTitle ?? null,
+      printHeaderSubtitle: branch.printHeaderSubtitle ?? null,
+      printLogoContentUrl: branch.printLogoPath
+        ? this.fileTokenService.contentUrl('branch-logo', branch.id)
+        : null,
+    };
+  }
 
   /**
    * Generate unique branch code
@@ -299,6 +336,7 @@ export class BranchesService {
         director: branch.director,
         contactPerson: branch.contactPerson,
         mobilePhone: branch.mobilePhone,
+        ...this.printBrandingResponse(branch as any),
         headOfServiceId: branch.headOfServiceId,
         headOfService: branch.headOfService
           ? {
@@ -406,6 +444,7 @@ export class BranchesService {
       director: branch.director,
       contactPerson: branch.contactPerson,
       mobilePhone: branch.mobilePhone,
+      ...this.printBrandingResponse(branch as any),
       headOfServiceId: branch.headOfServiceId,
       headOfService: branch.headOfService
         ? {
@@ -530,6 +569,8 @@ export class BranchesService {
         director: createBranchDto.director || null,
         contactPerson: createBranchDto.contactPerson || null,
         mobilePhone: createBranchDto.mobilePhone || null,
+        printHeaderTitle: createBranchDto.printHeaderTitle || null,
+        printHeaderSubtitle: createBranchDto.printHeaderSubtitle || null,
         headOfServiceId: createBranchDto.headOfServiceId,
         isActive: createBranchDto.isActive !== undefined ? createBranchDto.isActive : true,
         latitude: createBranchDto.latitude ?? null,
@@ -540,7 +581,7 @@ export class BranchesService {
         operatingHours: createBranchDto.operatingHours
           ? (createBranchDto.operatingHours as Prisma.InputJsonValue)
           : Prisma.JsonNull,
-      },
+      } as any,
       include: {
         headOfService: {
           select: {
@@ -566,6 +607,7 @@ export class BranchesService {
       director: branch.director,
       contactPerson: branch.contactPerson,
       mobilePhone: branch.mobilePhone,
+      ...this.printBrandingResponse(branch as any),
       headOfServiceId: branch.headOfServiceId,
       headOfService: branch.headOfService
         ? {
@@ -727,6 +769,12 @@ export class BranchesService {
     if (updateBranchDto.mobilePhone !== undefined) {
       updateData.mobilePhone = updateBranchDto.mobilePhone || null;
     }
+    if (updateBranchDto.printHeaderTitle !== undefined) {
+      updateData.printHeaderTitle = updateBranchDto.printHeaderTitle || null;
+    }
+    if (updateBranchDto.printHeaderSubtitle !== undefined) {
+      updateData.printHeaderSubtitle = updateBranchDto.printHeaderSubtitle || null;
+    }
     if (updateBranchDto.headOfServiceId !== undefined) {
       updateData.headOfServiceId = updateBranchDto.headOfServiceId || null;
     }
@@ -779,6 +827,7 @@ export class BranchesService {
       director: updated.director,
       contactPerson: updated.contactPerson,
       mobilePhone: updated.mobilePhone,
+      ...this.printBrandingResponse(updated as any),
       headOfServiceId: updated.headOfServiceId,
       headOfService: updated.headOfService
         ? {
@@ -799,6 +848,97 @@ export class BranchesService {
       intakePath: (updated as any).intakeSlug ? `/r/${(updated as any).intakeSlug}` : null,
       createdAt: updated.createdAt,
       updatedAt: updated.updatedAt,
+    };
+  }
+
+  /**
+   * Upload/replace the outlet's SR faktur logo (PNG/JPEG, max 2MB).
+   * Raw path is stored internally only; clients get a signed contentUrl.
+   */
+  async uploadPrintLogo(
+    id: string,
+    file: {
+      originalname?: string;
+      mimetype: string;
+      size?: number;
+      buffer: Buffer;
+    },
+  ) {
+    const branch = await this.prisma.branch.findUnique({ where: { id } });
+    if (!branch || (branch as any).deletedAt) {
+      throw new NotFoundException('Branch not found');
+    }
+    if (!file || !file.buffer) {
+      throw new BadRequestException('Logo file is required');
+    }
+    if ((file.size ?? file.buffer.length) > PRINT_LOGO_MAX_BYTES) {
+      throw new BadRequestException('Logo file must be 2MB or smaller');
+    }
+    const ext = PRINT_LOGO_EXTENSIONS[file.mimetype];
+    if (!ext) {
+      throw new BadRequestException('Logo must be PNG or JPEG');
+    }
+    assertFileMagic(file.buffer, file.mimetype, file.originalname || 'logo');
+
+    const filename = `${id}-${Date.now()}-${Math.floor(Math.random() * 1e6)}.${ext}`;
+    const storedPath = this.storageService.save(
+      'branch-logos',
+      filename,
+      file.buffer,
+    );
+    const oldPath = (branch as any).printLogoPath as string | null | undefined;
+
+    const updated = await this.prisma.branch.update({
+      where: { id },
+      data: { printLogoPath: storedPath } as any,
+    });
+
+    if (oldPath && oldPath !== storedPath) {
+      try {
+        this.storageService.remove(oldPath);
+      } catch {
+        // best-effort cleanup
+      }
+    }
+
+    const updatedBranch = updated as any;
+    return {
+      id: updatedBranch.id ?? id,
+      ...this.printBrandingResponse({
+        ...updatedBranch,
+        id: updatedBranch.id ?? id,
+      }),
+    };
+  }
+
+  /** Remove the outlet's SR faktur logo (falls back to default logo on print). */
+  async deletePrintLogo(id: string) {
+    const branch = await this.prisma.branch.findUnique({ where: { id } });
+    if (!branch || (branch as any).deletedAt) {
+      throw new NotFoundException('Branch not found');
+    }
+
+    const oldPath = (branch as any).printLogoPath as string | null | undefined;
+    const updated = await this.prisma.branch.update({
+      where: { id },
+      data: { printLogoPath: null } as any,
+    });
+
+    if (oldPath) {
+      try {
+        this.storageService.remove(oldPath);
+      } catch {
+        // best-effort cleanup
+      }
+    }
+
+    const updatedBranch = updated as any;
+    return {
+      id: updatedBranch.id ?? id,
+      ...this.printBrandingResponse({
+        ...updatedBranch,
+        id: updatedBranch.id ?? id,
+      }),
     };
   }
 

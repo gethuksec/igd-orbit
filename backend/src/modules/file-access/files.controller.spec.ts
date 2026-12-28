@@ -14,6 +14,7 @@ describe('FilesController (IGDERP-254, http)', () => {
     servicePhoto: { findUnique: jest.Mock };
     attendance: { findUnique: jest.Mock };
     expense: { findUnique: jest.Mock };
+    branch: { findUnique: jest.Mock };
   };
   let storage: { read: jest.Mock };
   let tokens: { verify: jest.Mock };
@@ -24,6 +25,7 @@ describe('FilesController (IGDERP-254, http)', () => {
       servicePhoto: { findUnique: jest.fn().mockResolvedValue(null) },
       attendance: { findUnique: jest.fn().mockResolvedValue(null) },
       expense: { findUnique: jest.fn().mockResolvedValue(null) },
+      branch: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     storage = { read: jest.fn().mockReturnValue(Buffer.from('%PDF-1.4 bytes')) };
     tokens = { verify: jest.fn() };
@@ -136,6 +138,37 @@ describe('FilesController (IGDERP-254, http)', () => {
     expect((await request(app.getHttpServer()).get('/files/expense/missing?token=t')).status).toBe(404);
     prisma.expense.findUnique.mockResolvedValue({ id: 'exp-1', receiptPath: null });
     expect((await request(app.getHttpServer()).get('/files/expense/exp-1?token=t')).status).toBe(404);
+  });
+
+  it('streams branch logo bytes with png content-type on a valid token', async () => {
+    prisma.branch.findUnique.mockResolvedValue({
+      id: 'b-1',
+      printLogoPath: '/uploads/branch-logos/b-1-logo.png',
+    });
+    const res = await request(app.getHttpServer()).get(
+      '/files/branch-logo/b-1?token=good',
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('image/png');
+    expect(tokens.verify).toHaveBeenCalledWith('branch-logo', 'b-1', 'good');
+    expect(prisma.branch.findUnique).toHaveBeenCalledWith({
+      where: { id: 'b-1' },
+    });
+    expect(storage.read).toHaveBeenCalledWith(
+      '/uploads/branch-logos/b-1-logo.png',
+    );
+  });
+
+  it('404s a branch logo when the branch or print logo path is missing', async () => {
+    expect(
+      (await request(app.getHttpServer()).get('/files/branch-logo/missing?token=t'))
+        .status,
+    ).toBe(404);
+    prisma.branch.findUnique.mockResolvedValue({ id: 'b-1', printLogoPath: null });
+    expect(
+      (await request(app.getHttpServer()).get('/files/branch-logo/b-1?token=t'))
+        .status,
+    ).toBe(404);
   });
 
   it('404s when the row exists but the bytes are gone from disk', async () => {

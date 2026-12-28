@@ -102,7 +102,9 @@ const ServiceOrderPrint = () => {
   const order = serviceOrder as any;
   const branch = order.branch || {};
   const customer = order.customer || {};
-  const storeName = branch.name || 'IGD PONSEL';
+  const storeName = branch.printHeaderTitle || branch.name || 'IGD PONSEL';
+  const storeSubtitle = branch.printHeaderSubtitle || 'by: IGD Service Center';
+  const storeLogo = branch.printLogoContentUrl || '/logo/igd-group.png';
   const storeAddress = branch.address || '';
   const storePhone = branch.phone || '0853 66688 345';
 
@@ -180,30 +182,33 @@ const ServiceOrderPrint = () => {
 
   return (
     <>
-    <div className="faktur-svc mx-auto bg-white" style={{ width: '700px', maxWidth: '100%', padding: '20px 24px 60px', fontFamily: 'Roboto, Arial, Helvetica, sans-serif', color: '#020817', fontSize: '12px' }}>
+    <div className="faktur-svc mx-auto bg-white" style={{ width: '700px', maxWidth: '100%', padding: '20px 24px 60px', fontFamily: 'Roboto, Arial, Helvetica, sans-serif', color: '#020817', colorScheme: 'light', fontSize: '12px' }}>
       <style>{`
         @media print {
           @page { size: A4; margin: 8mm; }
           * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-          html, body { margin: 0 !important; padding: 0 !important; background: white !important; }
+          html, body { margin: 0 !important; padding: 0 !important; background: white !important; color-scheme: light !important; color: #020817 !important; }
           .no-print { display: none !important; }
-          .faktur-svc { width: auto !important; max-width: none !important; padding: 0 !important; }
+          .faktur-svc { width: auto !important; max-width: none !important; padding: 0 !important; color-scheme: light !important; color: #020817 !important; }
         }
         @media screen {
-          .faktur-svc { border: 1px solid #ddd; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+          .faktur-svc { border: 1px solid #ddd; box-shadow: 0 0 10px rgba(0,0,0,0.1); color-scheme: light !important; color: #020817 !important; }
         }
+        .faktur-terms { font-size: 8px; line-height: 1.35; }
+        .faktur-terms h4 { font-size: 9px; }
+        .faktur-terms h5 { font-size: 8.5px; }
       `}</style>
 
       {/* Header: store left, system logo center, title right */}
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div style={{ fontSize: '11px', lineHeight: 1.55 }}>
-          <div style={{ fontSize: '12px', fontWeight: 700 }}>{storeName} | by : IGD Service Center</div>
+          <div style={{ fontSize: '12px', fontWeight: 700 }}>{storeName} | {storeSubtitle}</div>
           <div>{storeAddress}</div>
           <div>Telp. {storePhone}</div>
         </div>
         <div style={{ textAlign: 'center', lineHeight: 1 }}>
-          <img src="/logo/igd-group.png" alt="IGD Group" style={{ height: '44px', width: 'auto', objectFit: 'contain' }} />
-          <div style={{ fontSize: '10px', color: '#64748B' }}>by: IGD Service Center</div>
+          <img src={storeLogo} alt="IGD Group" style={{ height: '44px', width: 'auto', objectFit: 'contain' }} />
+          <div style={{ fontSize: '10px', color: '#64748B' }}>{storeSubtitle}</div>
         </div>
         <div style={{ textAlign: 'right', fontSize: '22px', fontWeight: 700, lineHeight: 1.2 }}>
           Tanda Terima<br />Service
@@ -339,12 +344,12 @@ const ServiceOrderPrint = () => {
 
       {/* Terms + financials */}
       <div style={{ display: 'flex', gap: '24px', marginTop: '14px' }}>
-        <div style={{ flex: 1.15, fontSize: '10px', lineHeight: 1.55 }}>
-          <h4 style={{ fontSize: '11px', marginBottom: '4px' }}>Syarat Ketentuan Service</h4>
+        <div className="faktur-terms" style={{ flex: 1.15, fontSize: '8px', lineHeight: 1.35 }}>
+          <h4 style={{ fontSize: '9px', marginBottom: '4px' }}>Syarat Ketentuan Service</h4>
           <ul style={{ margin: '0 0 10px 14px' }}>
             {SERVICE_TERMS.map((t, i) => <li key={i}>{t}</li>)}
           </ul>
-          <h5 style={{ fontSize: '10px', margin: '8px 0 4px' }}>SYARAT DAN KETENTUAN GARANSI DAN PENGAMBILAN :</h5>
+          <h5 style={{ fontSize: '8.5px', margin: '8px 0 4px' }}>SYARAT DAN KETENTUAN GARANSI DAN PENGAMBILAN :</h5>
           <ol style={{ marginLeft: '14px' }}>
             {WARRANTY_TERMS.map((t, i) =>
               typeof t === 'string' ? (
@@ -405,7 +410,7 @@ const ServiceOrderPrint = () => {
 
     {/* ─── POS No Service faktur (IGDERP-138 · same tab, page break) ─── */}
     {posTxn && (
-      <div className="faktur-svc mx-auto bg-white" style={{ width: '700px', maxWidth: '100%', padding: '20px 24px', pageBreakBefore: 'always', marginTop: '16px', fontSize: '11px' }}>
+      <div className="faktur-svc mx-auto bg-white" style={{ width: '700px', maxWidth: '100%', padding: '20px 24px', pageBreakBefore: 'always', marginTop: '16px', fontSize: '11px', fontFamily: 'Roboto, Arial, Helvetica, sans-serif', color: '#020817', colorScheme: 'light' }}>
         <div style={{ fontSize: '12px', fontWeight: 700, textAlign: 'center' }}>FAKTUR POS — NO SERVICE</div>
         <div style={{ textAlign: 'center', marginBottom: '6px' }}>{storeName} — {storeAddress}</div>
         <div style={{ marginBottom: '6px' }}>

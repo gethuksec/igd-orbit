@@ -1157,6 +1157,19 @@ export class ServiceOrdersService {
       }));
     }
 
+    const branch = (serviceOrder as any).branch;
+    if (branch) {
+      const { printLogoPath, ...branchRest } = branch;
+      (serviceOrder as any).branch = {
+        ...branchRest,
+        printLogoContentUrl: printLogoPath
+          ? this.fileTokens.contentUrl('branch-logo', branch.id)
+          : null,
+        printHeaderTitle: branch.printHeaderTitle ?? null,
+        printHeaderSubtitle: branch.printHeaderSubtitle ?? null,
+      };
+    }
+
     const [withCreator] = await this.attachCreators([serviceOrder]);
     return withCreator;
   }

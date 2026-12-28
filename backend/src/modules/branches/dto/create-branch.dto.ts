@@ -62,6 +62,14 @@ export class CreateBranchDto {
   @IsOptional()
   mobilePhone?: string;
 
+  @IsString({ message: 'Print header title must be a string' })
+  @IsOptional()
+  printHeaderTitle?: string | null;
+
+  @IsString({ message: 'Print header subtitle must be a string' })
+  @IsOptional()
+  printHeaderSubtitle?: string | null;
+
   @IsString({ message: 'Head of Service ID must be a string' })
   @IsOptional()
   headOfServiceId?: string;

@@ -182,6 +182,9 @@ model Branch {
   director        String?
   contactPerson   String?  @map("contact_person")
   mobilePhone     String?  @map("mobile_phone")
+  printLogoPath      String?  @map("print_logo_path")
+  printHeaderTitle   String?  @map("print_header_title")
+  printHeaderSubtitle String? @map("print_header_subtitle")
   headOfServiceId String?  @map("head_of_service_id") // HS (Head of Store) responsible for this branch
   isActive        Boolean  @default(true) @map("is_active")
   intakeToken     String?  @unique @map("intake_token") // unguessable public intake token (GForm-style link gate)
