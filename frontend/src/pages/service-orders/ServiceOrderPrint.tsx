@@ -247,7 +247,7 @@ const ServiceOrderPrint = () => {
           <thead>
             <tr style={{ background: '#F1F5F9', borderBottom: '1px solid #E2E8F0' }}>
               <th style={{ padding: '7px 10px', textAlign: 'left', width: '36px' }}>No</th>
-              <th style={{ padding: '7px 10px', textAlign: 'left' }}>Unit</th>
+              <th style={{ padding: '7px 10px', textAlign: 'left' }}>Tipe Unit</th>
               <th style={{ padding: '7px 10px', textAlign: 'left' }}>SN</th>
               <th style={{ padding: '7px 10px', textAlign: 'left' }}>Vonis</th>
               <th style={{ padding: '7px 10px', textAlign: 'left' }}>Tindakan</th>

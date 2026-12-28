@@ -246,7 +246,130 @@ describe('ServiceOrdersService.create — Smart Repair v9 payload', () => {
     const { assignedTechnicianId, ...noTech } = dto;
     await expect(service.create(noTech, 'user-1', 'br-1')).rejects.toThrow('Teknisi wajib dipilih');
     const { deviceUnit, ...noUnit } = dto;
-    await expect(service.create(noUnit, 'user-1', 'br-1')).rejects.toThrow('Nama Barang wajib diisi');
+    await expect(service.create(noUnit, 'user-1', 'br-1')).rejects.toThrow('Tipe Unit wajib diisi');
+  });
+
+  it('locked tanggal_terima rejects a non-today WIB date and forces WIB today', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-28T18:30:00.000Z')); // 2026-12-29 01:30 WIB
+    try {
+      const tx = {
+        serviceOrder: {
+          create: jest.fn().mockResolvedValue({ id: 'so-1', status: 'pending' }),
+        },
+        serviceStatusHistory: { create: jest.fn().mockResolvedValue({}) },
+        servicePartsUsed: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      };
+      const prisma = {
+        customer: { findUnique: jest.fn() },
+        deviceType: { findFirst: jest.fn().mockResolvedValue({ code: 'smartwatch' }) },
+        serviceType: {
+          findUnique: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
+          findMany: jest.fn().mockResolvedValue([]),
+        },
+        product: { findMany: jest.fn().mockResolvedValue([]) },
+        warehouse: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'wh-1',
+            isActive: true,
+            type: 'GOOD',
+            scope: 'OUTLET',
+            outletId: 'br-1',
+          }),
+        },
+        serviceTag: { upsert: jest.fn().mockResolvedValue({}) },
+        $transaction: jest.fn((callback: (client: typeof tx) => unknown) => callback(tx)),
+      };
+      const service = new ServiceOrdersService(prisma as any, {} as any, {} as any);
+      const base: any = {
+        branchId: 'br-1',
+        customerName: 'Budi',
+        customerPhone: '081234567890',
+        deviceType: 'smartwatch',
+        deviceUnit: 'Galaxy Watch',
+        complaint: 'Mati',
+        serviceSubType: 'quick',
+        assignedTechnicianId: 'tech-1',
+        serviceTypeId: 'st-1',
+        finalPrice: 100000,
+        warehouseId: 'wh-1',
+        taxPpn: false,
+        taxIncPpn: false,
+        taxPph22: false,
+        taxPph23: false,
+      };
+
+      await expect(
+        service.create(
+          { ...base, receivedDate: '2026-12-28T10:00:00.000Z' }, // 2026-12-28 WIB, yesterday
+          'user-1',
+          'br-1',
+          { receivedDateLocked: true },
+        ),
+      ).rejects.toThrow('Tanggal terima terkunci hari ini');
+      expect(tx.serviceOrder.create).not.toHaveBeenCalled();
+
+      await service.create(base, 'user-1', 'br-1', { receivedDateLocked: true });
+      const data = tx.serviceOrder.create.mock.calls[0][0].data;
+      expect(data.receivedDate).toEqual(new Date('2026-12-28T18:30:00.000Z'));
+      expect(data.slaDueDate).toEqual(
+        new Date(new Date('2026-12-28T18:30:00.000Z').getTime() + 24 * 3600 * 1000),
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('unlocked tanggal_terima update converts receivedDate and recalculates slaDueDate', async () => {
+    const oldReceived = new Date('2026-12-28T01:00:00.000Z');
+    const nextReceived = '2026-12-29T02:00:00.000Z';
+    const prisma = {
+      serviceOrder: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'so-1',
+          status: 'pending',
+          receivedDate: oldReceived,
+          priority: 'normal',
+        }),
+        update: jest.fn().mockResolvedValue({ id: 'so-1' }),
+      },
+      serviceOrderLayanan: {
+        findMany: jest.fn().mockResolvedValue([{ slaHours: 24 }]),
+      },
+    };
+    const service = new ServiceOrdersService(prisma as any, {} as any, {} as any);
+
+    await service.update('so-1', { receivedDate: nextReceived } as any, 'user-1');
+
+    const data = prisma.serviceOrder.update.mock.calls[0][0].data;
+    expect(data.receivedDate).toEqual(new Date(nextReceived));
+    expect(data.slaDueDate).toEqual(
+      new Date(new Date(nextReceived).getTime() + 24 * 3600 * 1000),
+    );
+  });
+
+  it('locked tanggal_terima update rejects modifying receivedDate', async () => {
+    const prisma = {
+      serviceOrder: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'so-1',
+          status: 'pending',
+          receivedDate: new Date('2026-12-28T01:00:00.000Z'),
+          priority: 'normal',
+        }),
+        update: jest.fn().mockResolvedValue({ id: 'so-1' }),
+      },
+    };
+    const service = new ServiceOrdersService(prisma as any, {} as any, {} as any);
+
+    await expect(
+      service.update(
+        'so-1',
+        { receivedDate: '2026-12-29T02:00:00.000Z' } as any,
+        'user-1',
+        { receivedDateLocked: true },
+      ),
+    ).rejects.toThrow('Tanggal terima terkunci hari ini');
+    expect(prisma.serviceOrder.update).not.toHaveBeenCalled();
   });
 
   it('rejects a NON_SALES branch', async () => {

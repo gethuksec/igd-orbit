@@ -269,7 +269,7 @@ export default function ServiceOrderReadOnlyView({
               <p className="font-semibold capitalize">{order.deviceType || '—'}</p>
             </div>
             <div>
-              <Label className="text-sm text-gray-500 dark:text-gray-400">Unit</Label>
+              <Label className="text-sm text-gray-500 dark:text-gray-400">Tipe Unit</Label>
               <p className="font-semibold">{order.deviceUnit || '—'}</p>
             </div>
             <div>
