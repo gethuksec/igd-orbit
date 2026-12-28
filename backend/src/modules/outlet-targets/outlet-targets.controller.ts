@@ -20,6 +20,7 @@ import { assertBranchAllowed, resolveBranchFilter } from '../../common/branch-ac
 import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
 import { Permissions } from '../../shared/decorators';
 import { OutletTargetsIoService } from './outlet-targets-io.service';
+import type { ImportPreviewResult } from './outlet-targets-io.service';
 import { OutletTargetsReportService } from './outlet-targets-report.service';
 import {
   ImportConfirmDto,
@@ -116,7 +117,7 @@ export class OutletTargetsController {
     @Request() req: ExpressRequest & { user: any },
     @UploadedFile() file: any,
     @Body() body: { branchId?: string; year?: string | number },
-  ) {
+  ): Promise<ImportPreviewResult> {
     if (!file?.buffer) {
       throw new BadRequestException('File Excel wajib diunggah');
     }

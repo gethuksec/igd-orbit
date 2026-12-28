@@ -48,13 +48,13 @@ const MONTH_NAMES_LOWER = new Set(
   INDONESIAN_MONTHS.map((name) => name.toLowerCase()),
 );
 
-interface ImportPreviewError {
+export interface ImportPreviewError {
   rowNumber: number;
   field?: string;
   message: string;
 }
 
-interface ImportPreviewRow {
+export interface ImportPreviewRow {
   rowNumber: number;
   stream: OutletTargetStream | null;
   metric: OutletTargetMetric | null;
@@ -65,7 +65,7 @@ interface ImportPreviewRow {
   errors: string[];
 }
 
-interface ImportPreviewResult {
+export interface ImportPreviewResult {
   detectedFormat: 'ORBIT_TEMPLATE' | 'GOOGLE_SHEET';
   branchId: string;
   year: number;
