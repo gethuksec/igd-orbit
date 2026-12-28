@@ -204,6 +204,7 @@ const TRAILS: Record<string, Crumb[]> = {
   '/reports/service': [{ label: 'Report' }, { label: 'Service' }],
   '/reports/service/notes': [{ label: 'Report' }, { label: 'Service', href: '/reports/service' }, { label: 'Pembukuan Nota Service' }],
   '/reports/service/notes/:id': [{ label: 'Report' }, { label: 'Service', href: '/reports/service' }, { label: 'Pembukuan Nota', href: '/reports/service/notes' }],
+  '/reports/outlet': [{ label: 'Report' }, { label: 'Outlet' }],
 
   // ── Misc ─────────────────────────────────────────────────────
   '/profile': [{ label: 'Profile' }],

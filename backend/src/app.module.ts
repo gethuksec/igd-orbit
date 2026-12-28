@@ -31,6 +31,7 @@ import { ContractsModule } from './modules/contracts/contracts.module';
 import { WorkingLocationsModule } from './modules/working-locations/working-locations.module';
 import { CustomersModule } from './modules/customers/customers.module';
 import { SalesModule } from './modules/sales/sales.module';
+import { OutletTargetsModule } from './modules/outlet-targets/outlet-targets.module';
 import { CostingModule } from './modules/costing/costing.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { ServiceModule } from './modules/service/service.module';
@@ -98,6 +99,7 @@ import { FileAccessModule } from './modules/file-access/file-access.module';
     CustomersModule,
     SuppliersModule,
     SalesModule,
+    OutletTargetsModule,
     InventoryModule,
     CostingModule,
     ServiceModule,

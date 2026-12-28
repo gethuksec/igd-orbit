@@ -180,6 +180,8 @@ import NotaPenjualanPage from './pages/reports/sales/NotaPenjualanPage';
 import RincianLabaPage from './pages/reports/sales/RincianLabaPage';
 import RincianTransaksiPage from './pages/reports/sales/RincianTransaksiPage';
 import DataJurnalPage from './pages/reports/sales/DataJurnalPage';
+// Report Outlet
+import TargetOutletPage from './pages/reports/outlet/TargetOutletPage';
 // HR
 import AttendanceList from './pages/hr/attendance/AttendanceList';
 import AttendanceDetail from './pages/hr/attendance/AttendanceDetail';
@@ -2205,7 +2207,7 @@ function App() {
               element={
                 <ProtectedRoute>
                   <DashboardLayout>
-                    <PlaceholderPage title="Laporan Outlet" description="Rekap laporan outlet/cabang" />
+                    <TargetOutletPage />
                   </DashboardLayout>
                 </ProtectedRoute>
               }

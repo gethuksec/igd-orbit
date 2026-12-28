@@ -339,6 +339,7 @@ export const PERMISSION_CATALOG: string[] = [
   'report.inventory.view',
   'report.staff.view',
   'report.outlet.view',
+  'report.outlet.manage',
   'report.*.view',
   // Administrator
   'users.user.view',
