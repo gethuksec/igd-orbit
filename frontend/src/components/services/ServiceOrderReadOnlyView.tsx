@@ -104,6 +104,16 @@ export default function ServiceOrderReadOnlyView({
   const warrantyInfo = getWarrantyInfo(order);
   const trackUrl = getTrackingUrl(order.serviceNumber);
   const waFakturLink = getWhatsAppFakturLink(order, totalFee);
+  const sourceReturns = Array.isArray(order.reServiceOrders)
+    ? order.reServiceOrders
+    : order.reServiceOrders
+      ? [order.reServiceOrders]
+      : [];
+  const sourceReturn = sourceReturns[0] || null;
+  const parentOrder = order.parentServiceOrder || null;
+  const isFollowUpOrder = Boolean(
+    order.parentServiceOrderId || parentOrder || sourceReturn,
+  );
 
   const copyTrackLink = async () => {
     if (!trackUrl) return;
@@ -159,6 +169,14 @@ export default function ServiceOrderReadOnlyView({
           </Badge>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div>
+            <Label className="text-sm text-gray-500 dark:text-gray-400">No. Service</Label>
+            <p className="font-semibold font-mono text-sm">{order.serviceNumber || '—'}</p>
+          </div>
+          <div>
+            <Label className="text-sm text-gray-500 dark:text-gray-400">No. Faktur</Label>
+            <p className="font-semibold font-mono text-sm">{order.invoiceNumber || '—'}</p>
+          </div>
           <div className="lg:col-span-4 mb-1">
             <Label className="text-sm text-gray-500 dark:text-gray-400">Vonis</Label>
             <p className="text-sm">{order.complaint || '—'}</p>
@@ -219,6 +237,109 @@ export default function ServiceOrderReadOnlyView({
           </div>
         </div>
       </div>
+
+      {/* ─── Section A1b: Asal Retur / Komplain ─── */}
+      {isFollowUpOrder && (
+        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md border border-gray-100 dark:border-gray-800 p-4">
+          <div className="flex items-center gap-3 flex-wrap mb-4">
+            <div className="p-2 bg-gradient-to-br from-amber-500 to-amber-600 rounded-lg">
+              <Info className="w-5 h-5 text-white" />
+            </div>
+            <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">
+              Asal Retur / Komplain
+            </h2>
+            <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+              Lanjutan Komplain
+            </Badge>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
+            <div>
+              <Label className="text-sm text-gray-500 dark:text-gray-400">SR Sebelumnya</Label>
+              {parentOrder ? (
+                <Link
+                  to={`/service-orders/${parentOrder.id}`}
+                  className="font-semibold text-primary-600 dark:text-primary-400 hover:underline block"
+                >
+                  {parentOrder.serviceNumber}
+                </Link>
+              ) : (
+                <p className="font-semibold">—</p>
+              )}
+            </div>
+            <div>
+              <Label className="text-sm text-gray-500 dark:text-gray-400">Invoice Sebelumnya</Label>
+              {parentOrder?.invoiceNumber ? (
+                <Link
+                  to={`/service-orders/${parentOrder.id}`}
+                  className="font-semibold font-mono text-sm text-primary-600 dark:text-primary-400 hover:underline block"
+                >
+                  {parentOrder.invoiceNumber}
+                </Link>
+              ) : (
+                <p className="font-semibold">—</p>
+              )}
+            </div>
+            <div>
+              <Label className="text-sm text-gray-500 dark:text-gray-400">No. Retur</Label>
+              {sourceReturn ? (
+                <Link
+                  to={`/service-returns/${sourceReturn.id}`}
+                  className="font-semibold text-primary-600 dark:text-primary-400 hover:underline block"
+                >
+                  {sourceReturn.returnNumber}
+                </Link>
+              ) : (
+                <p className="font-semibold">—</p>
+              )}
+              {sourceReturn && (
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                  {sourceReturn.returnType || '—'}
+                  {sourceReturn.resolutionType ? ` · ${sourceReturn.resolutionType}` : ''}
+                </p>
+              )}
+            </div>
+            <div>
+              <Label className="text-sm text-gray-500 dark:text-gray-400">Keluhan</Label>
+              <p className="text-sm">{sourceReturn?.customerComplaint || '—'}</p>
+              {sourceReturn?.resolution && (
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                  Penyelesaian: {sourceReturn.resolution}
+                </p>
+              )}
+            </div>
+          </div>
+          {parentOrder &&
+            Array.isArray(parentOrder.statusHistory) &&
+            parentOrder.statusHistory.length > 0 && (
+              <div className="mt-4">
+                <Label className="text-sm text-gray-500 dark:text-gray-400">
+                  Progres SR Sebelumnya
+                </Label>
+                <div className="mt-2 space-y-2 border-l-2 border-gray-200 dark:border-gray-700 pl-3">
+                  {parentOrder.statusHistory.map((entry: any, idx: number) => (
+                    <div key={`${entry.id || entry.status || 'h'}-${idx}`} className="text-xs">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold">
+                          {STATUS_LABELS[String(entry.status || '').toLowerCase()] ||
+                            entry.status}
+                        </span>
+                        <span className="text-gray-500 dark:text-gray-400">
+                          {formatDateTime(entry.createdAt)}
+                          {entry.createdAt ? `, ${formatTime(entry.createdAt)}` : ''}
+                        </span>
+                      </div>
+                      {entry.notes && (
+                        <div className="text-gray-600 dark:text-gray-400 mt-0.5">
+                          {entry.notes}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+        </div>
+      )}
 
       {/* ─── Section A2: Customer + Perangkat ─── */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -518,8 +639,34 @@ export default function ServiceOrderReadOnlyView({
                 </div>
               </div>
             )}
+            {isFollowUpOrder && !posFaktur && (
+              <div className="mt-2 px-3 py-2 bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-800 rounded-lg flex items-center gap-2 text-sm">
+                <span className="text-gray-600 dark:text-gray-400">
+                  Faktur SR Lanjutan —{' '}
+                  {isPaid ? 'Lunas' : totalFee === 0 ? 'Garansi (Rp 0)' : 'Belum Lunas'}
+                </span>
+                <div className="ml-auto flex gap-2">
+                  {waFakturLink && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => window.open(waFakturLink, '_blank')}
+                    >
+                      Faktur WA
+                    </Button>
+                  )}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => window.open(`/service-orders/${order.id}/print?type=invoice`, '_blank')}
+                  >
+                    <Printer className="w-4 h-4 mr-1" /> Cetak Faktur SR Lanjutan
+                  </Button>
+                </div>
+              </div>
+            )}
             {/* IGDERP-171: paid service-only order — faktur actions without POS link */}
-            {isPaid && !posFaktur && (
+            {isPaid && !posFaktur && !isFollowUpOrder && (
               <div className="mt-2 px-3 py-2 bg-green-50 dark:bg-green-950 border border-green-200 dark:border-green-800 rounded-lg flex items-center gap-2 text-sm">
                 <span className="text-gray-600 dark:text-gray-400">Lunas — faktur siap dibagikan:</span>
                 <div className="ml-auto flex gap-2">

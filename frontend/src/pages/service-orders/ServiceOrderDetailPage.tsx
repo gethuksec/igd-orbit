@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { RotateCcw, Undo2 } from 'lucide-react';
@@ -70,7 +70,13 @@ export default function ServiceOrderDetailPage() {
   const sisaBayar = Math.max(0, totalFee - paidSoFar);
   const isPaid = String(order.paymentStatus || '').toLowerCase() === 'paid' || (totalFee > 0 && sisaBayar <= 0);
   const canVoidFromHeader = status === 'done' && isPaid && !isCancelled;
-  const canReturnFromHeader = status === 'done' && !isCancelled && canCreateReturn;
+  const existingReturn = Array.isArray(order.serviceReturns)
+    ? order.serviceReturns.find((ret: any) => ret?.status !== 'rejected')
+    : null;
+  const canReturnFromHeader =
+    status === 'done' && !isCancelled && canCreateReturn && !existingReturn;
+  const canViewReturnFromHeader =
+    status === 'done' && !isCancelled && !!existingReturn;
 
   return (
     <>
@@ -80,8 +86,15 @@ export default function ServiceOrderDetailPage() {
         onBack={() => navigate('/service-orders')}
         subtitle="Detail Service Order"
         headerActions={
-          canVoidFromHeader || canReturnFromHeader ? (
+          canVoidFromHeader || canReturnFromHeader || canViewReturnFromHeader ? (
             <div className="flex items-center gap-2">
+              {canViewReturnFromHeader && existingReturn && (
+                <Button variant="outline" size="sm" asChild>
+                  <Link to={`/service-returns/${existingReturn.id}`}>
+                    <Undo2 className="w-4 h-4 mr-1" /> Lihat Retur ({existingReturn.returnNumber})
+                  </Link>
+                </Button>
+              )}
               {canReturnFromHeader && (
                 <Button
                   variant="outline"

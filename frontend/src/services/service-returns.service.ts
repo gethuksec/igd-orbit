@@ -36,6 +36,7 @@ export interface ServiceReturn {
   serviceOrder?: {
     id: string;
     serviceNumber: string;
+    invoiceNumber?: string | null;
     customerId?: string | null;
     customerName: string;
     customerPhone: string;
@@ -72,6 +73,8 @@ export interface ServiceReturn {
   newServiceOrder?: {
     id: string;
     serviceNumber: string;
+    invoiceNumber?: string | null;
+    parentServiceOrderId?: string | null;
     customerName: string;
     status: string;
   };

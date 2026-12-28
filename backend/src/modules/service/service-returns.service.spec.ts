@@ -223,15 +223,7 @@ describe('ServiceReturnsService', () => {
           }),
         }),
       );
-      expect(prisma.serviceStatusHistory.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            serviceOrderId: 'so-1',
-            status: 'pending',
-            changedBy: 'user-1',
-          }),
-        }),
-      );
+      expect(prisma.serviceStatusHistory.create).not.toHaveBeenCalled();
       expect(result.serviceOrder.devicePassword).toBeNull();
       expect(result.refundAmount).toBeNull();
     });
@@ -305,10 +297,11 @@ describe('ServiceReturnsService', () => {
       ).rejects.toThrow(/masa garansi/);
     });
 
-    it('blocks when an open pending/approved return exists', async () => {
+    it('blocks when any non-rejected return exists (pending/approved/resolved)', async () => {
       prisma.serviceOrder.findUnique.mockResolvedValue(makeOrder());
       prisma.serviceReturn.findFirst.mockResolvedValue({
         returnNumber: 'RET-OPEN',
+        status: 'resolved',
       });
 
       await expect(
@@ -320,17 +313,17 @@ describe('ServiceReturnsService', () => {
           } as any,
           'user-1',
         ),
-      ).rejects.toThrow(/retur aktif/);
+      ).rejects.toThrow(/RET-OPEN.*resolved|satu retur\/komplain/i);
       expect(prisma.serviceReturn.findFirst).toHaveBeenCalledWith({
         where: {
           serviceOrderId: 'so-1',
-          status: { in: ['pending', 'approved'] },
+          status: { not: 'rejected' },
         },
       });
       expect(prisma.serviceReturn.create).not.toHaveBeenCalled();
     });
 
-    it('allows another return after prior resolved/rejected returns while warranty is active', async () => {
+    it('allows another return only when prior return was rejected while warranty is active', async () => {
       const order = makeOrder({ warrantyExpiryDate: new Date(Date.now() + 5 * DAY) });
       prisma.serviceOrder.findUnique.mockResolvedValue(order);
       prisma.serviceReturn.findFirst.mockResolvedValue(null);
@@ -350,6 +343,24 @@ describe('ServiceReturnsService', () => {
         ),
       ).resolves.toBeDefined();
       expect(prisma.serviceReturn.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('maps Prisma P2002 on serviceReturn.create to BadRequestException (race guard)', async () => {
+      const order = makeOrder({ warrantyExpiryDate: new Date(Date.now() + 5 * DAY) });
+      prisma.serviceOrder.findUnique.mockResolvedValue(order);
+      prisma.serviceReturn.findFirst.mockResolvedValue(null);
+      prisma.serviceReturn.create.mockRejectedValue({ code: 'P2002' });
+
+      await expect(
+        service.create(
+          {
+            serviceOrderId: 'so-1',
+            returnType: 'warranty',
+            returnReason: 'Retur race',
+          } as any,
+          'user-1',
+        ),
+      ).rejects.toThrow(/satu retur\/komplain/i);
     });
 
     it('rejects whitespace-only reason/complaint and non-done orders', async () => {
@@ -487,11 +498,7 @@ describe('ServiceReturnsService', () => {
       expect(updateData.status).toBe('approved');
       expect(updateData.resolution).toBe('Kembali dana');
       expect(updateData.refundAmount).toEqual(new Decimal(40000));
-      expect(prisma.serviceStatusHistory.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ status: 'approved', changedBy: 'user-1' }),
-        }),
-      );
+      expect(prisma.serviceStatusHistory.create).not.toHaveBeenCalled();
     });
 
     it('uses finalPrice/totalPrice when paymentStatus is paid', async () => {
@@ -720,6 +727,12 @@ describe('ServiceReturnsService', () => {
           ...txOverrides.serviceReturn,
         };
       }
+      if (txOverrides.serviceOrder) {
+        tx.serviceOrder = {
+          ...makeResolveTx(ret).serviceOrder,
+          ...txOverrides.serviceOrder,
+        };
+      }
       prisma.$transaction.mockImplementation(async (fn: any) => fn(tx));
       return tx;
     };
@@ -742,19 +755,104 @@ describe('ServiceReturnsService', () => {
       },
     );
 
-    it('requires newServiceOrderId for re-service resolution', async () => {
+    it('auto-creates follow-up SR (-C{n}) atomically when resolving re-service without newServiceOrderId', async () => {
+      const originalOrder = makeOrder({
+        serviceNumber: 'SR260626-001',
+        invoiceNumber: 'SR260626-001',
+        assignedTechnicianId: 'tech-1',
+        recipientStaffId: 'staff-1',
+        completenessItems: [{ name: 'Charger', checked: true }],
+        accessoriesIncluded: ['case'],
+      });
       const ret = makeReturn({
         status: 'approved',
         resolutionType: 're-service',
         newServiceOrderId: null,
+        customerComplaint: 'Layar blank lagi',
+        returnReason: 'Masih rusak',
+        serviceOrder: originalOrder,
+      });
+      const tx = setupResolve(ret, {
+        serviceOrder: {
+          findMany: jest.fn(async () => [
+            { serviceNumber: 'SR260626-001-C1', invoiceNumber: 'SR260626-001-C1' },
+          ]),
+          create: jest.fn(async ({ data }: any) => ({ id: 'so-follow', ...data })),
+        },
+        serviceReturn: {
+          update: jest.fn(async ({ data }: any) => ({ ...ret, ...data })),
+        },
+        user: {
+          findMany: jest.fn(async () => [{ id: 'tech-1' }, { id: 'staff-1' }]),
+        },
+      } as any);
+
+      const result = await service.resolve('sr-1', 'user-1', {});
+
+      expect(tx.serviceOrder.create).toHaveBeenCalledTimes(1);
+      const data = tx.serviceOrder.create.mock.calls[0][0].data;
+      expect(data).toEqual(
+        expect.objectContaining({
+          serviceNumber: 'SR260626-001-C2',
+          invoiceNumber: 'SR260626-001-C2',
+          parentServiceOrderId: 'so-1',
+          status: 'pending',
+          priority: 'urgent',
+          branchId: 'br-1',
+          customerId: 'cust-1',
+          warehouseId: 'wh-src',
+          deviceType: 'handphone',
+          warrantyDays: 7,
+          assignedTechnicianId: 'tech-1',
+          recipientStaffId: 'staff-1',
+          createdBy: 'user-1',
+          completenessItems: [{ name: 'Charger', checked: true }],
+          accessoriesIncluded: ['case'],
+        }),
+      );
+      expect(new Decimal(data.estimatedCost).toNumber()).toBe(0);
+      expect(new Decimal(data.totalPrice).toNumber()).toBe(0);
+      expect(data.complaint).toContain('RET-SRV-1');
+      expect(data.complaint).toContain('SR260626-001');
+      expect(tx.serviceReturn.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'sr-1' },
+          data: expect.objectContaining({ newServiceOrderId: 'so-follow' }),
+        }),
+      );
+      expect(tx.serviceStatusHistory.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            serviceOrderId: 'so-follow',
+            status: 'pending',
+          }),
+        }),
+      );
+      expect(tx.serviceStatusHistory.create).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ serviceOrderId: 'so-1' }),
+        }),
+      );
+      expect(result.status).toBe('resolved');
+    });
+
+    it('reuses existing newServiceOrderId without creating another follow-up SR', async () => {
+      const ret = makeReturn({
+        status: 'approved',
+        resolutionType: 're-service',
+        newServiceOrderId: 'so-existing',
         serviceOrder: makeOrder(),
       });
-      prisma.serviceReturn.findUnique.mockResolvedValue(ret);
+      const tx = setupResolve(ret, {
+        serviceOrder: {
+          create: jest.fn(),
+        },
+      } as any);
 
-      await expect(service.resolve('sr-1', 'user-1', {})).rejects.toThrow(
-        /re-service/,
-      );
-      expect(prisma.$transaction).not.toHaveBeenCalled();
+      await service.resolve('sr-1', 'user-1', {});
+
+      expect(tx.serviceOrder.create).not.toHaveBeenCalled();
+      expect(tx.serviceStatusHistory.create).not.toHaveBeenCalled();
     });
 
     it('uses conditional updateMany and prevents concurrent double resolve', async () => {
@@ -1242,11 +1340,7 @@ describe('ServiceReturnsService', () => {
         where: { id: 'so-1' },
         data: { paymentStatus: 'refunded' },
       });
-      expect(tx.serviceStatusHistory.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ status: 'resolved' }),
-        }),
-      );
+      expect(tx.serviceStatusHistory.create).not.toHaveBeenCalled();
     });
 
     it('sanitizes devicePassword and normalizes refundAmount on resolve response', async () => {
@@ -1392,6 +1486,70 @@ describe('ServiceReturnsService', () => {
         service.createReService('sr-1', {}, 'user-1'),
       ).rejects.toThrow(/sudah dibuat/);
       expect(ordersService.create).not.toHaveBeenCalled();
+    });
+
+    it('creates follow-up SR via tx (atomic) with shared invoice number and parent link', async () => {
+      const originalOrder = makeOrder({
+        serviceNumber: 'SR260626-005',
+        invoiceNumber: 'SR260626-005',
+        devicePassword: 'enc-secret',
+        warehouseId: 'wh-src',
+        completenessItems: [{ name: 'Box', checked: true }],
+      });
+      const ret = makeReturn({
+        status: 'approved',
+        resolutionType: 're-service',
+        newServiceOrderId: null,
+        serviceOrder: originalOrder,
+      });
+      prisma.serviceReturn.findUnique.mockResolvedValue(ret);
+      const tx = {
+        serviceReturn: {
+          updateMany: jest.fn(async () => ({ count: 1 })),
+          update: jest.fn(async ({ data }: any) => ({
+            ...ret,
+            ...data,
+            newServiceOrder: { id: 'so-follow', serviceNumber: 'SR260626-005-C1' },
+          })),
+        },
+        serviceOrder: {
+          findMany: jest.fn(async () => []),
+          create: jest.fn(async ({ data }: any) => ({ id: 'so-follow', ...data })),
+        },
+        serviceStatusHistory: { create: jest.fn(async () => ({})) },
+      };
+      prisma.$transaction.mockImplementation(async (fn: any) => fn(tx));
+
+      await service.createReService('sr-1', { notes: 'cek ulang' } as any, 'user-1');
+
+      expect(ordersService.create).not.toHaveBeenCalled();
+      const data = tx.serviceOrder.create.mock.calls[0][0].data;
+      expect(data).toEqual(
+        expect.objectContaining({
+          serviceNumber: 'SR260626-005-C1',
+          invoiceNumber: 'SR260626-005-C1',
+          parentServiceOrderId: 'so-1',
+          priority: 'urgent',
+          status: 'pending',
+          completenessItems: [{ name: 'Box', checked: true }],
+        }),
+      );
+      expect(data).not.toHaveProperty('devicePassword');
+      expect(new Decimal(data.estimatedCost).toNumber()).toBe(0);
+      expect(new Decimal(data.totalPrice).toNumber()).toBe(0);
+      expect(data.complaint).toContain('RET-SRV-1');
+      expect(data.complaint).toContain('SR260626-005');
+      expect(data.complaint).toContain('Faktur SR260626-005');
+      expect(tx.serviceStatusHistory.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ serviceOrderId: 'so-follow', status: 'pending' }),
+        }),
+      );
+      expect(tx.serviceReturn.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ newServiceOrderId: 'so-follow' }),
+        }),
+      );
     });
   });
 

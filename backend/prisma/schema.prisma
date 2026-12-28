@@ -2028,6 +2028,8 @@ model ServiceOrder {
   customerId           String? @map("customer_id") // Nullable for walk-in
   serviceTypeId        String? @map("service_type_id")
   assignedTechnicianId String? @map("assigned_technician_id")
+  // Follow-up complaint SR chain (-C1 -> -C2)
+  parentServiceOrderId String? @map("parent_service_order_id")
 
   // Customer info (snapshot or walk-in)
   customerName        String  @map("customer_name")
@@ -2141,9 +2143,12 @@ model ServiceOrder {
   layanan            ServiceOrderLayanan[]
   photos             ServicePhoto[]
   serviceReturns     ServiceReturn[]        @relation("ServiceReturnOriginal")
-  reServiceOrders    ServiceReturn[]        @relation("ServiceReturnReService")
+  reServiceOrders    ServiceReturn?         @relation("ServiceReturnReService")
+  parentServiceOrder ServiceOrder?          @relation("ServiceOrderFollowUp", fields: [parentServiceOrderId], references: [id], onDelete: SetNull)
+  followUpOrders     ServiceOrder[]         @relation("ServiceOrderFollowUp")
 
   @@index([serviceNumber])
+  @@index([parentServiceOrderId])
   @@index([internalNumber])
   @@index([quotationNumber])
   @@index([invoiceNumber])
@@ -2272,7 +2277,7 @@ model ServiceReturn {
   // Resolution
   resolution        String?  @db.Text
   resolutionType    String?  @map("resolution_type") // 're-service', 'refund', 'discount', 'replacement'
-  newServiceOrderId String?  @map("new_service_order_id")
+  newServiceOrderId String?  @unique @map("new_service_order_id")
   refundAmount      Decimal? @map("refund_amount") @db.Decimal(15, 2)
   refundMethod      String?  @map("refund_method")
   coaId             String?  @map("coa_id")

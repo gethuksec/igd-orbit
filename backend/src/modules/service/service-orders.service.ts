@@ -193,13 +193,53 @@ export class ServiceOrdersService {
     return { taxAmount, totalPrice };
   }
 
-  private generateServiceNumber(): string {
-    const date = new Date();
-    const dateStr = date.toISOString().slice(0, 10).replace(/-/g, '');
-    const random = Math.floor(Math.random() * 1000000)
-      .toString()
-      .padStart(6, '0');
-    return `SRV-${dateStr}-${random}`;
+  private getWibDateCode(date = new Date()): string {
+    const wib = new Date(date.getTime() + 7 * 60 * 60 * 1000);
+    const year = String(wib.getUTCFullYear()).slice(-2);
+    const month = String(wib.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(wib.getUTCDate()).padStart(2, '0');
+    return `${year}${month}${day}`;
+  }
+
+  /**
+   * Global WIB daily SR/Komplain sequence: SR{YY}{MM}{DD}-{NNN}.
+   * Scans both serviceNumber and invoiceNumber so the day's sequence stays
+   * unique across regular SR numbers and follow-up invoice numbers.
+   */
+  private async nextDailySrNumber(): Promise<string> {
+    const dateCode = this.getWibDateCode();
+    const prefix = `SR${dateCode}-`;
+    let maxSequence = 0;
+
+    if (typeof this.prisma.serviceOrder?.findMany === 'function') {
+      const rows = await this.prisma.serviceOrder.findMany({
+        where: {
+          OR: [
+            { serviceNumber: { startsWith: prefix } },
+            { invoiceNumber: { startsWith: prefix } },
+          ],
+        },
+        select: { serviceNumber: true, invoiceNumber: true },
+      });
+      const pattern = new RegExp(`^SR${dateCode}-(\\d{3,})$`);
+      for (const row of rows ?? []) {
+        for (const value of [row?.serviceNumber, row?.invoiceNumber]) {
+          if (typeof value !== 'string') continue;
+          const match = value.match(pattern);
+          if (!match) continue;
+          const seq = parseInt(match[1], 10);
+          if (Number.isFinite(seq)) {
+            maxSequence = Math.max(maxSequence, seq);
+          }
+        }
+      }
+    }
+
+    return `${prefix}${String(maxSequence + 1).padStart(3, '0')}`;
+  }
+
+  private async generateServiceNumber(): Promise<string> {
+    return this.nextDailySrNumber();
   }
 
   private generateInternalNumber(): string {
@@ -209,34 +249,8 @@ export class ServiceOrdersService {
     return `INT-${random}`;
   }
 
-  private async generateInvoiceNumber(branchId: string): Promise<string> {
-    const branch = await this.prisma.branch.findUnique({
-      where: { id: branchId },
-      select: { code: true },
-    });
-
-    const year = new Date().getFullYear();
-    const month = String(new Date().getMonth() + 1).padStart(2, '0');
-
-    const lastOrder = await this.prisma.serviceOrder.findFirst({
-      where: {
-        invoiceNumber: {
-          startsWith: `INV-SRV-${branch?.code || 'BR'}-${year}${month}`,
-        },
-      },
-      orderBy: {
-        invoiceNumber: 'desc',
-      },
-    });
-
-    let nextNumber = 1;
-    if (lastOrder && lastOrder.invoiceNumber) {
-      const parts = lastOrder.invoiceNumber.split('-');
-      const lastNum = parseInt(parts[parts.length - 1] || '0');
-      nextNumber = lastNum + 1;
-    }
-
-    return `INV-SRV-${branch?.code || 'BR'}-${year}${month}-${String(nextNumber).padStart(6, '0')}`;
+  private async generateInvoiceNumber(_branchId?: string): Promise<string> {
+    return this.nextDailySrNumber();
   }
 
   /**
@@ -664,6 +678,8 @@ export class ServiceOrdersService {
       part.warehouseId = await this.resolvePartWarehouse(this.prisma, part.warehouseId, serviceWarehouse.id, branchId);
     }
 
+    const serviceNumber = await this.generateServiceNumber();
+
     return await this.prisma.$transaction(async (tx) => {
       let taxAmount: Decimal | null = null;
       let totalPrice: Decimal | null = null;
@@ -683,7 +699,7 @@ export class ServiceOrdersService {
       try {
         serviceOrder = await tx.serviceOrder.create({
         data: {
-          serviceNumber: this.generateServiceNumber(),
+          serviceNumber,
           internalNumber: this.generateInternalNumber(),
           // IGDERP-240: idempotency key for offline intake replays
           clientMutationId: dto.clientMutationId || null,
@@ -983,6 +999,43 @@ export class ServiceOrdersService {
           orderBy: { createdAt: 'desc' },
           take: 5,
         },
+        parentServiceOrder: {
+          select: {
+            id: true,
+            serviceNumber: true,
+            invoiceNumber: true,
+            status: true,
+            completedAt: true,
+            statusHistory: {
+              orderBy: { createdAt: 'asc' },
+              select: { status: true, createdAt: true, notes: true },
+            },
+          },
+        },
+        reServiceOrders: {
+          select: {
+            id: true,
+            returnNumber: true,
+            returnType: true,
+            resolutionType: true,
+            customerComplaint: true,
+            resolution: true,
+            resolvedAt: true,
+          },
+        },
+        serviceReturns: {
+          orderBy: { createdAt: 'desc' },
+          select: {
+            id: true,
+            returnNumber: true,
+            status: true,
+            returnType: true,
+            resolutionType: true,
+            newServiceOrderId: true,
+            createdAt: true,
+            resolvedAt: true,
+          },
+        },
         _count: {
           select: {
             partsUsed: true,
@@ -993,7 +1046,15 @@ export class ServiceOrdersService {
       orderBy: { createdAt: 'desc' },
     });
 
-    return this.attachCreators(orders);
+    const withCreators = await this.attachCreators(orders);
+    return withCreators.map((order: any) => ({
+      ...order,
+      reServiceOrders: order?.reServiceOrders
+        ? Array.isArray(order.reServiceOrders)
+          ? order.reServiceOrders
+          : [order.reServiceOrders]
+        : [],
+    }));
   }
 
   async exportQueue(
@@ -1187,6 +1248,43 @@ export class ServiceOrdersService {
         photos: {
           orderBy: { createdAt: 'desc' },
         },
+        parentServiceOrder: {
+          select: {
+            id: true,
+            serviceNumber: true,
+            invoiceNumber: true,
+            status: true,
+            completedAt: true,
+            statusHistory: {
+              orderBy: { createdAt: 'asc' },
+              select: { status: true, createdAt: true, notes: true },
+            },
+          },
+        },
+        reServiceOrders: {
+          select: {
+            id: true,
+            returnNumber: true,
+            returnType: true,
+            resolutionType: true,
+            customerComplaint: true,
+            resolution: true,
+            resolvedAt: true,
+          },
+        },
+        serviceReturns: {
+          orderBy: { createdAt: 'desc' },
+          select: {
+            id: true,
+            returnNumber: true,
+            status: true,
+            returnType: true,
+            resolutionType: true,
+            newServiceOrderId: true,
+            createdAt: true,
+            resolvedAt: true,
+          },
+        },
       },
     });
 
@@ -1229,7 +1327,15 @@ export class ServiceOrdersService {
     }
 
     const [withCreator] = await this.attachCreators([serviceOrder]);
-    return withCreator;
+    const rawSourceReturns = (withCreator as any)?.reServiceOrders;
+    return {
+      ...withCreator,
+      reServiceOrders: rawSourceReturns
+        ? Array.isArray(rawSourceReturns)
+          ? rawSourceReturns
+          : [rawSourceReturns]
+        : [],
+    } as unknown as typeof withCreator;
   }
 
   async update(
@@ -1346,9 +1452,6 @@ export class ServiceOrdersService {
     }
 
     // Handle date fields
-    if (dto.receivedDate) {
-      updateData.receivedDate = new Date(dto.receivedDate);
-    }
     if (dto.promisedDate) {
       updateData.promisedDate = new Date(dto.promisedDate);
     }

@@ -1,8 +1,50 @@
 import { api } from './api';
 
+export interface ServiceStatusHistorySummary {
+  id?: string;
+  status: string;
+  createdAt: string;
+  notes?: string | null;
+}
+
+export interface ServiceOrderParentSummary {
+  id: string;
+  serviceNumber: string;
+  invoiceNumber?: string | null;
+  status: string;
+  completedAt?: string | null;
+  statusHistory?: ServiceStatusHistorySummary[];
+}
+
+export interface ServiceReturnSourceSummary {
+  id: string;
+  returnNumber: string;
+  returnType?: string | null;
+  resolutionType?: string | null;
+  customerComplaint?: string | null;
+  resolution?: string | null;
+  resolvedAt?: string | null;
+}
+
+export interface ServiceReturnSummary {
+  id: string;
+  returnNumber: string;
+  status: string;
+  returnType?: string | null;
+  resolutionType?: string | null;
+  newServiceOrderId?: string | null;
+  createdAt?: string | null;
+  resolvedAt?: string | null;
+}
+
 export interface ServiceOrder {
   id: string;
   serviceNumber: string;
+  invoiceNumber?: string | null;
+  parentServiceOrderId?: string | null;
+  parentServiceOrder?: ServiceOrderParentSummary | null;
+  reServiceOrders?: ServiceReturnSourceSummary[] | ServiceReturnSourceSummary | null;
+  serviceReturns?: ServiceReturnSummary[];
   customerId: string;
   // Snapshot fields for walk-in / inline customer data
   customerName?: string;

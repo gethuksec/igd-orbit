@@ -13,8 +13,9 @@ export default function ServiceSearch({ onSearch, isLoading, error }: ServiceSea
   const [localError, setLocalError] = useState('');
 
   const validateServiceNumber = (value: string): boolean => {
-    // Format default: SRV-YYYYMMDD-XXXXXX (contoh: SRV-20251115-123456)
-    const pattern = /^SRV-\d{8}-\d{6}$/;
+    // Legacy: SRV-YYYYMMDD-XXXXXX (contoh: SRV-20251115-123456)
+    // Baru: SRYYMMDD-NNN atau lanjutan komplain SRYYMMDD-NNN-C1
+    const pattern = /^(SRV-\d{8}-\d{6}|SR\d{6}-\d{3}(-C\d+)?)$/;
     return pattern.test(value);
   };
 
@@ -29,7 +30,7 @@ export default function ServiceSearch({ onSearch, isLoading, error }: ServiceSea
     const trimmed = serviceNumber.trim().toUpperCase();
     
     if (!validateServiceNumber(trimmed)) {
-      setLocalError('Format nomor service tidak valid. Contoh: SRV-20251115-123456');
+      setLocalError('Format nomor service tidak valid. Contoh: SR260626-001 atau SRV-20251115-123456');
       return;
     }
 
@@ -50,7 +51,7 @@ export default function ServiceSearch({ onSearch, isLoading, error }: ServiceSea
         <div className="flex-1">
           <Input
             type="text"
-            placeholder="Masukkan nomor nota / nomor service (contoh: SRV-20251115-123456)"
+            placeholder="Masukkan nomor nota / nomor service (contoh: SR260626-001)"
             value={serviceNumber}
             onChange={(e) => {
               setServiceNumber(e.target.value);

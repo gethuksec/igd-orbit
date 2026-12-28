@@ -17,6 +17,7 @@ import { CurrencyInput } from '@/components/ui/currency-input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import LockModal, { LOCK_TYPE_LABELS, type LockType } from '@/components/services/LockModal';
 import { usePermissions } from '@/hooks/usePermissions';
+import { mandatoryRulesService } from '@/services/mandatory-rules.service';
 import { toNullableNumber } from '@/utils/numberInput';
 
 // Common device units for combobox suggestions
@@ -266,11 +267,24 @@ export default function ServiceOrderForm() {
       ((serviceOrder as any)?.devicePassword === null ||
         (serviceOrder as any)?.devicePassword === undefined),
   );
-  const receivedDateLocked =
+  const statusReceivedDateLocked =
     isEdit &&
     !['pending', 'diagnosed'].includes(
       String((serviceOrder as any)?.status || '').toLowerCase(),
     );
+
+  // Mandatory Rules: service tanggal_terima lock (mirrors Smart Repair intake)
+  const { data: capsData } = useQuery({
+    queryKey: ['service-capabilities'],
+    queryFn: () => mandatoryRulesService.resolve('service'),
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
+    networkMode: 'always',
+  });
+  const enforced = !!capsData && !capsData.legacy && capsData.configured;
+  const caps: Record<string, boolean> = capsData?.caps ?? {};
+  const receivedDateLocked =
+    statusReceivedDateLocked || (enforced && !caps.tanggal_terima);
 
   const technicianOptions: any[] = Array.isArray(technicians) ? [...technicians] : [];
   const assignedTechnician = (serviceOrder as any)?.assignedTechnician;
@@ -960,7 +974,9 @@ export default function ServiceOrderForm() {
                 />
                 {receivedDateLocked && (
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                    Terkunci — hanya bisa diubah saat status Pending/Diagnosa
+                    {statusReceivedDateLocked
+                      ? 'Terkunci — hanya bisa diubah saat status Pending/Diagnosa'
+                      : 'Terkunci — tanggal terima diatur oleh aturan wajib'}
                   </p>
                 )}
               </div>

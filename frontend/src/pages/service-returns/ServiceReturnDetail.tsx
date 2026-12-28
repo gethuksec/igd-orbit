@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft, Loader2, Printer } from 'lucide-react';
 import { serviceReturnsService } from '../../services/service-returns.service';
 import { paymentMethodsService } from '@/services/payment-methods.service';
 import { toast } from 'sonner';
@@ -151,9 +151,14 @@ export default function ServiceReturnDetail() {
   const invalidateRelated = (orderId?: string | null) => {
     queryClient.invalidateQueries({ queryKey: ['service-return', id] });
     queryClient.invalidateQueries({ queryKey: ['service-returns'] });
+    queryClient.invalidateQueries({ queryKey: ['service-orders'] });
     const relatedOrderId = orderId || returnItem?.serviceOrderId || returnItem?.serviceOrder?.id;
     if (relatedOrderId) {
       queryClient.invalidateQueries({ queryKey: ['service-order', relatedOrderId] });
+    }
+    const newOrderId = returnItem?.newServiceOrderId || returnItem?.newServiceOrder?.id;
+    if (newOrderId) {
+      queryClient.invalidateQueries({ queryKey: ['service-order', newOrderId] });
     }
   };
 
@@ -211,8 +216,13 @@ export default function ServiceReturnDetail() {
           ? returnItem.restockedPartIds
           : undefined,
       }),
-    onSuccess: () => {
-      toast.success('Retur berhasil diselesaikan');
+    onSuccess: (resolved: any) => {
+      const followUpNumber = resolved?.newServiceOrder?.serviceNumber;
+      toast.success(
+        followUpNumber
+          ? `Retur selesai — SR lanjutan ${followUpNumber} dibuat`
+          : 'Retur berhasil diselesaikan',
+      );
       invalidateRelated();
       setShowResolveDialog(false);
     },
@@ -593,7 +603,7 @@ export default function ServiceReturnDetail() {
       {returnItem.newServiceOrder && (
         <Card>
           <CardHeader>
-            <CardTitle>Order Service Ulang</CardTitle>
+            <CardTitle>Order Service Ulang / Faktur SR Lanjutan</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             <div className="flex gap-4">
@@ -605,9 +615,32 @@ export default function ServiceReturnDetail() {
                 {returnItem.newServiceOrder.serviceNumber}
               </Link>
             </div>
+            {returnItem.newServiceOrder.invoiceNumber && (
+              <div className="flex gap-4">
+                <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">No. Faktur</div>
+                <div className="font-medium">{returnItem.newServiceOrder.invoiceNumber}</div>
+              </div>
+            )}
             <div className="flex gap-4">
               <div className="w-36 shrink-0 text-gray-500 dark:text-gray-400">Status</div>
-              <div>{returnItem.newServiceOrder.status}</div>
+              <StatusDot tone={getStatusTone(returnItem.newServiceOrder.status)}>
+                {returnItem.newServiceOrder.status}
+              </StatusDot>
+            </div>
+            <div className="pt-1">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  window.open(
+                    `/service-orders/${returnItem.newServiceOrder!.id}/print?type=invoice`,
+                    '_blank',
+                  )
+                }
+              >
+                <Printer className="w-4 h-4 mr-1" />
+                Cetak Faktur SR Lanjutan
+              </Button>
             </div>
           </CardContent>
         </Card>
@@ -711,7 +744,7 @@ export default function ServiceReturnDetail() {
                     ))}
                   </FormSelect>
                 </div>
-                <div>
+                <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
                     Akun CoA
                   </label>
@@ -889,6 +922,26 @@ export default function ServiceReturnDetail() {
             <p className="text-muted-foreground">
               Retur {returnItem.returnNumber} akan ditandai Selesai.
             </p>
+            {returnItem.resolutionType === 're-service' &&
+              !returnItem.newServiceOrderId && (
+                <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-200">
+                  SR lanjutan komplain (nomor <strong>-C1</strong>) beserta faktur SR
+                  lanjutan akan dibuat otomatis saat retur diselesaikan.
+                </div>
+              )}
+            {returnItem.resolutionType === 're-service' &&
+              returnItem.newServiceOrderId &&
+              returnItem.newServiceOrder && (
+                <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+                  SR lanjutan sudah dibuat:{' '}
+                  <Link
+                    to={`/service-orders/${returnItem.newServiceOrder.id}`}
+                    className="font-semibold underline"
+                  >
+                    {returnItem.newServiceOrder.serviceNumber}
+                  </Link>
+                </div>
+              )}
             <div className="rounded-md border bg-muted/30 p-3 space-y-2">
               <div className="flex justify-between gap-4">
                 <span className="text-muted-foreground">Nominal Refund</span>

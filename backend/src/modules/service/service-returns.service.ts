@@ -164,24 +164,221 @@ export class ServiceReturnsService {
     return fallbackAmount;
   }
 
-  private async appendStatusHistory(
-    db: any,
-    serviceOrderId: string,
-    status: string,
-    notes: string,
-    changedBy: string,
-    previousStatus?: string | null,
-  ): Promise<void> {
-    if (!db?.serviceStatusHistory?.create) return;
-    await db.serviceStatusHistory.create({
-      data: {
-        serviceOrderId,
-        status,
-        previousStatus: previousStatus ?? null,
-        notes,
-        changedBy,
+  private cloneJsonValue(value: any): any {
+    if (value === null || value === undefined) return null;
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  private stripFollowUpSuffix(value?: string | null): string | null {
+    const raw = String(value ?? '').trim();
+    if (!raw) return null;
+    const stripped = raw.replace(/-C\d+$/i, '');
+    return stripped || null;
+  }
+
+  private async generateFollowUpNumber(
+    tx: any,
+    originalOrder: any,
+  ): Promise<string> {
+    const root =
+      this.stripFollowUpSuffix(originalOrder?.serviceNumber) ||
+      this.stripFollowUpSuffix(originalOrder?.invoiceNumber);
+    if (!root) {
+      throw new BadRequestException(
+        'Nomor service asal tidak tersedia untuk membuat SR lanjutan',
+      );
+    }
+
+    let maxSequence = 0;
+    if (typeof tx?.serviceOrder?.findMany === 'function') {
+      const rows = await tx.serviceOrder.findMany({
+        where: {
+          OR: [
+            { serviceNumber: { startsWith: `${root}-C` } },
+            { invoiceNumber: { startsWith: `${root}-C` } },
+          ],
+        },
+        select: { serviceNumber: true, invoiceNumber: true },
+      });
+      const escapedRoot = root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const pattern = new RegExp(`^${escapedRoot}-C(\\d+)$`, 'i');
+      for (const row of rows ?? []) {
+        for (const value of [row?.serviceNumber, row?.invoiceNumber]) {
+          if (typeof value !== 'string') continue;
+          const match = value.match(pattern);
+          if (!match) continue;
+          const seq = parseInt(match[1], 10);
+          if (Number.isFinite(seq)) {
+            maxSequence = Math.max(maxSequence, seq);
+          }
+        }
+      }
+    }
+
+    return `${root}-C${maxSequence + 1}`;
+  }
+
+  private async resolveActiveFollowUpStaff(
+    tx: any,
+    originalOrder: any,
+  ): Promise<{
+    assignedTechnicianId: string | null;
+    recipientStaffId: string | null;
+  }> {
+    let assignedTechnicianId = originalOrder?.assignedTechnicianId ?? null;
+    let recipientStaffId = originalOrder?.recipientStaffId ?? null;
+    const ids = [assignedTechnicianId, recipientStaffId].filter(
+      (id): id is string => Boolean(id),
+    );
+    if (ids.length > 0 && typeof tx?.user?.findMany === 'function') {
+      const users = await tx.user.findMany({
+        where: { id: { in: ids }, isActive: true, deletedAt: null },
+        select: { id: true },
+      });
+      const activeIds = new Set((users ?? []).map((u: any) => u?.id));
+      if (assignedTechnicianId && !activeIds.has(assignedTechnicianId)) {
+        assignedTechnicianId = null;
+      }
+      if (recipientStaffId && !activeIds.has(recipientStaffId)) {
+        recipientStaffId = null;
+      }
+    }
+    return { assignedTechnicianId, recipientStaffId };
+  }
+
+  private async createFollowUpOrderInTx(
+    tx: any,
+    serviceReturn: any,
+    originalOrder: any,
+    options: {
+      userId: string;
+      serviceTypeId?: string | null;
+      priority?: 'normal' | 'urgent';
+      notes?: string | null;
+    },
+  ): Promise<any> {
+    if (!originalOrder) {
+      throw new NotFoundException('Service order tidak ditemukan');
+    }
+    const followUpNumber = await this.generateFollowUpNumber(
+      tx,
+      originalOrder,
+    );
+    const previousReference = [
+      `SR ${originalOrder.serviceNumber || '—'}`,
+      originalOrder.invoiceNumber
+        ? `Faktur ${originalOrder.invoiceNumber}`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(' / ');
+    const complaintDetail =
+      String(
+        serviceReturn?.customerComplaint || serviceReturn?.returnReason || '',
+      ).trim() || 'Komplain lanjutan';
+    const complaint = [
+      `Lanjutan komplain dari retur ${serviceReturn?.returnNumber || serviceReturn?.id || '—'} — ${previousReference}.`,
+      complaintDetail,
+      options.notes?.trim() ? `Catatan: ${options.notes.trim()}` : null,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const staff = await this.resolveActiveFollowUpStaff(tx, originalOrder);
+    const priority = options.priority ?? 'urgent';
+
+    if (typeof tx?.serviceOrder?.create === 'function') {
+      const created = await tx.serviceOrder.create({
+        data: {
+          serviceNumber: followUpNumber,
+          invoiceNumber: followUpNumber,
+          branchId: originalOrder.branchId,
+          warehouseId: originalOrder.warehouseId ?? null,
+          customerId: originalOrder.customerId ?? null,
+          serviceTypeId: options.serviceTypeId || originalOrder.serviceTypeId || null,
+          serviceSubType: originalOrder.serviceSubType ?? null,
+          customerName: originalOrder.customerName,
+          customerPhone: originalOrder.customerPhone,
+          customerEmail: originalOrder.customerEmail ?? null,
+          customerSubdistrict: originalOrder.customerSubdistrict ?? null,
+          deviceType: originalOrder.deviceType,
+          deviceUnit: originalOrder.deviceUnit ?? null,
+          deviceColor: originalOrder.deviceColor ?? null,
+          deviceSerial: originalOrder.deviceSerial ?? null,
+          deviceImei: originalOrder.deviceImei ?? null,
+          deviceLockType: originalOrder.deviceLockType ?? 'none',
+          deviceCondition: originalOrder.deviceCondition ?? null,
+          accessoriesIncluded: this.cloneJsonValue(
+            originalOrder.accessoriesIncluded,
+          ),
+          completenessItems: this.cloneJsonValue(
+            originalOrder.completenessItems,
+          ),
+          complaint,
+          status: 'pending',
+          priority,
+          receivedDate: new Date(),
+          estimatedCost: new Decimal(0),
+          totalPrice: new Decimal(0),
+          warrantyDays: originalOrder.warrantyDays ?? 30,
+          parentServiceOrderId: originalOrder.id,
+          assignedTechnicianId: staff.assignedTechnicianId,
+          recipientStaffId: staff.recipientStaffId,
+          createdBy: options.userId,
+        },
+      });
+
+      if (typeof tx?.serviceStatusHistory?.create === 'function') {
+        await tx.serviceStatusHistory.create({
+          data: {
+            serviceOrderId: created.id,
+            status: 'pending',
+            previousStatus: null,
+            notes: `Service order lanjutan dari retur ${serviceReturn?.returnNumber || serviceReturn?.id || '—'}`,
+            changedBy: options.userId,
+          },
+        });
+      }
+      return created;
+    }
+
+    // Fallback for lightweight clients/test doubles without tx.serviceOrder.
+    return this.serviceOrdersService.create(
+      {
+        customerId: originalOrder.customerId || undefined,
+        serviceTypeId:
+          options.serviceTypeId || originalOrder.serviceTypeId || undefined,
+        customerName: originalOrder.customerName,
+        customerPhone: originalOrder.customerPhone,
+        customerEmail: originalOrder.customerEmail || undefined,
+        customerSubdistrict: originalOrder.customerSubdistrict || undefined,
+        deviceType: originalOrder.deviceType as
+          | 'handphone'
+          | 'laptop'
+          | 'tablet'
+          | 'other',
+        deviceUnit: originalOrder.deviceUnit || undefined,
+        deviceColor: originalOrder.deviceColor || undefined,
+        deviceSerial: originalOrder.deviceSerial || undefined,
+        deviceImei: originalOrder.deviceImei || undefined,
+        deviceCondition: originalOrder.deviceCondition || undefined,
+        accessoriesIncluded: Array.isArray(originalOrder.accessoriesIncluded)
+          ? originalOrder.accessoriesIncluded
+          : undefined,
+        completenessItems: Array.isArray(originalOrder.completenessItems)
+          ? originalOrder.completenessItems
+          : undefined,
+        warehouseId: originalOrder.warehouseId || undefined,
+        complaint,
+        priority,
+        estimatedCost: 0,
+        finalPrice: 0,
+        warrantyDays: originalOrder.warrantyDays ?? undefined,
+        assignedTechnicianId: staff.assignedTechnicianId || undefined,
+        recipientStaffId: staff.recipientStaffId || undefined,
       },
-    });
+      options.userId,
+      originalOrder.branchId,
+    );
   }
 
   /**
@@ -222,18 +419,18 @@ export class ServiceReturnsService {
       );
     }
 
-    // Only one currently open return per service order. Resolved/rejected
-    // returns do not block a later return while warranty is still active.
+    // Policy B1: one non-rejected return/complaint per SR invoice. Only a
+    // rejected return frees the order for another submission.
     const existingReturn = await this.prisma.serviceReturn.findFirst({
       where: {
         serviceOrderId: dto.serviceOrderId,
-        status: { in: ['pending', 'approved'] },
+        status: { not: 'rejected' },
       },
     });
 
     if (existingReturn) {
       throw new BadRequestException(
-        `Service order sudah memiliki retur aktif (${existingReturn.returnNumber}). Selesaikan atau tolak retur yang ada sebelum membuat retur baru.`,
+        `Service order sudah memiliki retur/komplain (${existingReturn.returnNumber}, status ${existingReturn.status}). Satu service order hanya dapat memiliki satu retur/komplain.`,
       );
     }
 
@@ -273,37 +470,38 @@ export class ServiceReturnsService {
       throw new BadRequestException('Gagal membuat nomor retur yang unik');
     }
 
-    const serviceReturn = await this.prisma.serviceReturn.create({
-      data: {
-        returnNumber,
-        serviceOrderId: dto.serviceOrderId,
-        returnType: dto.returnType,
-        returnReason,
-        customerComplaint: customerComplaint || null,
-        isWithinWarranty,
-        isWithinReturnPeriod: isWithinWarranty,
-        status: 'pending',
-        returnedAt: new Date(),
-        createdBy: userId,
-      },
-      include: {
-        serviceOrder: {
-          include: {
-            customer: true,
-            branch: true,
+    let serviceReturn;
+    try {
+      serviceReturn = await this.prisma.serviceReturn.create({
+        data: {
+          returnNumber,
+          serviceOrderId: dto.serviceOrderId,
+          returnType: dto.returnType,
+          returnReason,
+          customerComplaint: customerComplaint || null,
+          isWithinWarranty,
+          isWithinReturnPeriod: isWithinWarranty,
+          status: 'pending',
+          returnedAt: new Date(),
+          createdBy: userId,
+        },
+        include: {
+          serviceOrder: {
+            include: {
+              customer: true,
+              branch: true,
+            },
           },
         },
-      },
-    });
-
-    await this.appendStatusHistory(
-      this.prisma,
-      serviceOrder.id,
-      'pending',
-      `Retur ${serviceReturn.returnNumber} dibuat: ${returnReason}`,
-      userId,
-      serviceOrder.status,
-    );
+      });
+    } catch (error: any) {
+      if (error?.code === 'P2002') {
+        throw new BadRequestException(
+          'Service order ini sudah memiliki retur/komplain. Satu service order hanya dapat memiliki satu retur/komplain.',
+        );
+      }
+      throw error;
+    }
 
     return this.sanitizeReturn(serviceReturn);
   }
@@ -732,15 +930,6 @@ export class ServiceReturnsService {
       },
     });
 
-    await this.appendStatusHistory(
-      this.prisma,
-      order.id,
-      'approved',
-      `Retur ${serviceReturn.returnNumber} disetujui (${dto.resolutionType}): ${resolution}`,
-      userId,
-      serviceReturn.status,
-    );
-
     return this.sanitizeReturn(updated);
   }
 
@@ -827,7 +1016,6 @@ export class ServiceReturnsService {
     }
 
     const originalOrder = serviceReturn.serviceOrder;
-    const accessories = originalOrder.accessoriesIncluded as any;
 
     return this.prisma.$transaction(async (tx) => {
       const claim = await tx.serviceReturn.updateMany({
@@ -845,32 +1033,16 @@ export class ServiceReturnsService {
         );
       }
 
-      const newServiceOrder = await this.serviceOrdersService.create(
+      const newServiceOrder = await this.createFollowUpOrderInTx(
+        tx,
+        serviceReturn,
+        originalOrder,
         {
-          customerId: originalOrder.customerId || undefined,
-          serviceTypeId:
-            dto.serviceTypeId || originalOrder.serviceTypeId || undefined,
-          customerName: originalOrder.customerName,
-          customerPhone: originalOrder.customerPhone,
-          customerEmail: originalOrder.customerEmail || undefined,
-          customerSubdistrict: originalOrder.customerSubdistrict || undefined,
-          deviceType: originalOrder.deviceType as
-            | 'handphone'
-            | 'laptop'
-            | 'tablet'
-            | 'other',
-          deviceUnit: originalOrder.deviceUnit || undefined,
-          deviceColor: originalOrder.deviceColor || undefined,
-          deviceSerial: originalOrder.deviceSerial || undefined,
-          deviceImei: originalOrder.deviceImei || undefined,
-          deviceCondition: originalOrder.deviceCondition || undefined,
-          accessoriesIncluded: Array.isArray(accessories) ? accessories : undefined,
-          warehouseId: originalOrder.warehouseId || undefined,
-          complaint: `Re-service dari ${originalOrder.serviceNumber}. ${dto.notes || serviceReturn.returnReason}`,
+          userId,
+          serviceTypeId: dto.serviceTypeId,
           priority: (dto.priority ?? 'urgent') as 'normal' | 'urgent',
+          notes: dto.notes,
         },
-        userId,
-        originalOrder.branchId,
       );
 
       const updated = await tx.serviceReturn.update({
@@ -1286,15 +1458,6 @@ export class ServiceReturnsService {
       );
     }
 
-    if (
-      serviceReturn.resolutionType === 're-service' &&
-      !serviceReturn.newServiceOrderId
-    ) {
-      throw new BadRequestException(
-        'Service order re-service belum dibuat untuk retur ini',
-      );
-    }
-
     const effectiveRestockParts =
       dto?.restockParts !== undefined
         ? Boolean(dto.restockParts)
@@ -1328,8 +1491,32 @@ export class ServiceReturnsService {
         );
       }
 
+      let createdFollowUpOrder: any = null;
+      if (
+        serviceReturn.resolutionType === 're-service' &&
+        !serviceReturn.newServiceOrderId
+      ) {
+        createdFollowUpOrder = await this.createFollowUpOrderInTx(
+          tx,
+          serviceReturn,
+          serviceReturn.serviceOrder,
+          { userId, priority: 'urgent' },
+        );
+        if (typeof tx.serviceReturn.update === 'function') {
+          await tx.serviceReturn.update({
+            where: { id },
+            data: {
+              newServiceOrderId: createdFollowUpOrder.id,
+              updatedAt: new Date(),
+            },
+          });
+        }
+      }
+
       const effectiveReturn = {
         ...serviceReturn,
+        newServiceOrderId:
+          createdFollowUpOrder?.id ?? serviceReturn.newServiceOrderId,
         restockParts: effectiveRestockParts,
         restockedPartIds: requestedPartIds ?? serviceReturn.restockedPartIds,
       };
@@ -1392,15 +1579,6 @@ export class ServiceReturnsService {
         }
       }
 
-      await this.appendStatusHistory(
-        tx,
-        order?.id ?? serviceReturn.serviceOrderId,
-        'resolved',
-        `Retur ${serviceReturn.returnNumber} diselesaikan`,
-        userId,
-        'approved',
-      );
-
       let updated: any = null;
       if (typeof tx.serviceReturn.findUnique === 'function') {
         updated = await tx.serviceReturn.findUnique({
@@ -1428,6 +1606,8 @@ export class ServiceReturnsService {
           status: 'resolved',
           resolvedAt,
           updatedAt: resolvedAt,
+          newServiceOrderId:
+            createdFollowUpOrder?.id ?? serviceReturn.newServiceOrderId,
           restockParts: effectiveRestockParts,
           restockedPartIds: requestedPartIds ?? serviceReturn.restockedPartIds,
         };

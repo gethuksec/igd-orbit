@@ -473,7 +473,12 @@ export default function SmartRepairDetailPage() {
   const showVoid = canVoidPayment && status === 'done' && isPaid && !isCancelled;
   const showFastClose = canFastClose && status === 'pending' && !isCancelled;
   const showPickupClose = canAdvanceStatus && status === 'ready-cancel' && !isCancelled;
-  const showCreateReturn = canCreateReturn && status === 'done' && !isCancelled;
+  const existingReturn = Array.isArray(order.serviceReturns)
+    ? order.serviceReturns.find((ret: any) => ret?.status !== 'rejected')
+    : null;
+  const showCreateReturn =
+    canCreateReturn && status === 'done' && !isCancelled && !existingReturn;
+  const showExistingReturnLink = status === 'done' && !isCancelled && !!existingReturn;
   const showCancel =
     canCancel &&
     ['pending', 'diagnosed', 'in-progress', 'qc'].includes(status) &&
@@ -489,6 +494,7 @@ export default function SmartRepairDetailPage() {
     showFastClose,
     showPickupClose,
     showCreateReturn,
+    showExistingReturnLink,
     showCancel,
   ].some(Boolean);
 
@@ -706,6 +712,14 @@ export default function SmartRepairDetailPage() {
                       onClick={() => { setVoidReason(''); setOpenVoid(true); }}
                     >
                       Void pembayaran
+                    </DropdownMenuItem>
+                  )}
+                  {showExistingReturnLink && (
+                    <DropdownMenuItem
+                      className="font-semibold"
+                      onClick={() => navigate(`/service-returns/${existingReturn.id}`)}
+                    >
+                      Lihat Retur / Komplain ({existingReturn.returnNumber})
                     </DropdownMenuItem>
                   )}
                   {showCreateReturn && (

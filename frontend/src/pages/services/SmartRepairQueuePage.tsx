@@ -5,6 +5,7 @@ import { Loader2, Search, Wrench } from 'lucide-react';
 import { serviceOrdersService } from '@/services/service-orders.service';
 import { useBranchFilter, BranchFilterSelect } from '@/components/branch/BranchFilter';
 import { ExportButton, RowsPerPageSelect, StatusDot, datedFilename } from '@/components/shared';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -60,6 +61,45 @@ function getStatusTone(status: string): 'ok' | 'warn' | 'off' | 'bad' {
   if (s === 'cancelled') return 'bad';
   if (['pending', 'diagnosed', 'quoted', 'approved', 'in-progress', 'qc'].includes(s)) return 'warn';
   return 'off';
+}
+
+const STATUS_LABELS: Record<string, string> = {
+  pending: 'Receive',
+  diagnosed: 'Diagnose',
+  'in-progress': 'In Progress',
+  qc: 'QC',
+  ready: 'Ready',
+  done: 'Done',
+  cancelled: 'Cancel',
+  'ready-cancel': 'Ready Cancel',
+};
+
+function getSourceReturn(order: any): any {
+  const source = order?.reServiceOrders;
+  if (Array.isArray(source)) return source[0] || null;
+  return source || null;
+}
+
+function isFollowUpOrder(order: any): boolean {
+  return Boolean(
+    order?.parentServiceOrderId ||
+      order?.parentServiceOrder ||
+      getSourceReturn(order),
+  );
+}
+
+function getPreviousLastStatus(order: any): string {
+  const parent = order?.parentServiceOrder;
+  const history = Array.isArray(parent?.statusHistory) ? parent.statusHistory : [];
+  if (history.length > 0) {
+    const sorted = [...history].sort(
+      (a: any, b: any) =>
+        new Date(a?.createdAt || 0).getTime() - new Date(b?.createdAt || 0).getTime(),
+    );
+    const latest = sorted[sorted.length - 1];
+    if (latest?.status) return String(latest.status);
+  }
+  return parent?.status ? String(parent.status) : '';
 }
 
 function getPageNumbers(current: number, totalPages: number): (number | '...')[] {
@@ -137,9 +177,17 @@ export default function SmartRepairQueuePage() {
     if (searchQuery) {
       rows = rows.filter((o: any) => {
         const statusKey = String(o.status || '').toLowerCase();
+        const sourceReturn = getSourceReturn(o);
         const haystack = [
           o.serviceNumber,
+          o.invoiceNumber,
           o.internalNumber,
+          o.parentServiceOrder?.serviceNumber,
+          o.parentServiceOrder?.invoiceNumber,
+          getPreviousLastStatus(o),
+          STATUS_LABELS[getPreviousLastStatus(o)] || getPreviousLastStatus(o),
+          sourceReturn?.returnNumber,
+          sourceReturn?.customerComplaint,
           o.customerName,
           o.customer?.name,
           o.customerPhone,
@@ -374,13 +422,39 @@ export default function SmartRepairQueuePage() {
                         onClick={() => openOrder(order)}
                       >
                         <TableCell className="px-3 py-2">
-                          <Link
-                            to={`/services/smart-repair/${order.id}`}
-                            onClick={(e) => e.stopPropagation()}
-                            className="font-mono text-xs font-medium tabular-nums text-primary-700 transition-colors hover:underline dark:text-primary-300"
-                          >
-                            {order.serviceNumber}
-                          </Link>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Link
+                              to={`/services/smart-repair/${order.id}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="font-mono text-xs font-medium tabular-nums text-primary-700 transition-colors hover:underline dark:text-primary-300"
+                            >
+                              {order.serviceNumber}
+                            </Link>
+                            {isFollowUpOrder(order) && (
+                              <Badge
+                                variant="outline"
+                                className="border-amber-300 bg-amber-50 px-1.5 py-0 text-[10px] font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
+                              >
+                                Lanjutan Komplain
+                              </Badge>
+                            )}
+                          </div>
+                          {isFollowUpOrder(order) && order.invoiceNumber && (
+                            <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                              Faktur: {order.invoiceNumber}
+                            </div>
+                          )}
+                          {isFollowUpOrder(order) && order.parentServiceOrder && (
+                            <div className="mt-0.5 text-[10px] text-muted-foreground">
+                              Dari {order.parentServiceOrder.serviceNumber}
+                              {order.parentServiceOrder.invoiceNumber
+                                ? ` / ${order.parentServiceOrder.invoiceNumber}`
+                                : ''}
+                              {getPreviousLastStatus(order)
+                                ? ` · ${STATUS_LABELS[getPreviousLastStatus(order)] || getPreviousLastStatus(order)}`
+                                : ''}
+                            </div>
+                          )}
                         </TableCell>
                         <TableCell className="px-3 py-2">
                           <div className="text-xs font-medium text-foreground">
@@ -462,13 +536,41 @@ export default function SmartRepairQueuePage() {
                       className="cursor-pointer rounded-xl border border-border bg-white p-3.5 shadow-sm dark:bg-gray-900"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <Link
-                          to={`/services/smart-repair/${order.id}`}
-                          onClick={(e) => e.stopPropagation()}
-                          className="font-mono text-xs font-medium tabular-nums text-primary-700 dark:text-primary-300"
-                        >
-                          {order.serviceNumber}
-                        </Link>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Link
+                              to={`/services/smart-repair/${order.id}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="font-mono text-xs font-medium tabular-nums text-primary-700 dark:text-primary-300"
+                            >
+                              {order.serviceNumber}
+                            </Link>
+                            {isFollowUpOrder(order) && (
+                              <Badge
+                                variant="outline"
+                                className="border-amber-300 bg-amber-50 px-1.5 py-0 text-[10px] font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
+                              >
+                                Lanjutan Komplain
+                              </Badge>
+                            )}
+                          </div>
+                          {isFollowUpOrder(order) && order.invoiceNumber && (
+                            <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                              Faktur: {order.invoiceNumber}
+                            </div>
+                          )}
+                          {isFollowUpOrder(order) && order.parentServiceOrder && (
+                            <div className="mt-0.5 text-[10px] text-muted-foreground">
+                              Dari {order.parentServiceOrder.serviceNumber}
+                              {order.parentServiceOrder.invoiceNumber
+                                ? ` / ${order.parentServiceOrder.invoiceNumber}`
+                                : ''}
+                              {getPreviousLastStatus(order)
+                                ? ` · ${STATUS_LABELS[getPreviousLastStatus(order)] || getPreviousLastStatus(order)}`
+                                : ''}
+                            </div>
+                          )}
+                        </div>
                         <StatusDot tone={getStatusTone(order.status)}>{order.status}</StatusDot>
                       </div>
                       <div className="mt-1.5 text-sm font-medium text-foreground">

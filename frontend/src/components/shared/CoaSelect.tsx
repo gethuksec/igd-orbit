@@ -119,6 +119,9 @@ export default function CoaSelect({
       disabled={disabled || (isLoading && shouldFetch)}
       className={className}
       selectSize={selectSize}
+      showLabelTooltip
+      wrapOptionLabel
+      popoverClassName="min-w-[360px] max-w-[90vw]"
     />
   );
 }
