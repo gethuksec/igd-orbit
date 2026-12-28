@@ -144,9 +144,8 @@ describe('PosService.searchProducts tier pricing (D1, pivot)', () => {
     };
     const service = new PosService(prisma);
     const res: any = await service.searchProducts('charger', 20, 'wh-1', 'tier-silver-id');
-    // tier-scoped pivot select keeps the payload small
+    // full pivot rows ship so the client can reprice when the customer tier changes
     expect(prisma.product.findMany.mock.calls[0][0].select.tierPrices).toEqual({
-      where: { tierId: 'tier-silver-id' },
       include: { tier: { select: { level: true, code: true } } },
     });
     expect(res[0].t0).toBe(150000);

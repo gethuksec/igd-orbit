@@ -145,7 +145,9 @@ describe('PosService.createTransaction staff/warehouse guards (IGDERP-393)', () 
     prisma.user.findFirst.mockResolvedValue({
       id: 'user-se',
       employee: { position: { showOnPosPicker: false } },
-      userBranches: [],
+      userBranches: [
+        { branchId: dto().branchId, role: { code: 'SE', showOnPos: false } },
+      ],
     });
 
     await expect(
@@ -159,7 +161,9 @@ describe('PosService.createTransaction staff/warehouse guards (IGDERP-393)', () 
     prisma.user.findFirst.mockResolvedValue({
       id: 'user-cs',
       employee: { position: { showOnPosPicker: true } },
-      userBranches: [],
+      userBranches: [
+        { branchId: dto().branchId, role: { code: 'CS', showOnPos: false } },
+      ],
     });
 
     const out = await service.createTransaction(dto({ salesPersonId: 'user-cs' }), 'user-1');
@@ -168,6 +172,29 @@ describe('PosService.createTransaction staff/warehouse guards (IGDERP-393)', () 
     expect(tx.salesTransaction.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ salesPersonId: 'user-cs' }),
+      }),
+    );
+  });
+
+  it('accepts a global-role salesPerson for an outlet without a UserBranch row', async () => {
+    readyTx();
+    prisma.user.findFirst.mockResolvedValue({
+      id: 'user-owner',
+      employee: { position: { showOnPosPicker: true } },
+      userBranches: [
+        { branchId: 'other-branch', role: { code: 'OWNER', showOnPos: false } },
+      ],
+    });
+
+    const out = await service.createTransaction(
+      dto({ salesPersonId: 'user-owner' }),
+      'user-1',
+    );
+
+    expect(out).toEqual({ id: 'tx-new', transactionNumber: 'TRX-X' });
+    expect(tx.salesTransaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ salesPersonId: 'user-owner' }),
       }),
     );
   });

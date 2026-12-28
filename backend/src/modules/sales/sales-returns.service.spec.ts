@@ -1126,6 +1126,36 @@ describe('SalesReturnsService — redesigned workflow', () => {
         ),
       ).rejects.toThrow(`'E-Wallet'`);
     });
+
+    it('numbers linked returns sequentially from the source invoice (R3 after two returns)', async () => {
+      const transaction = makeTransaction({
+        transactionNumber: 'SP260626-001',
+      });
+      const tx = makeTxMock({
+        transaction,
+        priorReturns: [
+          { returnNumber: 'SP260626-001-R1' },
+          { returnNumber: 'SP260626-001-R2' },
+        ],
+      });
+      prisma.$transaction.mockImplementation(async (cb: any) => cb(tx));
+
+      await service.create(
+        {
+          ...baseDto,
+          items: [
+            { transactionItemId: 'ti-1', productId: 'prod-1', quantity: 1 },
+          ],
+        },
+        'user-1',
+      );
+
+      expect(tx.salesReturn.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          returnNumber: 'SP260626-001-R3',
+        }),
+      });
+    });
   });
 
   describe('create — manual / Tanpa Faktur + konsinyasi', () => {
@@ -1146,6 +1176,7 @@ describe('SalesReturnsService — redesigned workflow', () => {
 
       expect(tx.salesReturn.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
+          returnNumber: expect.stringMatching(/^SP\d{6}-R001$/),
           mode: 'manual',
           transactionId: null,
           branchId: 'branch-1',

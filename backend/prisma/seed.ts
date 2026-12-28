@@ -894,9 +894,9 @@ async function main() {
   }
   const STAFF_RANK_SEED = 6;
   // IGDERP-393: jabatan picker-eligibility defaults (client Q2; admin can retick).
-  // PoS Sales = CS-side chain + store leadership (NOT SE); SR Recipient = same + SE.
+  // PoS Sales = CS-side chain + store leadership + SE; SR Recipient = same + SE.
   const POS_PICKER_CODES = new Set([
-    'CS', 'CR', 'FL', 'HS', 'AS-SE', 'AS-SRV',
+    'CS', 'CR', 'FL', 'SE', 'HS', 'AS-SE', 'AS-SRV',
     'SPV-MKT', 'SPV-SC', 'SPV-FO', 'SPV-HRD',
     'MU', 'MM', 'MO', 'MS',
   ]);

@@ -17,8 +17,11 @@ import {
   BranchFilter,
   toPrismaBranchWhere,
 } from '../../common/branch-access.util';
-import { randomBytes } from 'crypto';
 import { MandatoryRulesService } from '../mandatory-rules/mandatory-rules.service';
+import {
+  nextSalesInvoiceNumber,
+  retryOnUniqueCollision,
+} from '../sales/invoice-number.util';
 import { resolvePaymentMethodOrThrow } from '../payment-methods/payment-methods.service';
 import { CoaResolverService } from '../finance/services/coa-resolver.service';
 import {
@@ -31,6 +34,11 @@ import {
   buildPerWordSearch,
   rankByPhrase,
 } from '../../shared/services/search.utils';
+import {
+  buildStaffPickerWhere,
+  GLOBAL_STAFF_ROLE_CODES,
+  isStaffPickerEligible,
+} from './pos-staff-eligibility';
 
 @Injectable()
 export class PosService {
@@ -288,12 +296,6 @@ export class PosService {
           ? 'paid'
           : 'pending';
 
-    // Generate transaction number
-    const today = new Date();
-    const dateStr = today.toISOString().slice(0, 10).replace(/-/g, '');
-    const seq = randomBytes(3).toString('hex').toUpperCase();
-    const transactionNumber = `TRX-${dateStr}-${seq}`;
-
     // T21: draft saves (status 'held') have no payment; completed otherwise
     const status = dto.status || (dto.payment ? 'completed' : 'pending');
 
@@ -304,7 +306,9 @@ export class PosService {
         ? new Date(invoiceDate.getTime() + term.days * 86400000)
         : null;
 
-    const result = await this.prisma.$transaction(async (tx) => {
+    const result = await retryOnUniqueCollision(async () => {
+      const transactionNumber = await nextSalesInvoiceNumber(this.prisma);
+      return this.prisma.$transaction(async (tx) => {
       let transferValidation: any = null;
       if (isTransferOutlet) {
         if (!this.transferOutlet) {
@@ -462,6 +466,7 @@ export class PosService {
       });
 
       return transaction;
+      });
     });
     await this.maybeCheckCustomerTierUpgrade(result);
     return result;
@@ -1777,9 +1782,7 @@ export class PosService {
         name: true,
         sku: true,
         barcode: true,
-        tierPrices: tierId
-          ? { where: { tierId }, include: { tier: { select: { level: true, code: true } } } }
-          : { include: { tier: { select: { level: true, code: true } } } },
+        tierPrices: { include: { tier: { select: { level: true, code: true } } } },
         unitId: true,
         productStocks: warehouseId
           ? { where: { warehouseId }, select: { quantityAvailable: true } }
@@ -1923,29 +1926,36 @@ export class PosService {
         id: userId,
         isActive: true,
         deletedAt: null,
-        userBranches: { some: { branchId: outletId } },
+        OR: [
+          { userBranches: { some: { branchId: outletId } } },
+          {
+            userBranches: {
+              some: { role: { code: { in: [...GLOBAL_STAFF_ROLE_CODES] } } },
+            },
+          },
+        ],
       },
       include: {
         employee: { select: { position: { select: { showOnPosPicker: true } } } },
         userBranches: {
-          where: { branchId: outletId },
-          select: { role: { select: { showOnPos: true } } },
+          select: {
+            branchId: true,
+            role: { select: { code: true, showOnPos: true } },
+          },
         },
       },
     });
     if (!user) return false;
-    if ((user as any).employee?.position) {
-      return (user as any).employee.position.showOnPosPicker === true;
-    }
-    return ((user as any).userBranches ?? []).some((ub: any) => ub.role?.showOnPos === true);
+    return isStaffPickerEligible(user, {
+      outletId,
+      flagKey: 'showOnPosPicker',
+    });
   }
 
   async listSalesPersons(outletId?: string, branchFilter?: BranchFilter) {
-    // IGDERP-393: jabatan-level eligibility (Position.showOnPosPicker, client Q2)
-    // replaces the role.showOnPos trigger for the PoS Sales picker — the client
-    // wants CS-side staff, not SE. Users without an employee row fall back to
-    // the legacy role.showOnPos trigger (IGDERP-383) so nobody vanishes.
-    // Outlet scoping (D5: UserBranch filter) is unchanged.
+    // IGDERP-393: jabatan-level eligibility (Position.showOnPosPicker, client Q2).
+    // Global-role staff are eligible for every outlet when their position/role
+    // is PoS-eligible; other users stay outlet-scoped via UserBranch (D5).
     const outletBranchWhere =
       outletId ?? this.branchScopeWhere(branchFilter);
     const outletFilter =
@@ -1956,16 +1966,7 @@ export class PosService {
       where: {
         isActive: true,
         deletedAt: null,
-        userBranches: {
-          some: { ...outletFilter },
-        },
-        OR: [
-          { employee: { position: { showOnPosPicker: true } } },
-          {
-            employee: null,
-            userBranches: { some: { role: { showOnPos: true }, ...outletFilter } },
-          },
-        ],
+        ...buildStaffPickerWhere('showOnPosPicker', outletFilter),
       },
       select: {
         id: true,
