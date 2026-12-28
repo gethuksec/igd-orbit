@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { Package } from 'lucide-react';
 import { StatusDot } from '@/components/shared';
 import { rank1Tier, tierPriceValue, type Tier } from './StockList';
@@ -8,14 +9,16 @@ interface StockMobileCardsProps {
   tiers: Tier[];
   formatCurrency: (amount: number) => string;
   onOpenHistory: (stock: any) => void;
+  canViewHistory?: boolean;
+  canEditProduct?: boolean;
+  showWarehouseBreakdown?: boolean;
   emptyMessage?: string;
 }
 
 /**
- * Mobile card list for Manajemen Stok (<lg). Mirrors ProductMobileCards'
- * 3-row card anatomy: product identity + prices, stock + history action,
- * and compact branch/age/sales metadata. Tapping the card or the action
- * opens the same movement history modal as the desktop row.
+ * Mobile card list for Manajemen Stok (<lg), aligned with the 11-column
+ * desktop table. Row/card clicks no longer open history; actions are explicit
+ * and permission-gated (product edit + movement history).
  */
 export function StockMobileCards({
   stocks,
@@ -23,6 +26,9 @@ export function StockMobileCards({
   tiers,
   formatCurrency,
   onOpenHistory,
+  canViewHistory = false,
+  canEditProduct = false,
+  showWarehouseBreakdown = false,
   emptyMessage = 'Tidak ada stok ditemukan',
 }: StockMobileCardsProps) {
   if (isLoading) {
@@ -59,24 +65,56 @@ export function StockMobileCards({
         const isLow = quantityAvailable < minStock;
         const regular = Number(stock.product?.sellingPrice || 0);
         const rank1 = rank1Tier(tiers);
-        const branchName = stock.branch?.name || '-';
-        const ageDays = stock.ageDays;
+        const productId = stock.product?.id || stock.productId;
+        const productName = stock.product?.name || '-';
+        const breakdown = Array.isArray(stock.warehouseBreakdown)
+          ? stock.warehouseBreakdown
+          : [];
+        const unitName = stock.product?.unit?.name || '-';
+        const metaRows = [
+          ['Barcode', stock.product?.barcode || '-'],
+          ['Kategori', stock.product?.category?.name || '-'],
+          ['Grade', stock.product?.productGrade?.name || stock.product?.grade || '-'],
+          ['Merek', stock.product?.brand?.name || '-'],
+          ['Warna', stock.product?.color?.name || '-'],
+          ['Satuan', unitName],
+          [
+            'Umur',
+            stock.product?.umurHari === null || stock.product?.umurHari === undefined
+              ? '-'
+              : `${stock.product.umurHari} hari`,
+          ],
+          [
+            'Usia',
+            stock.product?.usiaHari === null || stock.product?.usiaHari === undefined
+              ? '-'
+              : `${stock.product.usiaHari} hari`,
+          ],
+        ];
         return (
           <article
             key={stock.id}
-            onClick={() => onOpenHistory(stock)}
-            className="min-w-0 cursor-pointer rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-900"
+            className="min-w-0 rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-900"
           >
             <div className="flex items-start gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border bg-muted text-muted-foreground">
                 <Package className="h-5 w-5" />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-[15px] font-medium text-foreground">
-                  {stock.product?.name || '-'}
-                </div>
+                {canEditProduct && productId ? (
+                  <Link
+                    to={`/products/${productId}/edit`}
+                    className="block truncate text-[15px] font-medium text-foreground hover:text-primary-600 hover:underline dark:hover:text-primary-400"
+                  >
+                    {productName}
+                  </Link>
+                ) : (
+                  <div className="truncate text-[15px] font-medium text-foreground">
+                    {productName}
+                  </div>
+                )}
                 <div className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
-                  {stock.product?.sku || stock.product?.barcode || '-'}
+                  {stock.product?.barcode || '-'}
                 </div>
               </div>
               <div className="shrink-0 text-right">
@@ -99,25 +137,50 @@ export function StockMobileCards({
                     isLow ? 'text-red-600 dark:text-red-400' : 'text-foreground'
                   }`}
                 >
-                  {quantityAvailable} pcs
+                  {quantityAvailable} {unitName !== '-' ? unitName : 'pcs'}
                 </span>
                 {isLow && <StatusDot tone="bad">Rendah</StatusDot>}
               </div>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenHistory(stock);
-                }}
-                className="shrink-0 text-sm font-medium text-primary-600 hover:underline dark:text-primary-400"
-              >
-                Lihat Riwayat
-              </button>
+              {canViewHistory && (
+                <button
+                  type="button"
+                  onClick={() => onOpenHistory(stock)}
+                  className="shrink-0 text-sm font-medium text-primary-600 hover:underline dark:text-primary-400"
+                >
+                  Lihat Riwayat
+                </button>
+              )}
             </div>
 
-            <div className="mt-2 text-xs tabular-nums text-muted-foreground">
-              {branchName} · Umur {ageDays != null ? `${ageDays} hari` : '-'} · Terjual{' '}
-              {Number(stock.soldQty ?? 0)} unit ({formatCurrency(Number(stock.soldAmount || 0))})
+            {showWarehouseBreakdown && breakdown.length > 0 && (
+              <div className="mt-2 space-y-1 rounded-lg border border-gray-100 bg-muted/40 p-2 text-xs dark:border-gray-800">
+                <div className="font-medium text-muted-foreground">Stok per gudang</div>
+                {breakdown.map((row: any) => (
+                  <div
+                    key={row.warehouseId || `${row.warehouseName}-${row.branchName}`}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <span className="truncate text-muted-foreground">
+                      {row.warehouseName || '-'}
+                      {row.branchName && row.branchName !== row.warehouseName
+                        ? ` (${row.branchName})`
+                        : ''}
+                    </span>
+                    <span className="shrink-0 font-semibold tabular-nums">
+                      {row.available ?? 0}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground">
+              {metaRows.map(([label, value]) => (
+                <div key={label} className="min-w-0 flex gap-1">
+                  <span className="shrink-0">{label}:</span>
+                  <span className="truncate font-medium text-foreground">{value}</span>
+                </div>
+              ))}
             </div>
           </article>
         );

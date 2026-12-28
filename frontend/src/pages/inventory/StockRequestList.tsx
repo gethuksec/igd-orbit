@@ -276,7 +276,7 @@ function DetailDrawer({ id, onClose }: { id: string | null; onClose: () => void 
                 <div className="flex justify-between"><span className="text-gray-500 dark:text-gray-400">Nama</span><b>{doc.staffName}</b></div>
                 <div className="flex justify-between">
                   <span className="text-gray-500 dark:text-gray-400">Tipe request</span>
-                  <b>{doc.requestType === 'EXIT' ? 'Tidak jadi beli' : doc.requestType === 'LIMIT' ? 'Stok habis' : doc.requestType || '-'}</b>
+                  <b>{doc.requestType === 'EXIT' ? 'Exit' : doc.requestType === 'LIMIT' ? 'Limit' : doc.requestType || '-'}</b>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-500 dark:text-gray-400">Customer</span>
@@ -514,7 +514,7 @@ export default function StockRequestList() {
         <>
           {d.outlet ? `${d.outlet.name} (${d.outlet.code})` : '-'}
           <div className="text-xs text-gray-500 dark:text-gray-400">
-            {d.staffName} • {d.requestType === 'EXIT' ? 'Tidak jadi beli' : d.requestType === 'LIMIT' ? 'Stok habis' : d.requestType || '-'} • {d.customerName || d.memberRef || (d.customerType === 'MEMBER' ? 'Member' : 'User')}
+            {d.staffName} • {d.requestType === 'EXIT' ? 'Exit' : d.requestType === 'LIMIT' ? 'Limit' : d.requestType || '-'} • {d.customerName || d.memberRef || (d.customerType === 'MEMBER' ? 'Member' : 'User')}
           </div>
         </>
       ),
@@ -573,8 +573,8 @@ export default function StockRequestList() {
             label: 'Tipe',
             type: 'select',
             options: [
-              { value: 'EXIT', label: 'Tidak jadi beli' },
-              { value: 'LIMIT', label: 'Stok habis' },
+              { value: 'EXIT', label: 'Exit' },
+              { value: 'LIMIT', label: 'Limit' },
             ],
           },
           {
@@ -634,9 +634,9 @@ export default function StockRequestList() {
         renderCard={(d) => {
           const typeLabel =
             d.requestType === 'EXIT'
-              ? 'Tidak jadi beli'
+              ? 'Exit'
               : d.requestType === 'LIMIT'
-                ? 'Stok habis'
+                ? 'Limit'
                 : d.requestType || '-';
           return (
             <MobileRecordCard
