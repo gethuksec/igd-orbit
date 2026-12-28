@@ -2374,6 +2374,9 @@ model JournalEntry {
   description     String    @db.Text
   referenceType   String?   @map("reference_type") // 'sales', 'purchase', 'expense', etc.
   referenceId     String?   @map("reference_id")
+  attachmentPath     String? @map("attachment_path")
+  attachmentFileName String? @map("attachment_file_name")
+  attachmentMimeType String? @map("attachment_mime_type")
   notes           String?   @db.Text
   postedAt        DateTime? @map("posted_at")
   postedBy        String?   @map("posted_by") // User ID
@@ -2410,6 +2413,8 @@ model JournalEntryLine {
   accountId       String   @map("account_id")
   debitAmount     Decimal  @default(0) @map("debit_amount") @db.Decimal(15, 2)
   creditAmount    Decimal  @default(0) @map("credit_amount") @db.Decimal(15, 2)
+  balanceBefore   Decimal? @map("balance_before") @db.Decimal(15, 2)
+  balanceAfter    Decimal? @map("balance_after") @db.Decimal(15, 2)
   lineDescription String?  @map("line_description") @db.Text
   branchId        String?  @map("branch_id")
   departmentId    String?  @map("department_id")

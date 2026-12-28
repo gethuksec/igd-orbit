@@ -153,6 +153,8 @@ export interface JournalLine {
   lineDescription?: string;
   branch_id?: string;
   department_id?: string;
+  balanceBefore?: number | null;
+  balanceAfter?: number | null;
 }
 
 export interface JournalEntry {
@@ -165,6 +167,9 @@ export interface JournalEntry {
   lines: JournalLine[];
   referenceType?: string;
   referenceId?: string;
+  attachmentFileName?: string | null;
+  attachmentMimeType?: string | null;
+  attachmentContentUrl?: string | null;
   notes?: string;
   createdBy: string;
   postedBy?: string;
@@ -583,11 +588,25 @@ export interface CashTransfer {
   fromAccount: { id: string; code: string; name: string } | null;
   toAccount: { id: string; code: string; name: string } | null;
   amount: number;
+  fromBalanceBefore: number | null;
+  fromBalanceAfter: number | null;
+  toBalanceBefore: number | null;
+  toBalanceAfter: number | null;
   description: string;
   notes?: string | null;
   status: string;
   journalEntryId: string;
   createdAt: string;
+  attachmentFileName?: string | null;
+  attachmentMimeType?: string | null;
+  attachmentContentUrl?: string | null;
+}
+
+export interface CashTransferBalancePreview {
+  accountId: string;
+  asOfDate: string;
+  branchId?: string | null;
+  balance: number;
 }
 
 export interface CreateCashTransferDto {
@@ -801,6 +820,29 @@ export const financeService = {
     data: { reverse_date: string; reason: string },
   ): Promise<JournalEntry> {
     const response = await api.post(`/cash-transfers/${id}/reverse`, data);
+    return response.data.data || response.data;
+  },
+
+  async getCashTransferBalancePreview(params: {
+    accountId: string;
+    asOfDate: string;
+    branchId?: string;
+  }): Promise<CashTransferBalancePreview> {
+    const response = await api.get('/cash-transfers/balance-preview', { params });
+    return response.data.data || response.data;
+  },
+
+  async uploadCashTransferAttachment(id: string, file: File): Promise<CashTransfer> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await api.post(`/cash-transfers/${id}/attachment`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return response.data.data || response.data;
+  },
+
+  async deleteCashTransferAttachment(id: string): Promise<CashTransfer> {
+    const response = await api.delete(`/cash-transfers/${id}/attachment`);
     return response.data.data || response.data;
   },
 

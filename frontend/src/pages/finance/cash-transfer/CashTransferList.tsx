@@ -1,13 +1,23 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRightLeft, Eye, Loader2, Plus, RotateCcw } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRightLeft,
+  Eye,
+  Loader2,
+  Paperclip,
+  Plus,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import {
   financeService,
   type CashTransfer,
   type CreateCashTransferDto,
 } from '@/services/finance.service';
+import { useBranchFilter } from '@/components/branch/BranchFilter';
 import CoaSelect from '@/components/shared/CoaSelect';
 import {
   BreadcrumbHeader,
@@ -27,12 +37,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { FormSelect } from '@/components/ui/form-select';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 
+const ALLOWED_ATTACHMENT_TYPES: string[] = [
+  'image/jpeg',
+  'image/png',
+  'application/pdf',
+];
+const MAX_ATTACHMENT_SIZE = 5 * 1024 * 1024;
+
 interface CreateFormState {
   transfer_date: string;
+  branch_id: string;
   from_account_id: string;
   to_account_id: string;
   amount: number | null;
@@ -56,9 +75,10 @@ function todayIso(): string {
   return new Date().toISOString().split('T')[0];
 }
 
-function emptyCreateForm(): CreateFormState {
+function emptyCreateForm(branchId = ''): CreateFormState {
   return {
     transfer_date: todayIso(),
+    branch_id: branchId,
     from_account_id: '',
     to_account_id: '',
     amount: null,
@@ -107,6 +127,18 @@ function formatAccount(account: CashTransfer['fromAccount']): string {
   return `${account.code} — ${account.name}`;
 }
 
+function formatBalanceRange(
+  before?: number | null,
+  after?: number | null,
+): string {
+  if ((before === null || before === undefined) && (after === null || after === undefined)) {
+    return '—';
+  }
+  return `${before === null || before === undefined ? '—' : formatRupiah(before)} → ${
+    after === null || after === undefined ? '—' : formatRupiah(after)
+  }`;
+}
+
 function getPageNumbers(current: number, totalPages: number): (number | '...')[] {
   if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
   const pages = new Set<number>([1, current - 1, current, current + 1, totalPages]);
@@ -139,8 +171,15 @@ export default function CashTransferList() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
 
+  const { branchId: defaultBranchId, branches, isLocked: branchLocked } = useBranchFilter({
+    defaultAll: false,
+  });
+
   const [createOpen, setCreateOpen] = useState(false);
-  const [createForm, setCreateForm] = useState<CreateFormState>(emptyCreateForm);
+  const [createForm, setCreateForm] = useState<CreateFormState>(() => emptyCreateForm());
+  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const attachmentInputRef = useRef<HTMLInputElement>(null);
 
   const [reversingTransfer, setReversingTransfer] = useState<CashTransfer | null>(null);
   const [reverseForm, setReverseForm] = useState<ReverseFormState>({
@@ -179,14 +218,132 @@ export default function CashTransferList() {
     [accounts],
   );
 
+  useEffect(() => {
+    if (!createOpen || createForm.branch_id) return;
+    if (branches.length === 0) return;
+    const fallbackBranchId =
+      branches.length === 1 ? branches[0].id : defaultBranchId || branches[0].id;
+    setCreateForm((prev) =>
+      prev.branch_id ? prev : { ...prev, branch_id: fallbackBranchId },
+    );
+  }, [createOpen, createForm.branch_id, branches, defaultBranchId]);
+
+  const previewBranchId = createForm.branch_id || defaultBranchId || undefined;
+  const canPreviewBalance = createOpen && Boolean(createForm.transfer_date);
+
+  const fromBalanceQuery = useQuery({
+    queryKey: [
+      'cash-transfer-balance-preview',
+      createForm.from_account_id,
+      createForm.transfer_date,
+      previewBranchId,
+    ],
+    queryFn: () =>
+      financeService.getCashTransferBalancePreview({
+        accountId: createForm.from_account_id,
+        asOfDate: createForm.transfer_date,
+        branchId: previewBranchId,
+      }),
+    enabled: canPreviewBalance && Boolean(createForm.from_account_id),
+  });
+
+  const toBalanceQuery = useQuery({
+    queryKey: [
+      'cash-transfer-balance-preview',
+      createForm.to_account_id,
+      createForm.transfer_date,
+      previewBranchId,
+    ],
+    queryFn: () =>
+      financeService.getCashTransferBalancePreview({
+        accountId: createForm.to_account_id,
+        asOfDate: createForm.transfer_date,
+        branchId: previewBranchId,
+      }),
+    enabled: canPreviewBalance && Boolean(createForm.to_account_id),
+  });
+
+  const previewAmount = createForm.amount ?? 0;
+  const fromBalanceBefore = fromBalanceQuery.data?.balance ?? null;
+  const fromBalanceAfter =
+    fromBalanceBefore === null ? null : fromBalanceBefore - previewAmount;
+  const toBalanceBefore = toBalanceQuery.data?.balance ?? null;
+  const toBalanceAfter =
+    toBalanceBefore === null ? null : toBalanceBefore + previewAmount;
+  const isSourceBalanceNegative =
+    fromBalanceAfter !== null && fromBalanceAfter < 0 && previewAmount > 0;
+
+  const resetAttachmentInput = () => {
+    setAttachmentFile(null);
+    setAttachmentError(null);
+    if (attachmentInputRef.current) {
+      attachmentInputRef.current.value = '';
+    }
+  };
+
+  const handleAttachmentChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) {
+      setAttachmentFile(null);
+      setAttachmentError(null);
+      return;
+    }
+
+    if (!ALLOWED_ATTACHMENT_TYPES.includes(file.type)) {
+      const message = 'Format dokumen harus JPG, PNG, atau PDF';
+      setAttachmentFile(null);
+      setAttachmentError(message);
+      toast.error(message);
+      event.target.value = '';
+      return;
+    }
+
+    if (file.size > MAX_ATTACHMENT_SIZE) {
+      const message = 'Ukuran dokumen maksimal 5MB';
+      setAttachmentFile(null);
+      setAttachmentError(message);
+      toast.error(message);
+      event.target.value = '';
+      return;
+    }
+
+    setAttachmentError(null);
+    setAttachmentFile(file);
+  };
+
   const createMutation = useMutation({
-    mutationFn: (payload: CreateCashTransferDto) => financeService.createCashTransfer(payload),
-    onSuccess: () => {
-      toast.success('Transfer Kas/Bank berhasil dibuat');
+    mutationFn: async ({
+      dto,
+      attachment,
+    }: {
+      dto: CreateCashTransferDto;
+      attachment: File | null;
+    }) => {
+      const transfer = await financeService.createCashTransfer(dto);
+      let attachmentUploadFailed = false;
+      if (attachment) {
+        try {
+          await financeService.uploadCashTransferAttachment(transfer.id, attachment);
+        } catch {
+          attachmentUploadFailed = true;
+        }
+      }
+      return { transfer, attachmentUploadFailed };
+    },
+    onSuccess: ({ attachmentUploadFailed }) => {
+      if (attachmentUploadFailed) {
+        toast.warning(
+          'Transfer Kas/Bank berhasil dibuat, tetapi dokumen gagal diunggah. Silakan unggah ulang di detail transfer.',
+        );
+      } else {
+        toast.success('Transfer Kas/Bank berhasil dibuat');
+      }
       queryClient.invalidateQueries({ queryKey: ['cash-transfers'] });
       queryClient.invalidateQueries({ queryKey: ['journal-entries'] });
+      queryClient.invalidateQueries({ queryKey: ['cash-transfer-balance-preview'] });
       setCreateOpen(false);
       setCreateForm(emptyCreateForm());
+      resetAttachmentInput();
     },
     onError: (err) => {
       toast.error(getErrorMessage(err, 'Gagal membuat transfer Kas/Bank'));
@@ -223,18 +380,36 @@ export default function CashTransferList() {
     createForm.from_account_id !== createForm.to_account_id &&
     createForm.amount !== null &&
     createForm.amount > 0 &&
-    createForm.description.trim().length > 0;
+    createForm.description.trim().length > 0 &&
+    (branches.length === 0 ||
+      Boolean(createForm.branch_id || defaultBranchId || branches[0]?.id));
+
+  const openCreateDialog = () => {
+    const initialBranchId = defaultBranchId || branches[0]?.id || '';
+    setCreateForm(emptyCreateForm(initialBranchId));
+    resetAttachmentInput();
+    setCreateOpen(true);
+  };
 
   const submitCreate = () => {
     if (!canSubmitCreate || createMutation.isPending || createForm.amount === null) return;
-    createMutation.mutate({
+    if (attachmentFile && attachmentFile.size > MAX_ATTACHMENT_SIZE) {
+      const message = 'Ukuran dokumen maksimal 5MB';
+      setAttachmentError(message);
+      toast.error(message);
+      return;
+    }
+    const branchId = createForm.branch_id || defaultBranchId || branches[0]?.id || undefined;
+    const dto: CreateCashTransferDto = {
       transfer_date: createForm.transfer_date,
       from_account_id: createForm.from_account_id,
       to_account_id: createForm.to_account_id,
       amount: createForm.amount,
       description: createForm.description.trim(),
+      branch_id: branchId,
       notes: createForm.notes.trim() || undefined,
-    });
+    };
+    createMutation.mutate({ dto, attachment: attachmentFile });
   };
 
   const openReverseDialog = (transfer: CashTransfer) => {
@@ -302,6 +477,41 @@ export default function CashTransferList() {
       ),
     },
     {
+      key: 'balances',
+      header: 'Saldo Sebelum → Sesudah',
+      cell: (transfer) => (
+        <div className="space-y-0.5 whitespace-nowrap font-mono text-xs tabular-nums">
+          <div>
+            <span className="text-muted-foreground">Asal: </span>
+            {formatBalanceRange(transfer.fromBalanceBefore, transfer.fromBalanceAfter)}
+          </div>
+          <div>
+            <span className="text-muted-foreground">Tujuan: </span>
+            {formatBalanceRange(transfer.toBalanceBefore, transfer.toBalanceAfter)}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'attachment',
+      header: 'Dokumen',
+      cell: (transfer) =>
+        transfer.attachmentContentUrl ? (
+          <a
+            href={transfer.attachmentContentUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={transfer.attachmentFileName || 'Dokumen transfer'}
+            aria-label={`Buka dokumen transfer ${transfer.entryNumber}`}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <Paperclip className="h-4 w-4" />
+          </a>
+        ) : (
+          <span className="text-sm text-muted-foreground">—</span>
+        ),
+    },
+    {
       key: 'description',
       header: 'Keterangan',
       cell: (transfer) => (
@@ -356,14 +566,7 @@ export default function CashTransferList() {
         title="Transfer Kas/Bank"
         subtitle="Transfer dana antar akun Kas dan Bank"
       >
-        <Button
-          type="button"
-          onClick={() => {
-            setCreateForm(emptyCreateForm());
-            setCreateOpen(true);
-          }}
-          className="gap-2"
-        >
+        <Button type="button" onClick={openCreateDialog} className="gap-2">
           <Plus className="h-4 w-4" />
           Buat Transfer
         </Button>
@@ -471,7 +674,28 @@ export default function CashTransferList() {
                       {transfer.entryNumber}
                     </Link>
                   </div>
-                  <StatusBadge status={transfer.status} />
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {transfer.attachmentContentUrl ? (
+                      <a
+                        href={transfer.attachmentContentUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={transfer.attachmentFileName || 'Dokumen transfer'}
+                        aria-label={`Buka dokumen transfer ${transfer.entryNumber}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      >
+                        <Paperclip className="h-4 w-4" />
+                      </a>
+                    ) : (
+                      <span
+                        className="text-xs text-muted-foreground"
+                        title="Tidak ada dokumen"
+                      >
+                        —
+                      </span>
+                    )}
+                    <StatusBadge status={transfer.status} />
+                  </div>
                 </div>
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="font-mono text-lg font-semibold tabular-nums text-foreground">
@@ -490,6 +714,23 @@ export default function CashTransferList() {
                 <p className="truncate border-t border-border pt-2 text-xs text-muted-foreground">
                   {formatAccount(transfer.fromAccount)} → {formatAccount(transfer.toAccount)}
                 </p>
+                <div className="space-y-1 border-t border-border pt-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Saldo Asal</span>
+                    <span className="font-mono tabular-nums text-foreground">
+                      {formatBalanceRange(
+                        transfer.fromBalanceBefore,
+                        transfer.fromBalanceAfter,
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Saldo Tujuan</span>
+                    <span className="font-mono tabular-nums text-foreground">
+                      {formatBalanceRange(transfer.toBalanceBefore, transfer.toBalanceAfter)}
+                    </span>
+                  </div>
+                </div>
               </article>
             ))}
           </div>
@@ -559,7 +800,7 @@ export default function CashTransferList() {
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-h-[90vh] max-w-md overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Buat Transfer Kas/Bank</DialogTitle>
             <DialogDescription>
@@ -567,6 +808,28 @@ export default function CashTransferList() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
+            <div>
+              <Label htmlFor="transfer-branch" className="mb-1.5 block text-xs font-medium">
+                Cabang
+              </Label>
+              <FormSelect
+                id="transfer-branch"
+                value={createForm.branch_id}
+                disabled={branchLocked}
+                title={branchLocked ? 'Cabang terkunci sesuai kontrak kerja' : undefined}
+                onChange={(e) =>
+                  setCreateForm((prev) => ({ ...prev, branch_id: e.target.value }))
+                }
+                placeholder="Pilih cabang"
+                className="h-9"
+              >
+                {branches.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name}
+                  </option>
+                ))}
+              </FormSelect>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label htmlFor="transfer-date" className="mb-1.5 block text-xs font-medium">
@@ -623,6 +886,57 @@ export default function CashTransferList() {
                 placeholder="Pilih akun kas/bank tujuan"
               />
             </div>
+            {(createForm.from_account_id || createForm.to_account_id) && (
+              <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs">
+                {createForm.from_account_id && (
+                  <div>
+                    <div className="font-medium text-muted-foreground">Saldo Asal</div>
+                    <div className="font-mono tabular-nums text-foreground">
+                      {fromBalanceQuery.isLoading ? (
+                        <Loader2 className="inline h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                      ) : fromBalanceBefore === null ? (
+                        '—'
+                      ) : (
+                        <>
+                          Saldo Sebelum {formatRupiah(fromBalanceBefore)} → Saldo Sesudah{' '}
+                          {formatRupiah(fromBalanceAfter)}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {createForm.to_account_id && (
+                  <div>
+                    <div className="font-medium text-muted-foreground">Saldo Tujuan</div>
+                    <div className="font-mono tabular-nums text-foreground">
+                      {toBalanceQuery.isLoading ? (
+                        <Loader2 className="inline h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                      ) : toBalanceBefore === null ? (
+                        '—'
+                      ) : (
+                        <>
+                          Saldo Sebelum {formatRupiah(toBalanceBefore)} → Saldo Sesudah{' '}
+                          {formatRupiah(toBalanceAfter)}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {isSourceBalanceNegative && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200"
+                  >
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      Saldo akun asal akan minus sebesar{' '}
+                      {formatRupiah(Math.abs(fromBalanceAfter ?? 0))}. Transfer tetap dapat
+                      dilanjutkan.
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
             <div>
               <Label htmlFor="transfer-description" className="mb-1.5 block text-xs font-medium">
                 Keterangan
@@ -648,6 +962,45 @@ export default function CashTransferList() {
                 placeholder="Catatan tambahan (opsional)"
                 rows={2}
               />
+            </div>
+            <div>
+              <Label htmlFor="transfer-attachment" className="mb-1.5 block text-xs font-medium">
+                Dokumen Transfer (opsional)
+              </Label>
+              <Input
+                id="transfer-attachment"
+                ref={attachmentInputRef}
+                type="file"
+                accept="image/jpeg,image/png,application/pdf"
+                onChange={handleAttachmentChange}
+                className="cursor-pointer text-xs file:mr-3 file:rounded file:border-0 file:bg-muted file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-foreground"
+              />
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Format JPG, PNG, atau PDF. Maksimal 5MB.
+              </p>
+              {attachmentError && (
+                <p role="alert" className="mt-1 text-xs text-destructive">
+                  {attachmentError}
+                </p>
+              )}
+              {attachmentFile && (
+                <div className="mt-1.5 flex items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-2 py-1.5 text-xs">
+                  <span className="truncate font-medium text-foreground">
+                    {attachmentFile.name}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-6 w-6 shrink-0"
+                    onClick={resetAttachmentInput}
+                    aria-label="Hapus file dipilih"
+                    title="Hapus file"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
           <DialogFooter>
