@@ -37,7 +37,8 @@ function ShiftCard({
         </h4>
         <Badge
           variant="outline"
-          className="whitespace-nowrap rounded-md border-border bg-muted px-2 py-0.5 font-mono text-xs font-normal text-muted-foreground"
+          className="min-w-0 max-w-[180px] truncate whitespace-nowrap rounded-md border-border bg-muted px-2 py-0.5 font-mono text-xs font-normal text-muted-foreground"
+          title={card.scope}
         >
           {card.scope}
         </Badge>
