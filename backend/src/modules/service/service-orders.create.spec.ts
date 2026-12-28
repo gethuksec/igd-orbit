@@ -287,6 +287,79 @@ describe('ServiceOrdersService.create — Smart Repair v9 payload', () => {
     );
   });
 
+  describe('Notion SR/Komplain prefix — global WIB daily sequence', () => {
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('generates SR{YY}{MM}{DD}-{NNN} in Asia/Jakarta and continues the daily sequence from serviceNumber + invoiceNumber', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-06-25T18:30:00.000Z')); // 26 Jun 2026 01:30 WIB
+      const prisma = {
+        serviceOrder: {
+          findMany: jest.fn().mockResolvedValue([
+            { serviceNumber: 'SR260626-001', invoiceNumber: null },
+            { serviceNumber: 'SR260626-002', invoiceNumber: 'SR260626-003' },
+            { serviceNumber: 'SR260626-002-C1', invoiceNumber: 'SR260626-002-C1' },
+          ]),
+        },
+      };
+      const service = new ServiceOrdersService(prisma as any, {} as any, {} as any);
+
+      await expect((service as any).generateServiceNumber()).resolves.toBe('SR260626-004');
+      await expect((service as any).generateInvoiceNumber('br-1')).resolves.toBe('SR260626-004');
+      expect(prisma.serviceOrder.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            OR: [
+              { serviceNumber: { startsWith: 'SR260626-' } },
+              { invoiceNumber: { startsWith: 'SR260626-' } },
+            ],
+          },
+        }),
+      );
+    });
+
+    it('create persists generated SR serviceNumber and leaves legacy SRV untouched', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-06-25T18:30:00.000Z'));
+      const tx = {
+        serviceOrder: {
+          create: jest.fn().mockResolvedValue({ id: 'so-1', status: 'pending' }),
+        },
+        serviceStatusHistory: { create: jest.fn().mockResolvedValue({}) },
+        servicePartsUsed: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      };
+      const prisma = {
+        serviceOrder: {
+          findMany: jest.fn().mockResolvedValue([{ serviceNumber: 'SR260626-001', invoiceNumber: null }]),
+        },
+        customer: { findUnique: jest.fn() },
+        deviceType: { findFirst: jest.fn().mockResolvedValue({ code: 'handphone' }) },
+        serviceType: {
+          findUnique: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
+          findMany: jest.fn().mockResolvedValue([{ id: 'st-1', name: 'Ganti LCD', slaHours: 24, basePrice: 950000 }]),
+        },
+        product: { findMany: jest.fn().mockResolvedValue([]) },
+        warehouse: { findUnique: jest.fn().mockResolvedValue({ id: 'wh-1', isActive: true, type: 'GOOD', scope: 'OUTLET', outletId: 'br-1' }) },
+        serviceTag: { upsert: jest.fn().mockResolvedValue({}) },
+        $transaction: jest.fn((callback: (client: typeof tx) => unknown) => callback(tx)),
+      };
+      const service = new ServiceOrdersService(prisma as any, {} as any, {} as any);
+      await service.create({
+        branchId: 'br-1', customerName: 'Budi', customerPhone: '081234567890',
+        deviceType: 'handphone', deviceUnit: 'Xiaomi 17T', complaint: 'Layar mati',
+        serviceSubType: 'quick', assignedTechnicianId: 'tech-1',
+        layananIds: ['st-1'], finalPrice: 100000, warehouseId: 'wh-1',
+        taxPpn: false, taxIncPpn: false, taxPph22: false, taxPph23: false,
+      } as any, 'user-1', 'br-1');
+
+      expect(tx.serviceOrder.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ serviceNumber: 'SR260626-002' }),
+        }),
+      );
+    });
+  });
+
   it('rejects unknown deviceType not in master (IGDERP-169)', async () => {
     const tx = {
       serviceOrder: { create: jest.fn() },

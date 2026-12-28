@@ -15,6 +15,15 @@ const SERVICE_TERMS = [
   'KERUSAKAN DI LUAR PERBAIKAN YANG TELAH DISEPAKATI TIDAK DAPAT DI KLAIM',
   'SYARAT DAN KETENTUAN GARANSI DAN PENGAMBILAN SESUAI YANG TELAH TERCANTUM DIBAWAH',
 ];
+const SR_PROGRESS_MILESTONES: Array<{ status: string; label: string }> = [
+  { status: 'pending', label: 'Receive' },
+  { status: 'diagnosed', label: 'Diagnose' },
+  { status: 'in-progress', label: 'In Progress' },
+  { status: 'qc', label: 'QC' },
+  { status: 'ready', label: 'Ready' },
+  { status: 'done', label: 'Done' },
+];
+
 const WARRANTY_TERMS: Array<string | { tail: string; sub: string[] }> = [
   'NOTA INI WAJIB DIBAWA SAAT PENGAMBILAN BARANG YANG DIPERBAIKI, PENGAMBILAN TANPA NOTA TIDAK DAPAT KAMI LAYANI',
   'PEMBAYARAN BIAYA SERVICE HARUS TUNAI (CASH, TRANSFER BANK, QRIS)',
@@ -106,11 +115,39 @@ const ServiceOrderPrint = () => {
   const storeAddress = branch.address || '';
   const storePhone = branch.phone || '0853 66688 345';
 
+  const parentOrder = order.parentServiceOrder || null;
+  const sourceReturn = Array.isArray(order.reServiceOrders)
+    ? order.reServiceOrders[0] || null
+    : order.reServiceOrders || null;
+  const isFollowUpComplaint = Boolean(
+    order.parentServiceOrderId || parentOrder || sourceReturn,
+  );
+
   const formatDateShort = (date: string | Date | null) => {
     if (!date) return '--';
     const d = new Date(date);
     const p = (x: number) => String(x).padStart(2, '0');
     return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()}`;
+  };
+
+  const getPreviousMilestoneDate = (status: string): string => {
+    const history = Array.isArray(parentOrder?.statusHistory)
+      ? parentOrder.statusHistory.filter(
+          (entry: any) => String(entry?.status || '').toLowerCase() === status,
+        )
+      : [];
+    if (history.length > 0) {
+      const sorted = [...history].sort(
+        (a: any, b: any) =>
+          new Date(a?.createdAt || 0).getTime() -
+          new Date(b?.createdAt || 0).getTime(),
+      );
+      if (sorted[0]?.createdAt) return formatDateShort(sorted[0].createdAt);
+    }
+    if (status === 'done' && parentOrder?.completedAt) {
+      return formatDateShort(parentOrder.completedAt);
+    }
+    return '--';
   };
 
   // New-format financials (no Pajak): Jasa / Spare Part / Ongkir / Potongan / Faktur / UM / QRIS / Terbayar.
@@ -205,8 +242,28 @@ const ServiceOrderPrint = () => {
           <img src="/logo/igd-group.png" alt="IGD Group" style={{ height: '44px', width: 'auto', objectFit: 'contain' }} />
           <div style={{ fontSize: '10px', color: '#64748B' }}>by: IGD Service Center</div>
         </div>
-        <div style={{ textAlign: 'right', fontSize: '22px', fontWeight: 700, lineHeight: 1.2 }}>
-          Tanda Terima<br />Service
+        <div
+          style={{
+            textAlign: 'right',
+            fontSize: isFollowUpComplaint ? '17px' : '22px',
+            fontWeight: 700,
+            lineHeight: 1.2,
+            maxWidth: '260px',
+          }}
+        >
+          {isFollowUpComplaint ? (
+            <>
+              FAKTUR SR{' '}
+              <br />
+              LANJUTAN — KOMPLAIN
+            </>
+          ) : (
+            <>
+              Tanda Terima
+              <br />
+              Service
+            </>
+          )}
         </div>
       </header>
       <hr style={{ border: 0, borderTop: '1px solid #E2E8F0', margin: '12px 0' }} />
@@ -218,6 +275,7 @@ const ServiceOrderPrint = () => {
             <h2 style={{ textAlign: 'center', fontSize: '11px', marginBottom: '6px' }}>Data Transaksi</h2>
             <div style={{ display: 'grid', gridTemplateColumns: '88px 12px 1fr', fontSize: '11px', lineHeight: 1.9 }}>
               <span style={{ fontWeight: 600 }}>Kode</span><span>:</span><span>{order.serviceNumber}</span>
+              <span style={{ fontWeight: 600 }}>No. Faktur</span><span>:</span><span>{order.invoiceNumber || '--'}</span>
               <span style={{ fontWeight: 600 }}>Tgl. Terima</span><span>:</span><span>{formatDateShort(order.receivedDate || order.createdAt)}</span>
               <span style={{ fontWeight: 600 }}>Est. Selesai</span><span>:</span><span>{formatDateShort(order.promisedDate || order.slaDueDate)}</span>
             </div>
@@ -239,6 +297,75 @@ const ServiceOrderPrint = () => {
           )}
         </div>
       </div>
+
+      {isFollowUpComplaint && (
+        <>
+          <div
+            style={{
+              border: '1px solid #D1D5DB',
+              borderRadius: '4px',
+              padding: '10px 12px',
+              marginTop: '12px',
+              fontSize: '11px',
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: '4px 20px',
+            }}
+          >
+            <div>
+              <b>SR Sebelumnya:</b>{' '}
+              {parentOrder?.serviceNumber || order.parentServiceOrder?.serviceNumber || '--'}
+            </div>
+            <div>
+              <b>Invoice Sebelumnya:</b>{' '}
+              {parentOrder?.invoiceNumber || order.parentServiceOrder?.invoiceNumber || '--'}
+            </div>
+            <div>
+              <b>No. Retur:</b> {sourceReturn?.returnNumber || '--'}
+            </div>
+            <div>
+              <b>Tanggal Retur:</b>{' '}
+              {formatDateShort(sourceReturn?.resolvedAt || null)}
+            </div>
+            <div style={{ gridColumn: '1 / -1' }}>
+              <b>Keluhan:</b>{' '}
+              {sourceReturn?.customerComplaint || order.complaint || '--'}
+            </div>
+            <div style={{ gridColumn: '1 / -1' }}>
+              <b>Penyelesaian:</b> {sourceReturn?.resolution || '--'}
+            </div>
+          </div>
+
+          <div
+            style={{
+              border: '1px solid #E2E8F0',
+              borderRadius: '8px',
+              padding: '10px 12px',
+              marginTop: '10px',
+            }}
+          >
+            <div style={{ fontSize: '11px', fontWeight: 700, marginBottom: '6px' }}>
+              Progres SR Sebelumnya
+              {parentOrder?.serviceNumber ? ` (${parentOrder.serviceNumber})` : ''}
+            </div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(6, 1fr)',
+                gap: '6px',
+                fontSize: '10px',
+              }}
+            >
+              {SR_PROGRESS_MILESTONES.map((milestone) => (
+                <div key={milestone.status}>
+                  <div style={{ fontWeight: 600 }}>{milestone.label}</div>
+                  <div>{getPreviousMilestoneDate(milestone.status)}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Data Servis */}
       <h2 style={{ textAlign: 'center', fontSize: '11px', margin: '14px 0 6px' }}>Data Servis</h2>

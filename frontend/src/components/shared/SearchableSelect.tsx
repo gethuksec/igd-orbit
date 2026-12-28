@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   Command,
   CommandEmpty,
@@ -49,6 +50,12 @@ interface BaseProps {
   onSearch?: (query: string) => Promise<SearchOption[]>;
   /** Min characters before `onSearch` fires (default 2). */
   searchMinChars?: number;
+  /** Show the full selected label in a tooltip when the trigger truncates it. */
+  showLabelTooltip?: boolean;
+  /** Extra classes for the popover content (e.g. wider picker). */
+  popoverClassName?: string;
+  /** Allow long option labels to wrap instead of truncating. */
+  wrapOptionLabel?: boolean;
 }
 
 /**
@@ -76,6 +83,9 @@ export default function SearchableSelect(props: BaseProps & (SingleProps | Multi
     id,
     onSearch,
     searchMinChars = 2,
+    showLabelTooltip = false,
+    popoverClassName,
+    wrapOptionLabel = false,
   } = props;
 
   // Remote mode: debounce the query, drop stale responses.
@@ -138,6 +148,12 @@ export default function SearchableSelect(props: BaseProps & (SingleProps | Multi
     }
   };
 
+  const triggerLabel = (
+    <span className={cn('min-w-0 truncate', !hasValue && 'text-muted-foreground')}>
+      {display}
+    </span>
+  );
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -155,7 +171,23 @@ export default function SearchableSelect(props: BaseProps & (SingleProps | Multi
             className,
           )}
         >
-          <span className={cn('truncate', !hasValue && 'text-muted-foreground')}>{display}</span>
+          {showLabelTooltip ? (
+            <TooltipProvider delayDuration={0}>
+              <Tooltip>
+                <TooltipTrigger asChild>{triggerLabel}</TooltipTrigger>
+                <TooltipContent
+                  side="bottom"
+                  align="start"
+                  sideOffset={8}
+                  className="max-w-[420px] whitespace-normal break-words rounded-lg border border-gray-200 bg-white p-2.5 text-xs text-gray-900 shadow-lg pointer-events-none dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                >
+                  {display}
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          ) : (
+            triggerLabel
+          )}
           <ChevronDown
             aria-hidden="true"
             className={cn(
@@ -166,7 +198,10 @@ export default function SearchableSelect(props: BaseProps & (SingleProps | Multi
           />
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+      <PopoverContent
+        className={cn('w-[--radix-popover-trigger-width] p-0', popoverClassName)}
+        align="start"
+      >
         <Command shouldFilter={!onSearch}>
           <CommandInput
             placeholder={searchPlaceholder}
@@ -191,9 +226,17 @@ export default function SearchableSelect(props: BaseProps & (SingleProps | Multi
                   <Check
                     className={cn('mr-2 h-4 w-4 shrink-0', isSelected(o.value) ? 'opacity-100' : 'opacity-0')}
                   />
-                  <span className="truncate">{o.label}</span>
+                  <span
+                    className={cn(
+                      wrapOptionLabel
+                        ? 'min-w-0 flex-1 whitespace-normal break-words text-left leading-snug'
+                        : 'truncate',
+                    )}
+                  >
+                    {o.label}
+                  </span>
                   {o.sub && (
-                    <span className="ml-auto pl-2 text-xs text-muted-foreground">{o.sub}</span>
+                    <span className="ml-auto shrink-0 pl-2 text-xs text-muted-foreground">{o.sub}</span>
                   )}
                 </CommandItem>
               ))}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Save, Loader2, ArrowLeft, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { serviceReturnsService, type CreateServiceReturnDto } from '../../services/service-returns.service';
@@ -63,10 +63,17 @@ export default function ServiceReturnForm() {
     enabled: !!selectedServiceOrderId,
   });
 
-  const openReturnsForSelectedOrder = (existingReturnsForOrder?.data || []).filter(
-    (ret) => ret.status === 'pending' || ret.status === 'approved',
+  const orderServiceReturns = (serviceOrder as any)?.serviceReturns;
+  const sourceReturns = existingReturnsForOrder?.data?.length
+    ? existingReturnsForOrder.data
+    : Array.isArray(orderServiceReturns)
+      ? orderServiceReturns
+      : [];
+  const nonRejectedReturnsForSelectedOrder = sourceReturns.filter(
+    (ret: any) => ret?.status !== 'rejected',
   );
-  const hasOpenReturnForSelectedOrder = openReturnsForSelectedOrder.length > 0;
+  const existingReturnForSelectedOrder = nonRejectedReturnsForSelectedOrder[0] || null;
+  const hasExistingReturnForSelectedOrder = !!existingReturnForSelectedOrder;
 
   // Fetch completed (done) service orders for dropdown
   const { data: doneOrders } = useQuery({
@@ -146,13 +153,15 @@ export default function ServiceReturnForm() {
     !!serviceOrder &&
     !loadingExistingReturns &&
     isWithinWarranty &&
-    !hasOpenReturnForSelectedOrder;
+    !hasExistingReturnForSelectedOrder;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSubmit) {
-      if (hasOpenReturnForSelectedOrder) {
-        toast.error('Service order ini masih memiliki retur terbuka (Pending/Disetujui)');
+      if (hasExistingReturnForSelectedOrder) {
+        toast.error(
+          `Service order ini sudah memiliki retur/komplain (${existingReturnForSelectedOrder.returnNumber}, status ${existingReturnForSelectedOrder.status})`,
+        );
       } else if (serviceOrder && !isWithinWarranty) {
         toast.error('Service order sudah berada di luar masa garansi');
       } else {
@@ -206,14 +215,26 @@ export default function ServiceReturnForm() {
                   required
                 >
                   <option value="">— Pilih Service Order (status Done) —</option>
-                  {availableOrders.map((order: any) => (
-                    <option key={order.id} value={order.id}>
-                      {order.serviceNumber} — {order.customerName || order.customer?.name || '-'} —{' '}
-                      {order.deviceType}
-                      {order.deviceUnit ? ` ${order.deviceUnit}` : ''}
-                      {order.completedAt ? ` (Selesai ${formatDateId(order.completedAt)})` : ''}
-                    </option>
-                  ))}
+                  {availableOrders.map((order: any) => {
+                    const existingReturn = Array.isArray(order.serviceReturns)
+                      ? order.serviceReturns.find((ret: any) => ret?.status !== 'rejected')
+                      : null;
+                    return (
+                      <option
+                        key={order.id}
+                        value={order.id}
+                        disabled={!!existingReturn}
+                      >
+                        {order.serviceNumber} — {order.customerName || order.customer?.name || '-'} —{' '}
+                        {order.deviceType}
+                        {order.deviceUnit ? ` ${order.deviceUnit}` : ''}
+                        {order.completedAt ? ` (Selesai ${formatDateId(order.completedAt)})` : ''}
+                        {existingReturn
+                          ? ` [SUDAH ADA RETUR: ${existingReturn.returnNumber} · ${existingReturn.status}]`
+                          : ''}
+                      </option>
+                    );
+                  })}
                 </FormSelect>
                 {doneOrders && availableOrders.length === 0 && (
                   <p className="text-xs text-muted-foreground mt-1.5">
@@ -283,13 +304,17 @@ export default function ServiceReturnForm() {
                         </Badge>
                       )}
                     </div>
-                    {hasOpenReturnForSelectedOrder && (
+                    {hasExistingReturnForSelectedOrder && (
                       <div className="rounded-md border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950 px-3 py-2 text-sm text-red-800 dark:text-red-200">
-                        Service order ini masih memiliki retur terbuka (
-                        {openReturnsForSelectedOrder
-                          .map((r) => r.returnNumber)
-                          .join(', ')}
-                        ). Harap selesaikan atau tolak retur tersebut terlebih dahulu.
+                        Service order ini sudah memiliki retur/komplain:{' '}
+                        <Link
+                          to={`/service-returns/${existingReturnForSelectedOrder.id}`}
+                          className="font-semibold underline"
+                        >
+                          {existingReturnForSelectedOrder.returnNumber}
+                        </Link>{' '}
+                        (status {existingReturnForSelectedOrder.status}). Satu service order hanya dapat
+                        memiliki satu retur/komplain.
                       </div>
                     )}
                   </div>
