@@ -30,7 +30,8 @@ export class FilesController {
       kind !== 'service-photo' &&
       kind !== 'attendance' &&
       kind !== 'expense' &&
-      kind !== 'cash-transfer'
+      kind !== 'cash-transfer' &&
+      kind !== 'branch-logo'
     )
       throw new NotFoundException('File not found');
     this.tokens.verify(kind as FileKind, id, token);
@@ -71,6 +72,14 @@ export class FilesController {
         row.attachmentFileName ||
         row.attachmentPath.split('/').pop() ||
         `${id}`;
+    } else if (kind === 'branch-logo') {
+      const row = (await this.prisma.branch.findUnique({ where: { id } })) as {
+        printLogoPath?: string | null;
+      } | null;
+      if (!row?.printLogoPath) throw new NotFoundException('File not found');
+      filePath = row.printLogoPath;
+      mimeType = filePath.endsWith('.png') ? 'image/png' : 'image/jpeg';
+      fileName = filePath.split('/').pop() || `${id}.png`;
     } else if (kind === 'attendance') {
       // id = `<attendanceId>:in|out` (side bound by the signed token).
       const sep = id.lastIndexOf(':');

@@ -10,14 +10,24 @@ import {
   Query,
   Request,
   UseGuards,
+  UseInterceptors,
+  UploadedFile,
+  BadRequestException,
+  ForbiddenException,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { BranchesService } from './branches.service';
 import { Public } from '../../shared/decorators/public.decorator';
 import { JwtAuthGuard, PermissionsGuard } from '../../shared/guards';
 import { Permissions } from '../../shared/decorators';
-import { resolveBranchFilter, assertBranchAllowed } from '../../common/branch-access.util';
+import {
+  resolveBranchFilter,
+  assertBranchAllowed,
+  isGlobalBranchUser,
+} from '../../common/branch-access.util';
+import { hasUserPermission } from '../../shared/utils/permissions.util';
 import { CreateBranchDto } from './dto/create-branch.dto';
 import { UpdateBranchDto } from './dto/update-branch.dto';
 import { LinkInternalEntitiesDto } from './dto/link-internal-entities.dto';
@@ -25,6 +35,38 @@ import { LinkInternalEntitiesDto } from './dto/link-internal-entities.dto';
 @Controller('branches')
 export class BranchesController {
   constructor(private readonly branchesService: BranchesService) {}
+
+  private hasBranchEditPermission(req: any): boolean {
+    const user = req?.user;
+    return (
+      isGlobalBranchUser(user) ||
+      hasUserPermission(user, 'master_data.branch.view')
+    );
+  }
+
+  private isBranchBrandingRole(req: any): boolean {
+    const user = req?.user;
+    const roles: string[] = Array.isArray(user?.roles)
+      ? user.roles
+      : user?.role?.code
+        ? [user.role.code]
+        : [];
+    return roles.some(
+      (role) =>
+        role === 'HS' ||
+        role === 'SPV' ||
+        (typeof role === 'string' && role.startsWith('SPV-')),
+    );
+  }
+
+  private assertCanEditBranchBranding(req: any, id: string): void {
+    if (!this.hasBranchEditPermission(req) && !this.isBranchBrandingRole(req)) {
+      throw new ForbiddenException(
+        'Anda tidak memiliki izin untuk mengubah kop & logo outlet ini.',
+      );
+    }
+    assertBranchAllowed(req, id);
+  }
 
   /**
    * Get all active branches (public endpoint for dropdown)
@@ -201,15 +243,63 @@ export class BranchesController {
    * Permissions: OWNER, CFO, MGR
    */
   @Put(':id')
-  @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @Permissions('master_data.branch.view')
+  @UseGuards(JwtAuthGuard)
   async update(
     @Param('id') id: string,
     @Body() updateBranchDto: UpdateBranchDto,
     @Request() req: any,
   ) {
-    assertBranchAllowed(req, id);
+    this.assertCanEditBranchBranding(req, id);
+    if (!this.hasBranchEditPermission(req)) {
+      // Branch-scoped HS/SPV may only update their outlet's kop text here.
+      return this.branchesService.update(id, {
+        printHeaderTitle: updateBranchDto.printHeaderTitle,
+        printHeaderSubtitle: updateBranchDto.printHeaderSubtitle,
+      } as UpdateBranchDto);
+    }
     return this.branchesService.update(id, updateBranchDto);
+  }
+
+  /**
+   * Upload/replace the outlet's SR faktur logo (PNG/JPEG, max 2MB)
+   * POST /api/v1/branches/:id/print-logo
+   */
+  @Post(':id/print-logo')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 2 * 1024 * 1024 },
+    }),
+  )
+  async uploadPrintLogo(
+    @Param('id') id: string,
+    @Request() req: any,
+    @UploadedFile()
+    file?: {
+      originalname: string;
+      mimetype: string;
+      size: number;
+      buffer: Buffer;
+    },
+  ) {
+    this.assertCanEditBranchBranding(req, id);
+    if (!file) {
+      throw new BadRequestException('Logo file is required (field: file)');
+    }
+    return this.branchesService.uploadPrintLogo(id, file);
+  }
+
+  /**
+   * Remove the outlet's SR faktur logo
+   * DELETE /api/v1/branches/:id/print-logo
+   */
+  @Delete(':id/print-logo')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async deletePrintLogo(@Param('id') id: string, @Request() req: any) {
+    this.assertCanEditBranchBranding(req, id);
+    return this.branchesService.deletePrintLogo(id);
   }
 
   /**

@@ -21,6 +21,9 @@ export interface Branch {
   director?: string;
   contactPerson?: string;
   mobilePhone?: string;
+  printHeaderTitle?: string | null;
+  printHeaderSubtitle?: string | null;
+  printLogoContentUrl?: string | null;
   linkedCustomer?: { id: string; customerCode: string; name: string } | null;
   linkedSupplier?: { id: string; supplierCode: string; name: string } | null;
   headOfServiceId?: string;
@@ -66,6 +69,8 @@ export interface CreateBranchDto {
   director?: string;
   contactPerson?: string;
   mobilePhone?: string;
+  printHeaderTitle?: string | null;
+  printHeaderSubtitle?: string | null;
   headOfServiceId?: string | null;
   isActive?: boolean;
   operatingHours?: Record<string, any>;
@@ -197,6 +202,28 @@ export const branchesService = {
   async delete(id: string): Promise<void> {
     try {
       await api.delete(`/branches/${id}`);
+    } catch (error: any) {
+      throw error;
+    }
+  },
+
+  async uploadPrintLogo(branchId: string, file: File): Promise<Branch> {
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const response = await api.post(`/branches/${branchId}/print-logo`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      return response.data?.data ?? response.data;
+    } catch (error: any) {
+      throw error;
+    }
+  },
+
+  async deletePrintLogo(branchId: string): Promise<Branch> {
+    try {
+      const response = await api.delete(`/branches/${branchId}/print-logo`);
+      return response.data?.data ?? response.data;
     } catch (error: any) {
       throw error;
     }
