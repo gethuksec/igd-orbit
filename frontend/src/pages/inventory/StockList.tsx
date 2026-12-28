@@ -1,11 +1,13 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Package, AlertTriangle, Warehouse, Download, X } from 'lucide-react';
+import { Package, Barcode, CheckCircle2, Download, X } from 'lucide-react';
 import { api } from '../../services/api';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
-import { BreadcrumbHeader, StatCard, DataTable, FilterToolbar, RowsPerPageSelect, StatusDot } from '@/components/shared';
+import { BreadcrumbHeader, DataTable, FilterToolbar, RowsPerPageSelect, StatusDot } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
@@ -21,6 +23,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { formatCurrency } from '../../utils/format';
+import { usePermissions } from '@/hooks/usePermissions';
 import ProductMovementModal from './ProductMovementModal';
 import { StockMobileCards } from './StockMobileCards';
 
@@ -54,162 +57,160 @@ export function rank1Tier(tiers: Tier[]): Tier | undefined {
 
 // Mirrors backend StockService.EXPORT_COLUMNS (IGDERP-106)
 const EXPORT_COLUMNS: { key: string; label: string }[] = [
-  { key: 'sku', label: 'SKU' },
-  { key: 'product', label: 'Produk' },
   { key: 'barcode', label: 'Barcode' },
-  { key: 'branch', label: 'Cabang' },
-  { key: 'warehouse', label: 'Gudang' },
-  { key: 'available', label: 'Stok Tersedia' },
-  { key: 'minStock', label: 'Min Stock' },
-  { key: 'regularPrice', label: 'Harga Reguler' },
-  { key: 'memberPrice', label: 'Harga Member' },
-  { key: 'ageDays', label: 'Umur Stok (hari)' },
-  { key: 'soldQty', label: 'Total Terjual (Unit)' },
-  { key: 'soldAmount', label: 'Total Terjual (Rp)' },
+  { key: 'product', label: 'Produk' },
+  { key: 'regularPrice', label: 'Harga User' },
+  { key: 'memberPrice', label: 'Harga Silver' },
+  { key: 'available', label: 'Stok' },
+  { key: 'category', label: 'Kategori' },
+  { key: 'grade', label: 'Grade' },
+  { key: 'brand', label: 'Merek' },
+  { key: 'color', label: 'Warna' },
+  { key: 'umurHari', label: 'Umur' },
+  { key: 'usiaHari', label: 'Usia' },
+  { key: 'unit', label: 'Satuan' },
 ];
 
-// IGDERP-88: tier prices rendered INLINE (QA R2 23 Sep: hover-only tooltip was
-// unverifiable — "static text". Values now visible per row, no hover needed).
-// IGDERP-195: prefer per-product master values (memberPricing[tierId]) over
-// the computed discount fallback, so the list matches /products master.
-// IGDERP-331: inventory shows 2 rows (reguler + silver); gold/platinum live
-// in a tooltip that opens DOWNWARD (top-full) so the first row is never
-// clipped by the sticky header.
+// Feedback Stok: show User/base price + Silver tier price ONLY (no Modal /
+// Modal Purata or extra tier rows).
 function TierPriceCell({
   regular,
   tiers,
   memberPricing,
-  masterMin,
-  warrantyByTier,
 }: {
   regular: number;
   tiers: Tier[];
   memberPricing?: Record<string, any> | null;
-  masterMin?: number | null;
-  warrantyByTier?: Record<string, any> | null; // IGDERP-359
 }) {
-  const warrantyOf = (t: Tier) => {
-    const d = (warrantyByTier as any)?.[t.id];
-    return d != null && d !== '' ? d : 30;
-  };
-  const tierValue = (t: Tier) => tierPriceValue(t, regular, memberPricing);
-  // Rank-1 tier inline; the rest live in the tooltip (rank = level asc).
   const ranked = rankTiers(tiers);
-  const rank1 = ranked[1] ?? ranked[0];
-  const rest = ranked.filter((t) => t !== rank1);
+  const silver = ranked[1] ?? ranked[0];
   return (
-    <div className="group/tip relative w-fit ml-auto text-right">
+    <div className="w-fit ml-auto text-right">
       <div className="text-sm font-semibold text-foreground">{formatCurrency(regular)}</div>
-      {rank1 && (
+      {silver && (
         <div className="text-[11px] leading-5 text-muted-foreground flex items-center justify-end gap-1.5">
-          <span>{rank1.name}</span>
-          <span className="font-semibold text-red-600 dark:text-red-400 font-mono" data-testid={`tier-price-${rank1.id}`}>
-            {formatCurrency(tierValue(rank1))}
+          <span>{silver.code?.toUpperCase() === 'SILVER' ? 'Silver' : silver.name}</span>
+          <span
+            className="font-semibold text-red-600 dark:text-red-400 font-mono"
+            data-testid={`tier-price-${silver.id}`}
+          >
+            {formatCurrency(tierPriceValue(silver, regular, memberPricing))}
           </span>
         </div>
       )}
-      {Number(masterMin) > 0 && (!rank1 || Number(masterMin) !== tierValue(rank1)) && (
-        <div className="text-[11px] leading-5 text-muted-foreground flex items-center justify-end gap-1.5">
-          <span>Minimum (master)</span>
-          <span className="font-semibold text-foreground font-mono">{formatCurrency(Number(masterMin))}</span>
-        </div>
-      )}
-      {rest.length > 0 && (
-        <div className="absolute top-full right-0 mt-1 whitespace-nowrap rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg px-3 py-2 z-50 hidden group-hover/tip:block pointer-events-none">
-          {rest.map((t) => (
-            <div key={t.id} className="text-[11px] leading-5 text-muted-foreground flex items-center justify-end gap-1.5">
-              <span>{t.name}</span>
-              <span className="font-semibold text-red-600 dark:text-red-400 font-mono" data-testid={`tier-price-${t.id}`}>
-                {formatCurrency(tierValue(t))}
-              </span>
-            </div>
-          ))}
-          {/* IGDERP-359: warranty per tier (blank = 30d fallback) */}
-          <div className="text-[11px] leading-5 text-muted-foreground flex items-center justify-end gap-1.5 border-t border-gray-100 dark:border-gray-800 mt-1 pt-1" data-testid="tier-warranty-line">
-            <span>Garansi</span>
-            <span className="font-semibold text-foreground font-mono">
-              {[rank1, ...rest].filter(Boolean).map((t) => `${t!.name} ${warrantyOf(t!)}h`).join(' · ')}
-            </span>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
 
- // IGDERP-89: per-warehouse breakdown, fetched lazily on first hover
-function WarehouseBreakdown({ productId }: { productId: string }) {
-  const { data, isLoading } = useQuery({
-    queryKey: ['product-stock-breakdown', productId],
-    queryFn: async () => {
-      const response = await api.get(`/inventory/stock/${productId}`);
-      return response.data;
-    },
-    staleTime: 60_000,
-  });
-  if (isLoading) return <div className="text-xs text-muted-foreground">Memuat...</div>;
-  const stocks = data?.stocks || [];
-  if (!stocks.length) return <div className="text-xs text-muted-foreground">Tidak ada data gudang</div>;
-  return (
-    <div className="space-y-1 min-w-[220px]">
-      <div className="text-xs font-semibold mb-1">Stok per gudang</div>
-      {stocks.map((s: any) => {
-        const warehouseName = s.warehouse?.name || '-';
-        const branchLabel = s.branch?.name || s.warehouse?.outlet?.name || 'Pusat';
-        return (
-          <div key={s.id} className="flex items-center justify-between gap-4 text-xs">
-            <span className="text-muted-foreground">
-              {warehouseName}
-              {branchLabel !== warehouseName && (
-                <span className="ml-1 opacity-70">({branchLabel})</span>
-              )}
-            </span>
-            <span className="font-bold">{s.quantityAvailable ?? 0}</span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function StockQtyCell({ stock }: { stock: any }) {
-  const [open, setOpen] = useState(false);
+function StockQtyCell({
+  stock,
+  showBreakdown,
+  canViewHistory,
+  onOpenHistory,
+}: {
+  stock: any;
+  showBreakdown: boolean;
+  canViewHistory: boolean;
+  onOpenHistory: (stock: any) => void;
+}) {
   const qty = Number(stock.quantityAvailable || 0);
   const minStock = Number(stock.minStock ?? stock.product?.minStock ?? 0);
   const isLow = stock.stockStatus
     ? stock.stockStatus === 'low'
     : minStock > 0 && qty > 0 && qty <= minStock;
+  const toneClass = isLow ? 'text-red-600 dark:text-red-400' : 'text-foreground';
+  const breakdown = Array.isArray(stock.warehouseBreakdown) ? stock.warehouseBreakdown : [];
+
+  const qtyNode = canViewHistory ? (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpenHistory(stock);
+      }}
+      className={`text-base font-bold underline decoration-dotted underline-offset-4 cursor-pointer ${toneClass}`}
+      title="Lihat riwayat produk"
+    >
+      {qty}
+    </button>
+  ) : (
+    <span className={`text-base font-bold ${toneClass}`}>{qty}</span>
+  );
+
+  const content = (
+    <div className="flex items-center gap-2 w-fit">
+      {qtyNode}
+      {isLow && <StatusDot tone="bad">Rendah</StatusDot>}
+    </div>
+  );
+
+  if (!showBreakdown) return content;
+
   return (
-    // IGDERP-194 (QA R2 23 Sep): delayDuration=0 — default 700ms made hover
-    // checks miss the popover; tooltip opens instantly on hover AND click
     <TooltipProvider delayDuration={0}>
-      <Tooltip open={open} onOpenChange={setOpen}>
-        <TooltipTrigger asChild>
-          {/* IGDERP-194: click toggles too; stopPropagation keeps the row drawer shut */}
-          <div
-            className="flex items-center gap-2 cursor-help w-fit"
-            onMouseEnter={() => setOpen(true)}
-            onClick={(e) => {
-              e.stopPropagation();
-              setOpen((o) => !o);
-            }}
-          >
-            {/* dotted underline = hoverable affordance (QA R2: no visual cue) */}
-            <span className={`text-base font-bold underline decoration-dotted underline-offset-4 ${isLow ? 'text-red-600 dark:text-red-400' : 'text-foreground'}`}>
-              {stock.quantityAvailable || 0}
-            </span>
-            {isLow && <StatusDot tone="bad">Rendah</StatusDot>}
+      <Tooltip>
+        <TooltipTrigger asChild>{content}</TooltipTrigger>
+        <TooltipContent
+          side="bottom"
+          align="start"
+          sideOffset={8}
+          className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-lg rounded-lg p-3 text-gray-900 dark:text-gray-100 text-xs"
+        >
+          <div className="space-y-1 min-w-[220px]">
+            <div className="text-xs font-semibold mb-1">Stok per gudang</div>
+            {breakdown.length ? (
+              breakdown.map((row: any) => {
+                const warehouseName = row.warehouseName || '-';
+                const branchLabel = row.branchName;
+                return (
+                  <div
+                    key={row.warehouseId || `${warehouseName}-${branchLabel}`}
+                    className="flex items-center justify-between gap-4 text-xs"
+                  >
+                    <span className="text-muted-foreground">
+                      {warehouseName}
+                      {branchLabel && branchLabel !== warehouseName && (
+                        <span className="ml-1 opacity-70">({branchLabel})</span>
+                      )}
+                    </span>
+                    <span className="font-bold tabular-nums">{row.available ?? 0}</span>
+                  </div>
+                );
+              })
+            ) : (
+              <div className="text-xs text-muted-foreground">Tidak ada data gudang</div>
+            )}
           </div>
-        </TooltipTrigger>
-        <TooltipContent side="right" className="max-w-xs">
-          {open && stock.productId ? (
-            <WarehouseBreakdown productId={stock.productId} />
-          ) : (
-            <div className="text-xs text-muted-foreground">Tidak ada data gudang</div>
-          )}
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>
+  );
+}
+
+function KpiCard({
+  icon,
+  label,
+  value,
+  subtitle,
+}: {
+  icon: ReactNode;
+  label: string;
+  value: string | number;
+  subtitle?: string;
+}) {
+  return (
+    <Card>
+      <CardContent className="flex items-center gap-3 p-4">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+          {icon}
+        </div>
+        <div className="min-w-0">
+          <p className="text-xs text-muted-foreground">{label}</p>
+          <p className="font-mono text-xl font-semibold tabular-nums leading-tight">{value}</p>
+          {subtitle && <p className="truncate text-[11px] text-muted-foreground">{subtitle}</p>}
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -218,19 +219,23 @@ export default function StockList() {
   const [page, setPage] = useState(1);
   // IGDERP-88: cabang + threshold live in the filter popup (not inline).
   // stockStatus doubles as the IGDERP-104 drill-down target.
-  const { branchId: defaultBranchId } = useBranchFilter({ scope: 'sales' });
+  const { branchId: defaultBranchId, branches } = useBranchFilter({ scope: 'sales' });
   const [popupBranchId, setPopupBranchId] = useState(defaultBranchId);
   const [hideZero, setHideZero] = useState(false);
   const [stockStatus, setStockStatus] = useState<string | undefined>(undefined);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  // IGDERP-90: per-product movement modal
+  // IGDERP-90: per-product movement modal (permission-gated from Stok cell)
   const [movementProduct, setMovementProduct] = useState<any | null>(null);
   // IGDERP-106 export column popup
   const [exportOpen, setExportOpen] = useState(false);
   const [exportCols, setExportCols] = useState<string[]>(EXPORT_COLUMNS.map((c) => c.key));
   const [exporting, setExporting] = useState(false);
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
+  const { hasPermission } = usePermissions();
+  const canEditProduct =
+    hasPermission('master_data.product.edit') || hasPermission('master_data.product.manage');
+  const canViewHistory = hasPermission('inventory.history.view');
 
   useEffect(() => {
     setPage(1);
@@ -257,18 +262,11 @@ export default function StockList() {
 
   const stocks = data?.data || [];
   const pagination = data?.meta || { page: 1, limit: 20, total: 0, totalPages: 1 };
-  const summary = data?.meta?.summary || { totalSoldQty: 0, totalSoldAmount: 0 };
-  const periodHint =
-    startDate && endDate
-      ? `${startDate} s/d ${endDate}`
-      : startDate
-        ? `mulai ${startDate}`
-        : endDate
-          ? `s/d ${endDate}`
-          : 'semua periode';
+  const summary =
+    data?.meta?.summary || { totalProducts: 0, totalSku: 0, activeCount: 0 };
   const tiers: Tier[] = (data?.meta?.tiers || []).filter((t: Tier) => t.isActive !== false);
-
-  const lowStockCount = stocks.filter((s: any) => s.stockStatus === 'low').length;
+  const accessibleWarehouseCount = Number(data?.meta?.accessibleWarehouseCount || 0);
+  const showWarehouseBreakdown = accessibleWarehouseCount > 1 || branches.length > 1;
 
   const toggleExportCol = (key: string) =>
     setExportCols((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
@@ -318,67 +316,55 @@ export default function StockList() {
 
   const columns: Column<any>[] = [
     {
+      key: 'barcode',
+      header: 'Barcode',
+      cell: (stock) => (
+        <span className="font-mono text-[13px] tabular-nums text-foreground">
+          {stock.product?.barcode || '-'}
+        </span>
+      ),
+    },
+    {
       key: 'product',
       header: 'Produk',
       stickyLeft: true,
       frozenWidth: 280,
-      // IGDERP-90: the whole row opens the per-product movement modal
-      cell: (stock) => (
-        <div className="min-w-0 max-w-[200px]">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div className="truncate text-sm font-semibold text-foreground">{stock.product?.name || '-'}</div>
-            </TooltipTrigger>
-            <TooltipContent
-              side="bottom"
-              align="start"
-              sideOffset={8}
-              className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-lg rounded-lg p-3 text-gray-900 dark:text-gray-100 text-xs whitespace-normal break-words max-w-[280px] pointer-events-none"
+      cell: (stock) => {
+        const productId = stock.product?.id || stock.productId;
+        const productName = stock.product?.name || '-';
+        const nameNode =
+          canEditProduct && productId ? (
+            <Link
+              to={`/products/${productId}/edit`}
+              className="block truncate text-sm font-semibold text-foreground hover:text-primary-600 dark:hover:text-primary-400 hover:underline"
             >
-              <p className="font-semibold text-sm">{stock.product?.name || '-'}</p>
-            </TooltipContent>
-          </Tooltip>
-          <div className="truncate font-mono text-xs text-muted-foreground">{stock.product?.sku || '-'}</div>
-        </div>
-      ),
+              {productName}
+            </Link>
+          ) : (
+            <span className="block truncate text-sm font-semibold text-foreground">
+              {productName}
+            </span>
+          );
+        return (
+          <div className="min-w-0 max-w-[240px]">
+            <Tooltip>
+              <TooltipTrigger asChild>{nameNode}</TooltipTrigger>
+              <TooltipContent
+                side="bottom"
+                align="start"
+                sideOffset={8}
+                className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-lg rounded-lg p-3 text-gray-900 dark:text-gray-100 text-xs whitespace-normal break-words max-w-[280px] pointer-events-none"
+              >
+                <p className="font-semibold text-sm">{productName}</p>
+              </TooltipContent>
+            </Tooltip>
+          </div>
+        );
+      },
     },
     {
-      key: 'branch',
-      header: 'Cabang',
-      cell: (stock) => (
-        <div className="text-sm text-foreground">
-          {stock.branch?.name || stock.warehouse?.outlet?.name || stock.warehouse?.name || '-'}
-        </div>
-      ),
-    },
-    {
-      key: 'available',
-      header: 'Stok Tersedia',
-      cell: (stock) => <StockQtyCell stock={stock} />,
-    },
-    {
-      // IGDERP-91: days since this (product, branch) pair first held stock > 0
-      key: 'age',
-      header: 'Umur',
-      cell: (stock) => (
-        <div className="text-sm text-foreground">
-          {stock.ageDays === null || stock.ageDays === undefined ? '-' : `${stock.ageDays} hari`}
-        </div>
-      ),
-    },
-    {
-      key: 'minStock',
-      header: 'Min Stock',
-      cell: (stock) => (
-        <div className="text-sm text-foreground">
-          {stock.minStock ?? stock.product?.minStock ?? 0}
-        </div>
-      ),
-    },
-    {
-      // IGDERP-88: reguler inline; member per tier lives in the hover tooltip
-      key: 'sellPrice',
-      header: 'Harga Jual',
+      key: 'price',
+      header: 'Harga',
       headerClassName: 'text-right',
       className: 'text-right',
       cell: (stock) => (
@@ -386,25 +372,78 @@ export default function StockList() {
           regular={Number(stock.product?.sellingPrice || 0)}
           tiers={tiers}
           memberPricing={stock.product?.memberPricing}
-          masterMin={stock.product?.minSellingPrice}
-          warrantyByTier={(stock.product as any)?.warrantyByTier}
         />
       ),
     },
     {
-      key: 'totalSold',
-      header: 'Total Terjual',
-      headerClassName: 'text-right',
-      className: 'text-right',
+      key: 'available',
+      header: 'Stok',
       cell: (stock) => (
-        <div className="ml-auto text-right">
-          <div className="text-sm font-semibold text-foreground tabular-nums">
-            {formatCurrency(Number(stock.soldAmount || 0))}
-          </div>
-          <div className="text-xs text-muted-foreground tabular-nums">
-            {Number(stock.soldQty || 0).toLocaleString('id-ID')} unit
-          </div>
+        <StockQtyCell
+          stock={stock}
+          showBreakdown={showWarehouseBreakdown}
+          canViewHistory={canViewHistory}
+          onOpenHistory={(row) => setMovementProduct(row.product || { id: row.productId })}
+        />
+      ),
+    },
+    {
+      key: 'category',
+      header: 'Kategori',
+      cell: (stock) => (
+        <div className="text-sm text-foreground">{stock.product?.category?.name || '-'}</div>
+      ),
+    },
+    {
+      key: 'grade',
+      header: 'Grade',
+      cell: (stock) => (
+        <div className="text-sm text-foreground">
+          {stock.product?.productGrade?.name || stock.product?.grade || '-'}
         </div>
+      ),
+    },
+    {
+      key: 'brand',
+      header: 'Merek',
+      cell: (stock) => (
+        <div className="text-sm text-foreground">{stock.product?.brand?.name || '-'}</div>
+      ),
+    },
+    {
+      key: 'color',
+      header: 'Warna',
+      cell: (stock) => (
+        <div className="text-sm text-foreground">{stock.product?.color?.name || '-'}</div>
+      ),
+    },
+    {
+      key: 'umur',
+      header: 'Umur',
+      cell: (stock) => (
+        <div className="text-sm text-foreground whitespace-nowrap">
+          {stock.product?.umurHari === null || stock.product?.umurHari === undefined
+            ? '-'
+            : `${stock.product.umurHari} hari`}
+        </div>
+      ),
+    },
+    {
+      key: 'usia',
+      header: 'Usia',
+      cell: (stock) => (
+        <div className="text-sm text-foreground whitespace-nowrap">
+          {stock.product?.usiaHari === null || stock.product?.usiaHari === undefined
+            ? '-'
+            : `${stock.product.usiaHari} hari`}
+        </div>
+      ),
+    },
+    {
+      key: 'unit',
+      header: 'Satuan',
+      cell: (stock) => (
+        <div className="text-sm text-foreground">{stock.product?.unit?.name || '-'}</div>
       ),
     },
   ];
@@ -419,46 +458,25 @@ export default function StockList() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        {/* IGDERP-104: summary click drills down (filter auto-applied, same page) */}
-        <div
-          className="cursor-pointer"
-          title="Tampilkan semua (reset filter)"
-          onClick={() => setStockStatus(undefined)}
-        >
-          <StatCard
-            icon={<Warehouse className="w-6 h-6 text-white" />}
-            iconBg="from-primary-500 to-primary-600"
-            label="Total Produk"
-            value={isLoading ? '-' : pagination.total}
-            subtitle="Produk dengan stok — klik untuk reset"
-          />
-        </div>
-        <StatCard
-          icon={<Package className="w-6 h-6 text-white" />}
-          iconBg="from-green-500 to-green-600"
-          label="Total Terjual"
-          value={isLoading ? '-' : formatCurrency(Number(summary.totalSoldAmount || 0))}
-          subtitle={
-            isLoading
-              ? 'Total penjualan sesuai filter'
-              : `${Number(summary.totalSoldQty || 0).toLocaleString('id-ID')} unit terjual · ${periodHint}`
-          }
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <KpiCard
+          icon={<Package className="h-4 w-4" />}
+          label="Total Produk"
+          value={isLoading ? '-' : summary.totalProducts ?? pagination.total}
+          subtitle="Stok produk sesuai filter"
         />
-        <div
-          className={`cursor-pointer rounded-xl ${stockStatus === 'low' ? 'ring-2 ring-yellow-500' : ''}`}
-          title="Filter: hanya stok rendah"
-          onClick={() => setStockStatus((s) => (s === 'low' ? undefined : 'low'))}
-        >
-          <StatCard
-            icon={<AlertTriangle className="w-6 h-6 text-white" />}
-            iconBg="from-yellow-500 to-yellow-600"
-            label="Stok Rendah"
-            value={isLoading ? '-' : data?.meta?.summary?.lowStockCount ?? lowStockCount}
-            subtitle="Perlu restock — klik untuk filter"
-            badge={{ text: 'Alert', className: 'bg-yellow-100 dark:bg-yellow-950 text-yellow-800 dark:text-yellow-200' }}
-          />
-        </div>
+        <KpiCard
+          icon={<Barcode className="h-4 w-4" />}
+          label="Total SKU"
+          value={isLoading ? '-' : summary.totalSku ?? 0}
+          subtitle="SKU unik"
+        />
+        <KpiCard
+          icon={<CheckCircle2 className="h-4 w-4" />}
+          label="Produk Aktif"
+          value={isLoading ? '-' : summary.activeCount ?? 0}
+          subtitle="Produk dengan stok tersedia"
+        />
       </div>
 
       {stockStatus && (
@@ -536,7 +554,6 @@ export default function StockList() {
             emptyMessage="Tidak ada stok ditemukan"
             emptyIcon={<Package className="w-16 h-16" />}
             scrollHeightClass="max-h-[68vh]"
-            onRowClick={(stock: any) => setMovementProduct(stock.product || { id: stock.productId })}
           />
         </TooltipProvider>
       </div>
@@ -546,6 +563,9 @@ export default function StockList() {
         isLoading={isLoading}
         tiers={tiers}
         formatCurrency={formatCurrency}
+        canViewHistory={canViewHistory}
+        canEditProduct={canEditProduct}
+        showWarehouseBreakdown={showWarehouseBreakdown}
         onOpenHistory={(stock: any) => setMovementProduct(stock.product || { id: stock.productId })}
       />
 
@@ -646,7 +666,7 @@ export default function StockList() {
         </DialogContent>
       </Dialog>
 
-      {/* IGDERP-90: per-product movement history (replaces the dedicated page) */}
+      {/* IGDERP-90: per-product movement history (permission-gated from Stok) */}
       <ProductMovementModal
         product={movementProduct}
         open={!!movementProduct}

@@ -272,11 +272,226 @@ export class StockService {
     };
   }
 
+  private daysSince(input: Date | string | null | undefined, now: number): number | null {
+    if (!input) return null;
+    const time = new Date(input).getTime();
+    if (!Number.isFinite(time)) return null;
+    return Math.max(0, Math.floor((now - time) / 86400000));
+  }
+
+  private parseServiceOrderIdFromNotes(notes?: string | null): string | null {
+    if (!notes) return null;
+    const match = notes.match(/\(ID:\s*([a-f0-9-]+)\)/i);
+    return match?.[1] ?? null;
+  }
+
+  /**
+   * Mirror ProductsService.buildListAnnotations age semantics for the stock
+   * list: umurHari = days since latest goods receipt / IN movement / creation;
+   * usiaHari = days since first IN movement / creation.
+   */
+  private async buildProductAgeAnnotations(
+    productIds: string[],
+    productCreatedAt: Map<string, Date | string | null | undefined>,
+    now: number,
+  ): Promise<Map<string, { umurHari: number | null; usiaHari: number | null }>> {
+    const result = new Map<string, { umurHari: number | null; usiaHari: number | null }>();
+    if (!productIds.length) return result;
+    for (const id of productIds) result.set(id, { umurHari: null, usiaHari: null });
+
+    let inBounds: any[] = [];
+    if (typeof (this.prisma.stockMovement as any)?.groupBy === 'function') {
+      inBounds = await (this.prisma.stockMovement as any).groupBy({
+        by: ['productId'],
+        where: { productId: { in: productIds }, movementType: 'IN' },
+        _max: { createdAt: true },
+        _min: { createdAt: true },
+      });
+    }
+    const lastRestockAt = new Map<string, Date>();
+    const firstStockAt = new Map<string, Date>();
+    for (const row of inBounds ?? []) {
+      const max = row?._max?.createdAt;
+      const min = row?._min?.createdAt;
+      if (max) lastRestockAt.set(row.productId, new Date(max));
+      if (min) firstStockAt.set(row.productId, new Date(min));
+    }
+
+    const lastPurchaseAt = new Map<string, Date>();
+    const goodsReceiptItem = (this.prisma as any).goodsReceiptItem;
+    if (typeof goodsReceiptItem?.findMany === 'function') {
+      const rows = await goodsReceiptItem.findMany({
+        where: { productId: { in: productIds } },
+        select: { productId: true, goodsReceipt: { select: { receiptDate: true } } },
+      });
+      for (const row of rows ?? []) {
+        const receiptDate = row?.goodsReceipt?.receiptDate;
+        if (!receiptDate) continue;
+        const current = lastPurchaseAt.get(row.productId);
+        const next = new Date(receiptDate);
+        if (!current || next.getTime() > current.getTime()) {
+          lastPurchaseAt.set(row.productId, next);
+        }
+      }
+    }
+
+    for (const id of productIds) {
+      const createdAt = productCreatedAt.get(id) ?? null;
+      const umurBase = lastPurchaseAt.get(id) ?? lastRestockAt.get(id) ?? createdAt;
+      const usiaBase = firstStockAt.get(id) ?? createdAt;
+      result.set(id, {
+        umurHari: this.daysSince(umurBase, now),
+        usiaHari: this.daysSince(usiaBase, now),
+      });
+    }
+    return result;
+  }
+
+  private async hydrateMovementReferences<
+    T extends {
+      referenceType?: string | null;
+      referenceId?: string | null;
+      notes?: string | null;
+    } & Record<string, any>,
+  >(movements: T[]): Promise<any[]> {
+    if (!movements.length) return movements as any[];
+    const prepared = movements.map((movement) => {
+      const type = String(movement?.referenceType ?? '').toUpperCase();
+      let referenceId: string | null = movement?.referenceId ?? null;
+      if (!referenceId && (type === 'SERVICE' || type === 'SERVICE_ORDER')) {
+        referenceId = this.parseServiceOrderIdFromNotes(movement?.notes);
+      }
+      return { movement, type, referenceId };
+    });
+
+    const idsFor = (...types: string[]) => [
+      ...new Set(
+        prepared
+          .filter((item) => types.includes(item.type) && item.referenceId)
+          .map((item) => item.referenceId as string),
+      ),
+    ];
+
+    const fetchNumberMap = async (
+      modelName: string,
+      ids: string[],
+      numberField: string,
+    ): Promise<Map<string, string>> => {
+      const map = new Map<string, string>();
+      if (!ids.length) return map;
+      const model = (this.prisma as any)?.[modelName];
+      if (typeof model?.findMany !== 'function') return map;
+      const rows = await model.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, [numberField]: true } as any,
+      });
+      for (const row of rows ?? []) {
+        if (row?.id && row?.[numberField] != null) {
+          map.set(row.id, String(row[numberField]));
+        }
+      }
+      return map;
+    };
+
+    const fetchTransferMap = async (ids: string[]) => {
+      const map = new Map<string, { number: string | null; subType: string | null }>();
+      if (!ids.length) return map;
+      const model = (this.prisma as any)?.stockTransfer;
+      if (typeof model?.findMany !== 'function') return map;
+      const rows = await model.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, transferNumber: true, transferType: true },
+      });
+      for (const row of rows ?? []) {
+        if (!row?.id) continue;
+        map.set(row.id, {
+          number: row.transferNumber ?? null,
+          subType: row.transferType ? String(row.transferType).toUpperCase() : null,
+        });
+      }
+      return map;
+    };
+
+    const SALES_TYPES = ['SALE', 'VOID', 'TRANSFER_OUTLET', 'TRANSFER_OUTLET_VOID', 'SALES_TRANSACTION', 'POS_SALE'];
+    const SERVICE_TYPES = ['SERVICE', 'SERVICE_ORDER'];
+    const OPNAME_TYPES = ['OPNAME', 'STOCK_OPNAME'];
+
+    const [
+      salesMap,
+      purchaseMap,
+      purchaseReturnMap,
+      salesReturnMap,
+      serviceOrderMap,
+      serviceReturnMap,
+      stockInMap,
+      stockOutMap,
+      transferMap,
+      opnameMap,
+    ] = await Promise.all([
+      fetchNumberMap('salesTransaction', idsFor(...SALES_TYPES), 'transactionNumber'),
+      fetchNumberMap('goodsReceipt', idsFor('PURCHASE'), 'grNumber'),
+      fetchNumberMap('purchaseReturn', idsFor('PURCHASE_RETURN'), 'returnNumber'),
+      fetchNumberMap('salesReturn', idsFor('SALES_RETURN'), 'returnNumber'),
+      fetchNumberMap('serviceOrder', idsFor(...SERVICE_TYPES), 'serviceNumber'),
+      fetchNumberMap('serviceReturn', idsFor('SERVICE_RETURN'), 'returnNumber'),
+      fetchNumberMap('stockIn', idsFor('STOCK_IN'), 'documentNumber'),
+      fetchNumberMap('stockOut', idsFor('STOCK_OUT'), 'documentNumber'),
+      fetchTransferMap(idsFor('TRANSFER')),
+      fetchNumberMap('stockOpname', idsFor(...OPNAME_TYPES), 'opnameNumber'),
+    ]);
+
+    return prepared.map(({ movement, type, referenceId }) => {
+      let referenceNumber: string | null = null;
+      let referenceSubType: string | null = null;
+      if (SALES_TYPES.includes(type)) {
+        referenceNumber = referenceId ? salesMap.get(referenceId) ?? null : null;
+      } else if (type === 'PURCHASE') {
+        referenceNumber = referenceId ? purchaseMap.get(referenceId) ?? null : null;
+      } else if (type === 'PURCHASE_RETURN') {
+        referenceNumber = referenceId ? purchaseReturnMap.get(referenceId) ?? null : null;
+      } else if (type === 'SALES_RETURN') {
+        referenceNumber = referenceId ? salesReturnMap.get(referenceId) ?? null : null;
+      } else if (SERVICE_TYPES.includes(type)) {
+        referenceNumber = referenceId ? serviceOrderMap.get(referenceId) ?? null : null;
+      } else if (type === 'SERVICE_RETURN') {
+        referenceNumber = referenceId ? serviceReturnMap.get(referenceId) ?? null : null;
+      } else if (type === 'STOCK_IN') {
+        referenceNumber = referenceId ? stockInMap.get(referenceId) ?? null : null;
+      } else if (type === 'STOCK_OUT') {
+        referenceNumber = referenceId ? stockOutMap.get(referenceId) ?? null : null;
+      } else if (type === 'TRANSFER') {
+        const transfer = referenceId ? transferMap.get(referenceId) : null;
+        referenceNumber = transfer?.number ?? null;
+        referenceSubType = transfer?.subType ?? null;
+      } else if (OPNAME_TYPES.includes(type)) {
+        referenceNumber = referenceId ? opnameMap.get(referenceId) ?? null : null;
+      }
+      return {
+        ...movement,
+        referenceId: referenceId ?? null,
+        referenceNumber,
+        referenceSubType,
+      };
+    });
+  }
+
   async getStockSummary(query: ListStockDto, req?: any) {
+    let accessibleWarehouseWhere: any = { deletedAt: null };
     if (req) {
       const filter = resolveBranchFilter(req, query.branchId);
       query.branchId = filter.branchId;
       query.branchIds = filter.all ? undefined : filter.branchIds;
+
+      const accessFilter = resolveBranchFilter(req);
+      if (!accessFilter.all) {
+        const branchIds = accessFilter.branchId
+          ? [accessFilter.branchId]
+          : accessFilter.branchIds ?? [];
+        accessibleWarehouseWhere = {
+          ...accessibleWarehouseWhere,
+          outletId: { in: branchIds },
+        };
+      }
     }
     const { branchId, warehouseId, categoryId, brandId, stockStatus, search, hideZero, page = 1, limit = 20 } = query;
     await this.assertWarehouseBranchAllowed(req, warehouseId);
@@ -358,6 +573,9 @@ export class StockService {
         include: {
           category: true,
           brand: true,
+          productGrade: true,
+          color: true,
+          unit: true,
           tierPrices: {
             select: {
               tierId: true,
@@ -406,6 +624,7 @@ export class StockService {
         branchId: effectiveBranchId(stock),
         warehouseId: stock.warehouseId,
         warehouse: stock.warehouse,
+        quantityAvailable: Number(stock.quantityAvailable ?? 0),
         stockStatus: getStockStatus(stock.quantityAvailable, stock.product?.minStock),
       }))
       .filter((stock: any) => !stockStatus || stock.stockStatus === stockStatus);
@@ -494,6 +713,20 @@ export class StockService {
       }
     }
 
+    // IGDERP-310 mirror: product age annotations (latest purchase/IN/created
+    // and first IN/created) reusing the Products list semantics.
+    const productCreatedAt = new Map<string, Date | string | null | undefined>();
+    for (const stock of stocks as any[]) {
+      if (stock.productId && stock.product?.createdAt !== undefined && !productCreatedAt.has(stock.productId)) {
+        productCreatedAt.set(stock.productId, stock.product.createdAt);
+      }
+    }
+    const productAge = await this.buildProductAgeAnnotations(
+      ageProductIds,
+      productCreatedAt,
+      Date.now(),
+    );
+
     // Hydrate effective branch, calculate stock status, and filter
     const processedStocks = stocks
       .map((stock) => {
@@ -503,6 +736,7 @@ export class StockService {
         const branch = stock.warehouse?.outlet ?? null;
         const branchId = effectiveBranchId(stock);
         const status = getStockStatus(totalStock, minStock);
+        const age = productAge.get(stock.productId);
 
         return {
           ...stock,
@@ -515,6 +749,13 @@ export class StockService {
             ageByPair.get(`${stock.productId}::${stock.warehouseId}`) ??
             ageByPair.get(`${stock.productId}::${effectiveBranchId(stock)}`) ??
             null,
+          product: stock.product
+            ? {
+                ...stock.product,
+                umurHari: age?.umurHari ?? null,
+                usiaHari: age?.usiaHari ?? null,
+              }
+            : stock.product,
         };
       })
       .filter((stock) => {
@@ -537,6 +778,46 @@ export class StockService {
       query.dateTo,
     );
 
+    const pageProductIds = [
+      ...new Set(processedStocks.map((stock: any) => stock.productId).filter(Boolean)),
+    ];
+    const breakdownByProduct = new Map<string, any[]>();
+    if (pageProductIds.length) {
+      const productStockModel = this.prisma.productStock as any;
+      if (typeof productStockModel?.findMany === 'function') {
+        const breakdownRows = await productStockModel.findMany({
+          where: {
+            productId: { in: pageProductIds },
+            warehouse: accessibleWarehouseWhere,
+          },
+          select: {
+            productId: true,
+            warehouseId: true,
+            quantityAvailable: true,
+            warehouse: {
+              select: {
+                id: true,
+                name: true,
+                outlet: { select: { name: true } },
+              },
+            },
+          },
+        });
+        const pageProductSet = new Set(pageProductIds);
+        for (const row of breakdownRows ?? []) {
+          if (!pageProductSet.has(row.productId)) continue;
+          const list = breakdownByProduct.get(row.productId) ?? [];
+          list.push({
+            warehouseId: row.warehouseId ?? row.warehouse?.id ?? null,
+            warehouseName: row.warehouse?.name ?? '-',
+            branchName: row.warehouse?.outlet?.name ?? null,
+            available: Number(row.quantityAvailable ?? 0),
+          });
+          breakdownByProduct.set(row.productId, list);
+        }
+      }
+    }
+
     const data = processedStocks.map((stock: any) => {
       const stockBranchId = effectiveBranchId(stock);
       const sold = stockBranchId
@@ -545,6 +826,7 @@ export class StockService {
       return {
         ...stock,
         product: this.projectProductPrices(stock.product),
+        warehouseBreakdown: breakdownByProduct.get(stock.productId) ?? [],
         soldQty: sold?.soldQty ?? 0,
         soldAmount: sold?.soldAmount ?? 0,
       };
@@ -566,6 +848,23 @@ export class StockService {
       }
     }
 
+    let accessibleWarehouseCount = 0;
+    const warehouseModel = (this.prisma as any).warehouse;
+    if (typeof warehouseModel?.count === 'function') {
+      accessibleWarehouseCount = await warehouseModel.count({
+        where: accessibleWarehouseWhere,
+      });
+    }
+
+    const totalProducts = summaryRows.length;
+    const totalSku = new Set(summaryRows.map((row: any) => row.productId).filter(Boolean)).size;
+    const activeCount = new Set(
+      summaryRows
+        .filter((row: any) => Number(row.quantityAvailable ?? 0) > 0)
+        .map((row: any) => row.productId)
+        .filter(Boolean),
+    ).size;
+
     return {
       data,
       meta: {
@@ -573,10 +872,14 @@ export class StockService {
         page,
         limit,
         totalPages: Math.ceil(total / limit),
+        accessibleWarehouseCount,
         tiers: (tiers as any[]).map((t) => ({
           ...t,
         })),
         summary: {
+          totalProducts,
+          totalSku,
+          activeCount,
           totalSoldQty: Number(sumQty.toFixed(3)),
           totalSoldAmount: Math.round(sumAmount * 100) / 100,
           lowStockCount,
@@ -940,8 +1243,9 @@ export class StockService {
       this.prisma.stockMovement.count({ where }),
     ]);
 
+    const hydratedMovements = await this.hydrateMovementReferences(movements);
     return {
-      data: movements.map((movement) => ({
+      data: hydratedMovements.map((movement) => ({
         ...movement,
         branch: movement.warehouse?.outlet ?? null,
         branchId: movement.warehouse?.outletId ?? null,
@@ -990,6 +1294,16 @@ export class StockService {
         return String(Number.isFinite(pv) && pv > 0 ? Math.round(pv) : base);
       },
     },
+    category: { header: 'Kategori', pick: (r) => r.product?.category?.name ?? '' },
+    grade: {
+      header: 'Grade',
+      pick: (r) => r.product?.productGrade?.name ?? r.product?.grade ?? '',
+    },
+    brand: { header: 'Merek', pick: (r) => r.product?.brand?.name ?? '' },
+    color: { header: 'Warna', pick: (r) => r.product?.color?.name ?? '' },
+    umurHari: { header: 'Umur (hari)', pick: (r) => String(r.product?.umurHari ?? '') },
+    usiaHari: { header: 'Usia (hari)', pick: (r) => String(r.product?.usiaHari ?? '') },
+    unit: { header: 'Satuan', pick: (r) => r.product?.unit?.name ?? '' },
     ageDays: { header: 'Umur Stok (hari)', pick: (r) => (r.ageDays ?? '') as string },
     soldQty: { header: 'Total Terjual (Unit)', pick: (r) => String(r.soldQty ?? 0) },
     soldAmount: { header: 'Total Terjual (Rp)', pick: (r) => String(Math.round(Number(r.soldAmount ?? 0))) },

@@ -285,9 +285,9 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
         ],
       },
       {
-        label: 'Riwayat Pergerakan',
+        label: 'Historis',
         children: [
-          { label: 'Lihat Riwayat', key: 'inventory.history.view' },
+          { label: 'Lihat Historis', key: 'inventory.history.view' },
         ],
       },
       {

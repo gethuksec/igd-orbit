@@ -292,7 +292,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         { icon: RefreshCcw, label: 'Mutasi Stok', path: '/inventory/mutasi', permissionKeys: ['inventory.mutasi.view', 'inventory.mutasi.create'] },
         { icon: ClipboardCheck, label: 'Stock Opname', path: '/inventory/opname', permissionKeys: ['inventory.opname.view', 'inventory.opname.create', 'inventory.opname.approve'] },
         // IGDERP-90: global/detail movement history was URL-only
-        { icon: Clock, label: 'Riwayat Pergerakan', path: '/inventory/movements', permissionKeys: ['inventory.history.view'] },
+        { icon: Clock, label: 'Historis', path: '/inventory/movements', permissionKeys: ['inventory.history.view'] },
       ],
     },
     {

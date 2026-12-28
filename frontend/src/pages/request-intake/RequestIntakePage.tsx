@@ -345,7 +345,7 @@ export default function RequestIntakePage() {
       return;
     }
     if (!requestType) {
-      setFormErr('Pilih tipe request dulu (Tidak jadi beli / Stok habis).');
+      setFormErr('Pilih tipe request dulu (Exit / Limit).');
       return;
     }
     for (let i = 0; i < rows.length; i++) {
@@ -436,7 +436,7 @@ export default function RequestIntakePage() {
             </div>
           </div>
           <ul className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl mx-3 mt-4 px-4 py-2 text-sm list-disc">
-            <li className="ml-4 my-2"><b>Pengaju:</b> {staffName} • <b>Tipe:</b> {done.requestType === 'EXIT' ? 'Tidak jadi beli' : 'Stok habis'} • <b>Customer:</b> {done.customerName}</li>
+            <li className="ml-4 my-2"><b>Pengaju:</b> {staffName} • <b>Tipe:</b> {done.requestType === 'EXIT' ? 'Exit' : 'Limit'} • <b>Customer:</b> {done.customerName}</li>
             {done.summary.map((s, i) => (
               <li key={i} className="ml-4 my-2">{s}</li>
             ))}
@@ -495,8 +495,8 @@ export default function RequestIntakePage() {
                 <Label className="text-[13.5px] font-semibold">Tipe <span className="text-red-600 dark:text-red-400">*</span></Label>
                 <div className="space-y-2 mt-2" role="radiogroup" aria-label="Tipe request">
                   {([
-                    { v: 'EXIT', label: 'Tidak jadi beli' },
-                    { v: 'LIMIT', label: 'Stok habis' },
+                    { v: 'EXIT', label: 'Exit' },
+                    { v: 'LIMIT', label: 'Limit' },
                   ] as const).map((o) => (
                     <label
                       key={o.v}

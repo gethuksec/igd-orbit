@@ -133,7 +133,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   'inventory.opname.view': 'Lihat Stock Opname',
   'inventory.opname.create': 'Buat Stock Opname',
   'inventory.opname.approve': 'Setujui Stock Opname',
-  'inventory.history.view': 'Lihat Riwayat Perpindahan',
+  'inventory.history.view': 'Lihat Historis',
   'inventory.alert.view': 'Lihat Peringatan Stok',
   'inventory.rack.capacity.edit': 'Ubah Kapasitas Rak',
   'inventory.rack.correction.request': 'Ajukan Koreksi Stok',

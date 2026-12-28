@@ -10,6 +10,18 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
     productStock: { findMany: jest.Mock; count: jest.Mock };
     customerTier: { findMany: jest.Mock };
     stockMovement: { findMany: jest.Mock; count: jest.Mock; groupBy: jest.Mock };
+    warehouse: { count: jest.Mock };
+    goodsReceiptItem: { findMany: jest.Mock };
+    salesTransaction: { findMany: jest.Mock };
+    goodsReceipt: { findMany: jest.Mock };
+    purchaseReturn: { findMany: jest.Mock };
+    salesReturn: { findMany: jest.Mock };
+    serviceOrder: { findMany: jest.Mock };
+    serviceReturn: { findMany: jest.Mock };
+    stockIn: { findMany: jest.Mock };
+    stockOut: { findMany: jest.Mock };
+    stockTransfer: { findMany: jest.Mock };
+    stockOpname: { findMany: jest.Mock };
     $queryRaw: jest.Mock;
   };
 
@@ -119,6 +131,18 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       productStock: { findMany: jest.fn(), count: jest.fn() },
       customerTier: { findMany: jest.fn() },
       stockMovement: { findMany: jest.fn(), count: jest.fn(), groupBy: jest.fn() },
+      warehouse: { count: jest.fn().mockResolvedValue(1) },
+      goodsReceiptItem: { findMany: jest.fn().mockResolvedValue([]) },
+      salesTransaction: { findMany: jest.fn().mockResolvedValue([]) },
+      goodsReceipt: { findMany: jest.fn().mockResolvedValue([]) },
+      purchaseReturn: { findMany: jest.fn().mockResolvedValue([]) },
+      salesReturn: { findMany: jest.fn().mockResolvedValue([]) },
+      serviceOrder: { findMany: jest.fn().mockResolvedValue([]) },
+      serviceReturn: { findMany: jest.fn().mockResolvedValue([]) },
+      stockIn: { findMany: jest.fn().mockResolvedValue([]) },
+      stockOut: { findMany: jest.fn().mockResolvedValue([]) },
+      stockTransfer: { findMany: jest.fn().mockResolvedValue([]) },
+      stockOpname: { findMany: jest.fn().mockResolvedValue([]) },
       $queryRaw: jest.fn().mockResolvedValue([]),
     };
     prisma.productStock.findMany.mockResolvedValue([stockRow()]);
@@ -236,8 +260,12 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       { productId: 'prod-sys', warehouseId: 'wh-sys', _min: { createdAt: fiveDaysAgo } },
     ]);
     const res: any = await service.getStockSummary({});
-    expect(prisma.stockMovement.groupBy).toHaveBeenCalledTimes(1);
-    const groupByWhere = prisma.stockMovement.groupBy.mock.calls[0][0].where;
+    expect(prisma.stockMovement.groupBy).toHaveBeenCalledTimes(2);
+    const ageCall = prisma.stockMovement.groupBy.mock.calls.find((call) =>
+      Array.isArray(call[0]?.by) ? call[0].by.includes('warehouseId') : false,
+    );
+    expect(ageCall).toBeTruthy();
+    const groupByWhere = ageCall![0].where;
     expect(groupByWhere.warehouseId.in).toEqual(expect.arrayContaining(['wh-1', 'wh-sys']));
     expect(groupByWhere.warehouseId.in).not.toContain(null);
     expect(res.data[1].ageDays).toBe(5);
@@ -566,7 +594,7 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       expect(res.data[0]).toMatchObject({ soldQty: 3, soldAmount: 300000 });
       expect(res.data[1]).toMatchObject({ soldQty: 0, soldAmount: 0 });
       expect(res.data[2]).toMatchObject({ soldQty: 0, soldAmount: 0 }); // fully returned
-      expect(res.meta.summary).toEqual({ totalSoldQty: 3, totalSoldAmount: 300000, lowStockCount: 0 });
+      expect(res.meta.summary).toEqual({ totalProducts: 3, totalSku: 3, activeCount: 3, totalSoldQty: 3, totalSoldAmount: 300000, lowStockCount: 0 });
     });
 
     it('queries gross completed/retur non-transfer sales and returns joined to transactions', async () => {
@@ -604,7 +632,7 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       expect(res.data).toHaveLength(2);
       expect(res.data[0]).toMatchObject({ soldQty: 4, soldAmount: 400000 });
       expect(res.data[1]).toMatchObject({ soldQty: 4, soldAmount: 400000 });
-      expect(res.meta.summary).toEqual({ totalSoldQty: 4, totalSoldAmount: 400000, lowStockCount: 0 });
+      expect(res.meta.summary).toEqual({ totalProducts: 2, totalSku: 1, activeCount: 1, totalSoldQty: 4, totalSoldAmount: 400000, lowStockCount: 0 });
     });
 
     it('meta.summary only includes pairs matching stockStatus filter', async () => {
@@ -621,7 +649,7 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
 
       expect(res.data).toHaveLength(1);
       expect(res.data[0]).toMatchObject({ productId: 'prod-low', soldQty: 4, soldAmount: 400 });
-      expect(res.meta.summary).toEqual({ totalSoldQty: 4, totalSoldAmount: 400, lowStockCount: 1 });
+      expect(res.meta.summary).toEqual({ totalProducts: 1, totalSku: 1, activeCount: 1, totalSoldQty: 4, totalSoldAmount: 400, lowStockCount: 1 });
     });
 
     it('resolves sold totals and meta.summary from warehouse.outletId when stock branchId is null', async () => {
@@ -647,7 +675,7 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       expect(res.data).toHaveLength(2);
       expect(res.data[0]).toMatchObject({ soldQty: 3, soldAmount: 300000 });
       expect(res.data[1]).toMatchObject({ soldQty: 3, soldAmount: 300000 });
-      expect(res.meta.summary).toEqual({ totalSoldQty: 3, totalSoldAmount: 300000, lowStockCount: 0 });
+      expect(res.meta.summary).toEqual({ totalProducts: 2, totalSku: 1, activeCount: 1, totalSoldQty: 3, totalSoldAmount: 300000, lowStockCount: 0 });
     });
 
     it('gives branchId null central rows zero sold totals and never passes null branch params to SQL', async () => {
@@ -669,7 +697,7 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       for (const arr of collectLeafArrays(prisma.$queryRaw.mock.calls)) {
         expect(arr).not.toContain(null);
       }
-      expect(res.meta.summary).toEqual({ totalSoldQty: 2, totalSoldAmount: 200, lowStockCount: 0 });
+      expect(res.meta.summary).toEqual({ totalProducts: 2, totalSku: 2, activeCount: 2, totalSoldQty: 2, totalSoldAmount: 200, lowStockCount: 0 });
     });
 
     it('passes dateFrom/dateTo bounds through to the sales queries', async () => {
@@ -833,6 +861,171 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
 
       expect(header).toBe('SKU,Harga Reguler,Harga Member (rank 1)');
       expect(body).toBe('SKU,15000,6000');
+    });
+  });
+
+  describe('Stok feedback: relations, age annotations, summary, breakdown, movement hydration', () => {
+    it('hydrates product relations + umurHari/usiaHari, summary counts, accessibleWarehouseCount, and warehouseBreakdown', async () => {
+      const now = Date.now();
+      const productCreatedAt = new Date(now - 500 * 86400000);
+      const summaryRows = [
+        { id: 's1', productId: 'prod-1', warehouseId: 'wh-1', quantityAvailable: 5, product: { minStock: 2 }, warehouse: { outletId: 'branch-1' } },
+        { id: 's2', productId: 'prod-1', warehouseId: 'wh-2', quantityAvailable: 0, product: { minStock: 2 }, warehouse: { outletId: 'branch-2' } },
+        { id: 's3', productId: 'prod-2', warehouseId: 'wh-1', quantityAvailable: 0, product: { minStock: 2 }, warehouse: { outletId: 'branch-1' } },
+      ];
+      const pageRows = [
+        stockRow({
+          id: 's1',
+          productId: 'prod-1',
+          warehouseId: 'wh-1',
+          product: {
+            id: 'prod-1',
+            name: 'P1',
+            sku: 'SKU1',
+            barcode: 'BC1',
+            createdAt: productCreatedAt,
+            category: { id: 'cat1', name: 'Kat' },
+            brand: { id: 'b1', name: 'Merek' },
+            productGrade: { id: 'g1', name: 'Grade A' },
+            color: { id: 'col1', name: 'Merah' },
+            unit: { id: 'unit1', name: 'Pcs' },
+          },
+        }),
+      ];
+      const breakdownRows = [
+        { productId: 'prod-1', warehouseId: 'wh-1', quantityAvailable: 5, warehouse: { id: 'wh-1', name: 'Gudang 1', outlet: { name: 'Cabang 1' } } },
+        { productId: 'prod-1', warehouseId: 'wh-2', quantityAvailable: 2, warehouse: { id: 'wh-2', name: 'Gudang 2', outlet: { name: 'Cabang 2' } } },
+      ];
+      prisma.productStock.findMany
+        .mockResolvedValueOnce(summaryRows)
+        .mockResolvedValueOnce(pageRows)
+        .mockResolvedValueOnce(breakdownRows);
+      prisma.productStock.count.mockResolvedValue(3);
+      prisma.warehouse.count.mockResolvedValue(2);
+      prisma.goodsReceiptItem.findMany.mockResolvedValue([
+        { productId: 'prod-1', goodsReceipt: { receiptDate: new Date(now - 3 * 86400000) } },
+      ]);
+      prisma.stockMovement.groupBy.mockImplementation(async (args: any) => {
+        if (Array.isArray(args?.by) && args.by.includes('warehouseId')) {
+          return [{ productId: 'prod-1', warehouseId: 'wh-1', _min: { createdAt: new Date(now - 10 * 86400000) } }];
+        }
+        return [{
+          productId: 'prod-1',
+          _max: { createdAt: new Date(now - 2 * 86400000) },
+          _min: { createdAt: new Date(now - 200 * 86400000) },
+        }];
+      });
+
+      const res: any = await service.getStockSummary({});
+
+      const include = prisma.productStock.findMany.mock.calls.find((c) => c[0]?.include)?.[0].include;
+      expect(include.product.include).toEqual(
+        expect.objectContaining({
+          category: true,
+          brand: true,
+          productGrade: true,
+          color: true,
+          unit: true,
+        }),
+      );
+      expect(res.meta.accessibleWarehouseCount).toBe(2);
+      expect(res.meta.summary).toEqual(
+        expect.objectContaining({ totalProducts: 3, totalSku: 2, activeCount: 1 }),
+      );
+      expect(res.data[0].product.productGrade.name).toBe('Grade A');
+      expect(res.data[0].product.color.name).toBe('Merah');
+      expect(res.data[0].product.unit.name).toBe('Pcs');
+      expect(res.data[0].product.umurHari).toBe(3);
+      expect(res.data[0].product.usiaHari).toBe(200);
+      expect(res.data[0].product).not.toHaveProperty('modalTerakhir');
+      expect(res.data[0].product).not.toHaveProperty('modalPurata');
+      expect(res.data[0].warehouseBreakdown).toEqual([
+        { warehouseId: 'wh-1', warehouseName: 'Gudang 1', branchName: 'Cabang 1', available: 5 },
+        { warehouseId: 'wh-2', warehouseName: 'Gudang 2', branchName: 'Cabang 2', available: 2 },
+      ]);
+    });
+
+    it('batch-hydrates referenceNumber/referenceSubType and resolves legacy SERVICE note IDs', async () => {
+      const legacyServiceId = '11111111-1111-4111-8111-111111111111';
+      const movement = (over: any) => ({
+        id: over.id,
+        referenceType: over.referenceType,
+        referenceId: over.referenceId ?? null,
+        notes: over.notes ?? null,
+        quantityChange: 1,
+        quantityBefore: 0,
+        quantityAfter: 1,
+        product: { id: 'prod-1', name: 'P' },
+        warehouse: { id: 'wh-1', name: 'WH', outletId: 'branch-1', outlet: { id: 'branch-1', name: 'Cabang' } },
+      });
+      prisma.stockMovement.findMany.mockResolvedValue([
+        movement({ id: 'm-sale', referenceType: 'SALE', referenceId: 'tx1' }),
+        movement({ id: 'm-purchase', referenceType: 'PURCHASE', referenceId: 'gr1' }),
+        movement({ id: 'm-purchase-return', referenceType: 'PURCHASE_RETURN', referenceId: 'pr1' }),
+        movement({ id: 'm-sales-return', referenceType: 'SALES_RETURN', referenceId: 'sr1' }),
+        movement({
+          id: 'm-service-legacy',
+          referenceType: 'SERVICE',
+          referenceId: null,
+          notes: `Parts used for service SRV-OLD (ID: ${legacyServiceId}) - Internal`,
+        }),
+        movement({ id: 'm-service-return', referenceType: 'SERVICE_RETURN', referenceId: 'svr1' }),
+        movement({ id: 'm-stock-in', referenceType: 'STOCK_IN', referenceId: 'sin1' }),
+        movement({ id: 'm-stock-out', referenceType: 'STOCK_OUT', referenceId: 'sout1' }),
+        movement({ id: 'm-mutasi', referenceType: 'TRANSFER', referenceId: 'tr-mut' }),
+        movement({ id: 'm-transfer', referenceType: 'TRANSFER', referenceId: 'tr-reg' }),
+        movement({ id: 'm-opname', referenceType: 'OPNAME', referenceId: 'op1' }),
+      ]);
+      prisma.salesTransaction.findMany.mockResolvedValue([{ id: 'tx1', transactionNumber: 'TRX-001' }]);
+      prisma.goodsReceipt.findMany.mockResolvedValue([{ id: 'gr1', grNumber: 'GR-001' }]);
+      prisma.purchaseReturn.findMany.mockResolvedValue([{ id: 'pr1', returnNumber: 'RTP-001' }]);
+      prisma.salesReturn.findMany.mockResolvedValue([{ id: 'sr1', returnNumber: 'RET-001' }]);
+      prisma.serviceOrder.findMany.mockResolvedValue([
+        { id: legacyServiceId, serviceNumber: 'SRV-OLD' },
+      ]);
+      prisma.serviceReturn.findMany.mockResolvedValue([{ id: 'svr1', returnNumber: 'RET-SRV-001' }]);
+      prisma.stockIn.findMany.mockResolvedValue([{ id: 'sin1', documentNumber: 'SIN-001' }]);
+      prisma.stockOut.findMany.mockResolvedValue([{ id: 'sout1', documentNumber: 'SOUT-001' }]);
+      prisma.stockTransfer.findMany.mockResolvedValue([
+        { id: 'tr-mut', transferNumber: 'TRF-MUT', transferType: 'mutasi' },
+        { id: 'tr-reg', transferNumber: 'TRF-REG', transferType: 'transfer' },
+      ]);
+      prisma.stockOpname.findMany.mockResolvedValue([{ id: 'op1', opnameNumber: 'OP-001' }]);
+
+      const res: any = await service.getStockMovementHistory({} as any);
+      const byId = new Map(res.data.map((row: any) => [row.id, row]));
+
+      expect(byId.get('m-sale')).toMatchObject({ referenceNumber: 'TRX-001', referenceSubType: null });
+      expect(byId.get('m-purchase')).toMatchObject({ referenceNumber: 'GR-001' });
+      expect(byId.get('m-purchase-return')).toMatchObject({ referenceNumber: 'RTP-001' });
+      expect(byId.get('m-sales-return')).toMatchObject({ referenceNumber: 'RET-001' });
+      expect(byId.get('m-service-legacy')).toMatchObject({
+        referenceId: legacyServiceId,
+        referenceNumber: 'SRV-OLD',
+      });
+      expect(byId.get('m-service-return')).toMatchObject({ referenceNumber: 'RET-SRV-001' });
+      expect(byId.get('m-stock-in')).toMatchObject({ referenceNumber: 'SIN-001' });
+      expect(byId.get('m-stock-out')).toMatchObject({ referenceNumber: 'SOUT-001' });
+      expect(byId.get('m-mutasi')).toMatchObject({
+        referenceNumber: 'TRF-MUT',
+        referenceSubType: 'MUTASI',
+      });
+      expect(byId.get('m-transfer')).toMatchObject({
+        referenceNumber: 'TRF-REG',
+        referenceSubType: 'TRANSFER',
+      });
+      expect(byId.get('m-opname')).toMatchObject({ referenceNumber: 'OP-001' });
+
+      expect(prisma.salesTransaction.findMany).toHaveBeenCalledTimes(1);
+      expect(prisma.stockTransfer.findMany).toHaveBeenCalledTimes(1);
+      expect(prisma.stockTransfer.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: { in: expect.arrayContaining(['tr-mut', 'tr-reg']) } } }),
+      );
+      expect(prisma.serviceOrder.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: { in: [legacyServiceId] } },
+        }),
+      );
     });
   });
 });

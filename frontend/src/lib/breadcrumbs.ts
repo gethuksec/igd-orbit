@@ -112,7 +112,7 @@ const TRAILS: Record<string, Crumb[]> = {
   '/inventory/opname/:id': [{ label: 'Gudang' }, { label: 'Stock Opname', href: '/inventory/opname' }],
   '/inventory/opname/:id/count': [{ label: 'Gudang' }, { label: 'Stock Opname', href: '/inventory/opname' }],
   '/inventory/adjustment': [{ label: 'Gudang' }, { label: 'Stock Adjustment' }],
-  '/inventory/movements': [{ label: 'Gudang' }, { label: 'Riwayat Perpindahan' }],
+  '/inventory/movements': [{ label: 'Gudang' }, { label: 'Historis' }],
   '/inventory/alerts': [{ label: 'Gudang' }, { label: 'Peringatan Stok Rendah' }],
 
   // ── Accounting ───────────────────────────────────────────────
