@@ -29,6 +29,7 @@ interface FormData {
   // IGDERP-393: jabatan-level staff-picker eligibility (client Q2)
   showOnPosPicker: boolean;
   showOnSrPicker: boolean;
+  showOnTechnicianPicker: boolean;
 }
 
 const defaultForm: FormData = {
@@ -43,6 +44,7 @@ const defaultForm: FormData = {
   isActive: true,
   showOnPosPicker: false,
   showOnSrPicker: false,
+  showOnTechnicianPicker: false,
 };
 
 const formatRp = (v: number | null | undefined) =>
@@ -174,6 +176,7 @@ export default function PositionList() {
       isActive: row.isActive ?? true,
       showOnPosPicker: (row as any).showOnPosPicker ?? false,
       showOnSrPicker: (row as any).showOnSrPicker ?? false,
+      showOnTechnicianPicker: (row as any).showOnTechnicianPicker ?? false,
     });
     setFormModalOpen(true);
   };
@@ -325,7 +328,10 @@ export default function PositionList() {
           {row.showOnSrPicker ? (
             <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold border bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-200 border-sky-200 dark:border-sky-800">SR</span>
           ) : null}
-          {!row.showOnPosPicker && !row.showOnSrPicker ? (
+          {row.showOnTechnicianPicker ? (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold border bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-800">Teknisi</span>
+          ) : null}
+          {!row.showOnPosPicker && !row.showOnSrPicker && !row.showOnTechnicianPicker ? (
             <span className="text-muted-foreground">—</span>
           ) : null}
         </span>
@@ -586,6 +592,7 @@ export default function PositionList() {
                 parentPositionId: formData.parentPositionId || null,
                 showOnPosPicker: formData.showOnPosPicker,
                 showOnSrPicker: formData.showOnSrPicker,
+                showOnTechnicianPicker: formData.showOnTechnicianPicker,
               });
             }}
             className="space-y-4"
@@ -737,6 +744,15 @@ export default function PositionList() {
                   className="h-4 w-4 rounded"
                 />
                 <span>Picker Recipient Smart Repair <span className="text-muted-foreground">(CS + SE)</span></span>
+              </label>
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formData.showOnTechnicianPicker}
+                  onChange={(e) => setFormData({ ...formData, showOnTechnicianPicker: e.target.checked })}
+                  className="h-4 w-4 rounded"
+                />
+                <span>Picker Teknisi <span className="text-muted-foreground">(Smart Repair)</span></span>
               </label>
             </div>
             <div className="flex gap-2 pt-2">

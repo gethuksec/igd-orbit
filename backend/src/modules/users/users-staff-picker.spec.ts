@@ -75,3 +75,63 @@ describe('UsersService.findStaff (IGDERP-393)', () => {
     ]);
   });
 });
+
+/**
+ * Technician picker eligibility: Position.showOnTechnicianPicker, with
+ * no-employee fallback to TC role; branch scope and search preserved.
+ */
+describe('UsersService.findTechnicians', () => {
+  let service: UsersService;
+  let prisma: any;
+
+  beforeEach(() => {
+    prisma = { user: { findMany: jest.fn().mockResolvedValue([]) } };
+    service = new UsersService(prisma, {} as any, {} as any);
+    jest.clearAllMocks();
+  });
+
+  it('filters by showOnTechnicianPicker with no-employee TC fallback', async () => {
+    await service.findTechnicians({ branchId: 'br-1' });
+
+    const where = prisma.user.findMany.mock.calls[0][0].where;
+    expect(where.isActive).toBe(true);
+    expect(where.deletedAt).toBeNull();
+    expect(where.userBranches).toEqual({ some: { branchId: 'br-1' } });
+    expect(where.OR).toEqual(
+      expect.arrayContaining([
+        { employee: { position: { showOnTechnicianPicker: true } } },
+        {
+          employee: null,
+          userBranches: { some: { role: { code: 'TC' }, branchId: 'br-1' } },
+        },
+      ]),
+    );
+  });
+
+  it('preserves search filter and returns picker shape', async () => {
+    prisma.user.findMany.mockResolvedValueOnce([
+      {
+        id: 'u2',
+        fullName: 'Andi Teknisi',
+        email: 'andi@x.id',
+        phone: '082',
+        employee: { nip: 'NIP-2', position: { name: 'STAFF TEKNISI' } },
+      },
+    ]);
+
+    const rows = await service.findTechnicians({ branchId: 'br-1', search: 'Andi' });
+
+    const where = prisma.user.findMany.mock.calls[0][0].where;
+    expect(JSON.stringify(where.AND)).toContain('Andi');
+    expect(rows).toEqual([
+      {
+        id: 'u2',
+        fullName: 'Andi Teknisi',
+        email: 'andi@x.id',
+        phone: '082',
+        nip: 'NIP-2',
+        position: 'STAFF TEKNISI',
+      },
+    ]);
+  });
+});

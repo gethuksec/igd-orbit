@@ -50,21 +50,14 @@ export default function ServiceOrderList() {
   });
 
   const { data: technicians } = useQuery({
-    queryKey: ['technicians'],
+    queryKey: ['technicians', branchId],
     queryFn: async () => {
       try {
-        const res = await api.get('/users', {
-          params: {
-            page: 1,
-            limit: 100,
-            'filter[role]': 'TC',
-          },
+        const res = await api.get('/users/technicians', {
+          params: { branchId: branchId || undefined },
         });
         const raw = res.data?.data || res.data || [];
-        return raw.filter((user: any) =>
-          Array.isArray(user.roles) &&
-          user.roles.some((r: any) => r.code === 'TC'),
-        );
+        return Array.isArray(raw) ? raw : [];
       } catch {
         return [];
       }
@@ -100,15 +93,21 @@ export default function ServiceOrderList() {
       .filter((o: any) => o.value && o.label);
   };
 
-  // Searchable technician dropdown (from the TC list already loaded)
+  // Searchable technician dropdown (eligible list + assigned techs on loaded rows)
   const fetchTechnicians = async (q: string) => {
     const needle = (q || '').toLowerCase();
-    return (technicians || [])
+    const base = [...((technicians || []) as any[])];
+    for (const order of ((data?.data || []) as any[])) {
+      const tech = order.assignedTechnician;
+      if (tech?.id && !base.some((t: any) => t.id === tech.id)) base.push(tech);
+    }
+    return base
       .filter((t: any) => {
         if (!needle) return true;
         return (
           (t.fullName || '').toLowerCase().includes(needle) ||
-          (t.email || '').toLowerCase().includes(needle)
+          (t.email || '').toLowerCase().includes(needle) ||
+          (t.position || '').toLowerCase().includes(needle)
         );
       })
       .slice(0, 20)

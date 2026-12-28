@@ -146,6 +146,29 @@ describe('ServiceOrdersService — list filters', () => {
     expect(range.lte.getHours()).toBe(23);
   });
 
+  it('free search matches status codes and Indonesian/display aliases', async () => {
+    await service.findAll(undefined, undefined, undefined, 'menunggu');
+    expect(JSON.stringify(lastWhere().AND)).toContain('"status":{"in":["pending"]}');
+
+    await service.findAll(undefined, undefined, undefined, 'dikerjakan');
+    expect(JSON.stringify(lastWhere().AND)).toContain('"status":{"in":["in-progress"]}');
+
+    await service.findAll(undefined, undefined, undefined, 'in progress');
+    expect(JSON.stringify(lastWhere().AND)).toContain('"in-progress"');
+
+    await service.findAll(undefined, undefined, undefined, 'siap diambil');
+    expect(JSON.stringify(lastWhere().AND)).toContain('"ready"');
+
+    await service.findAll(undefined, undefined, undefined, 'batal');
+    expect(JSON.stringify(lastWhere().AND)).toContain('"ready-cancel"');
+
+    await service.findAll(undefined, undefined, undefined, 'selesai');
+    expect(JSON.stringify(lastWhere().AND)).toContain('"done"');
+
+    await service.findAll(undefined, undefined, undefined, 'cancelled');
+    expect(JSON.stringify(lastWhere().AND)).toContain('"cancelled"');
+  });
+
   it('keeps legacy params working alongside new filters', async () => {
     await service.findAll({ branchId: 'br-1' } as any, 'ready', 'tech-1', 'Ahmad', {
       penerima: 'Siti',

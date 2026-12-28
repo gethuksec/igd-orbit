@@ -53,6 +53,28 @@ const SERVICE_STATUS_LABELS: Record<string, string> = {
   done: 'Selesai',
   cancelled: 'Dibatalkan',
 };
+const SERVICE_STATUS_SEARCH_ALIASES: Record<string, string[]> = {
+  pending: ['menunggu', 'receive'],
+  diagnosed: ['diagnosa', 'diagnose'],
+  'in-progress': ['in progress', 'dikerjakan', 'sedang dikerjakan'],
+  qc: ['quality control'],
+  ready: ['siap diambil'],
+  'ready-cancel': ['batal siap diambil', 'batal'],
+  done: ['selesai', 'completed', 'delivered'],
+  cancelled: ['dibatalkan', 'cancel', 'canceled'],
+};
+function statusCodesMatchingWord(word: string): string[] {
+  const w = word.toLowerCase();
+  return Object.keys(SERVICE_STATUS_LABELS).filter((code) => {
+    const label = (SERVICE_STATUS_LABELS[code] || '').toLowerCase();
+    const aliases = SERVICE_STATUS_SEARCH_ALIASES[code] || [];
+    return (
+      code.toLowerCase().includes(w) ||
+      label.includes(w) ||
+      aliases.some((alias) => alias.toLowerCase().includes(w))
+    );
+  });
+}
 const NOTIFY_STATUS_TRANSITIONS = new Set([
   'diagnosed',
   'in-progress',
@@ -853,27 +875,31 @@ export class ServiceOrdersService {
     }
 
     if (search) {
-      const perWord = buildPerWordOrSearch(search, (word) => [
-        { serviceNumber: { contains: word, mode: 'insensitive' } },
-        { internalNumber: { contains: word, mode: 'insensitive' } },
-        { customerName: { contains: word, mode: 'insensitive' } },
-        { customerPhone: { contains: word, mode: 'insensitive' } },
-        { deviceUnit: { contains: word, mode: 'insensitive' } },
-        { deviceColor: { contains: word, mode: 'insensitive' } },
-        { deviceSerial: { contains: word, mode: 'insensitive' } },
-        { deviceImei: { contains: word, mode: 'insensitive' } },
-        { complaint: { contains: word, mode: 'insensitive' } },
-        {
-          serviceType: {
-            name: { contains: word, mode: 'insensitive' },
+      const perWord = buildPerWordOrSearch(search, (word) => {
+        const statusCodes = statusCodesMatchingWord(word);
+        return [
+          { serviceNumber: { contains: word, mode: 'insensitive' } },
+          { internalNumber: { contains: word, mode: 'insensitive' } },
+          { customerName: { contains: word, mode: 'insensitive' } },
+          { customerPhone: { contains: word, mode: 'insensitive' } },
+          { deviceUnit: { contains: word, mode: 'insensitive' } },
+          { deviceColor: { contains: word, mode: 'insensitive' } },
+          { deviceSerial: { contains: word, mode: 'insensitive' } },
+          { deviceImei: { contains: word, mode: 'insensitive' } },
+          { complaint: { contains: word, mode: 'insensitive' } },
+          {
+            serviceType: {
+              name: { contains: word, mode: 'insensitive' },
+            },
           },
-        },
-        {
-          layanan: {
-            some: { name: { contains: word, mode: 'insensitive' } },
+          {
+            layanan: {
+              some: { name: { contains: word, mode: 'insensitive' } },
+            },
           },
-        },
-      ]);
+          ...(statusCodes.length > 0 ? [{ status: { in: statusCodes } }] : []),
+        ];
+      });
       if (perWord) {
         andClauses.push(perWord);
       }
@@ -1227,6 +1253,7 @@ export class ServiceOrdersService {
         key !== 'devicePassword' &&
         key !== 'estimatedCost' &&
         key !== 'accessoriesIncluded' &&
+        key !== 'receivedDate' &&
         !excludedFields.includes(key) &&
         dto[key as keyof CreateServiceOrderDto] !== undefined
       ) {
@@ -1246,6 +1273,9 @@ export class ServiceOrdersService {
     }
 
     // Handle date fields
+    if (dto.receivedDate) {
+      updateData.receivedDate = new Date(dto.receivedDate);
+    }
     if (dto.promisedDate) {
       updateData.promisedDate = new Date(dto.promisedDate);
     }
@@ -1302,25 +1332,34 @@ export class ServiceOrdersService {
       throw new NotFoundException('Service order not found');
     }
 
-    // Validate technician exists
+    // Validate technician + eligibility (jabatan showOnTechnicianPicker;
+    // no-employee fallback mirrors UsersService.findTechnicians).
     const technician = await this.prisma.user.findUnique({
       where: { id: dto.technicianId },
+      include: {
+        employee: {
+          select: { position: { select: { showOnTechnicianPicker: true } } },
+        },
+        userBranches: {
+          select: { role: { select: { code: true } } },
+        },
+      },
     });
 
     if (!technician) {
       throw new NotFoundException('Technician not found');
     }
 
-    // Extra safety: ensure selected user has technician role (TC)
-    const technicianRole = await this.prisma.userBranch.findFirst({
-      where: {
-        userId: dto.technicianId,
-        role: { code: 'TC' },
-      },
-      include: { role: true },
-    });
+    const technicianOk =
+      technician.isActive !== false &&
+      !technician.deletedAt &&
+      ((technician as any).employee
+        ? (technician as any).employee.position?.showOnTechnicianPicker === true
+        : ((technician as any).userBranches ?? []).some(
+            (ub: any) => ub.role?.code === 'TC',
+          ));
 
-    if (!technicianRole) {
+    if (!technicianOk) {
       throw new BadRequestException('Selected user is not a technician');
     }
 

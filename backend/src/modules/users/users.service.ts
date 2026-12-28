@@ -43,30 +43,26 @@ export class UsersService {
   ) {}
 
   /**
-   * Find technicians (users with TC role), optionally filtered by branch
+   * Find technicians (jabatan showOnTechnicianPicker, or no-employee TC-role
+   * fallback), optionally filtered by branch
    * @param options - { branchId?, search? }
    * @returns List of technician users (id, fullName, email, phone, nip)
    */
   async findTechnicians(options: { branchId?: string; search?: string } = {}) {
     const { branchId, search } = options;
-
-    const tcRole = await this.prisma.role.findUnique({
-      where: { code: 'TC' },
-    });
-
-    if (!tcRole) {
-      return [];
-    }
+    const outletFilter = branchId ? { branchId } : {};
 
     const where: Prisma.UserWhereInput = {
       isActive: true,
       deletedAt: null,
-      userBranches: {
-        some: {
-          roleId: tcRole.id,
-          ...(branchId ? { branchId } : {}),
+      userBranches: { some: { ...outletFilter } },
+      OR: [
+        { employee: { position: { showOnTechnicianPicker: true } } },
+        {
+          employee: null,
+          userBranches: { some: { role: { code: 'TC' }, ...outletFilter } },
         },
-      },
+      ],
     };
 
     if (search) {
