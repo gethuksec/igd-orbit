@@ -15,17 +15,32 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { serviceOrdersService } from '@/services/service-orders.service';
 import ServiceOrderReadOnlyView from '@/components/services/ServiceOrderReadOnlyView';
+import PatternPad from '@/components/services/PatternPad';
+import { LOCK_TYPE_LABELS } from '@/components/services/LockModal';
 import { usePermissions } from '@/hooks/usePermissions';
 
 export default function ServiceOrderDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { hasPermission } = usePermissions();
+  const { hasPermission, userRoles } = usePermissions();
   const canCreateReturn = hasPermission('service.return.create');
+  const canRevealLock =
+    hasPermission('action.service.smart_repair.work') ||
+    hasPermission('action.service.edit') ||
+    (userRoles as string[]).some(
+      (role) =>
+        typeof role === 'string' &&
+        (['SUPERADMIN', 'OWNER', 'HS', 'SPV'].includes(role) ||
+          role.startsWith('SPV-')),
+    );
 
   const [openVoid, setOpenVoid] = useState(false);
   const [voidReason, setVoidReason] = useState('');
+  const [openLockView, setOpenLockView] = useState(false);
+  const [lockReveal, setLockReveal] = useState<{ lockType: string; value: string | null } | null>(null);
+  const [showLockValue, setShowLockValue] = useState(false);
+  const [lockLoading, setLockLoading] = useState(false);
 
   const { data: order, isLoading } = useQuery({
     queryKey: ['service-order', id],
@@ -60,6 +75,35 @@ export default function ServiceOrderDetailPage() {
     onError: (err: any) => toast.error(err.response?.data?.message || 'Gagal void pembayaran'),
   });
 
+  const openLockViewer = () => {
+    setLockReveal(null);
+    setShowLockValue(false);
+    setOpenLockView(true);
+  };
+
+  const handleRevealLock = async () => {
+    if (!id) return;
+    setLockLoading(true);
+    try {
+      const res = await serviceOrdersService.revealLock(id);
+      setLockReveal(res);
+      setShowLockValue(true);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Tidak dapat membuka kunci');
+    } finally {
+      setLockLoading(false);
+    }
+  };
+
+  const lockNodes: number[] =
+    lockReveal && lockReveal.lockType === 'pattern' && lockReveal.value
+      ? lockReveal.value
+          .replace(/^pattern:/, '')
+          .split('-')
+          .map(Number)
+          .filter((n) => Number.isInteger(n) && n >= 0 && n <= 8)
+      : [];
+
   if (isLoading) return <div className="p-10 text-center text-gray-500 dark:text-gray-400">Memuat…</div>;
   if (!order) return <div className="p-10 text-center text-gray-500 dark:text-gray-400">Service order tidak ditemukan</div>;
 
@@ -85,6 +129,13 @@ export default function ServiceOrderDetailPage() {
         posFaktur={posFaktur}
         onBack={() => navigate('/service-orders')}
         subtitle="Detail Service Order"
+        lockAction={
+          canRevealLock ? (
+            <Button variant="outline" size="sm" className="h-7 text-xs" onClick={openLockViewer}>
+              Lihat
+            </Button>
+          ) : undefined
+        }
         headerActions={
           canVoidFromHeader || canReturnFromHeader || canViewReturnFromHeader ? (
             <div className="flex items-center gap-2">
@@ -142,6 +193,52 @@ export default function ServiceOrderDetailPage() {
               Void
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* IGDERP-185: lock viewer — reveal gated server-side, audit logged */}
+      <Dialog open={openLockView} onOpenChange={setOpenLockView}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Kunci Layar Perangkat</DialogTitle>
+          </DialogHeader>
+          {!lockReveal ? (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Kunci tersimpan terenkripsi. Klik Lihat untuk membuka — tercatat di histori.
+              </p>
+              <Button type="button" onClick={handleRevealLock} disabled={lockLoading} className="w-full">
+                {lockLoading ? 'Membuka...' : 'Lihat'}
+              </Button>
+            </div>
+          ) : lockReveal.lockType === 'pattern' ? (
+            <div className="space-y-2">
+              <PatternPad value={lockNodes} readOnly />
+              <p className="text-xs text-muted-foreground">
+                Ikuti urutan angka untuk membuka HP customer · tercatat di histori
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2 rounded-lg border p-3">
+              <p className="text-xs font-semibold text-muted-foreground">
+                {(LOCK_TYPE_LABELS as any)[lockReveal.lockType] || lockReveal.lockType}
+              </p>
+              <p className="font-mono text-lg tracking-widest break-all">
+                {showLockValue ? lockReveal.value : '••••••'}
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowLockValue((v) => !v)}
+                >
+                  {showLockValue ? 'Sembunyikan' : 'Lihat'}
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">Tercatat di histori</p>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </>

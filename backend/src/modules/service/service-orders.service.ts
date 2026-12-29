@@ -459,6 +459,9 @@ export class ServiceOrdersService {
     if ((serviceSubType === 'quick' || serviceSubType === 'inap') && !dto.deviceUnit?.trim()) {
       throw new BadRequestException('Tipe Unit wajib diisi untuk Smart Repair');
     }
+    if (assignedTechnicianId) {
+      await this.assertEligibleTechnician(assignedTechnicianId, branchId);
+    }
 
     const receivedDateLocked = opts?.receivedDateLocked === true;
     const now = new Date();
@@ -1359,6 +1362,16 @@ export class ServiceOrdersService {
       );
     }
 
+    if (
+      dto.assignedTechnicianId &&
+      dto.assignedTechnicianId !== (serviceOrder as any).assignedTechnicianId
+    ) {
+      await this.assertEligibleTechnician(
+        dto.assignedTechnicianId,
+        (serviceOrder as any).branchId,
+      );
+    }
+
     const receivedDateLocked = opts?.receivedDateLocked === true;
     const existingReceivedDate = serviceOrder.receivedDate
       ? new Date(serviceOrder.receivedDate)
@@ -1383,16 +1396,16 @@ export class ServiceOrdersService {
 
     const updateData: any = {};
 
-    if (dto.devicePassword) {
-      updateData.devicePassword = encryptPassword(dto.devicePassword);
-    }
-
     // IGDERP-185: lock combo changes (clear credential when type reset to none)
     if (dto.deviceLockType === 'none') {
       updateData.deviceLockType = 'none';
       updateData.devicePassword = null;
-    } else if (dto.devicePassword) {
-      validateDeviceLock(dto.deviceLockType ?? (serviceOrder as any).deviceLockType, dto.devicePassword);
+    } else if (dto.devicePassword !== undefined) {
+      validateDeviceLock(
+        dto.deviceLockType ?? (serviceOrder as any).deviceLockType,
+        dto.devicePassword,
+      );
+      updateData.devicePassword = encryptPassword(dto.devicePassword);
     }
 
     // IGDERP-169: device type strictly from master on change
@@ -1557,6 +1570,45 @@ export class ServiceOrdersService {
     });
   }
 
+  private async assertEligibleTechnician(
+    technicianId: string,
+    branchId?: string | null,
+  ): Promise<void> {
+    if (typeof this.prisma.user?.findUnique !== 'function') return;
+
+    const technician = await this.prisma.user.findUnique({
+      where: { id: technicianId },
+      include: {
+        employee: {
+          select: { position: { select: { showOnTechnicianPicker: true } } },
+        },
+        userBranches: {
+          select: { branchId: true, role: { select: { code: true } } },
+        },
+      },
+    });
+
+    if (!technician) {
+      throw new NotFoundException('Technician not found');
+    }
+
+    const branches = (technician as any).userBranches ?? [];
+    const hasTechnicianPosition =
+      (technician as any).employee?.position?.showOnTechnicianPicker === true;
+    const hasTechnicianRole = branches.some((ub: any) => ub.role?.code === 'TC');
+    const inBranch =
+      !branchId || branches.some((ub: any) => ub.branchId === branchId);
+    const technicianOk =
+      technician.isActive !== false &&
+      !technician.deletedAt &&
+      inBranch &&
+      (hasTechnicianPosition || hasTechnicianRole);
+
+    if (!technicianOk) {
+      throw new BadRequestException('Selected user is not a technician');
+    }
+  }
+
   async assignTechnician(serviceOrderId: string, dto: AssignTechnicianDto, userId: string) {
     const serviceOrder = await this.prisma.serviceOrder.findUnique({
       where: { id: serviceOrderId },
@@ -1566,36 +1618,9 @@ export class ServiceOrdersService {
       throw new NotFoundException('Service order not found');
     }
 
-    // Validate technician + eligibility (jabatan showOnTechnicianPicker;
-    // no-employee fallback mirrors UsersService.findTechnicians).
-    const technician = await this.prisma.user.findUnique({
-      where: { id: dto.technicianId },
-      include: {
-        employee: {
-          select: { position: { select: { showOnTechnicianPicker: true } } },
-        },
-        userBranches: {
-          select: { role: { select: { code: true } } },
-        },
-      },
-    });
-
-    if (!technician) {
-      throw new NotFoundException('Technician not found');
-    }
-
-    const technicianOk =
-      technician.isActive !== false &&
-      !technician.deletedAt &&
-      ((technician as any).employee
-        ? (technician as any).employee.position?.showOnTechnicianPicker === true
-        : ((technician as any).userBranches ?? []).some(
-            (ub: any) => ub.role?.code === 'TC',
-          ));
-
-    if (!technicianOk) {
-      throw new BadRequestException('Selected user is not a technician');
-    }
+    // Validate technician + eligibility (jabatan showOnTechnicianPicker OR
+    // TC-role fallback; active + branch check shared with create/update).
+    await this.assertEligibleTechnician(dto.technicianId, serviceOrder.branchId);
 
     // Check technician workload (optional - can be enhanced)
     // const activeServices = await this.prisma.serviceOrder.count({

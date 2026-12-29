@@ -44,8 +44,8 @@ export class UsersService {
   ) {}
 
   /**
-   * Find technicians (jabatan showOnTechnicianPicker, or no-employee TC-role
-   * fallback), optionally filtered by branch
+   * Find technicians (jabatan showOnTechnicianPicker OR TC-role fallback even
+   * when the user has an employee row), optionally filtered by branch
    * @param options - { branchId?, search? }
    * @returns List of technician users (id, fullName, email, phone, nip)
    */
@@ -60,7 +60,6 @@ export class UsersService {
       OR: [
         { employee: { position: { showOnTechnicianPicker: true } } },
         {
-          employee: null,
           userBranches: { some: { role: { code: 'TC' }, ...outletFilter } },
         },
       ],
