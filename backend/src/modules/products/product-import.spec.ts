@@ -1,5 +1,7 @@
+import { ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { ConfirmProductImportDto } from './dto/confirm-product-import.dto';
 import { ProductsService } from './products.service';
 
 // Same Decimal stub as products.service.spec.ts (repo has no lockfile;
@@ -226,7 +228,6 @@ describe('ProductsService — XLSX product import', () => {
         colorId: 'color-1',
         grade: 'Original',
         gradeId: 'grade-1',
-        costPrice: 100000,
         costPrice: 100000,
         isService: false,
         trackSerial: false,
@@ -759,6 +760,80 @@ describe('ProductsService — XLSX product import', () => {
       );
       expect(out).toMatchObject({ created: 0, updated: 1, skipped: 0, failed: 0 });
       expect(prisma.product.update).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('confirmProductImport DTO contract (ValidationPipe)', () => {
+    // Same options as backend/src/main.ts global pipe
+    const pipe = new ValidationPipe({
+      transform: true,
+      transformOptions: { enableImplicitConversion: true },
+      whitelist: true,
+      forbidNonWhitelisted: false,
+    });
+
+    it('passes preview rows through ValidationPipe and confirms them', async () => {
+      const CAT_ID = '11111111-1111-4111-8111-111111111111';
+      const GRADE_ID = '22222222-2222-4222-8222-222222222222';
+      const BRAND_ID = '33333333-3333-4333-8333-333333333333';
+      const UNIT_ID = '44444444-4444-4444-8444-444444444444';
+      const SIZE_ID = '55555555-5555-4555-8555-555555555555';
+      const WH0 = '66666666-6666-4666-8666-666666666666';
+      const WH1 = '77777777-7777-4777-8777-777777777777';
+      const SUP_ID = '88888888-8888-4888-8888-888888888888';
+      const COLOR_NEW = '99999999-9999-4999-8999-999999999999';
+
+      prisma.category.findMany.mockResolvedValue([{ id: CAT_ID, name: 'Spare Part', code: 'CAT-SP' }]);
+      prisma.category.findUnique.mockResolvedValue({ id: CAT_ID, name: 'Spare Part' });
+      prisma.productGrade.findMany.mockResolvedValue([{ id: GRADE_ID, name: 'Original', isActive: true }]);
+      prisma.productGrade.findUnique.mockImplementation(async (args: any) =>
+        args?.where?.id === GRADE_ID
+          ? { id: GRADE_ID, name: 'Original', isActive: true }
+          : null,
+      );
+      prisma.brand.findMany.mockResolvedValue([{ id: BRAND_ID, name: 'Merek X', code: 'BRAND-X' }]);
+      prisma.brand.findUnique.mockResolvedValue({ id: BRAND_ID, name: 'Merek X' });
+      prisma.unit.findMany.mockResolvedValue([{ id: UNIT_ID, name: 'Pcs' }]);
+      prisma.size.findMany.mockResolvedValue([{ id: SIZE_ID, name: 'M' }]);
+      prisma.color.findMany.mockResolvedValue([]);
+      prisma.warehouse.findMany.mockResolvedValue([
+        { id: WH0, name: 'Gudang Pusat' },
+        { id: WH1, name: 'Gudang Cabang' },
+      ]);
+      prisma.supplier.findMany.mockResolvedValue([{ id: SUP_ID, name: 'Supplier Y' }]);
+      prisma.color.findFirst.mockResolvedValue(null);
+      prisma.color.findUnique.mockResolvedValue(null);
+      prisma.color.create.mockResolvedValue({ id: COLOR_NEW, name: 'Biru Langit', code: 'COLOR-NEW' });
+
+      const buf = await xlsx(HEADERS, [fullRow({ Warna: 'Biru Langit' })]);
+      const preview = await service.previewProductImport(buf);
+      expect(preview.validCount).toBe(1);
+      const previewRow = preview.rows[0];
+      expect(previewRow.colorName).toBe('Biru Langit');
+      expect(previewRow.gradeId).toBe(GRADE_ID);
+      expect(previewRow).not.toHaveProperty('sellingPrice');
+
+      const dto = (await pipe.transform(
+        { fileName: 'test.xlsx', rows: preview.rows, duplicateMode: 'overwrite' },
+        { type: 'body', metatype: ConfirmProductImportDto },
+      )) as ConfirmProductImportDto;
+
+      expect(dto.rows[0]).toMatchObject({
+        colorName: 'Biru Langit',
+        gradeId: GRADE_ID,
+      });
+      expect((dto.rows[0] as any).action).toBeUndefined();
+      expect((dto.rows[0] as any).errors).toBeUndefined();
+      expect((dto.rows[0] as any).willCreateColor).toBeUndefined();
+      expect(dto.rows[0]).not.toHaveProperty('sellingPrice');
+
+      const result = await service.confirmProductImport(dto, 'user-1');
+      expect(result).toMatchObject({ created: 1, failed: 0 });
+      expect(prisma.color.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ name: 'Biru Langit' }),
+      });
+      const data = prisma.product.create.mock.calls[0][0].data;
+      expect(data).toMatchObject({ gradeId: GRADE_ID, colorId: COLOR_NEW });
     });
   });
 });

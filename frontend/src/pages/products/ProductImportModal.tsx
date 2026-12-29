@@ -8,6 +8,9 @@ import {
   ImportFooter,
   ImportNotice,
   ImportProgress,
+  ImportResultSummary,
+  formatImportErrorRow,
+  parseImportBatchError,
   saveBlob,
 } from '@/components/shared';
 import { toast } from 'sonner';
@@ -125,15 +128,23 @@ export default function ProductImportModal({
           created += r.created;
           updated += r.updated;
           failed += r.failed;
-          errors.push(...r.errors);
+          errors.push(
+            ...r.errors.map((e) => {
+              const c = chunk.find(
+                (row) => (row.rowNumbers || []).join(',') === formatImportErrorRow(e.row),
+              );
+              return c ? { ...e, label: c.name, sublabel: c.barcode } : e;
+            }),
+          );
           productIds.push(...(r.productIds || []));
         } catch (e: any) {
-          const msg =
-            e?.response?.data?.message || 'Batch gagal — lanjut ke batch berikut';
           failed += chunk.length;
-          for (const c of chunk) {
-            errors.push({ row: (c.rowNumbers || []).join(','), error: String(msg) });
-          }
+          errors.push(
+            ...parseImportBatchError(e, chunk, {
+              getLabel: (c) => c.name,
+              getSublabel: (c) => c.barcode,
+            }),
+          );
         }
         setProgress({ done: Math.min(i + IMPORT_CHUNK_SIZE, total), total });
       }
@@ -142,7 +153,9 @@ export default function ProductImportModal({
     onSuccess: (data) => {
       setResult(data);
       setStep(3);
-      onImported();
+      if (data.created > 0 || data.updated > 0) {
+        onImported();
+      }
     },
     onError: (e: any) => {
       toast.error(e.response?.data?.message || 'Konfirmasi import gagal');
@@ -351,22 +364,13 @@ export default function ProductImportModal({
       )}
 
       {step === 3 && result && (
-        <ImportNotice tone="good">
-          <p className="font-semibold text-green-900 dark:text-green-100 flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5" />
-            Import selesai — {result.created} dibuat, {result.updated} diupdate
-            {result.failed > 0 ? `, ${result.failed} gagal` : ''}
-          </p>
-          {result.errors.length > 0 && (
-            <ul className="mt-2 list-disc pl-5 text-xs text-green-900 dark:text-green-100">
-              {result.errors.slice(0, 10).map((e, i) => (
-                <li key={i}>
-                  Baris {e.row}: {e.error}
-                </li>
-              ))}
-            </ul>
-          )}
-        </ImportNotice>
+        <ImportResultSummary
+          created={result.created}
+          updated={result.updated}
+          failed={result.failed}
+          errors={result.errors}
+          itemHeader="Barcode / Item"
+        />
       )}
     </ImportDialog>
   );

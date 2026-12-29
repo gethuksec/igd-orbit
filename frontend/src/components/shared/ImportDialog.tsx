@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useRef, useState } from 'react';
-import { FileSpreadsheet, Upload } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileSpreadsheet, Upload, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -59,7 +59,7 @@ export function ImportNotice({
   children,
   className,
 }: {
-  tone?: 'info' | 'good' | 'bad';
+  tone?: 'info' | 'good' | 'warn' | 'bad';
   children: ReactNode;
   className?: string;
 }) {
@@ -68,12 +68,227 @@ export function ImportNotice({
       className={cn(
         'rounded-lg border px-3 py-2 text-sm',
         tone === 'good' && 'border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-950 text-green-800 dark:text-green-200',
+        tone === 'warn' && 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 text-amber-800 dark:text-amber-200',
         tone === 'bad' && 'border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950 text-red-800 dark:text-red-200',
         tone === 'info' && 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 text-gray-700 dark:text-gray-300',
         className,
       )}
     >
       {children}
+    </div>
+  );
+}
+
+export interface ImportErrorEntry {
+  row: number | string;
+  error: string;
+  label?: string;
+  sublabel?: string;
+}
+
+export function formatImportErrorRow(row: number | string): string {
+  const cleaned = String(row ?? '').trim().replace(/^baris\s+/i, '');
+  return cleaned || '—';
+}
+
+const IMPORT_FIELD_LABELS: Record<string, string> = {
+  sellingPrice: 'Harga Jual',
+  costPrice: 'Harga Modal',
+  name: 'Nama',
+  barcode: 'Barcode',
+  categoryId: 'Kategori',
+  unitId: 'Satuan',
+  grade: 'Grade',
+  gradeId: 'Grade',
+  stocks: 'Stok',
+  quantity: 'Jumlah Stok',
+  memberPricing: 'Harga Tier',
+  warrantyByTier: 'Masa Garansi',
+  code: 'Kode',
+  phone: 'No. HP',
+};
+
+export function parseImportBatchError<T extends { rowNumbers?: number[] }>(
+  err: any,
+  chunk: T[],
+  options?: {
+    fieldLabels?: Record<string, string>;
+    getLabel?: (row: T) => string | undefined;
+    getSublabel?: (row: T) => string | undefined;
+  },
+): ImportErrorEntry[] {
+  const status = err?.response?.status;
+  const message = Array.isArray(err?.response?.data?.message)
+    ? err.response.data.message.join(', ')
+    : err?.response?.data?.message;
+
+  const rowNumbers = chunk.flatMap((r) => r.rowNumbers ?? []);
+  const batchRange = rowNumbers.length === 0
+    ? 'Batch'
+    : Math.min(...rowNumbers) === Math.max(...rowNumbers)
+      ? String(Math.min(...rowNumbers))
+      : `${Math.min(...rowNumbers)}–${Math.max(...rowNumbers)}`;
+
+  if (typeof message === 'string' && /\brows\.\d+\.[^\s:,]+\s*:\s*/.test(message)) {
+    const re = /\brows\.(\d+)\.([^\s:,]+)\s*:\s*/g;
+    const matches: Array<{ idx: number; fieldPath: string; start: number; index: number }> = [];
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(message)) !== null) {
+      matches.push({
+        idx: Number(m[1]),
+        fieldPath: m[2],
+        start: m.index + m[0].length,
+        index: m.index,
+      });
+    }
+    const grouped = new Map<number, string[]>();
+    matches.forEach((match, i) => {
+      const next = matches[i + 1];
+      let reason = message.slice(match.start, next ? next.index : message.length).trim();
+      reason = reason.replace(/,\s*$/, '').trim();
+      const leaf = match.fieldPath.split('.').pop() || match.fieldPath;
+      const fieldLabel =
+        options?.fieldLabels?.[match.fieldPath] ??
+        options?.fieldLabels?.[leaf] ??
+        IMPORT_FIELD_LABELS[match.fieldPath] ??
+        IMPORT_FIELD_LABELS[leaf] ??
+        match.fieldPath;
+      const entry = grouped.get(match.idx) ?? [];
+      entry.push(`${fieldLabel}: ${reason}`);
+      grouped.set(match.idx, entry);
+    });
+
+    const errors: ImportErrorEntry[] = [];
+    grouped.forEach((messages, idx) => {
+      const sourceRow = chunk[idx];
+      const displayRow = sourceRow?.rowNumbers?.length ? sourceRow.rowNumbers.join(', ') : idx + 1;
+      const label = sourceRow ? options?.getLabel?.(sourceRow) : undefined;
+      const sublabel = sourceRow ? options?.getSublabel?.(sourceRow) : undefined;
+      errors.push({
+        row: displayRow,
+        label,
+        sublabel,
+        error: messages.join('; '),
+      });
+    });
+
+    const failingRowCount = grouped.size;
+    if (failingRowCount < chunk.length) {
+      errors.push({
+        row: batchRange,
+        label: 'Batch ditolak',
+        error: `${chunk.length - failingRowCount} baris lain dalam batch ini tidak diproses karena batch ditolak validasi server`,
+      });
+    }
+    return errors;
+  }
+
+  let humanMessage: string;
+  if (status === 502 || status === 504) {
+    humanMessage = 'Server tidak merespons (timeout). Coba lagi beberapa saat.';
+  } else if (!err?.response) {
+    humanMessage = 'Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.';
+  } else if (typeof message === 'string' && message.trim()) {
+    humanMessage = message.trim();
+  } else {
+    humanMessage = 'Batch gagal diproses oleh server';
+  }
+
+  return [
+    {
+      row: batchRange,
+      label: `Batch (${chunk.length} baris)`,
+      error: humanMessage,
+    },
+  ];
+}
+
+export function ImportResultSummary({
+  created,
+  updated,
+  skipped,
+  failed,
+  errors,
+  itemHeader,
+}: {
+  created: number;
+  updated?: number;
+  skipped?: number;
+  failed: number;
+  errors: ImportErrorEntry[];
+  itemHeader?: string;
+}) {
+  const succeeded = created + (updated ?? 0);
+  const tone = failed === 0 ? 'good' : succeeded === 0 ? 'bad' : 'warn';
+  const Icon = tone === 'good' ? CheckCircle2 : tone === 'warn' ? AlertTriangle : XCircle;
+  const heading =
+    tone === 'good'
+      ? 'Import selesai'
+      : tone === 'warn'
+        ? 'Import selesai dengan error'
+        : 'Import gagal';
+
+  const counts = [
+    `${created} dibuat`,
+    ...(updated !== undefined ? [`${updated} diupdate`] : []),
+    ...((skipped ?? 0) > 0 ? [`${skipped} dilewati`] : []),
+    ...(failed > 0 ? [`${failed} gagal`] : []),
+  ];
+
+  const showItemColumn =
+    Boolean(itemHeader) || errors.some((e) => Boolean(e.label || e.sublabel));
+
+  return (
+    <div className="space-y-3">
+      <ImportNotice tone={tone}>
+        <p className="flex items-center gap-2 font-semibold">
+          <Icon className="w-5 h-5 shrink-0" />
+          {heading} — {counts.join(', ')}
+        </p>
+      </ImportNotice>
+      {errors.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium text-gray-600 dark:text-gray-400">
+            Detail error ({errors.length})
+          </p>
+          <div className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50 dark:bg-gray-950 text-left text-xs text-gray-500 dark:text-gray-400">
+                <tr>
+                  <th className="px-3 py-2">Baris</th>
+                  {showItemColumn && <th className="px-3 py-2">{itemHeader || 'Item'}</th>}
+                  <th className="px-3 py-2">Masalah</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                {errors.map((e, i) => (
+                  <tr key={i} className="bg-red-50 dark:bg-red-950">
+                    <td className="px-3 py-2 text-gray-500 dark:text-gray-400">
+                      {formatImportErrorRow(e.row)}
+                    </td>
+                    {showItemColumn && (
+                      <td className="px-3 py-2">
+                        {e.sublabel && (
+                          <span className="block font-mono text-xs">{e.sublabel}</span>
+                        )}
+                        <span className="text-gray-900 dark:text-gray-100">
+                          {e.label || '—'}
+                        </span>
+                      </td>
+                    )}
+                    <td className="px-3 py-2">
+                      <span className="flex items-start gap-1 text-xs text-red-700 dark:text-red-300">
+                        <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span className="break-words">{e.error}</span>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

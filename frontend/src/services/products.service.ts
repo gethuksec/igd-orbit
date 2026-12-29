@@ -105,7 +105,7 @@ export interface ProductImportResult {
   created: number;
   updated: number;
   failed: number;
-  errors: Array<{ row: string; error: string }>;
+  errors: Array<{ row: number | string; error: string; label?: string; sublabel?: string }>;
   productIds: string[];
 }
 
