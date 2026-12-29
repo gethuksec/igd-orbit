@@ -116,6 +116,11 @@ const ServiceOrderPrint = () => {
   const storeLogo = branch.printLogoContentUrl || '/logo/igd-group.png';
   const storeAddress = branch.address || '';
   const storePhone = branch.phone || '0853 66688 345';
+  const posBranch = (posTxn as any)?.branch || branch;
+  const posStoreName = posBranch.printHeaderTitle || posBranch.name || storeName;
+  const posStoreSubtitle = posBranch.printHeaderSubtitle || '';
+  const posStoreLogo = posBranch.printLogoContentUrl || '';
+  const posStoreAddress = posBranch.address || storeAddress;
 
   const parentOrder = order.parentServiceOrder || null;
   const sourceReturn = Array.isArray(order.reServiceOrders)
@@ -538,8 +543,19 @@ const ServiceOrderPrint = () => {
     {/* ─── POS No Service faktur (IGDERP-138 · same tab, page break) ─── */}
     {posTxn && (
       <div className="faktur-svc mx-auto bg-white" style={{ width: '700px', maxWidth: '100%', padding: '20px 24px', pageBreakBefore: 'always', marginTop: '16px', fontSize: '11px', fontFamily: 'Roboto, Arial, Helvetica, sans-serif', color: '#020817', colorScheme: 'light' }}>
+        {posStoreLogo && (
+          <img
+            src={posStoreLogo}
+            alt="Logo outlet"
+            style={{ display: 'block', maxHeight: '36px', maxWidth: '120px', margin: '0 auto 4px', objectFit: 'contain', filter: 'grayscale(1)' }}
+          />
+        )}
+        <div style={{ fontSize: '12px', fontWeight: 700, textAlign: 'center' }}>{posStoreName}</div>
+        {posStoreSubtitle && (
+          <div style={{ textAlign: 'center', fontSize: '10px' }}>{posStoreSubtitle}</div>
+        )}
         <div style={{ fontSize: '12px', fontWeight: 700, textAlign: 'center' }}>FAKTUR POS — NO SERVICE</div>
-        <div style={{ textAlign: 'center', marginBottom: '6px' }}>{storeName} — {storeAddress}</div>
+        <div style={{ textAlign: 'center', marginBottom: '6px' }}>{posStoreAddress}</div>
         <div style={{ marginBottom: '6px' }}>
           <div>No: {posTxn.transactionNumber}</div>
           <div>Pelanggan: {customer.name || order.customerName || 'Umum'}</div>

@@ -210,6 +210,9 @@ describe('SalesReportDetailService', () => {
           name: 'Cabang Jember',
           phone: '0331-123',
           address: 'Jl. Merdeka',
+          printHeaderTitle: null,
+          printHeaderSubtitle: null,
+          printLogoContentUrl: null,
         },
         warehouseId: 'wh-1',
         customer: {
@@ -274,6 +277,50 @@ describe('SalesReportDetailService', () => {
         where: { id: 'pt-1' },
         select: { name: true },
       });
+    });
+
+    it('serializes branch print branding and signed logo URL in invoice detail', async () => {
+      prisma.salesTransaction.findUnique.mockResolvedValue(
+        transactionFixture({
+          branch: {
+            id: 'branch-1',
+            name: 'Cabang Jember',
+            phone: '0331-123',
+            address: 'Jl. Merdeka',
+            printLogoPath: '/uploads/branch-logos/branch-1.png',
+            printHeaderTitle: 'IGD Ponsel Jember',
+            printHeaderSubtitle: 'by: IGD Service Center',
+          },
+        }),
+      );
+
+      const result = await service.getInvoiceDetail('tx-1', staffUser);
+
+      expect(result.branch).toMatchObject({
+        id: 'branch-1',
+        name: 'Cabang Jember',
+        phone: '0331-123',
+        address: 'Jl. Merdeka',
+        printHeaderTitle: 'IGD Ponsel Jember',
+        printHeaderSubtitle: 'by: IGD Service Center',
+        printLogoContentUrl: expect.stringMatching(
+          /^\/api\/v1\/files\/branch-logo\/branch-1\?token=/,
+        ),
+      });
+      expect(result.branch).not.toHaveProperty('printLogoPath');
+      expect(prisma.salesTransaction.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          include: expect.objectContaining({
+            branch: expect.objectContaining({
+              select: expect.objectContaining({
+                printLogoPath: true,
+                printHeaderTitle: true,
+                printHeaderSubtitle: true,
+              }),
+            }),
+          }),
+        }),
+      );
     });
 
     it('returns return-summary metadata when returns exist', async () => {

@@ -79,12 +79,12 @@ const SalesReceiptPrint = () => {
   const cashierName = tx.cashier?.fullName || tx.cashierName || 'System';
 
   return (
-    <div className="faktur-thermal mx-auto bg-white" style={{ width: '72mm', maxWidth: '72mm', padding: '2mm', fontFamily: '"Source Code Pro", "Courier New", Courier, monospace', fontSize: '11px', lineHeight: 1.45, color: '#000' }}>
+    <div className="faktur-thermal mx-auto bg-white" style={{ width: '72mm', maxWidth: '72mm', padding: '2mm', fontFamily: '"Source Code Pro", "Courier New", Courier, monospace', fontSize: '11px', lineHeight: 1.45, background: '#ffffff', color: '#020817', colorScheme: 'light', margin: '0 auto' }}>
       <style>{`
         @media print {
           @page { size: 72mm auto; margin: 2mm; }
           * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-          html, body { margin: 0 !important; padding: 0 !important; background: white !important; }
+          html, body { margin: 0 !important; padding: 0 !important; background: #ffffff !important; color: #020817 !important; color-scheme: light !important; }
           .no-print { display: none !important; }
           .faktur-thermal { width: 72mm !important; max-width: 72mm !important; padding: 2mm !important; }
         }
@@ -94,11 +94,20 @@ const SalesReceiptPrint = () => {
       `}</style>
 
       <header style={{ textAlign: 'center' }}>
+        {branch.printLogoContentUrl && (
+          <img
+            src={branch.printLogoContentUrl}
+            alt="Logo outlet"
+            style={{ display: 'block', maxHeight: '36px', maxWidth: '120px', margin: '0 auto 4px', objectFit: 'contain', filter: 'grayscale(1)' }}
+          />
+        )}
         <div style={{ fontWeight: 700 }}>Faktur</div>
-        <div style={{ fontWeight: 700 }}>{branch.name || 'IGD Ponsel Jember'} - Sales</div>
-        <div>{branch.address || 'Jl. Jawa No. 648 Lantai-1 Tegal Boto Lor'}</div>
-        <div>Kec. Sumbersari, Kab. Jember, Jawa Timur 68122</div>
-        <div>{branch.phone || '0853 5323 2020'}</div>
+        <div style={{ fontWeight: 700 }}>
+          {branch.printHeaderTitle || (branch.name ? `${branch.name} - Sales` : 'IGD Ponsel - Sales')}
+        </div>
+        {branch.printHeaderSubtitle && <div>{branch.printHeaderSubtitle}</div>}
+        {branch.address && <div>{branch.address}</div>}
+        {branch.phone && <div>{branch.phone}</div>}
         <div style={{ fontWeight: 700, paddingTop: '14px' }}>{tx.transactionNumber}</div>
       </header>
 

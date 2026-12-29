@@ -287,10 +287,20 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
   const isView = mode === 'view';
   const initializedBranchIdRef = useRef<string | null>(null);
   const initialFormRef = useRef<BranchFormState>(emptyBranchForm);
-  const { userRoles } = usePermissions();
+  const { userRoles, hasPermission } = usePermissions();
   const isAdmin = userRoles.some((role: string) =>
     ['SUPERADMIN', 'OWNER', 'ADMIN', 'CFO', 'MGR', 'CHR'].includes(role),
   );
+  const hasBranchEditPermission =
+    userRoles.includes('SUPERADMIN') ||
+    userRoles.includes('OWNER') ||
+    hasPermission('master_data.branch.view');
+  const isBranchBrandingRole = userRoles.some(
+    (role: string) =>
+      role === 'HS' || role === 'SPV' || role.startsWith('SPV-'),
+  );
+  const isBrandingOnly =
+    !isView && isBranchBrandingRole && !hasBranchEditPermission;
   const canEditInternalRelation =
     userRoles.includes('SUPERADMIN') || userRoles.includes('OWNER');
   const canManageIntakeToken = userRoles.some((role: string) =>
@@ -634,28 +644,34 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
     e.preventDefault();
     if (!id) return;
     setSaveError(null);
-    updateMutation.mutate({
-      name: formData.name,
-      type: formData.type,
-      group: formData.group,
-      phone: formData.phone,
-      email: formData.email,
-      address: formData.address,
-      subdistrict: formData.subdistrict,
-      city: formData.city,
-      province: formData.province,
-      director: formData.director,
-      contactPerson: formData.contactPerson,
-      mobilePhone: formData.mobilePhone,
-      printHeaderTitle: formData.printHeaderTitle,
-      printHeaderSubtitle: formData.printHeaderSubtitle,
-      headOfServiceId: formData.headOfServiceId || null,
-      isActive: formData.isActive,
-      latitude: parseOptionalNumber(formData.latitude),
-      longitude: parseOptionalNumber(formData.longitude),
-      attendanceRadiusM: formData.attendanceRadiusM,
-      outletLevel: Math.max(1, formData.outletLevel ?? 1),
-    });
+    const payload: UpdateBranchDto = isBrandingOnly
+      ? {
+          printHeaderTitle: formData.printHeaderTitle,
+          printHeaderSubtitle: formData.printHeaderSubtitle,
+        }
+      : {
+          name: formData.name,
+          type: formData.type,
+          group: formData.group,
+          phone: formData.phone,
+          email: formData.email,
+          address: formData.address,
+          subdistrict: formData.subdistrict,
+          city: formData.city,
+          province: formData.province,
+          director: formData.director,
+          contactPerson: formData.contactPerson,
+          mobilePhone: formData.mobilePhone,
+          printHeaderTitle: formData.printHeaderTitle,
+          printHeaderSubtitle: formData.printHeaderSubtitle,
+          headOfServiceId: formData.headOfServiceId || null,
+          isActive: formData.isActive,
+          latitude: parseOptionalNumber(formData.latitude),
+          longitude: parseOptionalNumber(formData.longitude),
+          attendanceRadiusM: formData.attendanceRadiusM,
+          outletLevel: Math.max(1, formData.outletLevel ?? 1),
+        };
+    updateMutation.mutate(payload);
   };
 
   const handleReset = () => {
@@ -760,7 +776,7 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
           Kop &amp; Logo Faktur
         </h2>
         <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-          Khusus faktur SR outlet ini. Alamat &amp; telepon mengikuti profil cabang.
+          Berlaku untuk faktur SR &amp; POS/Sales outlet ini. Alamat &amp; telepon mengikuti profil cabang.
         </p>
       </header>
 
@@ -1266,7 +1282,7 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
       )}
 
       {/* Main Branch Profile & Settings Card */}
-      {isView ? (
+      {isView || isBrandingOnly ? (
         <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-6 flex flex-col gap-8">
           {/* Informasi Cabang */}
           <section className="flex flex-col gap-4">
@@ -1325,7 +1341,40 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
             </div>
           </section>
 
-          {printBrandingSection}
+          {isBrandingOnly ? (
+            <form onSubmit={handleSave} className="flex flex-col gap-8">
+              {printBrandingSection}
+              {saveError && (
+                <p className="text-sm text-red-600 dark:text-red-400" role="alert">
+                  {saveError}
+                </p>
+              )}
+              {updateMutation.isSuccess && !saveError && (
+                <p className="text-sm text-green-600 dark:text-green-400">Perubahan tersimpan.</p>
+              )}
+              <footer className="pt-4 border-t border-gray-200 dark:border-gray-700 flex items-center justify-end gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-10"
+                  onClick={handleReset}
+                  disabled={updateMutation.isPending}
+                >
+                  Batal
+                </Button>
+                <Button type="submit" className="h-10" disabled={updateMutation.isPending}>
+                  {updateMutation.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  {updateMutation.isPending ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </Button>
+              </footer>
+            </form>
+          ) : (
+            printBrandingSection
+          )}
         </div>
       ) : (
         <form

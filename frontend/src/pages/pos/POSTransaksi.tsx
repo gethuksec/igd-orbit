@@ -1044,6 +1044,9 @@ export default function POSTransaksi() {
       const saleRows = rows.filter((r) => r.productId);
       const subtotal = saleRows.reduce((s, r) => s + (r.quantity ?? 0) * (r.price ?? 0), 0);
       const discountTotal = saleRows.reduce((s, r) => s + (r.discount ?? 0), 0);
+      const selectedBranch = branches.find(
+        (b: any) => b.id === form.outletPenjual,
+      );
       await posOutbox.add({
         clientMutationId: saleKeyRef.current,
         payload,
@@ -1053,7 +1056,9 @@ export default function POSTransaksi() {
         status: 'pending',
         snapshot: {
           storeName: 'IGD PONSEL',
-          branchName: branches.find((b: any) => b.id === form.outletPenjual)?.name,
+          branchName: selectedBranch?.name,
+          printHeaderTitle: selectedBranch?.printHeaderTitle || undefined,
+          printHeaderSubtitle: selectedBranch?.printHeaderSubtitle || undefined,
           cashierName: salesPersons.find((sp: any) => sp.id === form.sales)?.fullName,
           customerName: form.pelanggan || 'Walk-in',
           items: saleRows.map((r) => ({

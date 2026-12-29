@@ -203,6 +203,11 @@ export function NotaPenjualanPage() {
     );
   }
 
+  const branch = data.branch as typeof data.branch & {
+    printHeaderTitle?: string | null;
+    printHeaderSubtitle?: string | null;
+    printLogoContentUrl?: string | null;
+  };
   const signer = data.salesPersonName || data.cashierName || '';
   const shippingCost = Number(data.shippingCost ?? 0);
   const shippingBearerLabel = data.shippingBearer === 'BUYER' ? 'Ditanggung Pembeli' : data.shippingBearer === 'NONE' ? 'Tanpa Ongkir' : null;
@@ -282,20 +287,34 @@ export function NotaPenjualanPage() {
       <div className="nota-a5-sheet mx-auto max-w-4xl rounded-xl border bg-card p-5 text-card-foreground shadow-sm sm:p-8 print:max-w-none print:rounded-none print:border-0 print:bg-white print:p-0 print:text-black print:shadow-none print:leading-tight">
         {/* Header */}
         <div className="flex flex-col gap-4 border-b border-border pb-5 print:flex-row print:items-start print:justify-between print:gap-2 print:border-black/20 print:pb-2 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-foreground print:text-base print:text-black">
-              {data.branch.name}
-            </h2>
-            {data.branch.phone && (
-              <p className="mt-0.5 text-sm text-muted-foreground print:text-[10px] print:text-black">
-                {data.branch.phone}
-              </p>
+          <div className="flex min-w-0 items-start gap-3">
+            {branch.printLogoContentUrl && (
+              <img
+                src={branch.printLogoContentUrl}
+                alt="Logo outlet"
+                className="h-10 w-auto max-w-[120px] shrink-0 object-contain print:h-9"
+              />
             )}
-            {data.branch.address && (
-              <p className="mt-0.5 max-w-md text-sm text-muted-foreground print:text-[10px] print:text-black">
-                {data.branch.address}
-              </p>
-            )}
+            <div className="min-w-0">
+              <h2 className="text-lg font-semibold text-foreground print:text-base print:text-black">
+                {branch.printHeaderTitle || branch.name}
+              </h2>
+              {branch.printHeaderSubtitle && (
+                <p className="mt-0.5 text-sm text-muted-foreground print:text-[10px] print:text-black">
+                  {branch.printHeaderSubtitle}
+                </p>
+              )}
+              {branch.phone && (
+                <p className="mt-0.5 text-sm text-muted-foreground print:text-[10px] print:text-black">
+                  {branch.phone}
+                </p>
+              )}
+              {branch.address && (
+                <p className="mt-0.5 max-w-md text-sm text-muted-foreground print:text-[10px] print:text-black">
+                  {branch.address}
+                </p>
+              )}
+            </div>
           </div>
           <div className="shrink-0 sm:text-right">
             <p className="text-sm font-semibold uppercase tracking-wide text-foreground print:text-black">

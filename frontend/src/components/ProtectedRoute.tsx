@@ -432,6 +432,20 @@ export default function ProtectedRoute({ children }: ProtectedRouteProps) {
     return userRoles.includes('SUPERADMIN');
   }, [userRoles]);
 
+  // HS/SPV/SPV-* may edit their outlet's Kop & Logo even without
+  // master_data.branch.view (matches backend branches.controller.ts).
+  const canEditBranchBrandingByRole = useMemo(() => {
+    if (!matchesRoutePattern('/branches/:id/edit', location.pathname)) {
+      return false;
+    }
+    return userRoles.some(
+      (role: string) =>
+        role === 'HS' ||
+        role === 'SPV' ||
+        (typeof role === 'string' && role.startsWith('SPV-')),
+    );
+  }, [location.pathname, userRoles]);
+
   // Check if user has permissions array (indicating permission system is active)
   // If no permissions property exists, allow access (backward compatible).
   // An empty permissions array IS active and fails closed.
@@ -451,9 +465,18 @@ export default function ProtectedRoute({ children }: ProtectedRouteProps) {
       return true;
     }
 
+    if (canEditBranchBrandingByRole) {
+      return true;
+    }
+
     // Enforce required permission(s) strictly (any-of); no role fallbacks.
     return hasAnyPermission(requiredPermissions);
-  }, [hasPermissionsInUser, hasAnyPermission, requiredPermissions]);
+  }, [
+    hasPermissionsInUser,
+    hasAnyPermission,
+    requiredPermissions,
+    canEditBranchBrandingByRole,
+  ]);
 
   useEffect(() => {
     const token = localStorage.getItem('access_token');

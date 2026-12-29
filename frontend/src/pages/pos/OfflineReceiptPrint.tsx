@@ -61,12 +61,17 @@ export default function OfflineReceiptPrint() {
         : '';
 
   return (
-    <div style={{ width: '72mm', fontFamily: "'Courier New', Courier, monospace", fontSize: 11, lineHeight: 1.45, color: '#000', padding: '2mm' }}>
-      <style>{`@media print { @page { size: 80mm auto; margin: 2mm; } }`}</style>
+    <div style={{ width: '72mm', fontFamily: "'Courier New', Courier, monospace", fontSize: 11, lineHeight: 1.45, background: '#ffffff', color: '#020817', colorScheme: 'light', margin: '0 auto', padding: '2mm' }}>
+      <style>{`
+        @media print {
+          @page { size: 80mm auto; margin: 2mm; }
+          html, body { background: #ffffff !important; color: #020817 !important; color-scheme: light !important; }
+        }
+      `}</style>
       <div style={{ textAlign: 'center' }}>
-        <div style={{ fontSize: 15, fontWeight: 'bold' }}>{snap.storeName}</div>
-        <div>sparepart-accessories-service</div>
-        <div>{snap.branchName}</div>
+        <div style={{ fontSize: 15, fontWeight: 'bold' }}>{snap.printHeaderTitle || snap.storeName}</div>
+        <div>{snap.printHeaderSubtitle || snap.branchName || 'sparepart-accessories-service'}</div>
+        {snap.branchName && snap.printHeaderSubtitle && <div>{snap.branchName}</div>}
       </div>
       <div style={{ borderTop: '1px dashed #000', margin: '4px 0' }} />
       <div style={{ textAlign: 'center', fontWeight: 'bold' }}>NOTA PENJUALAN (OFFLINE)</div>
