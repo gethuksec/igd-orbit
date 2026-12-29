@@ -171,7 +171,12 @@ export default function CashTransferList() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
 
-  const { branchId: defaultBranchId, branches, isLocked: branchLocked } = useBranchFilter({
+  const {
+    branchId: activeBranchId,
+    setBranchId,
+    branches,
+    isLocked: branchLocked,
+  } = useBranchFilter({
     defaultAll: false,
   });
 
@@ -188,12 +193,21 @@ export default function CashTransferList() {
   });
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ['cash-transfers', searchInput, startDate, endDate, page, limit],
+    queryKey: [
+      'cash-transfers',
+      activeBranchId,
+      searchInput,
+      startDate,
+      endDate,
+      page,
+      limit,
+    ],
     queryFn: () =>
       financeService.getCashTransfers({
         search: searchInput.trim() || undefined,
         startDate: startDate || undefined,
         endDate: endDate || undefined,
+        branchId: activeBranchId || undefined,
         page,
         limit,
       }),
@@ -222,13 +236,13 @@ export default function CashTransferList() {
     if (!createOpen || createForm.branch_id) return;
     if (branches.length === 0) return;
     const fallbackBranchId =
-      branches.length === 1 ? branches[0].id : defaultBranchId || branches[0].id;
+      branches.length === 1 ? branches[0].id : activeBranchId || branches[0].id;
     setCreateForm((prev) =>
       prev.branch_id ? prev : { ...prev, branch_id: fallbackBranchId },
     );
-  }, [createOpen, createForm.branch_id, branches, defaultBranchId]);
+  }, [createOpen, createForm.branch_id, branches, activeBranchId]);
 
-  const previewBranchId = createForm.branch_id || defaultBranchId || undefined;
+  const previewBranchId = createForm.branch_id || activeBranchId || undefined;
   const canPreviewBalance = createOpen && Boolean(createForm.transfer_date);
 
   const fromBalanceQuery = useQuery({
@@ -382,10 +396,10 @@ export default function CashTransferList() {
     createForm.amount > 0 &&
     createForm.description.trim().length > 0 &&
     (branches.length === 0 ||
-      Boolean(createForm.branch_id || defaultBranchId || branches[0]?.id));
+      Boolean(createForm.branch_id || activeBranchId || branches[0]?.id));
 
   const openCreateDialog = () => {
-    const initialBranchId = defaultBranchId || branches[0]?.id || '';
+    const initialBranchId = activeBranchId || branches[0]?.id || '';
     setCreateForm(emptyCreateForm(initialBranchId));
     resetAttachmentInput();
     setCreateOpen(true);
@@ -399,7 +413,7 @@ export default function CashTransferList() {
       toast.error(message);
       return;
     }
-    const branchId = createForm.branch_id || defaultBranchId || branches[0]?.id || undefined;
+    const branchId = createForm.branch_id || activeBranchId || branches[0]?.id || undefined;
     const dto: CreateCashTransferDto = {
       transfer_date: createForm.transfer_date,
       from_account_id: createForm.from_account_id,
@@ -579,6 +593,14 @@ export default function CashTransferList() {
           setPage(1);
         }}
         searchPlaceholder="Cari no. transfer, akun, keterangan..."
+        branchFilter={{
+          value: activeBranchId,
+          onChange: (value) => {
+            setBranchId(value);
+            setPage(1);
+          },
+          allowAll: true,
+        }}
         fields={[{ key: 'transferDate', label: 'Tanggal Transfer', type: 'date-range' }]}
         values={{ transferDateFrom: startDate, transferDateTo: endDate }}
         onFieldChange={(key, value) => {
@@ -589,6 +611,7 @@ export default function CashTransferList() {
         onReset={() => {
           setStartDate('');
           setEndDate('');
+          setBranchId('');
           setPage(1);
         }}
       />

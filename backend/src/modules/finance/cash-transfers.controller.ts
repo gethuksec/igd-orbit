@@ -75,18 +75,25 @@ export class CashTransfersController {
     'finance.*.view',
   )
   async findAll(
+    @Request() req: any,
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
     @Query('search') search?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
+    @Query('branchId') branchId?: string,
   ) {
+    const branchFilter = resolveBranchFilter(
+      req,
+      branchId?.trim() || undefined,
+    );
     return this.cashTransfersService.findAll({
       startDate,
       endDate,
       search,
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
+      branchFilter,
     });
   }
 
@@ -108,6 +115,7 @@ export class CashTransfersController {
     @Body() dto: ReverseJournalEntryDto,
     @Request() req: any,
   ) {
+    await this.cashTransfersService.assertTransferBranchAccess(id, req);
     return this.cashTransfersService.reverse(id, dto, req.user?.id);
   }
 
@@ -120,6 +128,7 @@ export class CashTransfersController {
   )
   async uploadAttachment(
     @Param('id') id: string,
+    @Request() req: any,
     @UploadedFile()
     file?: {
       originalname: string;
@@ -131,12 +140,14 @@ export class CashTransfersController {
     if (!file) {
       throw new BadRequestException('Attachment file is required (field: file)');
     }
+    await this.cashTransfersService.assertTransferBranchAccess(id, req);
     return this.cashTransfersService.uploadAttachment(id, file);
   }
 
   @Delete(':id/attachment')
   @Permissions('finance.cash_transfer.create', 'finance.journal.create')
-  async deleteAttachment(@Param('id') id: string) {
+  async deleteAttachment(@Param('id') id: string, @Request() req: any) {
+    await this.cashTransfersService.assertTransferBranchAccess(id, req);
     return this.cashTransfersService.deleteAttachment(id);
   }
 }

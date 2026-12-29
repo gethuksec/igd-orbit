@@ -8,7 +8,11 @@ import { PrismaService } from '../../../shared/services/prisma.service';
 import { StorageService } from '../../../shared/services/storage.service';
 import { FileTokenService } from '../../../shared/services/file-token.service';
 import { assertFileMagic } from '../../../shared/utils/file-magic';
-import { BranchFilter } from '../../../common/branch-access.util';
+import {
+  assertBranchAllowed,
+  BranchFilter,
+  toPrismaBranchWhere,
+} from '../../../common/branch-access.util';
 import { CreateCashTransferDto } from '../dto/create-cash-transfer.dto';
 import { ReverseJournalEntryDto } from '../dto/reverse-journal-entry.dto';
 import { JournalEntriesService } from './journal-entries.service';
@@ -278,12 +282,23 @@ export class CashTransfersService {
     });
   }
 
+  private resolveBranchWhere(
+    branchFilter?: BranchFilter | string,
+  ): string | { in: string[] } | undefined {
+    if (!branchFilter) return undefined;
+    if (typeof branchFilter === 'string') {
+      return branchFilter && branchFilter !== 'all' ? branchFilter : undefined;
+    }
+    return toPrismaBranchWhere(branchFilter);
+  }
+
   async findAll(query: {
     startDate?: string;
     endDate?: string;
     search?: string;
     page?: number;
     limit?: number;
+    branchFilter?: BranchFilter | string;
   }) {
     const page = query.page || 1;
     const limit = query.limit || 20;
@@ -292,6 +307,11 @@ export class CashTransfersService {
     const where: any = {
       referenceType: 'cash_transfer',
     };
+
+    const branchWhere = this.resolveBranchWhere(query.branchFilter);
+    if (branchWhere !== undefined) {
+      where.lines = { some: { branchId: branchWhere } };
+    }
 
     if (query.startDate || query.endDate) {
       where.entryDate = {};
@@ -308,6 +328,20 @@ export class CashTransfersService {
       where.OR = [
         { entryNumber: { contains: term, mode: 'insensitive' } },
         { description: { contains: term, mode: 'insensitive' } },
+        {
+          lines: {
+            some: {
+              account: { name: { contains: term, mode: 'insensitive' } },
+            },
+          },
+        },
+        {
+          lines: {
+            some: {
+              account: { code: { contains: term, mode: 'insensitive' } },
+            },
+          },
+        },
       ];
     }
 
@@ -339,9 +373,12 @@ export class CashTransfersService {
     };
   }
 
-  private async findTransferEntry(id: string) {
+  private async findTransferEntry(id: string, includeLines = false) {
     const entry: any = await this.prisma.journalEntry.findUnique({
       where: { id },
+      ...(includeLines
+        ? { include: { lines: { select: { branchId: true } } } }
+        : {}),
     });
 
     if (!entry) {
@@ -351,6 +388,18 @@ export class CashTransfersService {
       throw new BadRequestException('Journal entry is not a cash transfer');
     }
     return entry;
+  }
+
+  async assertTransferBranchAccess(
+    id: string,
+    req: { user?: any },
+  ): Promise<void> {
+    const entry = await this.findTransferEntry(id, true);
+    const entryBranchId = (entry.lines ?? []).find(
+      (line: any) =>
+        typeof line?.branchId === 'string' && line.branchId.trim().length > 0,
+    )?.branchId;
+    assertBranchAllowed(req, entryBranchId);
   }
 
   async uploadAttachment(
@@ -363,6 +412,11 @@ export class CashTransfersService {
     },
   ) {
     const entry = await this.findTransferEntry(id);
+    if (entry.status === 'reversed') {
+      throw new BadRequestException(
+        'Dokumen transfer tidak dapat diubah karena jurnal sudah di-reverse',
+      );
+    }
     if (!file || !file.buffer) {
       throw new BadRequestException('Attachment file is required');
     }
@@ -415,6 +469,11 @@ export class CashTransfersService {
 
   async deleteAttachment(id: string) {
     const entry = await this.findTransferEntry(id);
+    if (entry.status === 'reversed') {
+      throw new BadRequestException(
+        'Dokumen transfer tidak dapat dihapus karena jurnal sudah di-reverse',
+      );
+    }
     const previousPath = entry.attachmentPath ?? null;
 
     const updated: any = await this.prisma.journalEntry.update({
