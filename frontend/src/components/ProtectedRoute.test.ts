@@ -147,4 +147,27 @@ describe('ProtectedRoute access', () => {
       expect(screen.getByText('Unauthorized Page')).toBeInTheDocument();
     });
   });
+
+  it('allows HS/SPV/SPV-* roles to edit branch branding without master_data.branch.view', async () => {
+    for (const role of ['HS', 'SPV', 'SPV-SALES']) {
+      localStorage.clear();
+      const view = renderProtected('/branches/b-1/edit', {
+        roles: [role],
+        permissions: [],
+      });
+      expect(await screen.findByText('Allowed Content')).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it('blocks non-branding roles without master_data.branch.view from branch edit', async () => {
+    localStorage.clear();
+    renderProtected('/branches/b-1/edit', {
+      roles: ['CS'],
+      permissions: ['action.pos.create'],
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Unauthorized Page')).toBeInTheDocument();
+    });
+  });
 });

@@ -2042,6 +2042,8 @@ export class PosService {
         name: true,
         code: true,
         outletLevel: true,
+        printHeaderTitle: true,
+        printHeaderSubtitle: true,
         linkedSuppliers: {
           where: { isActive: true },
           select: { id: true },

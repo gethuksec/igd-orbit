@@ -22,6 +22,8 @@ export interface PendingSale {
 export interface PendingSaleSnapshot {
   storeName: string;
   branchName?: string;
+  printHeaderTitle?: string;
+  printHeaderSubtitle?: string;
   cashierName?: string;
   customerName?: string;
   items: { name: string; sku?: string; quantity: number; unitPrice: number; discountAmount?: number }[];

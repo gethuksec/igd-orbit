@@ -5,6 +5,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
+import { FileTokenService } from '../../shared/services/file-token.service';
 import { isGlobalBranchUser } from '../../common/branch-access.util';
 import { buildInvoiceA5Html } from './invoice-a5-html';
 
@@ -34,6 +35,9 @@ interface LinkedInvoiceInfo {
 
 @Injectable()
 export class SalesReportDetailService {
+  // IGDERP-254: direct instance (not DI) so existing `new Service(...)` specs keep working.
+  private readonly fileTokens = new FileTokenService();
+
   constructor(private readonly prisma: PrismaService) {}
 
   private num(value: any): number {
@@ -217,7 +221,15 @@ export class SalesReportDetailService {
       where: { id },
       include: {
         branch: {
-          select: { id: true, name: true, phone: true, address: true },
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            address: true,
+            printLogoPath: true,
+            printHeaderTitle: true,
+            printHeaderSubtitle: true,
+          },
         },
         customer: {
           select: { id: true, name: true, phone: true, address: true },
@@ -321,6 +333,22 @@ export class SalesReportDetailService {
       items.reduce((sum: number, item: any) => sum + item.quantity, 0).toFixed(3),
     );
 
+    let branch: any = null;
+    if (transaction.branch) {
+      const { printLogoPath, ...branchRest } = transaction.branch;
+      branch = {
+        id: branchRest.id,
+        name: branchRest.name,
+        phone: branchRest.phone ?? null,
+        address: branchRest.address ?? null,
+        printHeaderTitle: branchRest.printHeaderTitle ?? null,
+        printHeaderSubtitle: branchRest.printHeaderSubtitle ?? null,
+        printLogoContentUrl: printLogoPath
+          ? this.fileTokens.contentUrl('branch-logo', branchRest.id)
+          : null,
+      };
+    }
+
     return {
       id: transaction.id,
       invoiceNumber: transaction.transactionNumber,
@@ -329,14 +357,7 @@ export class SalesReportDetailService {
       status: transaction.status,
       paymentStatus: transaction.paymentStatus,
       transactionType: transaction.transactionType,
-      branch: transaction.branch
-        ? {
-            id: transaction.branch.id,
-            name: transaction.branch.name,
-            phone: transaction.branch.phone ?? null,
-            address: transaction.branch.address ?? null,
-          }
-        : null,
+      branch,
       warehouseId: transaction.warehouseId ?? null,
       customer: transaction.customer
         ? {

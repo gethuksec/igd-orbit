@@ -14,6 +14,7 @@ import { assertNoFreezeOpname } from '../inventory/opname-freeze.guard';
 import { recordOpenOpnameMovements } from '../inventory/opname-movement.recorder';
 import type { OpenMovementEntry } from '../inventory/opname-movement.recorder';
 import { BranchFilter } from '../../common/branch-access.util';
+import { FileTokenService } from '../../shared/services/file-token.service';
 import { CreateSalesTransactionDto, VoidTransactionDto, HoldTransactionDto } from './dto';
 import { CustomersService } from '../customers/customers.service';
 import { CustomerDepositsService } from './customer-deposits.service';
@@ -47,6 +48,8 @@ interface TransactionCalculation {
 @Injectable()
 export class SalesTransactionsService {
   private readonly logger = new Logger(SalesTransactionsService.name);
+  // IGDERP-254: direct instance (not DI) so existing `new Service(...)` specs keep working.
+  private readonly fileTokens = new FileTokenService();
 
   constructor(
     private prisma: PrismaService,
@@ -1966,6 +1969,9 @@ export class SalesTransactionsService {
             code: true,
             address: true,
             phone: true,
+            printLogoPath: true,
+            printHeaderTitle: true,
+            printHeaderSubtitle: true,
           },
         },
         customer: {
@@ -2025,11 +2031,24 @@ export class SalesTransactionsService {
       transaction.expedition ??
       (expeditionId ? await this.lookupExpedition(expeditionId) : null);
 
+    let branch = transaction.branch;
+    if (branch) {
+      const { printLogoPath, ...branchRest } = branch;
+      branch = {
+        ...branchRest,
+        printLogoContentUrl: printLogoPath
+          ? this.fileTokens.contentUrl('branch-logo', branch.id)
+          : null,
+        printHeaderTitle: branch.printHeaderTitle ?? null,
+        printHeaderSubtitle: branch.printHeaderSubtitle ?? null,
+      };
+    }
+
     return {
       id: transaction.id,
       transactionNumber: transaction.transactionNumber,
       transactionType: transaction.transactionType,
-      branch: transaction.branch,
+      branch,
       customer: transaction.customer
         ? {
             id: transaction.customer.id,
