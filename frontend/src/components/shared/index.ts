@@ -24,5 +24,7 @@ export { CustomerSearchCombobox } from './CustomerSearchCombobox';
 export type { CustomerSearchComboboxProps } from './CustomerSearchCombobox';
 export { QuickAddCustomerDialog } from './QuickAddCustomerDialog';
 export type { QuickAddCustomerDialogProps } from './QuickAddCustomerDialog';
+export { CustomerPickerModal } from './CustomerPickerModal';
+export type { CustomerPickerModalProps } from './CustomerPickerModal';
 export { TextCombobox } from './TextCombobox';
 export type { TextComboboxProps } from './TextCombobox';

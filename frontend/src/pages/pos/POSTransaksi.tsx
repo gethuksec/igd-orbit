@@ -48,10 +48,12 @@ import {
   Plus,
   Save,
   List,
+  Users,
 } from 'lucide-react';
 import {
   CustomerSearchCombobox,
   QuickAddCustomerDialog,
+  CustomerPickerModal,
 } from '@/components/shared';
 import { usePermissions } from '@/hooks/usePermissions';
 import { mandatoryRulesService } from '@/services/mandatory-rules.service';
@@ -348,6 +350,7 @@ export default function POSTransaksi() {
 
   const [customerSearch, setCustomerSearch] = useState('');
   const [quickAddCustomerOpen, setQuickAddCustomerOpen] = useState(false);
+  const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
   const [selectedCustomerLinkedBranchId, setSelectedCustomerLinkedBranchId] = useState<string | null>(null);
   const [selectedCustomerLinkedBranchName, setSelectedCustomerLinkedBranchName] = useState<string | null>(null);
 
@@ -2236,6 +2239,18 @@ export default function POSTransaksi() {
                     <Plus className="h-4 w-4" />
                     Tambah
                   </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-9 shrink-0 px-2"
+                    onClick={() => setCustomerPickerOpen(true)}
+                    disabled={locked('pelanggan')}
+                    title="Daftar Pelanggan"
+                    aria-label="Daftar Pelanggan"
+                  >
+                    <Users className="h-4 w-4" />
+                  </Button>
                 </div>
                 {form.pelangganId && selectedCustomerLinkedBranchId && (
                   <div className="mt-1 flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-400">
@@ -2814,6 +2829,13 @@ export default function POSTransaksi() {
           handleSelectCustomer(customer);
           queryClient.invalidateQueries({ queryKey: ['pos-customers'] });
         }}
+      />
+      <CustomerPickerModal
+        open={customerPickerOpen}
+        onOpenChange={setCustomerPickerOpen}
+        onSelect={handleSelectCustomer}
+        isOnline={isOnline}
+        offlineCustomers={catalog?.customers}
       />
 
       {/* ═══ Drawer Draf Penjualan ═══ */}
