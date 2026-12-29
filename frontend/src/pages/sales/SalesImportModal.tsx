@@ -7,6 +7,7 @@ import {
   ImportDropzone,
   ImportFooter,
   ImportNotice,
+  ImportResultSummary,
   saveBlob,
 } from '@/components/shared';
 import { toast } from 'sonner';
@@ -102,7 +103,9 @@ export default function SalesImportModal({
     onSuccess: (data) => {
       setResult(data);
       setStep(3);
-      onImported();
+      if (data.created > 0 || data.updated > 0) {
+        onImported();
+      }
     },
     onError: (e: any) => {
       toast.error(e.response?.data?.message || 'Konfirmasi import gagal');
@@ -304,24 +307,13 @@ export default function SalesImportModal({
       )}
 
       {step === 3 && result && (
-        <ImportNotice tone="good">
-          <p className="font-semibold text-green-900 dark:text-green-100 flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5" />
-            Import selesai — {result.created} dibuat
-            {result.updated > 0 ? `, ${result.updated} diupdate` : ''}
-            {result.skipped > 0 ? `, ${result.skipped} dilewati` : ''}
-            {result.failed > 0 ? `, ${result.failed} gagal` : ''}
-          </p>
-          {result.errors.length > 0 && (
-            <ul className="mt-2 list-disc pl-5 text-xs text-green-900 dark:text-green-100">
-              {result.errors.slice(0, 10).map((e, i) => (
-                <li key={i}>
-                  Baris {e.row}: {e.error}
-                </li>
-              ))}
-            </ul>
-          )}
-        </ImportNotice>
+        <ImportResultSummary
+          created={result.created}
+          updated={result.updated}
+          skipped={result.skipped}
+          failed={result.failed}
+          errors={result.errors}
+        />
       )}
     </ImportDialog>
   );

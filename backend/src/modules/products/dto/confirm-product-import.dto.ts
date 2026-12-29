@@ -88,12 +88,18 @@ export class ConfirmProductImportRowDto {
 
   @IsString()
   @IsOptional()
+  colorName?: string;
+
+  @IsString()
+  @IsOptional()
   grade?: string;
 
-  @IsNumber({}, { message: 'Selling price must be a number' })
-  sellingPrice!: number;
+  @IsUUID('4', { message: 'Grade ID must be a valid UUID' })
+  @IsOptional()
+  gradeId?: string;
 
   @IsNumber({}, { message: 'Cost price must be a number' })
+  @Min(0, { message: 'Cost price must be >= 0' })
   costPrice!: number;
 
   @IsBoolean()

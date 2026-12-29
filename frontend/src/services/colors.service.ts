@@ -47,7 +47,7 @@ export interface ColorImportResult {
   updated: number;
   skipped: number;
   failed: number;
-  errors: Array<{ row: number | string; error: string }>;
+  errors: Array<{ row: number | string; error: string; label?: string; sublabel?: string }>;
 }
 
 export interface ConfirmColorImportPayload {
