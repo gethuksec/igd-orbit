@@ -1812,8 +1812,6 @@ export class PosService {
   }
 
   async searchCustomers(query: string, limit: number = 20) {
-    if (!query || query.length < 1) return [];
-
     const rows = await this.prisma.customer.findMany({
       where: {
         ...(buildPerWordSearch(query, ['name', 'phone', 'alternatePhone', 'email', 'customerCode']) ?? {}),

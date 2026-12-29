@@ -4,7 +4,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import KecamatanSearch from '@/components/KecamatanSearch';
-import { Camera, Check, Plus, Printer, Search, Save, Trash2, Upload, X } from 'lucide-react';
+import { Camera, Check, Plus, Printer, Search, Save, Trash2, Upload, Users, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -13,7 +13,7 @@ import { CurrencyInput } from '@/components/ui/currency-input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Label } from '@/components/ui/label';
 import { FormSelect } from '@/components/ui/form-select';
-import { CustomerSearchCombobox, QuickAddCustomerDialog, TextCombobox } from '@/components/shared';
+import { CustomerSearchCombobox, CustomerPickerModal, QuickAddCustomerDialog, TextCombobox } from '@/components/shared';
 import { Textarea } from '@/components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Separator } from '@/components/ui/separator';
@@ -112,6 +112,7 @@ function SmartRepairIntake() {
   const [selectedLayanan, setSelectedLayanan] = useState<string[]>([]);
   const [checklist, setChecklist] = useState<CompletenessItem[]>([]);
   const [openCustomer, setOpenCustomer] = useState(false);
+  const [openCustomerPicker, setOpenCustomerPicker] = useState(false);
   const [openKelengkapan, setOpenKelengkapan] = useState(false);
   const [openLayanan, setOpenLayanan] = useState(false);
   const [openBarang, setOpenBarang] = useState(false);
@@ -726,7 +727,7 @@ function SmartRepairIntake() {
         </CardContent></Card>
 
         <Card><CardContent className="p-4">
-          <div className="mb-3 flex items-end gap-2"><div className="min-w-0 flex-1"><Label><span className="text-red-500 dark:text-red-400">*</span> Pelanggan</Label><CustomerSearchCombobox value={customerSearch || form.customerName} onChange={(value) => { setCustomerSearch(value); setF({ customerName: value }); }} customers={customerResults as any[]} onSelect={chooseCustomer} placeholder="Cari pelanggan..." className="mt-1" /></div><Button variant="outline" size="sm" className="shrink-0 border-primary text-primary" onClick={() => setOpenCustomer(true)}><Plus className="h-4 w-4" /> Tambah</Button>{tierName && <span className="shrink-0 text-xs text-muted-foreground">Tier: {tierName}</span>}</div>
+          <div className="mb-3 flex items-end gap-2"><div className="min-w-0 flex-1"><Label><span className="text-red-500 dark:text-red-400">*</span> Pelanggan</Label><CustomerSearchCombobox value={customerSearch || form.customerName} onChange={(value) => { setCustomerSearch(value); setF({ customerName: value }); }} customers={customerResults as any[]} onSelect={chooseCustomer} placeholder="Cari pelanggan..." className="mt-1" /></div><Button type="button" variant="outline" size="sm" className="shrink-0 border-primary text-primary" onClick={() => setOpenCustomer(true)}><Plus className="h-4 w-4" /> Tambah</Button><Button type="button" variant="outline" size="sm" className="h-9 shrink-0 px-2" onClick={() => setOpenCustomerPicker(true)} title="Daftar Pelanggan" aria-label="Daftar Pelanggan"><Users className="h-4 w-4" /></Button>{tierName && <span className="shrink-0 text-xs text-muted-foreground">Tier: {tierName}</span>}</div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><div><Label><span className="text-red-500 dark:text-red-400">*</span> No. HP</Label><Input value={form.customerPhone} onChange={(e) => setF({ customerPhone: e.target.value })} data-caps="off" className="mt-1" /><p className="mt-1 text-xs text-muted-foreground">Format: 08… atau +62… — dicek saat simpan.</p></div><div><Label><span className="text-red-500 dark:text-red-400">*</span> Kecamatan</Label><KecamatanSearch value={form.customerSubdistrict} onChange={(customerSubdistrict) => setF({ customerSubdistrict, ...(customerSubdistrict.trim().toUpperCase() === 'LAIN-LAIN' || !customerSubdistrict ? { customerCity: '', customerProvince: '' } : {}) })} onPick={(hit) => setF({ customerSubdistrict: hit.kecamatan, customerCity: hit.kabupaten, customerProvince: hit.provinsi })} scope="nasional" city={form.customerCity} province={form.customerProvince} placeholder="Pilih kecamatan" className="mt-1" /></div></div>
         </CardContent></Card>
 
@@ -782,6 +783,12 @@ function SmartRepairIntake() {
         }}
       />
       <QuickAddCustomerDialog open={openCustomer} onOpenChange={setOpenCustomer} onCreated={(customer) => chooseCustomer(customer)} />
+      <CustomerPickerModal
+        open={openCustomerPicker}
+        onOpenChange={setOpenCustomerPicker}
+        onSelect={chooseCustomer}
+        isOnline={isOnline}
+      />
       <CameraCaptureDialog
         open={openCamera}
         onOpenChange={setOpenCamera}
