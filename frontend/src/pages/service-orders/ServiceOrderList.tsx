@@ -188,6 +188,15 @@ export default function ServiceOrderList() {
       ),
     },
     {
+      key: 'technician',
+      header: 'Teknisi',
+      cell: (order) => (
+        <div className="max-w-[11rem] truncate text-sm text-foreground">
+          {order.assignedTechnician?.fullName || order.assignedTechnician?.email || '-'}
+        </div>
+      ),
+    },
+    {
       key: 'status',
       header: 'Status',
       cell: (order) => getStatusBadge(order.status),
@@ -394,6 +403,7 @@ export default function ServiceOrderList() {
               subtitle={customerName}
               status={getStatusBadge(order.status)}
               meta={[
+                { label: 'Teknisi', value: order.assignedTechnician?.fullName || order.assignedTechnician?.email || '-' },
                 { label: 'Penerima', value: order.pickedUpBy || '-' },
                 { label: 'Tanggal', value: new Date(order.createdAt).toLocaleDateString('id-ID') },
               ]}

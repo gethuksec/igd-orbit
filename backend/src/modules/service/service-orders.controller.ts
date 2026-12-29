@@ -99,6 +99,18 @@ export class ServiceOrdersController {
     );
   }
 
+  private hasLockRevealRole(user: any): boolean {
+    const roles: string[] = [
+      ...(Array.isArray(user?.roles) ? user.roles : []),
+      ...(typeof user?.role?.code === 'string' ? [user.role.code] : []),
+    ];
+    return roles.some(
+      (role) =>
+        ['SUPERADMIN', 'OWNER', 'HS', 'SPV'].includes(role) ||
+        role.startsWith('SPV-'),
+    );
+  }
+
   private resolveListScope(user: any): ListScopeMode {
     if (this.canAccessAllQueue(user)) {
       return 'all';
@@ -165,7 +177,8 @@ export class ServiceOrdersController {
           'action.service.create',
         ]) &&
         scope.createdById === user?.id;
-      if (!ownsAsTechnician && !ownsAsCreator) {
+      const canEditService = hasUserPermission(user, 'action.service.edit');
+      if (!ownsAsTechnician && !ownsAsCreator && !canEditService) {
         throw new ForbiddenException('Order ini tidak ditugaskan kepada Anda');
       }
     }
@@ -377,14 +390,16 @@ export class ServiceOrdersController {
     @Param('id') id: string,
     @Request() req: ExpressRequest & { user: any },
   ) {
-    const scope = await this.assertOrderAccess(req, id, {
-      requirePermissions: SMART_REPAIR_MUTATION_PERMS,
-      enforceTechOwnership: true,
-    });
+    const scope = await this.assertOrderAccess(req, id);
     const user = req.user as any;
-    const roles: string[] = Array.isArray(user?.roles) ? user.roles : [];
-    const elevated = roles.some((r) => ['HS', 'SPV', 'SUPERADMIN'].includes(r));
-    if (roles.includes('TC') && !elevated && scope.technicianId !== user?.id) {
+    const hasMutationPermission =
+      isGlobalBranchUser(user) ||
+      this.hasAnyPermission(user, SMART_REPAIR_MUTATION_PERMS);
+    const canReveal =
+      (this.hasLockRevealRole(user) && hasMutationPermission) ||
+      scope.technicianId === user?.id ||
+      hasUserPermission(user, 'action.service.edit');
+    if (!canReveal) {
       throw new ForbiddenException('Order ini tidak ditugaskan kepada Anda');
     }
     return this.serviceOrdersService.revealLock(id, user?.id);
@@ -408,12 +423,14 @@ export class ServiceOrdersController {
       allowCreatorRead: true,
     });
     const user = req.user as any;
-    const roles: string[] = Array.isArray(user?.roles) ? user.roles : [];
-    // Include password only for operational HS/SPV/SUPERADMIN or the assigned TC
+    // Include password for elevated roles (with service mutation access),
+    // assigned technician, or holders of action.service.edit.
     const includePassword =
-      (this.hasAnyPermission(user, SMART_REPAIR_MUTATION_PERMS) &&
-        roles.some((r) => ['HS', 'SPV', 'SUPERADMIN'].includes(r))) ||
-      (roles.includes('TC') && scope.technicianId === user?.id);
+      (this.hasLockRevealRole(user) &&
+        (isGlobalBranchUser(user) ||
+          this.hasAnyPermission(user, SMART_REPAIR_MUTATION_PERMS))) ||
+      scope.technicianId === user?.id ||
+      hasUserPermission(user, 'action.service.edit');
 
     return this.serviceOrdersService.findById(id, includePassword);
   }

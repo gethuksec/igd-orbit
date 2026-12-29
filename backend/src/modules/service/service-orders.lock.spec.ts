@@ -1,4 +1,6 @@
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ServiceOrdersService } from './service-orders.service';
+import { ServiceOrdersController } from './service-orders.controller';
 import { encryptPassword, decryptPassword } from './utils/password-encryption.util';
 import { SalesTransactionsService } from '../sales/sales-transactions.service';
 
@@ -121,5 +123,73 @@ describe('ServiceOrdersService lock credential lifecycle (IGDERP-185)', () => {
     expect(data.devicePassword).not.toBe('5678');
     expect(decryptPassword(data.devicePassword)).toBe('5678');
     expect(data.deviceLockType).toBe('pin');
+  });
+
+  it('update rejects an empty devicePassword for a non-none lock type', async () => {
+    prisma.serviceOrder.findUnique.mockResolvedValue({
+      id: 'so-1', status: 'pending', deviceLockType: 'pin', devicePassword: encryptPassword('1234'),
+    });
+
+    await expect(
+      service.update('so-1', { deviceLockType: 'pin', devicePassword: '' } as any, 'u-1'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.serviceOrder.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('ServiceOrdersController lock credential access', () => {
+  let service: any;
+  let controller: ServiceOrdersController;
+  const makeReq = (user: any) => ({ user }) as any;
+  const scope = {
+    id: 'so-1',
+    branchId: 'br-1',
+    technicianId: 'tech-1',
+    createdById: 'cs-1',
+  };
+
+  beforeEach(() => {
+    service = {
+      getOrderAccessScope: jest.fn().mockResolvedValue(scope),
+      findById: jest.fn().mockResolvedValue({ id: 'so-1' }),
+      revealLock: jest.fn().mockResolvedValue({ lockType: 'pattern', value: 'pattern:0-3-4-5-8' }),
+    };
+    controller = new ServiceOrdersController(service as any);
+  });
+
+  it('OWNER can include password in detail and reveal lock across branches', async () => {
+    const owner = { id: 'owner-1', roles: ['OWNER'], branchIds: [], permissions: [] };
+    await controller.findById('so-1', makeReq(owner));
+    expect(service.findById).toHaveBeenCalledWith('so-1', true);
+
+    await controller.revealLock('so-1', makeReq(owner));
+    expect(service.revealLock).toHaveBeenCalledWith('so-1', 'owner-1');
+  });
+
+  it('action.service.edit user can include password and reveal lock in branch', async () => {
+    const editor = {
+      id: 'editor-1',
+      roles: ['CS'],
+      branchIds: ['br-1'],
+      permissions: ['action.service.edit'],
+    };
+    await controller.findById('so-1', makeReq(editor));
+    expect(service.findById).toHaveBeenCalledWith('so-1', true);
+
+    await controller.revealLock('so-1', makeReq(editor));
+    expect(service.revealLock).toHaveBeenCalledWith('so-1', 'editor-1');
+  });
+
+  it('rejects action.service.edit user outside the order branch', async () => {
+    const editor = {
+      id: 'editor-1',
+      roles: ['CS'],
+      branchIds: ['br-2'],
+      permissions: ['action.service.edit'],
+    };
+    await expect(
+      controller.revealLock('so-1', makeReq(editor)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(service.revealLock).not.toHaveBeenCalled();
   });
 });

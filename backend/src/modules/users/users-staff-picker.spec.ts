@@ -129,7 +129,7 @@ describe('UsersService.findTechnicians', () => {
     jest.clearAllMocks();
   });
 
-  it('filters by showOnTechnicianPicker with no-employee TC fallback', async () => {
+  it('filters by showOnTechnicianPicker with TC role fallback even when employee exists', async () => {
     await service.findTechnicians({ branchId: 'br-1' });
 
     const where = prisma.user.findMany.mock.calls[0][0].where;
@@ -140,11 +140,11 @@ describe('UsersService.findTechnicians', () => {
       expect.arrayContaining([
         { employee: { position: { showOnTechnicianPicker: true } } },
         {
-          employee: null,
           userBranches: { some: { role: { code: 'TC' }, branchId: 'br-1' } },
         },
       ]),
     );
+    expect(JSON.stringify(where.OR)).not.toContain('"employee":null');
   });
 
   it('preserves search filter and returns picker shape', async () => {

@@ -16,6 +16,7 @@ import { FormSelect } from '@/components/ui/form-select';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import LockModal, { LOCK_TYPE_LABELS, type LockType } from '@/components/services/LockModal';
+import PatternPad from '@/components/services/PatternPad';
 import { usePermissions } from '@/hooks/usePermissions';
 import { mandatoryRulesService } from '@/services/mandatory-rules.service';
 import { toNullableNumber } from '@/utils/numberInput';
@@ -310,6 +311,15 @@ export default function ServiceOrderForm() {
     setOpenLockView(true);
   };
 
+  const lockNodes: number[] =
+    lockReveal && lockReveal.lockType === 'pattern' && lockReveal.value
+      ? lockReveal.value
+          .replace(/^pattern:/, '')
+          .split('-')
+          .map(Number)
+          .filter((n) => Number.isInteger(n) && n >= 0 && n <= 8)
+      : [];
+
   const handleRevealLock = async () => {
     if (!id) return;
     setLockLoading(true);
@@ -317,6 +327,9 @@ export default function ServiceOrderForm() {
       const res = await serviceOrdersService.revealLock(id);
       setLockReveal(res);
       setShowLockValue(true);
+      if (typeof res?.value === 'string') {
+        setLockValue(res.value);
+      }
     } catch (e: any) {
       toast.error(e.response?.data?.message || 'Tidak dapat membuka kunci');
     } finally {
@@ -1225,6 +1238,13 @@ export default function ServiceOrderForm() {
               >
                 {lockLoading ? 'Membuka...' : 'Lihat'}
               </Button>
+            </div>
+          ) : lockReveal.lockType === 'pattern' ? (
+            <div className="space-y-2">
+              <PatternPad value={lockNodes} readOnly />
+              <p className="text-xs text-muted-foreground">
+                Ikuti urutan angka untuk membuka HP customer · tercatat di histori
+              </p>
             </div>
           ) : (
             <div className="space-y-2 rounded-lg border p-3">
