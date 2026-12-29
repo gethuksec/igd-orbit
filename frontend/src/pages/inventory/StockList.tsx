@@ -57,18 +57,25 @@ export function rank1Tier(tiers: Tier[]): Tier | undefined {
 
 // Mirrors backend StockService.EXPORT_COLUMNS (IGDERP-106)
 const EXPORT_COLUMNS: { key: string; label: string }[] = [
-  { key: 'barcode', label: 'Barcode' },
+  { key: 'sku', label: 'SKU' },
   { key: 'product', label: 'Produk' },
-  { key: 'regularPrice', label: 'Harga User' },
-  { key: 'memberPrice', label: 'Harga Silver' },
-  { key: 'available', label: 'Stok' },
+  { key: 'barcode', label: 'Barcode' },
+  { key: 'branch', label: 'Cabang' },
+  { key: 'warehouse', label: 'Gudang' },
+  { key: 'available', label: 'Stok Tersedia' },
+  { key: 'minStock', label: 'Min Stock' },
+  { key: 'regularPrice', label: 'Harga Reguler' },
+  { key: 'memberPrice', label: 'Harga Member (rank 1)' },
   { key: 'category', label: 'Kategori' },
   { key: 'grade', label: 'Grade' },
   { key: 'brand', label: 'Merek' },
   { key: 'color', label: 'Warna' },
-  { key: 'umurHari', label: 'Umur' },
-  { key: 'usiaHari', label: 'Usia' },
+  { key: 'umurHari', label: 'Umur (hari)' },
+  { key: 'usiaHari', label: 'Usia (hari)' },
   { key: 'unit', label: 'Satuan' },
+  { key: 'ageDays', label: 'Umur Stok (hari)' },
+  { key: 'soldQty', label: 'Total Terjual (Unit)' },
+  { key: 'soldAmount', label: 'Total Terjual (Rp)' },
 ];
 
 // Feedback Stok: show User/base price + Silver tier price ONLY (no Modal /
@@ -129,7 +136,7 @@ function StockQtyCell({
         onOpenHistory(stock);
       }}
       className={`text-base font-bold underline decoration-dotted underline-offset-4 cursor-pointer ${toneClass}`}
-      title="Lihat riwayat produk"
+      title="Lihat historis produk"
     >
       {qty}
     </button>
@@ -463,7 +470,7 @@ export default function StockList() {
           icon={<Package className="h-4 w-4" />}
           label="Total Produk"
           value={isLoading ? '-' : summary.totalProducts ?? pagination.total}
-          subtitle="Stok produk sesuai filter"
+          subtitle="Produk unik sesuai filter"
         />
         <KpiCard
           icon={<Barcode className="h-4 w-4" />}
@@ -514,7 +521,7 @@ export default function StockList() {
             ],
           },
           { key: 'hideZero', label: 'Sembunyikan stok kosong', type: 'toggle' },
-          { key: 'date', label: 'Periode Penjualan', type: 'date-range' },
+          { key: 'date', label: 'Periode Penjualan (Export)', type: 'date-range' },
         ]}
         values={{
           branchId: popupBranchId,

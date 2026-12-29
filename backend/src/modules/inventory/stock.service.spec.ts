@@ -632,7 +632,7 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       expect(res.data).toHaveLength(2);
       expect(res.data[0]).toMatchObject({ soldQty: 4, soldAmount: 400000 });
       expect(res.data[1]).toMatchObject({ soldQty: 4, soldAmount: 400000 });
-      expect(res.meta.summary).toEqual({ totalProducts: 2, totalSku: 1, activeCount: 1, totalSoldQty: 4, totalSoldAmount: 400000, lowStockCount: 0 });
+      expect(res.meta.summary).toEqual({ totalProducts: 1, totalSku: 1, activeCount: 1, totalSoldQty: 4, totalSoldAmount: 400000, lowStockCount: 0 });
     });
 
     it('meta.summary only includes pairs matching stockStatus filter', async () => {
@@ -675,7 +675,7 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       expect(res.data).toHaveLength(2);
       expect(res.data[0]).toMatchObject({ soldQty: 3, soldAmount: 300000 });
       expect(res.data[1]).toMatchObject({ soldQty: 3, soldAmount: 300000 });
-      expect(res.meta.summary).toEqual({ totalProducts: 2, totalSku: 1, activeCount: 1, totalSoldQty: 3, totalSoldAmount: 300000, lowStockCount: 0 });
+      expect(res.meta.summary).toEqual({ totalProducts: 1, totalSku: 1, activeCount: 1, totalSoldQty: 3, totalSoldAmount: 300000, lowStockCount: 0 });
     });
 
     it('gives branchId null central rows zero sold totals and never passes null branch params to SQL', async () => {
@@ -930,7 +930,7 @@ describe('StockService — I3 list view (IGDERP-88/90/91/106)', () => {
       );
       expect(res.meta.accessibleWarehouseCount).toBe(2);
       expect(res.meta.summary).toEqual(
-        expect.objectContaining({ totalProducts: 3, totalSku: 2, activeCount: 1 }),
+        expect.objectContaining({ totalProducts: 2, totalSku: 2, activeCount: 1 }),
       );
       expect(res.data[0].product.productGrade.name).toBe('Grade A');
       expect(res.data[0].product.color.name).toBe('Merah');

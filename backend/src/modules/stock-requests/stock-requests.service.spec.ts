@@ -71,6 +71,77 @@ describe('StockRequestsService', () => {
     prisma.branch.findUnique.mockResolvedValue(branch);
   }
 
+  describe('getIntakeContext', () => {
+    it('uses showOnStockRequestPicker flag with outlet-scoped ASA/CS/CSO/SE fallback', async () => {
+      mockBranchOk();
+      prisma.user.findMany.mockResolvedValue([
+        { id: 'u1', fullName: 'Rina CS', username: 'rina' },
+        { id: 'u2', fullName: null, username: 'se-fallback' },
+      ]);
+      prisma.category.findMany.mockResolvedValue([]);
+
+      const res = await service.getIntakeContext('tok');
+      const where = prisma.user.findMany.mock.calls[0][0].where;
+
+      expect(where.isActive).toBe(true);
+      expect(where.deletedAt).toBeNull();
+      expect(where.userBranches).toEqual({ some: { branchId: 'branch-1' } });
+      expect(where.OR).toEqual(
+        expect.arrayContaining([
+          { employee: { position: { showOnStockRequestPicker: true } } },
+          {
+            OR: [
+              { employee: null },
+              { employee: { positionId: null } },
+            ],
+            userBranches: {
+              some: {
+                role: { code: { in: ['ASA', 'CS', 'CSO', 'SE'] }, isActive: true },
+                branchId: 'branch-1',
+              },
+            },
+          },
+        ]),
+      );
+      expect(JSON.stringify(where)).toContain('showOnStockRequestPicker');
+      expect(JSON.stringify(where)).not.toContain('showOnTechnicianPicker');
+      expect(res.staff).toEqual([
+        { id: 'u1', name: 'Rina CS' },
+        { id: 'u2', name: 'se-fallback' },
+      ]);
+    });
+
+    it('excludes employees with a positionId from the role fallback unless flagged', async () => {
+      mockBranchOk();
+      prisma.user.findMany.mockResolvedValue([]);
+      prisma.category.findMany.mockResolvedValue([]);
+
+      await service.getIntakeContext('tok');
+      const where = prisma.user.findMany.mock.calls[0][0].where;
+      const fallback = where.OR.find((branch: any) => branch.userBranches && !branch.employee);
+
+      expect(fallback.OR).toEqual([
+        { employee: null },
+        { employee: { positionId: null } },
+      ]);
+      expect(JSON.stringify(fallback)).not.toContain('employee: { positionId: { not: null } }');
+    });
+
+    it('includes SE in the no-position fallback roles', async () => {
+      mockBranchOk();
+      prisma.user.findMany.mockResolvedValue([]);
+      prisma.category.findMany.mockResolvedValue([]);
+
+      await service.getIntakeContext('tok');
+      const where = prisma.user.findMany.mock.calls[0][0].where;
+      const fallback = where.OR.find((branch: any) => branch.userBranches && !branch.employee);
+      const roleCodes = fallback.userBranches.some.role.code.in;
+
+      expect(roleCodes).toContain('SE');
+      expect(roleCodes).toEqual(expect.arrayContaining(['ASA', 'CS', 'CSO', 'SE']));
+    });
+  });
+
   describe('createIntake', () => {
     it('creates a SUBMITTED request with EXIST + NEW mix', async () => {
       mockBranchOk();

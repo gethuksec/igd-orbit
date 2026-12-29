@@ -45,7 +45,7 @@ const NEXT_STEP: Record<string, string> = {
 const TERMINAL_STATUS = new Set(['RECEIVED', 'REJECTED', 'CANCELLED']);
 
 /** Staff roles shown on the public intake dropdown (outlet-scoped). */
-const INTAKE_STAFF_ROLES = ['ASA', 'CS', 'CSO'];
+const INTAKE_STAFF_ROLES = ['ASA', 'CS', 'CSO', 'SE'];
 const INVENTORY_ALERT_ROLES = ['SODO', 'HS', 'SPV-SC', 'MP', 'SPV', 'MGR'];
 
 @Injectable()
@@ -141,17 +141,30 @@ export class StockRequestsService {
 
   async getIntakeContext(token: string) {
     const branch = await this.requireBranchByToken(token);
-    const [staff, categories] = await Promise.all([
-      this.prisma.user.findMany({
-        where: {
-          isActive: true,
+    const outletFilter = { branchId: branch.id };
+    const where: any = {
+      isActive: true,
+      deletedAt: null,
+      userBranches: { some: { ...outletFilter } },
+      OR: [
+        { employee: { position: { showOnStockRequestPicker: true } } },
+        {
+          OR: [
+            { employee: null },
+            { employee: { positionId: null } },
+          ],
           userBranches: {
             some: {
-              branchId: branch.id,
               role: { code: { in: INTAKE_STAFF_ROLES }, isActive: true },
+              ...outletFilter,
             },
           },
         },
+      ],
+    };
+    const [staff, categories] = await Promise.all([
+      this.prisma.user.findMany({
+        where,
         select: { id: true, fullName: true, username: true },
         orderBy: { fullName: 'asc' },
       }),
