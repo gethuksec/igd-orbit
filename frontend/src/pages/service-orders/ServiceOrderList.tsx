@@ -273,7 +273,7 @@ export default function ServiceOrderList() {
           },
           {
             key: 'deviceUnit',
-            label: 'Nama unit',
+            label: 'Tipe Unit',
             type: 'input',
             placeholder: 'cth. Samsung A52',
           },

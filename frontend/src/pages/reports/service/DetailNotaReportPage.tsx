@@ -387,7 +387,7 @@ export default function DetailNotaReportPage() {
       className: 'font-mono tabular-nums text-foreground/80',
     },
     {
-      label: 'Merk Type HP',
+      label: 'Tipe Unit',
       value: order.deviceUnit || '—',
       className: 'text-foreground',
     },

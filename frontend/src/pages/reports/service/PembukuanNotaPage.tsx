@@ -340,7 +340,7 @@ export default function PembukuanNotaPage() {
     },
     {
       key: 'deviceUnit',
-      header: 'Merk Type HP',
+      header: 'Tipe Unit',
       headerClassName: 'text-center',
       className: 'text-center',
       cell: (row) => (
