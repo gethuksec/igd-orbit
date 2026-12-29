@@ -856,8 +856,11 @@ export class StockService {
       });
     }
 
-    const totalProducts = summaryRows.length;
-    const totalSku = new Set(summaryRows.map((row: any) => row.productId).filter(Boolean)).size;
+    const distinctProductIds = new Set(
+      summaryRows.map((row: any) => row.productId).filter(Boolean),
+    );
+    const totalProducts = distinctProductIds.size;
+    const totalSku = distinctProductIds.size;
     const activeCount = new Set(
       summaryRows
         .filter((row: any) => Number(row.quantityAvailable ?? 0) > 0)

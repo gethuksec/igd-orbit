@@ -647,6 +647,13 @@ export default function StockRequestList() {
               meta={[
                 { label: 'Pengaju', value: d.staffName },
                 { label: 'Tipe', value: typeLabel },
+                {
+                  label: 'Customer',
+                  value:
+                    d.customerName ||
+                    d.memberRef ||
+                    (d.customerType === 'MEMBER' ? 'Member' : 'User'),
+                },
                 { label: 'Jumlah Produk', value: d.itemCount ?? d.items?.length ?? '-' },
                 { label: 'No. PO', value: d.poNumber || '-' },
               ]}

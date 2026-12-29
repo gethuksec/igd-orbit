@@ -26,6 +26,8 @@ export interface Position {
   // IGDERP-393: jabatan-level staff-picker eligibility (client Q2)
   showOnPosPicker?: boolean;
   showOnSrPicker?: boolean;
+  showOnTechnicianPicker?: boolean;
+  showOnStockRequestPicker?: boolean;
   _count?: { employees: number };
   createdAt: string;
   updatedAt: string;

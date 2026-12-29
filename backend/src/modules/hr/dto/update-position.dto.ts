@@ -52,4 +52,8 @@ export class UpdatePositionDto {
   @IsBoolean()
   @IsOptional()
   showOnTechnicianPicker?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  showOnStockRequestPicker?: boolean;
 }

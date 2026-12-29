@@ -279,6 +279,7 @@ export class PositionsService {
         showOnPosPicker: dto.showOnPosPicker ?? false,
         showOnSrPicker: dto.showOnSrPicker ?? false,
         showOnTechnicianPicker: dto.showOnTechnicianPicker ?? false,
+        showOnStockRequestPicker: dto.showOnStockRequestPicker ?? false,
       },
     });
     const rungIds = await this.defaultRungGradeIds(dto.rank);
@@ -322,6 +323,7 @@ export class PositionsService {
         showOnPosPicker: dto.showOnPosPicker,
         showOnSrPicker: dto.showOnSrPicker,
         showOnTechnicianPicker: dto.showOnTechnicianPicker,
+        showOnStockRequestPicker: dto.showOnStockRequestPicker,
       },
       include: this.include,
     });

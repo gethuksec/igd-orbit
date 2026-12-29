@@ -61,8 +61,10 @@ export function StockMobileCards({
     <div className="space-y-3 lg:hidden">
       {stocks.map((stock: any) => {
         const quantityAvailable = Number(stock.quantityAvailable ?? 0);
-        const minStock = Number(stock.minStock ?? 0);
-        const isLow = quantityAvailable < minStock;
+        const minStock = Number(stock.minStock ?? stock.product?.minStock ?? 0);
+        const isLow = stock.stockStatus
+          ? stock.stockStatus === 'low'
+          : minStock > 0 && quantityAvailable > 0 && quantityAvailable <= minStock;
         const regular = Number(stock.product?.sellingPrice || 0);
         const rank1 = rank1Tier(tiers);
         const productId = stock.product?.id || stock.productId;
@@ -123,6 +125,7 @@ export function StockMobileCards({
                 </div>
                 {rank1 && (
                   <div className="text-xs tabular-nums text-red-600 dark:text-red-400">
+                    <span className="text-muted-foreground">Silver: </span>
                     {formatCurrency(tierPriceValue(rank1, regular, stock.product?.memberPricing))}
                   </div>
                 )}
@@ -147,7 +150,7 @@ export function StockMobileCards({
                   onClick={() => onOpenHistory(stock)}
                   className="shrink-0 text-sm font-medium text-primary-600 hover:underline dark:text-primary-400"
                 >
-                  Lihat Riwayat
+                  Lihat Historis
                 </button>
               )}
             </div>

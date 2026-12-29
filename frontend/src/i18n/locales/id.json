@@ -121,7 +121,7 @@
   },
   "inventory": {
     "stockSummary": "Ringkasan Stok",
-    "stockMovement": "Pergerakan Stok",
+    "stockMovement": "Historis",
     "stockTransfer": "Transfer Stok",
     "mutasiStock": "Mutasi Stok",
     "stockOpname": "Stok Opname",

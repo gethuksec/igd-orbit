@@ -910,6 +910,7 @@ async function main() {
       showOnPosPicker: POS_PICKER_CODES.has(t.titleCode),
       showOnSrPicker: SR_PICKER_CODES.has(t.titleCode),
       showOnTechnicianPicker: t.titleCode === 'TC' || t.name.toLowerCase().includes('teknisi'),
+      showOnStockRequestPicker: ['ASA', 'CS', 'CSO', 'SE'].includes(t.titleCode),
     };
     const saved = await prisma.position.upsert({
       where: { code: t.titleCode },

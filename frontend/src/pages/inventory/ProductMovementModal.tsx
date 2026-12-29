@@ -193,7 +193,7 @@ export default function ProductMovementModal({ product, open, onClose }: Props) 
       <DialogContent className="w-[95vw] sm:w-[90vw] lg:w-[75vw] max-w-5xl max-h-[85vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="text-sm">
-            Riwayat pergerakan — {product?.name || '-'}
+            Historis Stok — {product?.name || '-'}
             <span className="ml-2 font-normal text-muted-foreground">{product?.sku || ''}</span>
           </DialogTitle>
         </DialogHeader>
