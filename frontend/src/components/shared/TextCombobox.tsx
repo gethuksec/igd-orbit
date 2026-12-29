@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Input } from '@/components/ui/input';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
 export interface TextComboboxProps {
@@ -36,6 +36,10 @@ export function TextCombobox({
   const [open, setOpen] = useState(false);
   const [remote, setRemote] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const isInputTarget = (target: EventTarget | null) =>
+    target instanceof Node && !!inputRef.current?.contains(target);
 
   useEffect(() => {
     if (!suggestFn || !open) {
@@ -105,8 +109,9 @@ export function TextCombobox({
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
+      <PopoverAnchor asChild>
         <Input
+          ref={inputRef}
           id={id}
           value={value}
           disabled={disabled}
@@ -118,6 +123,7 @@ export function TextCombobox({
             setOpen(true);
           }}
           onFocus={() => setOpen(true)}
+          onClick={() => setOpen(true)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') setOpen(false);
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
@@ -126,13 +132,19 @@ export function TextCombobox({
             }
           }}
         />
-      </PopoverTrigger>
+      </PopoverAnchor>
       {open && (merged.length > 0 || loading || showUseTyped) && (
         <PopoverContent
           align="start"
           sideOffset={4}
           className={cn('w-[--radix-popover-trigger-width] p-0', className)}
           onOpenAutoFocus={(e) => e.preventDefault()}
+          onInteractOutside={(e) => {
+            if (isInputTarget(e.target)) e.preventDefault();
+          }}
+          onPointerDownOutside={(e) => {
+            if (isInputTarget(e.target)) e.preventDefault();
+          }}
         >
           <div className="max-h-56 overflow-y-auto py-1">
             {merged.map((s) => (

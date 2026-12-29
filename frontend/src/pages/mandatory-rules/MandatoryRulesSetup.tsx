@@ -124,7 +124,9 @@ export default function MandatoryRulesSetup() {
       <div className="flex items-center gap-2 flex-wrap">
         {menuList.map((m) => {
           const active = m.key === menu;
-          const hasRules = (m.key === 'pos' ? total : m.totalFields) > 0;
+          const menuTotal = active ? total : m.totalFields;
+          const menuRequired = active ? requiredCount : 0;
+          const hasRules = menuTotal > 0;
           return (
             <button
               key={m.key}
@@ -149,7 +151,7 @@ export default function MandatoryRulesSetup() {
                   active ? 'bg-background/20' : 'bg-muted',
                 )}
               >
-                {hasRules ? `${m.key === 'pos' ? requiredCount : 0} dari ${m.key === 'pos' ? total : m.totalFields} wajib` : 'Belum ada aturan'}
+                {hasRules ? `${menuRequired} dari ${menuTotal} wajib` : 'Belum ada aturan'}
               </span>
             </button>
           );

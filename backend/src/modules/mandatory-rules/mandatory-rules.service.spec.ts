@@ -33,7 +33,7 @@ describe('MandatoryRulesService (IGDERP-329/330)', () => {
   it('exposes tanggal_terima in the service catalog', () => {
     expect(SERVICE_MANDATORY_FIELDS).toContainEqual({
       key: 'tanggal_terima',
-      label: 'Tanggal terima terkunci hari ini',
+      label: 'Boleh pilih tanggal terima (OFF = terkunci hari ini)',
     });
   });
 
