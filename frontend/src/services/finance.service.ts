@@ -803,6 +803,7 @@ export const financeService = {
     startDate?: string;
     endDate?: string;
     search?: string;
+    branchId?: string;
     page?: number;
     limit?: number;
   }): Promise<{ data: CashTransfer[]; meta?: any }> {

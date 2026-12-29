@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { CashTransfersService } from './cash-transfers.service';
 
 describe('CashTransfersService', () => {
@@ -353,6 +357,24 @@ describe('CashTransfersService', () => {
             OR: [
               { entryNumber: { contains: 'setor', mode: 'insensitive' } },
               { description: { contains: 'setor', mode: 'insensitive' } },
+              {
+                lines: {
+                  some: {
+                    account: {
+                      name: { contains: 'setor', mode: 'insensitive' },
+                    },
+                  },
+                },
+              },
+              {
+                lines: {
+                  some: {
+                    account: {
+                      code: { contains: 'setor', mode: 'insensitive' },
+                    },
+                  },
+                },
+              },
             ],
           },
           include: { lines: { include: { account: true } } },
@@ -442,6 +464,126 @@ describe('CashTransfersService', () => {
         attachmentMimeType: null,
         attachmentContentUrl: null,
       });
+    });
+
+    it('filters entries by a specific branch through their journal lines', async () => {
+      await service.findAll({
+        branchFilter: { branchId: 'br-1', all: false },
+      });
+
+      expect(prisma.journalEntry.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            referenceType: 'cash_transfer',
+            lines: { some: { branchId: 'br-1' } },
+          },
+        }),
+      );
+      expect(prisma.journalEntry.count).toHaveBeenCalledWith({
+        where: {
+          referenceType: 'cash_transfer',
+          lines: { some: { branchId: 'br-1' } },
+        },
+      });
+    });
+
+    it('filters entries across all allowed branches and skips filtering for global users', async () => {
+      await service.findAll({
+        branchFilter: { branchIds: ['br-1', 'br-2'], all: false },
+      });
+      expect(prisma.journalEntry.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            lines: { some: { branchId: { in: ['br-1', 'br-2'] } } },
+          }),
+        }),
+      );
+
+      await service.findAll({ branchFilter: { all: true } });
+      expect(prisma.journalEntry.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: { referenceType: 'cash_transfer' },
+        }),
+      );
+    });
+
+    it('searches account name and code through journal lines', async () => {
+      await service.findAll({ search: '1102-001' });
+
+      expect(prisma.journalEntry.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            referenceType: 'cash_transfer',
+            OR: expect.arrayContaining([
+              {
+                lines: {
+                  some: {
+                    account: {
+                      name: { contains: '1102-001', mode: 'insensitive' },
+                    },
+                  },
+                },
+              },
+              {
+                lines: {
+                  some: {
+                    account: {
+                      code: { contains: '1102-001', mode: 'insensitive' },
+                    },
+                  },
+                },
+              },
+            ]),
+          },
+        }),
+      );
+    });
+  });
+
+  describe('branch authorization', () => {
+    const entryWithBranch = {
+      id: 'je-1',
+      referenceType: 'cash_transfer',
+      lines: [{ branchId: 'br-1' }],
+    };
+
+    it('rejects non-global users without access to the entry branch', async () => {
+      prisma.journalEntry.findUnique.mockResolvedValue(entryWithBranch);
+
+      await expect(
+        service.assertTransferBranchAccess('je-1', {
+          user: { roles: ['AO'], branchIds: ['br-2'] },
+        }),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('allows users with access to the entry branch and global roles', async () => {
+      prisma.journalEntry.findUnique.mockResolvedValue(entryWithBranch);
+
+      await expect(
+        service.assertTransferBranchAccess('je-1', {
+          user: { roles: ['AO'], branchIds: ['br-1'] },
+        }),
+      ).resolves.toBeUndefined();
+      await expect(
+        service.assertTransferBranchAccess('je-1', {
+          user: { roles: ['SUPERADMIN'] },
+        }),
+      ).resolves.toBeUndefined();
+    });
+
+    it('rejects entries whose lines have no resolvable branch for non-global users', async () => {
+      prisma.journalEntry.findUnique.mockResolvedValue({
+        id: 'je-1',
+        referenceType: 'cash_transfer',
+        lines: [{ branchId: null }],
+      });
+
+      await expect(
+        service.assertTransferBranchAccess('je-1', {
+          user: { roles: ['AO'], branchIds: ['br-1'] },
+        }),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 
@@ -569,6 +711,28 @@ describe('CashTransfersService', () => {
         attachmentMimeType: null,
         attachmentContentUrl: null,
       });
+    });
+
+    it('rejects attachment upload and delete on reversed entries', async () => {
+      prisma.journalEntry.findUnique.mockResolvedValue({
+        ...transferEntry,
+        status: 'reversed',
+      });
+
+      await expect(
+        service.uploadAttachment('je-1', {
+          originalname: 'bukti.pdf',
+          mimetype: 'application/pdf',
+          size: 128,
+          buffer: Buffer.from('%PDF-1.4 test'),
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(service.deleteAttachment('je-1')).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(storage.save).not.toHaveBeenCalled();
+      expect(storage.remove).not.toHaveBeenCalled();
+      expect(prisma.journalEntry.update).not.toHaveBeenCalled();
     });
   });
 

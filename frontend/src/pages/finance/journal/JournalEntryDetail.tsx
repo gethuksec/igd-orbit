@@ -23,6 +23,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { financeService, type JournalEntry, type JournalLine } from '../../../services/finance.service';
+import { usePermissions } from '@/hooks/usePermissions';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -88,11 +89,16 @@ export default function JournalEntryDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { hasPermission } = usePermissions();
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteAttachmentOpen, setDeleteAttachmentOpen] = useState(false);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const roles = getCurrentUserRoles().map((role) => role.toUpperCase());
   const canManage = roles.some((role) => JOURNAL_MANAGE_ROLES.includes(role));
   const canPost = roles.some((role) => JOURNAL_POST_ROLES.includes(role));
+  const canManageTransferDocument =
+    hasPermission('finance.cash_transfer.create') ||
+    hasPermission('finance.journal.create');
 
   const { data: entry, isLoading, error } = useQuery({
     queryKey: ['journal-entry', id],
@@ -146,6 +152,19 @@ export default function JournalEntryDetail() {
     },
     onError: (error: any) => {
       toast.error(error?.response?.data?.message || 'Gagal mengunggah dokumen transfer');
+    },
+  });
+
+  const deleteAttachmentMutation = useMutation({
+    mutationFn: () => financeService.deleteCashTransferAttachment(id!),
+    onSuccess: () => {
+      toast.success('Dokumen transfer berhasil dihapus');
+      setDeleteAttachmentOpen(false);
+      queryClient.invalidateQueries({ queryKey: ['journal-entry', id] });
+      queryClient.invalidateQueries({ queryKey: ['cash-transfers'] });
+    },
+    onError: (error: any) => {
+      toast.error(error?.response?.data?.message || 'Gagal menghapus dokumen transfer');
     },
   });
 
@@ -229,6 +248,8 @@ export default function JournalEntryDetail() {
   const attachmentIsPdf =
     entry.attachmentMimeType?.toLowerCase() === 'application/pdf' ||
     /\.pdf$/i.test(attachmentFileName);
+  const canModifyTransferDocument =
+    canManageTransferDocument && entry.status !== 'reversed';
 
   const lineColumns: Column<JournalLine>[] = [
     {
@@ -602,27 +623,49 @@ export default function JournalEntryDetail() {
                   </div>
                 )}
 
-                {canManage && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => attachmentInputRef.current?.click()}
-                    disabled={uploadAttachmentMutation.isPending}
-                  >
-                    {uploadAttachmentMutation.isPending ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Upload className="h-4 w-4" />
-                    )}
-                    Ganti Dokumen
-                  </Button>
+                {canModifyTransferDocument && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => attachmentInputRef.current?.click()}
+                      disabled={
+                        uploadAttachmentMutation.isPending ||
+                        deleteAttachmentMutation.isPending
+                      }
+                    >
+                      {uploadAttachmentMutation.isPending ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Upload className="h-4 w-4" />
+                      )}
+                      Ganti Dokumen
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => setDeleteAttachmentOpen(true)}
+                      disabled={
+                        uploadAttachmentMutation.isPending ||
+                        deleteAttachmentMutation.isPending
+                      }
+                    >
+                      {deleteAttachmentMutation.isPending ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-4 w-4" />
+                      )}
+                      Hapus Dokumen
+                    </Button>
+                  </div>
                 )}
               </>
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border p-3 text-sm text-muted-foreground">
                 <span>Belum ada dokumen transfer.</span>
-                {canManage && (
+                {canModifyTransferDocument && (
                   <Button
                     type="button"
                     variant="outline"
@@ -696,6 +739,39 @@ export default function JournalEntryDetail() {
             >
               {deleteMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
               Hapus
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={deleteAttachmentOpen} onOpenChange={setDeleteAttachmentOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Hapus Dokumen Transfer?</DialogTitle>
+            <DialogDescription>
+              Dokumen transfer untuk jurnal {entry.entryNumber} akan dihapus permanen. Tindakan ini
+              tidak dapat dibatalkan.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setDeleteAttachmentOpen(false)}
+              disabled={deleteAttachmentMutation.isPending}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => deleteAttachmentMutation.mutate()}
+              disabled={deleteAttachmentMutation.isPending}
+            >
+              {deleteAttachmentMutation.isPending && (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              )}
+              Hapus Dokumen
             </Button>
           </DialogFooter>
         </DialogContent>
