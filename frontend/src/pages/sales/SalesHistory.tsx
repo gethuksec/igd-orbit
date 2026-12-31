@@ -1,9 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, Receipt, RotateCcw, Upload, ArrowRight, Banknote, CheckCircle2 } from 'lucide-react';
+import { Eye, Receipt, RotateCcw, Upload, ArrowRight, Banknote, CheckCircle2, X } from 'lucide-react';
 import { salesService } from '../../services/sales.service';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useBranchFilter } from '@/components/branch/BranchFilter';
+import { getDefaultSalesDateRange } from '../reports/sales/sales-report-utils';
 import {
   BreadcrumbHeader,
   DataTable,
@@ -17,6 +19,7 @@ import {
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
 import SalesImportModal from './SalesImportModal';
 
 const STATUS_TONE: Record<string, { label: string; tone: 'ok' | 'warn' | 'off' | 'bad' }> = {
@@ -32,13 +35,17 @@ const STATUS_TONE: Record<string, { label: string; tone: 'ok' | 'warn' | 'off' |
 export default function SalesHistory() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const defaultRange = useMemo(() => getDefaultSalesDateRange(), []);
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState<10 | 20 | 50 | 100>(20);
   const [filterStatus, setFilterStatus] = useState('');
+  const [startDate, setStartDate] = useState(defaultRange.dateFrom);
+  const [endDate, setEndDate] = useState(defaultRange.dateTo);
   const [sortBy, setSortBy] = useState<'createdAt' | 'transactionNumber'>('createdAt');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [showImportModal, setShowImportModal] = useState(false);
+  const { branchId, setBranchId } = useBranchFilter({ scope: 'sales' });
   const { hasPermission } = usePermissions();
 
   const canCreateReturn = hasPermission('sales.retur.create');
@@ -47,13 +54,27 @@ export default function SalesHistory() {
   const canImport = hasPermission('sales.history.view');
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['sales-transactions', page, limit, searchTerm, filterStatus, sortBy, sortOrder],
+    queryKey: [
+      'sales-transactions',
+      page,
+      limit,
+      searchTerm,
+      filterStatus,
+      branchId,
+      startDate,
+      endDate,
+      sortBy,
+      sortOrder,
+    ],
     queryFn: () =>
       salesService.getAll({
         page,
         limit,
         search: searchTerm || undefined,
         status: filterStatus || undefined,
+        branchId: branchId || undefined,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
         sort: sortBy,
         order: sortOrder,
       }),
@@ -97,6 +118,20 @@ export default function SalesHistory() {
         </div>
       </div>
     );
+  };
+
+  const formatTransactionDate = (invoiceDate?: string | null, createdAt?: string) => {
+    if (invoiceDate) {
+      const raw = String(invoiceDate).slice(0, 10);
+      const [y, m, d] = raw.split('-').map(Number);
+      const date = new Date(y, m - 1, d);
+      return (
+        <div className="text-sm font-medium text-foreground">
+          {date.toLocaleDateString('id-ID', { year: 'numeric', month: 'short', day: 'numeric' })}
+        </div>
+      );
+    }
+    return formatDate(createdAt || '');
   };
 
   const badge = (status: string) => {
@@ -159,7 +194,7 @@ export default function SalesHistory() {
       key: 'createdAt',
       header: 'Tanggal',
       sortable: true,
-      cell: (t) => formatDate(t.createdAt),
+      cell: (t) => formatTransactionDate(t.invoiceDate, t.createdAt),
     },
     {
       key: 'customer',
@@ -239,7 +274,9 @@ export default function SalesHistory() {
           label="Total Transaksi"
           value={isLoading ? '-' : summary.totalTransactions.toLocaleString('id-ID')}
           subtitle={
-            filterStatus || searchTerm ? 'Sesuai filter aktif' : 'Semua transaksi terdaftar'
+            filterStatus || searchTerm || branchId || startDate || endDate
+              ? 'Sesuai filter aktif'
+              : 'Semua transaksi terdaftar'
           }
         />
         <StatCard
@@ -268,6 +305,15 @@ export default function SalesHistory() {
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder="Cari nomor transaksi, pelanggan, atau produk..."
+        branchFilter={{
+          value: branchId,
+          onChange: (v) => {
+            setBranchId(v);
+            setPage(1);
+          },
+          allowAll: true,
+        }}
+        branchScope="sales"
         fields={[
           {
             key: 'status',
@@ -293,9 +339,54 @@ export default function SalesHistory() {
         }}
         onReset={() => {
           setFilterStatus('');
+          setStartDate(defaultRange.dateFrom);
+          setEndDate(defaultRange.dateTo);
           setPage(1);
         }}
-      />
+      >
+        <div className="flex items-center gap-1.5">
+          <Input
+            type="date"
+            aria-label="Tanggal mulai"
+            value={startDate}
+            max={endDate || undefined}
+            onChange={(e) => {
+              setStartDate(e.target.value);
+              setPage(1);
+            }}
+            className="h-10 w-[145px]"
+          />
+          <span className="text-xs text-muted-foreground">–</span>
+          <Input
+            type="date"
+            aria-label="Tanggal akhir"
+            value={endDate}
+            min={startDate || undefined}
+            onChange={(e) => {
+              setEndDate(e.target.value);
+              setPage(1);
+            }}
+            className="h-10 w-[145px]"
+          />
+          {(startDate || endDate) && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              title="Semua periode"
+              aria-label="Hapus filter periode"
+              onClick={() => {
+                setStartDate('');
+                setEndDate('');
+                setPage(1);
+              }}
+              className="h-10 w-8 text-muted-foreground hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          )}
+        </div>
+      </FilterToolbar>
 
       <div className="hidden lg:block">
         <DataTable
@@ -369,7 +460,7 @@ export default function SalesHistory() {
               status={badge(transaction.status)}
               meta={[
                 { label: 'Cabang', value: transaction.branch?.name || '-' },
-                { label: 'Tanggal', value: formatDate(transaction.createdAt) },
+                { label: 'Tanggal', value: formatTransactionDate(transaction.invoiceDate, transaction.createdAt) },
                 {
                   label: 'Items',
                   value: `${transaction.itemCount || transaction.items?.length || 0} item`,
