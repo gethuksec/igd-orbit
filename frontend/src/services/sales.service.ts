@@ -53,6 +53,13 @@ export interface CreateSalesTransactionDto {
   shippingAddress?: string;
 }
 
+export interface SalesTransactionListSummary {
+  totalRevenue: number;
+  totalTransactions: number;
+  completedCount: number;
+  returCount: number;
+}
+
 export interface SalesTransactionListResponse {
   data: SalesTransaction[];
   meta: {
@@ -61,6 +68,7 @@ export interface SalesTransactionListResponse {
     total: number;
     totalPages: number;
   };
+  summary?: SalesTransactionListSummary;
 }
 
 export interface ProductSearchResult {

@@ -2141,6 +2141,7 @@ export class SalesTransactionsService {
       serviceOrderId,
       branchFilter,
       sort = 'createdAt',
+      search,
     } = query;
 
     // Ensure page and limit are numbers (fallback if transform didn't work)
@@ -2175,11 +2176,35 @@ export class SalesTransactionsService {
     if (transactionType) {
       where.transactionType = transactionType;
     }
+    if (typeof search === 'string' && search.trim()) {
+      const trimmedSearch = search.trim();
+      where.OR = [
+        { transactionNumber: { contains: trimmedSearch, mode: 'insensitive' } },
+        { customer: { name: { contains: trimmedSearch, mode: 'insensitive' } } },
+        { customer: { customerCode: { contains: trimmedSearch, mode: 'insensitive' } } },
+        {
+          items: {
+            some: {
+              product: {
+                OR: [
+                  { name: { contains: trimmedSearch, mode: 'insensitive' } },
+                  { sku: { contains: trimmedSearch, mode: 'insensitive' } },
+                ],
+              },
+            },
+          },
+        },
+      ];
+    }
+
+    const revenueWhere = status
+      ? where
+      : { ...where, status: 'completed', isTransferOutlet: false };
 
     // Check if items should be included (for returns page)
     const includeItems = query.includeItems === 'true' || query.includeItems === true;
 
-    const [transactions, total] = await Promise.all([
+    const [transactions, total, revenueAgg, statusGroups] = await Promise.all([
       (this.prisma.salesTransaction as any).findMany({
         where,
         skip,
@@ -2241,7 +2266,23 @@ export class SalesTransactionsService {
         },
       }),
       this.prisma.salesTransaction.count({ where }),
+      (this.prisma.salesTransaction as any).aggregate({
+        where: revenueWhere,
+        _sum: { total: true },
+      }),
+      (this.prisma.salesTransaction as any).groupBy({
+        by: ['status'],
+        where,
+        _count: { _all: true },
+      }),
     ]);
+
+    const completedCount = (statusGroups || [])
+      .filter((g: any) => String(g.status || '').toLowerCase() === 'completed')
+      .reduce((sum: number, g: any) => sum + Number(g._count?._all ?? 0), 0);
+    const returCount = (statusGroups || [])
+      .filter((g: any) => String(g.status || '').toLowerCase() === 'retur')
+      .reduce((sum: number, g: any) => sum + Number(g._count?._all ?? 0), 0);
 
     return {
       data: transactions.map((tx: any) => ({
@@ -2280,6 +2321,12 @@ export class SalesTransactionsService {
         page: pageNum,
         limit: limitNum,
         totalPages: Math.ceil(total / limitNum),
+      },
+      summary: {
+        totalRevenue: Number(revenueAgg?._sum?.total ?? 0),
+        totalTransactions: total,
+        completedCount,
+        returCount,
       },
     };
   }
