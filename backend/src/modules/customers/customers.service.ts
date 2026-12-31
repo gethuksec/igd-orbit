@@ -678,6 +678,15 @@ export class CustomersService {
       blacklistUntil: customer.blacklistUntil,
       isActive: customer.isActive,
       notes: customer.notes,
+      nickname: (customer as any).nickname ?? null,
+      religion: (customer as any).religion ?? null,
+      occupation: (customer as any).occupation ?? null,
+      infoSource: (customer as any).infoSource ?? null,
+      instagram: (customer as any).instagram ?? null,
+      tiktok: (customer as any).tiktok ?? null,
+      facebook: (customer as any).facebook ?? null,
+      youtube: (customer as any).youtube ?? null,
+      threads: (customer as any).threads ?? null,
       statistics: stats,
       tierProgress,
       createdAt: customer.createdAt,
@@ -1545,6 +1554,89 @@ export class CustomersService {
         page: pageNum,
         limit: limitNum,
         totalPages: Math.ceil(total / limitNum),
+      },
+    };
+  }
+
+  /**
+   * Get customer visit history (walk-in intake log), newest first
+   */
+  async getVisitHistory(customerId: string, query: any = {}) {
+    const customer = await this.prisma.customer.findFirst({
+      where: { id: customerId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!customer) {
+      throw new NotFoundException('Customer not found');
+    }
+
+    const page = Math.max(1, Number(query?.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(query?.limit) || 20));
+    const search = String(query?.search || '').trim();
+
+    // Inclusive createdAt range; invalid dates are ignored (no filter).
+    const from = query?.dateFrom ? new Date(String(query.dateFrom)) : null;
+    const to = query?.dateTo ? new Date(String(query.dateTo)) : null;
+    const fromOk = from && !isNaN(from.getTime()) ? from : null;
+    const toOk = to && !isNaN(to.getTime()) ? to : null;
+    if (toOk) toOk.setHours(23, 59, 59, 999);
+    const createdRange =
+      fromOk || toOk
+        ? { ...(fromOk ? { gte: fromOk } : {}), ...(toOk ? { lte: toOk } : {}) }
+        : undefined;
+
+    const where: any = {
+      customerId,
+      ...(createdRange ? { createdAt: createdRange } : {}),
+      ...(search
+        ? {
+            OR: [
+              { queueNumber: { contains: search, mode: 'insensitive' } },
+              { deviceBrand: { contains: search, mode: 'insensitive' } },
+              { deviceModel: { contains: search, mode: 'insensitive' } },
+              { deviceComplaint: { contains: search, mode: 'insensitive' } },
+              { infoSource: { contains: search, mode: 'insensitive' } },
+              { branch: { name: { contains: search, mode: 'insensitive' } } },
+            ],
+          }
+        : {}),
+    };
+
+    const delegate = (this.prisma as any).customerVisit;
+    const [rows, total] = await Promise.all([
+      delegate.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+        include: {
+          branch: { select: { id: true, code: true, name: true } },
+        },
+      }),
+      delegate.count({ where }),
+    ]);
+
+    return {
+      data: rows.map((v: any) => ({
+        id: v.id,
+        customerId: v.customerId,
+        branchId: v.branchId,
+        branch: v.branch
+          ? { id: v.branch.id, code: v.branch.code, name: v.branch.name }
+          : null,
+        queueNumber: v.queueNumber ?? null,
+        hasVisitedBefore: Boolean(v.hasVisitedBefore),
+        deviceBrand: v.deviceBrand,
+        deviceModel: v.deviceModel,
+        deviceComplaint: v.deviceComplaint ?? null,
+        infoSource: v.infoSource,
+        createdAt: v.createdAt,
+      })),
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
       },
     };
   }

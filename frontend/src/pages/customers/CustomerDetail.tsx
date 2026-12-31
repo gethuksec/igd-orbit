@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  ClipboardList,
   Edit,
   Loader2,
   Receipt,
@@ -12,7 +13,7 @@ import {
   ShoppingCart,
   Wrench,
 } from 'lucide-react';
-import { customersService } from '../../services/customers.service';
+import { customersService, type CustomerVisitItem } from '../../services/customers.service';
 import { salesService } from '../../services/sales.service';
 import WilayahCascade from '@/components/WilayahCascade';
 import GreetingSelect, { formatSapaan } from '@/components/GreetingSelect';
@@ -34,7 +35,7 @@ import { toNullableNumber } from '@/utils/numberInput';
 import { paymentTermsService } from '../../services/payment-terms.service';
 import { toast } from 'sonner';
 
-type DetailTab = 'profil' | 'riwayat' | 'deposit';
+type DetailTab = 'profil' | 'riwayat' | 'kunjungan' | 'deposit';
 
 // Shared-form label pattern (ProductForm & friends).
 const labelCls = 'block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5';
@@ -272,6 +273,33 @@ export default function CustomerDetail() {
   });
   const depositBalance = Number(depositBalanceData ?? 0);
 
+  // ── Kunjungan state ──
+  const [vkPage, setVkPage] = useState(1);
+  const [vkLimit, setVkLimit] = useState<10 | 20 | 50 | 100>(20);
+  const [vkSearch, setVkSearch] = useState('');
+  const [vkDateFrom, setVkDateFrom] = useState('');
+  const [vkDateTo, setVkDateTo] = useState('');
+
+  useEffect(() => {
+    const t = setTimeout(() => setVkPage(1), 400);
+    return () => clearTimeout(t);
+  }, [vkSearch]);
+
+  const { data: visitHistory, isLoading: visitLoading } = useQuery({
+    queryKey: ['customer-visits', id, vkPage, vkLimit, vkSearch, vkDateFrom, vkDateTo],
+    queryFn: () =>
+      customersService.getVisits(id!, {
+        page: vkPage,
+        limit: vkLimit,
+        search: vkSearch || undefined,
+        dateFrom: vkDateFrom || undefined,
+        dateTo: vkDateTo || undefined,
+      }),
+    enabled: !!id && tab === 'kunjungan',
+  });
+  const visitRows = visitHistory?.data || [];
+  const visitMeta = visitHistory?.meta || { page: 1, limit: vkLimit, total: 0, totalPages: 1 };
+
   const tierName =
     typeof (customer as any)?.tier === 'object' && (customer as any)?.tier !== null
       ? (customer as any).tier.name
@@ -389,6 +417,76 @@ export default function CustomerDetail() {
       key: 'balance',
       header: 'Saldo',
       cell: (d: any) => <span className="font-mono text-sm font-medium tabular-nums whitespace-nowrap">{formatIDR(d.runningBalance)}</span>,
+    },
+  ];
+
+  const visitColumns: Column<CustomerVisitItem>[] = [
+    {
+      key: 'date',
+      stickyLeft: true,
+      header: 'Tanggal',
+      cell: (v: CustomerVisitItem) => (
+        <span className="text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">
+          {new Date(v.createdAt).toLocaleString('id-ID', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          })} WIB
+        </span>
+      ),
+    },
+    {
+      key: 'branch',
+      header: 'Outlet',
+      cell: (v: CustomerVisitItem) => (
+        <span className="text-sm text-gray-900 dark:text-gray-100">
+          {v.branch ? `${v.branch.name} (${v.branch.code})` : '—'}
+        </span>
+      ),
+    },
+    {
+      key: 'queueNumber',
+      header: 'No. Antrian',
+      cell: (v: CustomerVisitItem) => (
+        <span className="font-mono text-sm tabular-nums whitespace-nowrap">{v.queueNumber || '—'}</span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (v: CustomerVisitItem) => (
+        <StatusDot tone={v.hasVisitedBefore ? 'ok' : 'info'}>
+          {v.hasVisitedBefore ? 'Sudah Pernah' : 'Kunjungan Baru'}
+        </StatusDot>
+      ),
+    },
+    {
+      key: 'device',
+      header: 'Perangkat',
+      cell: (v: CustomerVisitItem) => (
+        <span className="text-sm">
+          <span className="font-bold text-gray-900 dark:text-gray-100">{v.deviceBrand}</span>{' '}
+          <span className="text-gray-500 dark:text-gray-400">{v.deviceModel}</span>
+        </span>
+      ),
+    },
+    {
+      key: 'complaint',
+      header: 'Keluhan',
+      cell: (v: CustomerVisitItem) => (
+        <span className="text-sm text-gray-900 dark:text-gray-100 max-w-xs whitespace-normal break-words">
+          {v.deviceComplaint || '—'}
+        </span>
+      ),
+    },
+    {
+      key: 'infoSource',
+      header: 'Sumber Info',
+      cell: (v: CustomerVisitItem) => (
+        <span className="text-sm text-gray-900 dark:text-gray-100">{v.infoSource || '—'}</span>
+      ),
     },
   ];
 
@@ -530,6 +628,7 @@ export default function CustomerDetail() {
             [
               { id: 'profil', label: 'Profil & Pengaturan', Icon: SlidersHorizontal },
               { id: 'riwayat', label: 'Riwayat Transaksi', Icon: Receipt },
+              { id: 'kunjungan', label: 'Kunjungan', Icon: ClipboardList },
               { id: 'deposit', label: 'Saldo Deposit', Icon: Wallet },
             ] as const
           ).map(({ id: tabId, label, Icon }) => (
@@ -734,10 +833,30 @@ export default function CustomerDetail() {
                   <div className="sm:col-span-2">
                     <Field label="Email" value={c.email} />
                   </div>
+                  <Field label="Nama Panggilan" value={c.nickname} />
+                  <Field label="No. HP Alternatif" value={c.alternatePhone} mono />
+                  <Field label="Tanggal Lahir" value={c.dateOfBirth ? formatDate(c.dateOfBirth) : '—'} />
+                  <Field label="Agama" value={c.religion} />
                   <Field label="Jenis Identitas" value={c.idType} />
                   <div className="sm:col-span-2">
                     <Field label="Nomor Identitas" value={c.idNumber} mono />
                   </div>
+                </dl>
+              </section>
+
+              <section className="flex flex-col gap-4">
+                <header className="border-b border-gray-200 dark:border-gray-700 pb-3">
+                  <h2 className={sectionTitleCls}>Informasi Tambahan & Media Sosial</h2>
+                  <p className={sectionSubCls}>Profesi, sumber informasi, dan akun media sosial pelanggan</p>
+                </header>
+                <dl className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+                  <Field label="Profesi" value={c.occupation} />
+                  <Field label="Sumber Informasi" value={c.infoSource} />
+                  <Field label="Instagram" value={c.instagram} />
+                  <Field label="TikTok" value={c.tiktok} />
+                  <Field label="Facebook" value={c.facebook} />
+                  <Field label="YouTube" value={c.youtube} />
+                  <Field label="Threads" value={c.threads} />
                 </dl>
               </section>
 
@@ -846,6 +965,47 @@ export default function CustomerDetail() {
             scrollHeightClass="max-h-[68vh]"
           />
           {pager(txMeta.page, Math.max(1, txMeta.totalPages), txMeta.total, txRows.length, 'transaksi', setRwPage, rwLimit, setRwLimit)}
+        </div>
+      )}
+
+      {/* Panel: Kunjungan */}
+      {tab === 'kunjungan' && (
+        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
+          <div className="px-4 py-4 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className={sectionTitleCls}>Riwayat Kunjungan</h2>
+              <p className={sectionSubCls}>Log kunjungan pelanggan dari formulir data pelanggan outlet</p>
+            </div>
+          </div>
+          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+            <FilterToolbar
+              searchValue={vkSearch}
+              onSearchChange={setVkSearch}
+              searchPlaceholder="Cari antrian, merek/tipe HP, keluhan, outlet..."
+              fields={[{ key: 'date', label: 'Tanggal', type: 'date-range' }]}
+              values={{ dateFrom: vkDateFrom, dateTo: vkDateTo }}
+              onFieldChange={(key, v) => {
+                if (key === 'dateFrom') setVkDateFrom(v);
+                if (key === 'dateTo') setVkDateTo(v);
+                setVkPage(1);
+              }}
+              onReset={() => {
+                setVkDateFrom('');
+                setVkDateTo('');
+                setVkPage(1);
+              }}
+            />
+          </div>
+          <DataTable
+            columns={visitColumns}
+            data={visitRows}
+            keyExtractor={(v: CustomerVisitItem) => v.id}
+            isLoading={visitLoading}
+            emptyMessage="Belum ada riwayat kunjungan"
+            emptyIcon={<ClipboardList className="w-10 h-10 opacity-30" />}
+            scrollHeightClass="max-h-[68vh]"
+          />
+          {pager(visitMeta.page, Math.max(1, visitMeta.totalPages), visitMeta.total, visitRows.length, 'kunjungan', setVkPage, vkLimit, setVkLimit)}
         </div>
       )}
 

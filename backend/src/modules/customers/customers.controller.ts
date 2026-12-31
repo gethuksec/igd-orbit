@@ -245,6 +245,17 @@ export class CustomersController {
   }
 
   /**
+   * Get customer visit history (walk-in intake log)
+   * GET /api/v1/customers/:id/visits?page=1&limit=20&search=&dateFrom=&dateTo=
+   * Permissions: OWNER, CFO, MGR, CMO, SPV, HS, CS, ASA, CR
+   */
+  @Get(':id/visits')
+  @Permissions('master_data.customer.view', 'master_data.*.view', 'action.pos.create', 'action.pos.edit', 'action.service.smart_repair.create', 'action.service.smart_repair.work', 'service.order.view', 'sales.history.view')
+  async getVisitHistory(@Param('id') id: string, @Query() query: any) {
+    return this.customersService.getVisitHistory(id, query);
+  }
+
+  /**
    * Add customer to blacklist
    * POST /api/v1/customers/:id/blacklist
    * Permissions: CMO, SPV, HS
