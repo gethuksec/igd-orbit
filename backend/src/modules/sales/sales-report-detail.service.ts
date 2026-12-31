@@ -48,6 +48,21 @@ export class SalesReportDetailService {
     return Number.isFinite(parsed) ? parsed : 0;
   }
 
+  private resolveItemUnitCost(
+    item: any,
+    movementUnitCost?: number | null,
+    productCostPrice?: unknown,
+  ): number {
+    const itemUnitCost = (item as { unitCost?: unknown })?.unitCost;
+    if (itemUnitCost !== null && itemUnitCost !== undefined) {
+      return this.num(itemUnitCost);
+    }
+    if (movementUnitCost !== null && movementUnitCost !== undefined) {
+      return this.num(movementUnitCost);
+    }
+    return this.num(productCostPrice ?? 0);
+  }
+
   private roundMoney(value: number): number {
     return Math.round((value + Number.EPSILON) * 100) / 100;
   }
@@ -181,7 +196,10 @@ export class SalesReportDetailService {
     };
   }
 
-  async assertJournalAccess(id: string, user: any): Promise<{
+  async assertJournalAccess(
+    id: string,
+    user: any,
+  ): Promise<{
     entry: any;
     linkedInvoice: LinkedInvoiceInfo | null;
   }> {
@@ -261,7 +279,8 @@ export class SalesReportDetailService {
       throw new NotFoundException('Transaction not found');
     }
 
-    const expeditionId = transaction.expeditionId ?? transaction.expedition?.id ?? null;
+    const expeditionId =
+      transaction.expeditionId ?? transaction.expedition?.id ?? null;
     const expedition =
       transaction.expedition ??
       (expeditionId ? await this.lookupExpedition(expeditionId) : null);
@@ -291,8 +310,7 @@ export class SalesReportDetailService {
       ]);
 
     const completedPayments = (transaction.payments ?? []).filter(
-      (payment: any) =>
-        !payment.status || payment.status === 'completed',
+      (payment: any) => !payment.status || payment.status === 'completed',
     );
 
     const payments = [
@@ -330,7 +348,9 @@ export class SalesReportDetailService {
     }));
 
     const totalQty = Number(
-      items.reduce((sum: number, item: any) => sum + item.quantity, 0).toFixed(3),
+      items
+        .reduce((sum: number, item: any) => sum + item.quantity, 0)
+        .toFixed(3),
     );
 
     let branch: any = null;
@@ -498,7 +518,12 @@ export class SalesReportDetailService {
 
     ws.addRow([]);
     ws.addRow(['Rincian Pembayaran']);
-    const paymentHeader = ws.addRow(['Metode', 'Keterangan', 'Tanggal', 'Nominal']);
+    const paymentHeader = ws.addRow([
+      'Metode',
+      'Keterangan',
+      'Tanggal',
+      'Nominal',
+    ]);
     paymentHeader.font = { bold: true };
 
     detail.payments.forEach((payment) => {
@@ -510,12 +535,7 @@ export class SalesReportDetailService {
       ]);
     });
 
-    const paidRow = ws.addRow([
-      'Total Terbayar',
-      '',
-      '',
-      detail.totalTerbayar,
-    ]);
+    const paidRow = ws.addRow(['Total Terbayar', '', '', detail.totalTerbayar]);
     paidRow.font = { bold: true };
 
     const buffer = Buffer.from(await wb.xlsx.writeBuffer());
@@ -658,9 +678,14 @@ export class SalesReportDetailService {
       const discountAmount = this.num(item.discountAmount);
       const subtotal = this.num(item.subtotal);
       const acc = costAccum.get(item.productId);
-      const fallbackCost = this.num(item.product?.costPrice ?? 0);
+      const movementUnitCost =
+        acc && acc.totalQty > 0 ? acc.totalCost / acc.totalQty : undefined;
       const unitCost = this.roundMoney(
-        acc && acc.totalQty > 0 ? acc.totalCost / acc.totalQty : fallbackCost,
+        this.resolveItemUnitCost(
+          item,
+          movementUnitCost,
+          item.product?.costPrice ?? 0,
+        ),
       );
       const hpp = this.roundMoney(quantity * unitCost);
       const subLaba = this.roundMoney(subtotal - hpp);
@@ -694,9 +719,7 @@ export class SalesReportDetailService {
     const netRevenue = subtotal - discountAmount;
     const totalLaba = this.roundMoney(netRevenue - totalHpp);
     const totalMarkupPct =
-      totalHpp > 0
-        ? Number(((totalLaba / totalHpp) * 100).toFixed(2))
-        : null;
+      totalHpp > 0 ? Number(((totalLaba / totalHpp) * 100).toFixed(2)) : null;
 
     return {
       id: transaction.id,
@@ -840,8 +863,7 @@ export class SalesReportDetailService {
             date: this.toISO(entry.entryDate),
             accountCode: line.account?.code ?? '',
             accountName: line.account?.name ?? '',
-            description:
-              line.lineDescription || entry.description || null,
+            description: line.lineDescription || entry.description || null,
             debit: this.num(line.debitAmount),
             credit: this.num(line.creditAmount),
             paymentMethodLabel,
@@ -866,8 +888,7 @@ export class SalesReportDetailService {
     }));
 
     const completedPayments = (transaction.payments ?? []).filter(
-      (payment: any) =>
-        !payment.status || payment.status === 'completed',
+      (payment: any) => !payment.status || payment.status === 'completed',
     );
     const totalTerbayar = this.roundMoney(
       completedPayments.reduce(

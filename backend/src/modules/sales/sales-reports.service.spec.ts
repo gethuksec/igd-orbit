@@ -191,6 +191,169 @@ describe('SalesReportsService', () => {
       );
     });
 
+    it('uses explicit item unitCost over product.costPrice without StockMovement', async () => {
+      const tx = makeTx({
+        subtotal: 400000,
+        total: 400000,
+        items: [
+          makeItem({
+            unitCost: 98000,
+            quantity: 2,
+            subtotal: 400000,
+            product: {
+              id: 'p-1',
+              name: 'Produk A',
+              sku: 'SKU-A',
+              barcode: '8990001',
+              costPrice: 120000,
+              unit: { id: 'unit-1', name: 'pcs' },
+            },
+          }),
+        ],
+      });
+      prisma.salesTransaction.findMany.mockResolvedValue([tx]);
+
+      const result = await service.getRecap(
+        { all: true },
+        {
+          dateFrom: '2026-12-01',
+          dateTo: '2026-12-31',
+          detailProduk: 'true',
+        },
+      );
+
+      expect(result.data[0].items![0]).toEqual(
+        expect.objectContaining({
+          unitCost: 98000,
+          hpp: 196000,
+          laba: 204000,
+        }),
+      );
+      expect(result.data[0].totalHpp).toBe(196000);
+    });
+
+    it('respects explicit zero item unitCost without falling back to product.costPrice', async () => {
+      const tx = makeTx({
+        subtotal: 150000,
+        total: 150000,
+        items: [
+          makeItem({
+            unitCost: 0,
+            quantity: 1,
+            subtotal: 150000,
+            product: {
+              id: 'p-1',
+              name: 'Produk A',
+              sku: 'SKU-A',
+              barcode: '8990001',
+              costPrice: 120000,
+              unit: { id: 'unit-1', name: 'pcs' },
+            },
+          }),
+        ],
+      });
+      prisma.salesTransaction.findMany.mockResolvedValue([tx]);
+      prisma.stockMovement.findMany.mockResolvedValue([
+        {
+          referenceId: 'tx-1',
+          productId: 'p-1',
+          quantityChange: -1,
+          unitCost: 50000,
+        },
+      ]);
+
+      const result = await service.getRecap(
+        { all: true },
+        {
+          dateFrom: '2026-12-01',
+          dateTo: '2026-12-31',
+          detailProduk: 'true',
+        },
+      );
+
+      expect(result.data[0].items![0]).toEqual(
+        expect.objectContaining({
+          unitCost: 0,
+          hpp: 0,
+          laba: 150000,
+        }),
+      );
+      expect(result.data[0].totalHpp).toBe(0);
+      expect(result.data[0].markupPct).toBeNull();
+    });
+
+    it('falls through when item unitCost is null: StockMovement first, then product.costPrice', async () => {
+      const tx = makeTx({
+        subtotal: 550000,
+        total: 550000,
+        items: [
+          makeItem({
+            id: 'item-1',
+            productId: 'p-1',
+            unitCost: null,
+            quantity: 2,
+            subtotal: 400000,
+            product: {
+              id: 'p-1',
+              name: 'Produk A',
+              sku: 'SKU-A',
+              barcode: '8990001',
+              costPrice: 120000,
+              unit: { id: 'unit-1', name: 'pcs' },
+            },
+          }),
+          makeItem({
+            id: 'item-2',
+            productId: 'p-2',
+            unitCost: null,
+            quantity: 1,
+            subtotal: 150000,
+            product: {
+              id: 'p-2',
+              name: 'Produk B',
+              sku: 'SKU-B',
+              barcode: '8990002',
+              costPrice: 80000,
+              unit: { id: 'unit-2', name: 'box' },
+            },
+          }),
+        ],
+      });
+      prisma.salesTransaction.findMany.mockResolvedValue([tx]);
+      prisma.stockMovement.findMany.mockResolvedValue([
+        {
+          referenceId: 'tx-1',
+          productId: 'p-1',
+          quantityChange: -2,
+          unitCost: 95000,
+        },
+      ]);
+
+      const result = await service.getRecap(
+        { all: true },
+        {
+          dateFrom: '2026-12-01',
+          dateTo: '2026-12-31',
+          detailProduk: 'true',
+        },
+      );
+
+      expect(result.data[0].items![0]).toEqual(
+        expect.objectContaining({
+          unitCost: 95000,
+          hpp: 190000,
+          laba: 210000,
+        }),
+      );
+      expect(result.data[0].items![1]).toEqual(
+        expect.objectContaining({
+          unitCost: 80000,
+          hpp: 80000,
+          laba: 70000,
+        }),
+      );
+    });
+
     it('returns null markupPct when total HPP is zero', async () => {
       const tx = makeTx({
         subtotal: 500,
@@ -372,9 +535,9 @@ describe('SalesReportsService', () => {
         },
         select: { referenceId: true },
       });
-      expect(prisma.salesTransaction.findMany.mock.calls[0][0].where.id).toEqual(
-        { in: ['tx-1', 'tx-pos'] },
-      );
+      expect(
+        prisma.salesTransaction.findMany.mock.calls[0][0].where.id,
+      ).toEqual({ in: ['tx-1', 'tx-pos'] });
     });
 
     it('defaults recap status to completed while honoring explicit status filter', async () => {
