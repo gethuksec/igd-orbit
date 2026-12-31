@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, Receipt, RotateCcw, Upload, ArrowRight } from 'lucide-react';
+import { Eye, Receipt, RotateCcw, Upload, ArrowRight, Banknote, CheckCircle2 } from 'lucide-react';
 import { salesService } from '../../services/sales.service';
 import { usePermissions } from '@/hooks/usePermissions';
 import {
@@ -12,6 +12,7 @@ import {
   StatusDot,
   MobileRecordCard,
   MobileRecordCards,
+  StatCard,
 } from '@/components/shared';
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
@@ -68,6 +69,13 @@ export default function SalesHistory() {
 
   const transactions = data?.data || [];
   const pagination = data?.meta || { page: 1, limit: 20, total: 0, totalPages: 1 };
+
+  const summary = {
+    totalRevenue: data?.summary?.totalRevenue ?? 0,
+    totalTransactions: data?.summary?.totalTransactions ?? pagination.total,
+    completedCount: data?.summary?.completedCount ?? 0,
+    returCount: data?.summary?.returCount ?? 0,
+  };
 
   const formatCurrency = (amount: number) =>
     new Intl.NumberFormat('id-ID', {
@@ -214,6 +222,39 @@ export default function SalesHistory() {
           </Link>
         </Button>
       </BreadcrumbHeader>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+        <StatCard
+          icon={<Banknote className="h-5 w-5" />}
+          label="Total Pendapatan"
+          value={isLoading ? '-' : formatCurrency(summary.totalRevenue)}
+          subtitle={
+            filterStatus
+              ? `Status: ${STATUS_TONE[filterStatus]?.label || filterStatus}`
+              : 'Transaksi selesai (non-transfer)'
+          }
+        />
+        <StatCard
+          icon={<Receipt className="h-5 w-5" />}
+          label="Total Transaksi"
+          value={isLoading ? '-' : summary.totalTransactions.toLocaleString('id-ID')}
+          subtitle={
+            filterStatus || searchTerm ? 'Sesuai filter aktif' : 'Semua transaksi terdaftar'
+          }
+        />
+        <StatCard
+          icon={<CheckCircle2 className="h-5 w-5" />}
+          label="Selesai"
+          value={isLoading ? '-' : summary.completedCount.toLocaleString('id-ID')}
+          subtitle="Transaksi selesai"
+        />
+        <StatCard
+          icon={<RotateCcw className="h-5 w-5" />}
+          label="Retur"
+          value={isLoading ? '-' : summary.returCount.toLocaleString('id-ID')}
+          subtitle="Transaksi diretur"
+        />
+      </div>
 
       {error && (
         <div className="bg-red-50 dark:bg-red-950 border-l-4 border-red-500 rounded-lg p-4 shadow-sm">
