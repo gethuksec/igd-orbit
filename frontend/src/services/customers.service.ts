@@ -5,9 +5,20 @@ export interface Customer {
   customerCode: string;
   greeting?: string | null; // Sapaan IGDERP-360: mas, mbak, bapak, ibu, toko
   name: string;
+  nickname?: string | null;
   phone: string;
+  alternatePhone?: string | null;
   email?: string;
   address?: string;
+  dateOfBirth?: string | null;
+  religion?: string | null;
+  occupation?: string | null;
+  infoSource?: string | null;
+  instagram?: string | null;
+  tiktok?: string | null;
+  facebook?: string | null;
+  youtube?: string | null;
+  threads?: string | null;
   tier: {
     id: string;
     code: string;
@@ -46,6 +57,25 @@ export interface CustomerListResponse {
     total: number;
     totalPages: number;
   };
+}
+
+export interface CustomerVisitItem {
+  id: string;
+  customerId: string;
+  branchId: string;
+  branch: { id: string; code: string; name: string } | null;
+  queueNumber: string | null;
+  hasVisitedBefore: boolean;
+  deviceBrand: string;
+  deviceModel: string;
+  deviceComplaint: string | null;
+  infoSource: string;
+  createdAt: string;
+}
+
+export interface CustomerVisitListResponse {
+  data: CustomerVisitItem[];
+  meta: { page: number; limit: number; total: number; totalPages: number };
 }
 
 // ── XLSX import (3-step: template → preview → confirm). Files are parsed
@@ -199,6 +229,26 @@ export const customersService = {
   ): Promise<{ data: any[]; meta: any }> {
     const response = await api.get(`/customers/${id}/transactions`, { params });
     return response.data;
+  },
+
+  async getVisits(
+    id: string,
+    params?: { page?: number; limit?: number; search?: string; dateFrom?: string; dateTo?: string },
+  ): Promise<CustomerVisitListResponse> {
+    try {
+      const response = await api.get(`/customers/${id}/visits`, { params });
+      return response.data;
+    } catch (error: any) {
+      return handleApiError(error, {
+        data: [],
+        meta: {
+          page: params?.page || 1,
+          limit: params?.limit || 20,
+          total: 0,
+          totalPages: 0,
+        },
+      });
+    }
   },
 
   async import(file: File): Promise<{ success: number; updated: number; created: number; failed: number; errors: Array<{ row: number; error: string }> }> {

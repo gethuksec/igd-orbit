@@ -1171,3 +1171,269 @@ describe('CustomersService tier auto-upgrade + tierProgress', () => {
     });
   });
 });
+
+describe('CustomersService customer intake profile fields on findById', () => {
+  const dec = (n: number) => ({ toNumber: () => n });
+
+  it('returns new intake profile fields (null when absent)', async () => {
+    const customer = {
+      id: 'c-1',
+      customerCode: 'CUST-1',
+      name: 'Test Pelanggan',
+      phone: '0812',
+      email: null,
+      tier: null,
+      creditLimit: dec(0),
+      creditUsed: dec(0),
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      updatedAt: new Date('2026-01-01T00:00:00Z'),
+      nickname: 'Ucok',
+      religion: 'Islam',
+      occupation: 'Wiraswasta',
+      infoSource: 'Instagram',
+      instagram: '@ucok',
+      tiktok: '@ucok.tt',
+      facebook: 'Ucok FB',
+      youtube: 'Ucok TV',
+      threads: '@ucok.threads',
+    };
+    const mockPrisma: any = {
+      customer: {
+        findFirst: jest.fn().mockResolvedValue(customer),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      supplier: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      customerTier: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn(),
+      },
+      salesTransaction: {
+        aggregate: jest.fn().mockResolvedValue({
+          _sum: { total: 0 },
+          _count: { _all: 0 },
+          _min: { createdAt: null },
+          _max: { createdAt: null },
+        }),
+      },
+      salesReturn: {
+        aggregate: jest.fn().mockResolvedValue({ _sum: { refundAmount: 0 } }),
+      },
+    };
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [CustomersService, { provide: PrismaService, useValue: mockPrisma }],
+    }).compile();
+    const service = module.get<CustomersService>(CustomersService);
+
+    const result: any = await service.findById('c-1');
+
+    expect(result).toMatchObject({
+      nickname: 'Ucok',
+      religion: 'Islam',
+      occupation: 'Wiraswasta',
+      infoSource: 'Instagram',
+      instagram: '@ucok',
+      tiktok: '@ucok.tt',
+      facebook: 'Ucok FB',
+      youtube: 'Ucok TV',
+      threads: '@ucok.threads',
+    });
+  });
+
+  it('defaults missing intake profile fields to null', async () => {
+    const customer = {
+      id: 'c-2',
+      customerCode: 'CUST-2',
+      name: 'No Profile',
+      phone: '0813',
+      email: null,
+      tier: null,
+      creditLimit: dec(0),
+      creditUsed: dec(0),
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      updatedAt: new Date('2026-01-01T00:00:00Z'),
+    };
+    const mockPrisma: any = {
+      customer: {
+        findFirst: jest.fn().mockResolvedValue(customer),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      supplier: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      customerTier: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn(),
+      },
+      salesTransaction: {
+        aggregate: jest.fn().mockResolvedValue({
+          _sum: { total: 0 },
+          _count: { _all: 0 },
+          _min: { createdAt: null },
+          _max: { createdAt: null },
+        }),
+      },
+      salesReturn: {
+        aggregate: jest.fn().mockResolvedValue({ _sum: { refundAmount: 0 } }),
+      },
+    };
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [CustomersService, { provide: PrismaService, useValue: mockPrisma }],
+    }).compile();
+    const service = module.get<CustomersService>(CustomersService);
+
+    const result: any = await service.findById('c-2');
+
+    expect(result).toMatchObject({
+      nickname: null,
+      religion: null,
+      occupation: null,
+      infoSource: null,
+      instagram: null,
+      tiktok: null,
+      facebook: null,
+      youtube: null,
+      threads: null,
+    });
+  });
+});
+
+describe('CustomersService.getVisitHistory', () => {
+  const setup = async (options: { customer?: any; rows?: any[]; total?: number } = {}) => {
+    const mockPrisma: any = {
+      customer: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValue(
+            options.customer === undefined ? { id: 'c-1' } : options.customer,
+          ),
+      },
+      customerVisit: {
+        findMany: jest.fn().mockResolvedValue(options.rows ?? []),
+        count: jest.fn().mockResolvedValue(options.total ?? 0),
+      },
+    };
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [CustomersService, { provide: PrismaService, useValue: mockPrisma }],
+    }).compile();
+    return { service: module.get<CustomersService>(CustomersService), mockPrisma };
+  };
+
+  it('throws NotFoundException when customer is missing', async () => {
+    const { service, mockPrisma } = await setup({ customer: null });
+
+    await expect(service.getVisitHistory('missing', {})).rejects.toThrow(
+      NotFoundException,
+    );
+    expect(mockPrisma.customer.findFirst).toHaveBeenCalledWith({
+      where: { id: 'missing', deletedAt: null },
+      select: { id: true },
+    });
+    expect(mockPrisma.customerVisit.findMany).not.toHaveBeenCalled();
+  });
+
+  it('returns paginated rows with branch info and normalized fields', async () => {
+    const createdAt = new Date('2026-12-05T10:00:00Z');
+    const { service, mockPrisma } = await setup({
+      rows: [
+        {
+          id: 'v-1',
+          customerId: 'c-1',
+          branchId: 'br-1',
+          branch: { id: 'br-1', code: 'JBR', name: 'Jember' },
+          queueNumber: null,
+          hasVisitedBefore: 1,
+          deviceBrand: 'Xiaomi',
+          deviceModel: 'Redmi Note 13',
+          deviceComplaint: null,
+          infoSource: 'Instagram',
+          createdAt,
+        },
+        {
+          id: 'v-2',
+          customerId: 'c-1',
+          branchId: 'br-2',
+          branch: null,
+          queueNumber: 'A-02',
+          hasVisitedBefore: 0,
+          deviceBrand: 'Apple',
+          deviceModel: 'iPhone 13',
+          deviceComplaint: 'Layar retak',
+          infoSource: 'Teman',
+          createdAt: new Date('2026-12-01T10:00:00Z'),
+        },
+      ],
+      total: 5,
+    });
+
+    const res: any = await service.getVisitHistory('c-1', { page: 2, limit: 2 });
+
+    expect(mockPrisma.customerVisit.findMany).toHaveBeenCalledWith({
+      where: { customerId: 'c-1' },
+      orderBy: { createdAt: 'desc' },
+      skip: 2,
+      take: 2,
+      include: { branch: { select: { id: true, code: true, name: true } } },
+    });
+    expect(mockPrisma.customerVisit.count).toHaveBeenCalledWith({
+      where: { customerId: 'c-1' },
+    });
+    expect(res.meta).toEqual({ page: 2, limit: 2, total: 5, totalPages: 3 });
+    expect(res.data[0]).toEqual({
+      id: 'v-1',
+      customerId: 'c-1',
+      branchId: 'br-1',
+      branch: { id: 'br-1', code: 'JBR', name: 'Jember' },
+      queueNumber: null,
+      hasVisitedBefore: true,
+      deviceBrand: 'Xiaomi',
+      deviceModel: 'Redmi Note 13',
+      deviceComplaint: null,
+      infoSource: 'Instagram',
+      createdAt,
+    });
+    expect(res.data[1].branch).toBeNull();
+    expect(res.data[1].hasVisitedBefore).toBe(false);
+  });
+
+  it('applies search and dateFrom/dateTo filters cleanly', async () => {
+    const { service, mockPrisma } = await setup();
+    const end = new Date('2026-12-04');
+    end.setHours(23, 59, 59, 999);
+
+    await service.getVisitHistory('c-1', {
+      search: '  xiaomi ',
+      dateFrom: '2026-12-01',
+      dateTo: '2026-12-04',
+    });
+
+    const where = mockPrisma.customerVisit.findMany.mock.calls[0][0].where;
+    expect(where).toEqual({
+      customerId: 'c-1',
+      createdAt: { gte: new Date('2026-12-01'), lte: end },
+      OR: [
+        { queueNumber: { contains: 'xiaomi', mode: 'insensitive' } },
+        { deviceBrand: { contains: 'xiaomi', mode: 'insensitive' } },
+        { deviceModel: { contains: 'xiaomi', mode: 'insensitive' } },
+        { deviceComplaint: { contains: 'xiaomi', mode: 'insensitive' } },
+        { infoSource: { contains: 'xiaomi', mode: 'insensitive' } },
+        { branch: { name: { contains: 'xiaomi', mode: 'insensitive' } } },
+      ],
+    });
+    expect(mockPrisma.customerVisit.count).toHaveBeenCalledWith({ where });
+  });
+
+  it('clamps page/limit and totalPages minimum of 1', async () => {
+    const { service, mockPrisma } = await setup({ total: 0 });
+
+    const res: any = await service.getVisitHistory('c-1', { page: 0, limit: 999 });
+
+    expect(mockPrisma.customerVisit.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ skip: 0, take: 100 }),
+    );
+    expect(res.meta).toEqual({ page: 1, limit: 100, total: 0, totalPages: 1 });
+  });
+});
