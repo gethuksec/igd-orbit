@@ -929,6 +929,9 @@ export default function POSTransaksi() {
           quantity,
           price,
           basePrice: catalogProduct ? productT0(catalogProduct) : null,
+          // Duplicated rows keep the historical price, which is an explicit
+          // override unless it happens to match current tier pricing.
+          isManualPrice: true,
           discount,
           total: Math.max(0, (quantity ?? 0) * (price ?? 0) - (discount ?? 0)),
         };
@@ -969,6 +972,7 @@ export default function POSTransaksi() {
         quantity: r.quantity ?? 0,
         unitPrice: r.price ?? 0,
         discountAmount: r.discount ?? 0,
+        isManualPrice: r.isManualPrice === true,
       }));
     const termId = selectedTerm?.id ?? resolveTermId();
     const typeId = customerTypes.find((st: any) => st.name === form.tipeCustomer)?.id || undefined;

@@ -40,6 +40,8 @@ import {
   isStaffPickerEligible,
 } from './pos-staff-eligibility';
 
+const POS_MANUAL_PRICE_NOTE = '__pos_manual_price__';
+
 @Injectable()
 export class PosService {
   private readonly logger = new Logger(PosService.name);
@@ -202,7 +204,10 @@ export class PosService {
     const productIds = dto.items.map((i) => i.productId);
     const products = await this.prisma.product.findMany({
       where: { id: { in: productIds } },
-      include: { productStocks: { where: { warehouseId: stockWarehouseId } } },
+      include: {
+        productStocks: { where: { warehouseId: stockWarehouseId } },
+        tierPrices: { include: { tier: { select: { level: true, code: true } } } },
+      },
     });
     const productMap = new Map(products.map((p) => [p.id, p]));
     for (const item of dto.items) {
@@ -210,6 +215,11 @@ export class PosService {
         throw new BadRequestException(`Product ${item.productId} not found`);
       }
     }
+    const customerTierId = await this.resolveCustomerTierId(
+      this.prisma,
+      dto.customerId,
+    );
+    this.assertItemPrices(dto.items as any, productMap, customerTierId);
 
     // Shipping consistency: shipping fields only when isShipped is enabled.
     const isShipped = Boolean(dto.isShipped);
@@ -388,6 +398,10 @@ export class PosService {
                 subtotal: itemSubtotal,
                 batchNumber: item.batchNumber ?? null,
                 serialNumber: item.serialNumber ?? null,
+                notes:
+                  status === 'draft' || status === 'held'
+                    ? this.withManualPriceNote(null, item.isManualPrice === true)
+                    : null,
               };
             }),
           },
@@ -927,6 +941,9 @@ export class PosService {
     return {
       data: drafts.map((d: any) => ({
         ...d,
+        items: Array.isArray(d.items)
+          ? d.items.map((item: any) => this.serializeDraftItem(item))
+          : d.items,
         paymentTerm: d.paymentTermId ? termById.get(d.paymentTermId) ?? null : null,
       })),
     };
@@ -954,7 +971,13 @@ export class PosService {
           where: { id: (draft as any).paymentTermId },
         })
       : null;
-    return { ...(draft as any), paymentTerm };
+    return {
+      ...(draft as any),
+      items: Array.isArray((draft as any).items)
+        ? (draft as any).items.map((item: any) => this.serializeDraftItem(item))
+        : (draft as any).items,
+      paymentTerm,
+    };
   }
 
   async updateDraft(
@@ -1068,6 +1091,8 @@ export class PosService {
       }
       const warehouseId = warehouse.id;
 
+      const customerId =
+        dto.customerId !== undefined ? dto.customerId : existing.customerId;
       const itemInputs = dto.items
         ? dto.items.map((item) => ({
             productId: item.productId,
@@ -1076,6 +1101,8 @@ export class PosService {
             discountAmount: Number(item.discountAmount ?? 0),
             batchNumber: item.batchNumber ?? null,
             serialNumber: item.serialNumber ?? null,
+            notes: (item as any).notes ?? null,
+            isManualPrice: item.isManualPrice === true,
           }))
         : (existing.items ?? []).map((item: any) => ({
             productId: item.productId,
@@ -1084,6 +1111,9 @@ export class PosService {
             discountAmount: Number(item.discountAmount ?? 0),
             batchNumber: item.batchNumber ?? null,
             serialNumber: item.serialNumber ?? null,
+            notes: item.notes ?? null,
+            isManualPrice:
+              item.isManualPrice === true || this.isManualPriceFromNotes(item.notes),
           }));
       if (itemInputs.length === 0) {
         throw new BadRequestException('Transaction must have at least one item');
@@ -1092,7 +1122,12 @@ export class PosService {
       const productIds = [...new Set(itemInputs.map((item: any) => item.productId))];
       const productDelegate = (tx as any).product ?? this.prisma.product;
       const products: any[] = productDelegate?.findMany
-        ? await productDelegate.findMany({ where: { id: { in: productIds } } })
+        ? await productDelegate.findMany({
+            where: { id: { in: productIds } },
+            include: {
+              tierPrices: { include: { tier: { select: { level: true, code: true } } } },
+            },
+          })
         : [];
       const productMap = new Map(products.map((p: any) => [p.id, p]));
       for (const item of itemInputs) {
@@ -1100,6 +1135,11 @@ export class PosService {
           throw new BadRequestException(`Product ${item.productId} not found`);
         }
       }
+      const customerTierId = await this.resolveCustomerTierId(
+        (tx as any).customer?.findUnique ? tx : this.prisma,
+        customerId,
+      );
+      this.assertItemPrices(itemInputs, productMap, customerTierId);
 
       const isShipped =
         dto.isShipped !== undefined
@@ -1208,8 +1248,6 @@ export class PosService {
         dto.isManualNote !== undefined
           ? dto.isManualNote === true
           : existing.isManualNote === true;
-      const customerId =
-        dto.customerId !== undefined ? dto.customerId : existing.customerId;
       const effectiveTargetWarehouseId =
         dto.targetWarehouseId !== undefined
           ? dto.targetWarehouseId
@@ -1320,6 +1358,10 @@ export class PosService {
                 subtotal: itemSubtotal,
                 batchNumber: item.batchNumber ?? null,
                 serialNumber: item.serialNumber ?? null,
+                notes: this.withManualPriceNote(
+                  (item as any).notes,
+                  item.isManualPrice === true,
+                ),
               };
             }),
           },
@@ -1489,6 +1531,7 @@ export class PosService {
         const unitPrice = Number(item.unitPrice);
         const discountAmount = Number(item.discountAmount ?? 0);
         return {
+          id: item.id,
           productId: item.productId,
           quantity,
           unitPrice,
@@ -1499,6 +1542,9 @@ export class PosService {
               : quantity * unitPrice - discountAmount,
           batchNumber: item.batchNumber ?? null,
           serialNumber: item.serialNumber ?? null,
+          notes: item.notes ?? null,
+          isManualPrice:
+            item.isManualPrice === true || this.isManualPriceFromNotes(item.notes),
         };
       });
       if (items.length === 0) {
@@ -1512,12 +1558,31 @@ export class PosService {
         where: { id: { in: productIds } },
         include: {
           productStocks: { where: { warehouseId: warehouse.id } },
+          tierPrices: { include: { tier: { select: { level: true, code: true } } } },
         },
       });
       const productMap = new Map(products.map((p: any) => [p.id, p]));
       for (const item of items) {
         if (!productMap.has(item.productId)) {
           throw new BadRequestException(`Product ${item.productId} not found`);
+        }
+      }
+      const customerTierId = await this.resolveCustomerTierId(
+        (tx as any).customer?.findUnique ? tx : this.prisma,
+        draft.customerId,
+      );
+      this.assertItemPrices(items, productMap, customerTierId);
+
+      // Finalized transactions must not retain the internal manual-price marker.
+      for (const item of items) {
+        if (item.id && this.isManualPriceFromNotes(item.notes)) {
+          const itemDelegate = (tx as any).salesTransactionItem;
+          if (itemDelegate?.update) {
+            await itemDelegate.update({
+              where: { id: item.id },
+              data: { notes: this.withManualPriceNote(item.notes, false) },
+            });
+          }
         }
       }
 
@@ -1675,6 +1740,92 @@ export class PosService {
   // ════════════════════════════════════════════
   // SUPPORTING LISTS
   // ════════════════════════════════════════════
+
+  private isManualPriceFromNotes(notes: any): boolean {
+    if (typeof notes !== 'string' || !notes) return false;
+    return notes
+      .split(/\r?\n/)
+      .some((line) => line.trim() === POS_MANUAL_PRICE_NOTE);
+  }
+
+  private withManualPriceNote(notes: any, isManual: boolean): string | null {
+    const lines =
+      typeof notes === 'string' && notes.length > 0
+        ? notes
+            .split(/\r?\n/)
+            .filter((line) => line.trim() !== POS_MANUAL_PRICE_NOTE)
+        : [];
+    if (isManual) lines.push(POS_MANUAL_PRICE_NOTE);
+    const result = lines.join('\n');
+    return result.length > 0 ? result : null;
+  }
+
+  private serializeDraftItem(item: any) {
+    const isManualPrice =
+      item?.isManualPrice === true || this.isManualPriceFromNotes(item?.notes);
+    const hasNotes =
+      item !== null && Object.prototype.hasOwnProperty.call(item, 'notes');
+    return {
+      ...item,
+      isManualPrice,
+      ...(hasNotes
+        ? { notes: this.withManualPriceNote(item?.notes, false) }
+        : {}),
+    };
+  }
+
+  private async resolveCustomerTierId(
+    client: any,
+    customerId?: string | null,
+  ): Promise<string | null> {
+    if (!customerId || typeof client?.customer?.findUnique !== 'function') {
+      return null;
+    }
+    const customer = await client.customer.findUnique({
+      where: { id: customerId },
+      select: { tierId: true },
+    });
+    return customer?.tierId ?? null;
+  }
+
+  private resolveExpectedUnitPrice(
+    product: any,
+    customerTierId?: string | null,
+  ): number | null {
+    const tierPrice = this.pivotPrice(product?.tierPrices, customerTierId);
+    if (tierPrice !== null) return tierPrice;
+    const hasTierPrices =
+      Array.isArray(product?.tierPrices) && product.tierPrices.length > 0;
+    const hasSelling =
+      product?.sellingPrice !== null && product?.sellingPrice !== undefined;
+    const hasPrice = product?.price !== null && product?.price !== undefined;
+    if (!hasTierPrices && !hasSelling && !hasPrice) return null;
+    const t0 = resolveProductPriceView(product).sellingPrice;
+    const n = this.num(t0);
+    return n !== null && Number.isFinite(n) ? n : null;
+  }
+
+  private assertItemPrices(
+    items: Array<{
+      productId: string;
+      unitPrice: number;
+      isManualPrice?: boolean;
+    }>,
+    productMap: Map<string, any>,
+    customerTierId: string | null,
+  ): void {
+    for (const item of items) {
+      if (item.isManualPrice === true) continue;
+      const product = productMap.get(item.productId);
+      const expected = this.resolveExpectedUnitPrice(product, customerTierId);
+      if (expected === null) continue;
+      if (this.toCents(Number(item.unitPrice)) !== this.toCents(expected)) {
+        throw new BadRequestException(
+          `Harga ${product?.name ?? 'barang'} tidak sesuai harga saat ini (diharapkan ${expected}, diterima ${Number(item.unitPrice)})`,
+        );
+      }
+    }
+  }
 
   // D1 (PoS dropdown): pivot-sourced tier price (product_tier_prices).
   // Sparse rows — no row for the tier means fallback to sellingPrice (T0).

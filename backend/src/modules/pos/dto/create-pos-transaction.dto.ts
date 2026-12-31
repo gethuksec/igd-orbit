@@ -38,6 +38,10 @@ export class PosTransactionItemDto {
   @IsString()
   @IsOptional()
   batchNumber?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  isManualPrice?: boolean;
 }
 
 export class PosPaymentDto {
