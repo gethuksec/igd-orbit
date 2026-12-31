@@ -565,6 +565,10 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
     : branch.intakeToken
       ? `${window.location.origin}/r/${branch.intakeToken}`
       : '';
+  const customerIntakeSlugOrToken = branch.intakeSlug || branch.intakeToken || '';
+  const customerIntakeUrl = customerIntakeSlugOrToken
+    ? `${window.location.origin}/c/${customerIntakeSlugOrToken}`
+    : '';
   const isMissingIntake = !branch.intakeToken || !branch.intakeSlug;
 
   const customerRelationOptions = [
@@ -687,6 +691,15 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
     try {
       await navigator.clipboard.writeText(intakeUrl);
       toast.success('Link request disalin.');
+    } catch {
+      toast.error('Gagal menyalin otomatis — salin manual dari kolom.');
+    }
+  };
+
+  const handleCopyCustomerIntakeLink = async () => {
+    try {
+      await navigator.clipboard.writeText(customerIntakeUrl);
+      toast.success('Link formulir pelanggan disalin.');
     } catch {
       toast.error('Gagal menyalin otomatis — salin manual dari kolom.');
     }
@@ -986,7 +999,7 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
                 onClick={() => setLinkModalOpen(true)}
               >
                 <Link2 className="h-4 w-4" />
-                Link Request
+                Link Publik
               </Button>
               <Button
                 type="button"
@@ -1830,16 +1843,17 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
         </DialogContent>
       </Dialog>
 
-      {/* Link Request Stok Modal */}
+      {/* Link Publik Outlet Modal */}
       <Dialog open={linkModalOpen} onOpenChange={setLinkModalOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Link2 className="h-5 w-5 text-primary" />
-              Link Request Stok
+              Link Publik Outlet
             </DialogTitle>
             <DialogDescription>
-              Dibuat otomatis saat outlet dibuat — bagikan ke ASA/CS, form terbuka tanpa login.
+              Dibuat otomatis saat outlet dibuat — bagikan link request stok dan formulir pelanggan
+              ke ASA/CS, keduanya terbuka tanpa login.
             </DialogDescription>
           </DialogHeader>
 
@@ -1927,6 +1941,35 @@ export default function BranchDetail({ mode = 'view' }: { mode?: 'view' | 'edit'
               <p className="text-xs text-amber-700 dark:text-amber-300">
                 Belum ada link — hubungi admin.
               </p>
+            )}
+            {customerIntakeUrl && (
+              <div className="space-y-3 border-t pt-3">
+                <div>
+                  <label htmlFor="customer-intake-link-input" className={labelCls}>
+                    URL Link Formulir Pelanggan
+                  </label>
+                  <Input
+                    id="customer-intake-link-input"
+                    readOnly
+                    value={customerIntakeUrl}
+                    className="font-mono text-xs"
+                    onFocus={(e) => e.target.select()}
+                    data-caps="off"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-9"
+                    onClick={handleCopyCustomerIntakeLink}
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    Salin Link
+                  </Button>
+                </div>
+              </div>
             )}
           </div>
 
