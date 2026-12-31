@@ -182,7 +182,9 @@ describe('SalesReportDetailService', () => {
 
   describe('getInvoiceDetail', () => {
     it('returns invoice detail and aggregates completed Payment + ARPayment rows', async () => {
-      prisma.salesTransaction.findUnique.mockResolvedValue(transactionFixture());
+      prisma.salesTransaction.findUnique.mockResolvedValue(
+        transactionFixture(),
+      );
       prisma.user.findUnique.mockResolvedValue({ fullName: 'Andi Sales' });
       prisma.paymentTerm.findUnique.mockResolvedValue({ name: 'Tempo 30' });
       prisma.aRPayment.findMany.mockResolvedValue([
@@ -383,7 +385,9 @@ describe('SalesReportDetailService', () => {
 
   describe('exportInvoiceExcel', () => {
     it('builds an xlsx buffer with nota-penjualan filename and invoice content', async () => {
-      prisma.salesTransaction.findUnique.mockResolvedValue(transactionFixture());
+      prisma.salesTransaction.findUnique.mockResolvedValue(
+        transactionFixture(),
+      );
       prisma.user.findUnique.mockResolvedValue({ fullName: 'Andi Sales' });
       prisma.paymentTerm.findUnique.mockResolvedValue({ name: 'Tempo 30' });
       prisma.aRPayment.findMany.mockResolvedValue([
@@ -521,7 +525,9 @@ describe('SalesReportDetailService', () => {
 
     beforeEach(() => {
       process.env.GOTENBERG_URL = 'http://gotenberg.test:3000';
-      prisma.salesTransaction.findUnique.mockResolvedValue(transactionFixture());
+      prisma.salesTransaction.findUnique.mockResolvedValue(
+        transactionFixture(),
+      );
       prisma.user.findUnique.mockResolvedValue({ fullName: 'Andi Sales' });
       prisma.paymentTerm.findUnique.mockResolvedValue({ name: 'Tempo 30' });
       prisma.aRPayment.findMany.mockResolvedValue([]);
@@ -584,9 +590,9 @@ describe('SalesReportDetailService', () => {
         .fn()
         .mockRejectedValue(new Error('connect ECONNREFUSED'));
 
-      await expect(
-        service.exportInvoicePdf('tx-1', staffUser),
-      ).rejects.toThrow(ServiceUnavailableException);
+      await expect(service.exportInvoicePdf('tx-1', staffUser)).rejects.toThrow(
+        ServiceUnavailableException,
+      );
     });
 
     it('throws ServiceUnavailableException when Gotenberg returns non-200', async () => {
@@ -596,9 +602,9 @@ describe('SalesReportDetailService', () => {
         arrayBuffer: async () => new ArrayBuffer(0),
       });
 
-      await expect(
-        service.exportInvoicePdf('tx-1', staffUser),
-      ).rejects.toThrow(ServiceUnavailableException);
+      await expect(service.exportInvoicePdf('tx-1', staffUser)).rejects.toThrow(
+        ServiceUnavailableException,
+      );
     });
   });
 
@@ -740,6 +746,140 @@ describe('SalesReportDetailService', () => {
         totalHpp: 120000,
         totalLaba: 175000,
         totalMarkupPct: 145.83,
+      });
+    });
+
+    it('uses explicit item unitCost, including zero, before StockMovement and product cost', async () => {
+      prisma.salesTransaction.findUnique.mockResolvedValue(
+        transactionFixture({
+          subtotal: d(550000),
+          discountAmount: d(0),
+          total: d(550000),
+          items: [
+            {
+              id: 'item-1',
+              productId: 'prod-1',
+              productName: 'Produk Historis',
+              quantity: d(2),
+              unitPrice: d(200000),
+              discountAmount: d(0),
+              subtotal: d(400000),
+              unitCost: d(98000),
+              product: {
+                id: 'prod-1',
+                name: 'Produk Historis',
+                costPrice: d(120000),
+                unit: { name: 'PCS' },
+              },
+            },
+            {
+              id: 'item-2',
+              productId: 'prod-2',
+              productName: 'Produk Gratis',
+              quantity: d(1),
+              unitPrice: d(150000),
+              discountAmount: d(0),
+              subtotal: d(150000),
+              unitCost: d(0),
+              product: {
+                id: 'prod-2',
+                name: 'Produk Gratis',
+                costPrice: d(120000),
+                unit: { name: 'PCS' },
+              },
+            },
+          ],
+        }),
+      );
+      prisma.stockMovement.findMany.mockResolvedValue([
+        {
+          productId: 'prod-1',
+          quantityChange: d(-2),
+          unitCost: d(50000),
+        },
+        {
+          productId: 'prod-2',
+          quantityChange: d(-1),
+          unitCost: d(50000),
+        },
+      ]);
+
+      const result = await service.getInvoiceProfit('tx-1', staffUser);
+
+      expect(result.items[0]).toMatchObject({
+        unitCost: 98000,
+        hpp: 196000,
+        subLaba: 204000,
+      });
+      expect(result.items[1]).toMatchObject({
+        unitCost: 0,
+        hpp: 0,
+        subLaba: 150000,
+        markupPct: null,
+      });
+    });
+
+    it('falls through when item unitCost is null: StockMovement first, then product.costPrice', async () => {
+      prisma.salesTransaction.findUnique.mockResolvedValue(
+        transactionFixture({
+          subtotal: d(550000),
+          discountAmount: d(0),
+          total: d(550000),
+          items: [
+            {
+              id: 'item-1',
+              productId: 'prod-1',
+              productName: 'Produk Live',
+              quantity: d(2),
+              unitPrice: d(200000),
+              discountAmount: d(0),
+              subtotal: d(400000),
+              unitCost: null,
+              product: {
+                id: 'prod-1',
+                name: 'Produk Live',
+                costPrice: d(120000),
+                unit: { name: 'PCS' },
+              },
+            },
+            {
+              id: 'item-2',
+              productId: 'prod-2',
+              productName: 'Produk Fallback',
+              quantity: d(1),
+              unitPrice: d(150000),
+              discountAmount: d(0),
+              subtotal: d(150000),
+              unitCost: null,
+              product: {
+                id: 'prod-2',
+                name: 'Produk Fallback',
+                costPrice: d(80000),
+                unit: { name: 'PCS' },
+              },
+            },
+          ],
+        }),
+      );
+      prisma.stockMovement.findMany.mockResolvedValue([
+        {
+          productId: 'prod-1',
+          quantityChange: d(-2),
+          unitCost: d(95000),
+        },
+      ]);
+
+      const result = await service.getInvoiceProfit('tx-1', staffUser);
+
+      expect(result.items[0]).toMatchObject({
+        unitCost: 95000,
+        hpp: 190000,
+        subLaba: 210000,
+      });
+      expect(result.items[1]).toMatchObject({
+        unitCost: 80000,
+        hpp: 80000,
+        subLaba: 70000,
       });
     });
 

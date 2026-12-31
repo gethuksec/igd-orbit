@@ -45,6 +45,21 @@ export class SalesReportsService {
     return Number.isFinite(parsed) ? parsed : 0;
   }
 
+  private resolveItemUnitCost(
+    item: any,
+    movementUnitCost?: number | null,
+    productCostPrice?: unknown,
+  ): number {
+    const itemUnitCost = (item as { unitCost?: unknown })?.unitCost;
+    if (itemUnitCost !== null && itemUnitCost !== undefined) {
+      return this.toNumber(itemUnitCost);
+    }
+    if (movementUnitCost !== null && movementUnitCost !== undefined) {
+      return this.toNumber(movementUnitCost);
+    }
+    return this.toNumber(productCostPrice ?? 0);
+  }
+
   private clean(value?: string | null): string | undefined {
     if (typeof value !== 'string') return undefined;
     const trimmed = value.trim();
@@ -357,14 +372,24 @@ export class SalesReportsService {
 
     const totals = new Map<
       string,
-      { weightedCost: number; weight: number; simpleCost: number; count: number }
+      {
+        weightedCost: number;
+        weight: number;
+        simpleCost: number;
+        count: number;
+      }
     >();
 
     for (const movement of movements ?? []) {
       const referenceId = movement?.referenceId;
       const productId = movement?.productId;
       const rawCost = movement?.unitCost;
-      if (!referenceId || !productId || rawCost === null || rawCost === undefined) {
+      if (
+        !referenceId ||
+        !productId ||
+        rawCost === null ||
+        rawCost === undefined
+      ) {
         continue;
       }
       const cost = this.toNumber(rawCost);
@@ -436,11 +461,13 @@ export class SalesReportsService {
 
     const txList = transactions ?? [];
     const txIds = txList.map((tx: any) => tx.id).filter(Boolean);
-    const [unitCostMap, paymentTermNames, salesPersonNames] = await Promise.all([
-      this.loadUnitCostMap(txIds),
-      this.loadPaymentTermNames(txList),
-      this.loadSalesPersonNames(txList),
-    ]);
+    const [unitCostMap, paymentTermNames, salesPersonNames] = await Promise.all(
+      [
+        this.loadUnitCostMap(txIds),
+        this.loadPaymentTermNames(txList),
+        this.loadSalesPersonNames(txList),
+      ],
+    );
 
     let totalPenjualan = 0;
     let totalLaba = 0;
@@ -452,11 +479,13 @@ export class SalesReportsService {
         const unitPrice = this.roundMoney(this.toNumber(item.unitPrice));
         const subtotal = this.roundMoney(this.toNumber(item.subtotal));
         const movementKey = `${tx.id}::${item.productId}`;
-        const fallbackCost = this.toNumber(item.product?.costPrice);
+        const movementUnitCost = unitCostMap.get(movementKey);
         const unitCost = this.roundMoney(
-          unitCostMap.has(movementKey)
-            ? (unitCostMap.get(movementKey) as number)
-            : fallbackCost,
+          this.resolveItemUnitCost(
+            item,
+            movementUnitCost,
+            item.product?.costPrice,
+          ),
         );
         const hpp = this.roundMoney(quantity * unitCost);
         const laba = this.roundMoney(subtotal - hpp);

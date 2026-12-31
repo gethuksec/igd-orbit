@@ -1,0 +1,50 @@
+{
+  "outlets": {
+    "IGD Jember - Spare Part": "BR-001",
+    "IGD Kalisat - Spare Part": "BR-002",
+    "iSaid Jember - Spare Part": "BR-004"
+  },
+  "warehouses": {
+    "IGD Jember - Spare Part": "JBR-SLS-GD",
+    "IGD Kalisat - Spare Part": "KST-SLS-GD",
+    "iSaid Jember - Spare Part": "ISA-SLS-GD"
+  },
+  "internalServiceCustomerCodes": [],
+  "customerTypes": {
+    "Service": "SLT-1B0D3428",
+    "Member": "SLT-1B0D3428",
+    "User": "SLT-1B0D3428",
+    "Marketplace": "SLT-4C988368",
+    "WhatsApp": "SLT-B8252254"
+  },
+  "salesUsers": {
+    "NISA": "khoirunnisak4321@gmail.com",
+    "NOVIA": "noviana324694@gmail.com",
+    "SISKA": "siskaigdponsel@gmail.com",
+    "MEILANIE": "meilaniepatri2012@gmail.com",
+    "FARA": "annsyhfara19@gmail.com",
+    "ESTA": "estadwiyunita114@gmail.com",
+    "PUTERI": "emeliaputeri409@gmail.com",
+    "WITI": "aniwitiani@gmail.com"
+  },
+  "operatorUsers": {},
+  "fallbackCashierEmail": "superadmin@igdgroup.com",
+  "expeditions": {
+    "J&T EXPRESS": "A79XARR4T2",
+    "JNE Reguler": "OYRLH3ZISY",
+    "SPX Standard": "HIPBRGXWTN"
+  },
+  "barcodeOverrides": {
+    "1778829283270": "1759115962574",
+    "1759115962787": "1778829283279",
+    "260921134216": "1759115943253",
+    "1759115943120": "1789615406669"
+  },
+  "customerCodeOverrides": {
+    "1GAK9133114": "94139276233"
+  },
+  "autoStripDecimalBarcodes": true,
+  "autoCreateMissingProducts": true,
+  "autoCreateMissingCustomers": true,
+  "autoCreateMissingExpeditions": true
+}

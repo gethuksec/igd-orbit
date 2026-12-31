@@ -1305,6 +1305,7 @@ model SalesTransaction {
   targetWarehouseId  String?   @map("target_warehouse_id")
   isManualNote       Boolean   @default(false) @map("is_manual_note")
   downPaymentAmount  Decimal   @default(0) @map("down_payment_amount") @db.Decimal(15, 2)
+  importBatchId      String?   @map("import_batch_id")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
@@ -1336,6 +1337,7 @@ model SalesTransaction {
   @@index([targetBranchId])
   @@index([targetWarehouseId])
   @@index([isTransferOutlet])
+  @@index([importBatchId])
   @@index([createdAt])
   @@map("sales_transactions")
 }
@@ -1351,6 +1353,7 @@ model SalesTransactionItem {
   discountAmount     Decimal  @default(0) @map("discount_amount") @db.Decimal(15, 2)
   discountPercentage Decimal? @map("discount_percentage") @db.Decimal(5, 2)
   subtotal           Decimal  @db.Decimal(15, 2)
+  unitCost           Decimal? @map("unit_cost") @db.Decimal(15, 2)
   batchNumber        String?  @map("batch_number")
   serialNumber       String?  @map("serial_number")
   notes              String?  @db.Text
@@ -1394,6 +1397,7 @@ model SalesReturn {
   refundAmount      Decimal  @map("refund_amount") @db.Decimal(15, 2) // = original invoice total (immutable nominal)
   referenceNumber   String?  @map("reference_number")
   paymentProofPath  String?  @map("payment_proof_path")
+  importBatchId     String?  @map("import_batch_id")
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
@@ -1413,6 +1417,7 @@ model SalesReturn {
   @@index([processedBy])
   @@index([warehouseId])
   @@index([returnDate])
+  @@index([importBatchId])
   @@index([createdAt])
   @@map("sales_returns")
 }

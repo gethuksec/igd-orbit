@@ -1,0 +1,53 @@
+{
+  "outlets": {
+    "IGD Jember - Spare Part": "BR-001",
+    "IGD Kalisat - Spare Part": "BR-002",
+    "iSaid Jember - Spare Part": "BR-003"
+  },
+  "warehouses": {
+    "IGD Jember - Spare Part": "WH-JBR-SPR",
+    "IGD Kalisat - Spare Part": "WH-KLS-SPR",
+    "iSaid Jember - Spare Part": "WH-ISA-SPR"
+  },
+  "internalServiceCustomerCodes": ["5LBT9I221", "1GAK9133114", "KDJ1NI231"],
+  "transferOutletTargets": {
+    "5LBT9I221": {
+      "branchCode": "BR-001",
+      "warehouseCode": "WH-JBR-SPR"
+    },
+    "1GAK9133114": {
+      "branchCode": "BR-002",
+      "warehouseCode": "WH-KLS-SPR"
+    },
+    "KDJ1NI231": {
+      "branchCode": "BR-003",
+      "warehouseCode": "WH-ISA-SPR"
+    }
+  },
+  "customerTypes": {
+    "Service": "SLT-EXAMPLE",
+    "Member": "SLT-EXAMPLE",
+    "User": "SLT-EXAMPLE",
+    "Marketplace": "SLT-MARKETPLACE"
+  },
+  "salesUsers": {
+    "Ahmad": "sales@igdgroup.com"
+  },
+  "operatorUsers": {
+    "Operator 1": "operator@igdgroup.com"
+  },
+  "fallbackCashierEmail": "superadmin@igdgroup.com",
+  "expeditions": {
+    "JNE": "JNE"
+  },
+  "barcodeOverrides": {
+    "1234567890123.6": "1234567890123"
+  },
+  "customerCodeOverrides": {
+    "OLD-CODE": "NEW-CODE"
+  },
+  "autoStripDecimalBarcodes": true,
+  "autoCreateMissingProducts": true,
+  "autoCreateMissingCustomers": true,
+  "autoCreateMissingExpeditions": true
+}
