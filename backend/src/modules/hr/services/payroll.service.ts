@@ -121,6 +121,7 @@ export class PayrollService {
       where: {
         code: { in: ['DENDA-TERLAMBAT', 'DENDA-ALPHA', 'DENDA-LEBIH-LIBUR', 'DENDA-PULANG-CEPAT'] },
         isActive: true,
+        deletedAt: null,
       },
     });
 

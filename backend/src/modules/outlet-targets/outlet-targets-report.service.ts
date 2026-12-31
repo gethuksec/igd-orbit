@@ -69,7 +69,7 @@ export class OutletTargetsReportService {
 
     if (branchFilter.branchId) {
       const branch = await this.prisma.branch.findUnique({
-        where: { id: branchFilter.branchId },
+        where: { id: branchFilter.branchId, deletedAt: null },
         select: { id: true, code: true, name: true },
       });
       if (!branch) {

@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { ColorsService } from './colors.service';
 
@@ -25,6 +26,9 @@ describe('ColorsService master rework (IGDERP-316)', () => {
           },
         ]),
         count: jest.fn().mockResolvedValue(1),
+        findFirst: jest.fn().mockResolvedValue(null),
+        findUnique: jest.fn().mockResolvedValue(null),
+        update: jest.fn(),
       },
       product: {
         findMany: jest.fn().mockResolvedValue([
@@ -56,5 +60,44 @@ describe('ColorsService master rework (IGDERP-316)', () => {
     prisma.product.findMany.mockRejectedValue(new Error('no table'));
     const res = await service.findAll({} as any);
     expect(res.data[0]).toMatchObject({ totalSku: 2, totalStock: 0 });
+  });
+
+  it('inactive filter excludes soft-deleted rows', async () => {
+    await service.findAll({ status: 'inactive' } as any);
+    expect(prisma.color.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ deletedAt: null, isActive: false }),
+      }),
+    );
+  });
+
+  it('delete true soft-deletes and scopes product guard to live rows', async () => {
+    prisma.color.findFirst.mockResolvedValue({ id: 'c1', _count: { products: 0 } });
+    prisma.color.update.mockResolvedValue({ id: 'c1' });
+
+    await service.delete('c1');
+
+    expect(prisma.color.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'c1', deletedAt: null },
+        include: expect.objectContaining({
+          _count: {
+            select: { products: { where: { deletedAt: null } } },
+          },
+        }),
+      }),
+    );
+    expect(prisma.color.update).toHaveBeenCalledWith({
+      where: { id: 'c1' },
+      data: { isActive: false, deletedAt: expect.any(Date) },
+    });
+  });
+
+  it('findById and update 404 on soft-deleted rows', async () => {
+    prisma.color.findFirst.mockResolvedValue(null);
+    await expect(service.findById('deleted-id')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.update('deleted-id', {} as any)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
   });
 });

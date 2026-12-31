@@ -138,6 +138,11 @@ describe('PayrollService.calculatePayroll (master checklist)', () => {
     expect(byName.has('KPI Bonus')).toBe(false);
     // totals follow selected rows only: 1.400.000 - 30.000
     expect(res.payrolls[0].nettSalary).toBe(1370000);
+    expect(prisma.penaltyType.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ isActive: true, deletedAt: null }),
+      }),
+    );
   });
 
   it('falls back to sheet rates when the PenaltyType row is missing', async () => {

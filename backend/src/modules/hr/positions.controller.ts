@@ -39,6 +39,7 @@ export class PositionsController {
     @Query('search') search?: string,
     @Query('rank') rank?: string,
     @Query('includeInactive') includeInactive?: string,
+    @Query('status') status?: string,
   ) {
     if (page || limit || rank) {
       return this.svc.findAllPaginated(
@@ -47,6 +48,7 @@ export class PositionsController {
         search,
         rank !== undefined ? parseInt(rank) : undefined,
         includeInactive === 'true',
+        status,
       );
     }
     return this.svc.findAll();

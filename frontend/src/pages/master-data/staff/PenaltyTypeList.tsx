@@ -9,6 +9,7 @@ import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
 import { FormSelect } from '@/components/ui/form-select';
@@ -543,6 +544,20 @@ export default function PenaltyTypeList() {
                 />
               )}
             </div>
+            {editing && (
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Status</label>
+                <label className="flex cursor-pointer items-center gap-2.5">
+                  <Switch
+                    checked={formData.isActive}
+                    onCheckedChange={(v) => setFormData({ ...formData, isActive: v })}
+                  />
+                  <StatusDot tone={formData.isActive ? "ok" : "off"}>
+                    {formData.isActive ? "Aktif" : "Tidak Aktif"}
+                  </StatusDot>
+                </label>
+              </div>
+            )}
             <div className="flex gap-3 pt-2">
               <button
                 type="button"

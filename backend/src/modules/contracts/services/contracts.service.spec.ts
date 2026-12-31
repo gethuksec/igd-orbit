@@ -425,7 +425,7 @@ describe('ContractsService intake (IGDERP-270)', () => {
     const { service, prisma }: any = await boot({
       $transaction: jest.fn(async (cb: any) => cb(tx)),
     } as any);
-    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.findFirst.mockResolvedValue(null);
     prisma.position.findUnique.mockResolvedValue({
       id: 'pos-1',
       isActive: true,
@@ -473,7 +473,7 @@ describe('ContractsService intake (IGDERP-270)', () => {
 
   it('requires a role when the position suggests none', async () => {
     const { service, prisma }: any = await boot();
-    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.findFirst.mockResolvedValue(null);
     prisma.position.findUnique.mockResolvedValue({
       id: 'pos-2',
       isActive: true,
@@ -498,7 +498,7 @@ describe('ContractsService intake (IGDERP-270)', () => {
     const { service, prisma }: any = await boot({
       $transaction: jest.fn(async (cb: any) => cb(tx)),
     } as any);
-    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.findFirst.mockResolvedValue(null);
     prisma.employee.findUnique.mockResolvedValue(null);
     prisma.contract.findUnique.mockResolvedValue(null);
     prisma.position.findUnique.mockResolvedValue({
@@ -533,7 +533,7 @@ describe('ContractsService intake (IGDERP-270)', () => {
     const { service, prisma }: any = await boot({
       $transaction: jest.fn(async (cb: any) => cb(tx)),
     } as any);
-    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.findFirst.mockResolvedValue(null);
     prisma.position.findUnique.mockResolvedValue({
       id: 'pos-1',
       isActive: true,
@@ -577,7 +577,7 @@ describe('ContractsService intake (IGDERP-270)', () => {
     const { service, prisma }: any = await boot({
       $transaction: jest.fn(async (cb: any) => cb(tx)),
     } as any);
-    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.findFirst.mockResolvedValue(null);
     prisma.position.findUnique.mockResolvedValue({
       id: 'pos-1',
       isActive: true,
@@ -619,7 +619,7 @@ describe('ContractsService intake (IGDERP-270)', () => {
 
   it('rejects accessBranchIds outside branchIds', async () => {
     const { service, prisma }: any = await boot();
-    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.findFirst.mockResolvedValue(null);
     prisma.position.findUnique.mockResolvedValue({
       id: 'pos-1',
       isActive: true,
@@ -647,7 +647,7 @@ describe('ContractsService intake (IGDERP-270)', () => {
 
   it('rejects duplicate email', async () => {
     const { service, prisma }: any = await boot();
-    prisma.user.findUnique.mockResolvedValue({ id: 'taken' });
+    prisma.user.findFirst.mockResolvedValue({ id: 'taken' });
     await expect(
       service.intake({ fullName: 'X', email: 'x@igdgroup.com', type: 'trial', startDate: '2026-12-01', endDate: '2026-12-31' } as any),
     ).rejects.toBeInstanceOf(ConflictException);
@@ -684,7 +684,7 @@ describe('ContractsService intakeFromImport NIP identity (IGDERP-298)', () => {
     const { service, prisma }: any = await boot({
       $transaction: jest.fn(async (cb: any) => cb(tx)),
     } as any);
-    prisma.user.findUnique.mockResolvedValue(null); // email free
+    prisma.user.findFirst.mockResolvedValue(null); // email free
     prisma.employee.findUnique.mockResolvedValue(null); // code + nip both free
     prisma.contract.findUnique.mockResolvedValue(null); // number free
     tx.user.create.mockImplementation(async ({ data }: any) => ({ id: 'u-1', ...data }));
@@ -706,7 +706,7 @@ describe('ContractsService intakeFromImport NIP identity (IGDERP-298)', () => {
     const { service, prisma }: any = await boot({
       $transaction: jest.fn(async (cb: any) => cb(tx)),
     } as any);
-    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.findFirst.mockResolvedValue(null);
     prisma.employee.findUnique.mockResolvedValue(null);
     prisma.position.findUnique.mockResolvedValue({
       id: 'pos-1',
@@ -745,7 +745,7 @@ describe('ContractsService intakeFromImport NIP identity (IGDERP-298)', () => {
     const { service, prisma }: any = await boot({
       $transaction: jest.fn(async (cb: any) => cb(tx)),
     } as any);
-    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.findFirst.mockResolvedValue(null);
     prisma.employee.findUnique.mockImplementation(async (a: any) =>
       a.where.nip ? { id: 'emp-other' } : null,
     );
@@ -1419,7 +1419,7 @@ describe('ContractsService active-contract permVer sync + expiry', () => {
     };
     const { service, prisma }: any = await boot({}, redis);
     prisma.$transaction.mockImplementation(async (cb: any) => cb(tx));
-    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.findFirst.mockResolvedValue(null);
     prisma.position.findUnique.mockResolvedValue({
       id: 'pos-1',
       isActive: true,

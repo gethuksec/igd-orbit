@@ -7,10 +7,11 @@ import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
 
-const EMPTY_FORM = { code: "", name: "", showInPos: true, showInSr: false, showInService: false };
+const EMPTY_FORM = { code: "", name: "", showInPos: true, showInSr: false, showInService: false, isActive: true };
 
 function Toggle({
   checked,
@@ -128,6 +129,7 @@ export default function PaymentMethodList() {
       showInPos: method.showInPos ?? true,
       showInSr: method.showInSr ?? false,
       showInService: method.showInService ?? false,
+      isActive: method.isActive !== false,
     });
     setFormModalOpen(true);
   };
@@ -140,6 +142,7 @@ export default function PaymentMethodList() {
       showInSr: formData.showInSr,
       showInService: formData.showInService,
     };
+    if (editingMethod && !editingMethod.isSystem) payload.isActive = formData.isActive;
     if (!editingMethod && formData.code.trim()) payload.code = formData.code.trim().toLowerCase();
     saveMutation.mutate(payload);
   };
@@ -476,6 +479,19 @@ export default function PaymentMethodList() {
                   <span className="text-sm text-gray-600 dark:text-gray-400">{formData.showInService ? "On" : "Off"}</span>
                 </div>
               </div>
+              {editingMethod && !editingMethod.isSystem && (
+                <div className="rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2">
+                  <div className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Status</div>
+                  <div className="flex items-center gap-2">
+                    <Switch
+                      checked={formData.isActive}
+                      onCheckedChange={(next) => setFormData(prev => ({ ...prev, isActive: next }))}
+                      aria-label="Status metode pembayaran"
+                    />
+                    <span className="text-sm text-gray-600 dark:text-gray-400">{formData.isActive ? "Aktif" : "Tidak Aktif"}</span>
+                  </div>
+                </div>
+              )}
             </div>
             <div className="flex gap-3 pt-2">
               <button

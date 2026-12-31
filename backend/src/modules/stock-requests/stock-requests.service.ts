@@ -125,12 +125,12 @@ export class StockRequestsService {
     }
     // Hybrid C: accept either the unguessable intakeToken or the friendly intakeSlug.
     const branch =
-      (await this.prisma.branch.findUnique({
-        where: { intakeSlug: token },
+      (await this.prisma.branch.findFirst({
+        where: { intakeSlug: token, deletedAt: null },
         select: { id: true, code: true, name: true, isActive: true, type: true },
       })) ||
-      (await this.prisma.branch.findUnique({
-        where: { intakeToken: token },
+      (await this.prisma.branch.findFirst({
+        where: { intakeToken: token, deletedAt: null },
         select: { id: true, code: true, name: true, isActive: true, type: true },
       }));
     if (!branch || branch.isActive === false || branch.type === 'NON_SALES') {
@@ -234,8 +234,8 @@ export class StockRequestsService {
     if (!memberCode) {
       throw new BadRequestException('Nomor member wajib diisi.');
     }
-    const member = await this.prisma.customer.findUnique({
-      where: { customerCode: memberCode },
+    const member = await this.prisma.customer.findFirst({
+      where: { customerCode: memberCode, deletedAt: null },
       select: { id: true, name: true, customerCode: true, isActive: true },
     });
     if (!member || member.isActive === false) {
@@ -409,8 +409,8 @@ export class StockRequestsService {
   private async generateIntakeCustomerCode(): Promise<string> {
     for (let attempt = 0; attempt < 8; attempt++) {
       const code = `CUST-${randomBytes(4).toString('hex').toUpperCase()}`;
-      const existing = await this.prisma.customer.findUnique({
-        where: { customerCode: code },
+      const existing = await this.prisma.customer.findFirst({
+        where: { customerCode: code, deletedAt: null },
         select: { id: true },
       });
       if (!existing) return code;
@@ -468,8 +468,8 @@ export class StockRequestsService {
         if (!memberRef) {
           throw new BadRequestException('Referensi member wajib diisi untuk tipe Member.');
         }
-        const member = await this.prisma.customer.findUnique({
-          where: { customerCode: memberRef },
+        const member = await this.prisma.customer.findFirst({
+          where: { customerCode: memberRef, deletedAt: null },
           select: { id: true, isActive: true },
         });
         if (member && member.isActive !== false) memberId = member.id;
@@ -789,8 +789,8 @@ export class StockRequestsService {
     if (!intakeSlug) {
       for (let attempt = 0; attempt < 10; attempt++) {
         const candidate = `${slugifyBranchName(branch.name)}-${shortToken()}`;
-        const clash = await this.prisma.branch.findUnique({
-          where: { intakeSlug: candidate },
+        const clash = await this.prisma.branch.findFirst({
+          where: { intakeSlug: candidate, deletedAt: null },
           select: { id: true },
         });
         if (!clash) {

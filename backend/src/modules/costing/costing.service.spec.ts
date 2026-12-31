@@ -191,3 +191,20 @@ describe('CostingService — FIFO layers (IGDERP-385)', () => {
     expect(lots.find((l) => l.id === 'a')!.quantityRemaining.toNumber()).toBe(1);
   });
 });
+
+describe('CostingService — getCostOrigin soft delete', () => {
+  const service = new CostingService();
+
+  it('returns null for a soft-deleted product without querying lots', async () => {
+    const prisma: any = {
+      product: { findFirst: jest.fn().mockResolvedValue(null) },
+      stockLot: { findMany: jest.fn() },
+    };
+
+    await expect(service.getCostOrigin(prisma, 'prod-deleted')).resolves.toBeNull();
+    expect(prisma.product.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'prod-deleted', deletedAt: null } }),
+    );
+    expect(prisma.stockLot.findMany).not.toHaveBeenCalled();
+  });
+});

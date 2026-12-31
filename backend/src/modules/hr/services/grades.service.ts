@@ -16,7 +16,7 @@ export class GradesService {
 
   async findAll() {
     const grades = await this.prisma.grade.findMany({
-      where: { isActive: true },
+      where: { isActive: true, deletedAt: null },
       include: { _count: { select: { positionGrades: true } } },
       orderBy: { rank: 'asc' },
     });
@@ -25,7 +25,7 @@ export class GradesService {
 
   async findAllPaginated(page: number, limit: number, search?: string) {
     const skip = (page - 1) * limit;
-    const where: any = { isActive: true };
+    const where: any = { isActive: true, deletedAt: null };
     if (search) {
       where.AND = buildPerWordSearch(search, [
         'name',
@@ -49,8 +49,8 @@ export class GradesService {
   }
 
   async findById(id: string) {
-    const grade = await this.prisma.grade.findUnique({
-      where: { id },
+    const grade = await this.prisma.grade.findFirst({
+      where: { id, deletedAt: null },
       include: {
         _count: { select: { positionGrades: true } },
         positionGrades: {
@@ -70,11 +70,15 @@ export class GradesService {
 
   async create(dto: CreateGradeDto) {
     const code = dto.code ?? (await this.generateCode());
-    const existing = await this.prisma.grade.findUnique({ where: { code } });
+    const existing = await this.prisma.grade.findFirst({
+      where: { code, deletedAt: null },
+    });
     if (existing) {
       throw new ConflictException('Grade code already exists');
     }
-    const rankTaken = await this.prisma.grade.findFirst({ where: { rank: dto.rank } });
+    const rankTaken = await this.prisma.grade.findFirst({
+      where: { rank: dto.rank, deletedAt: null },
+    });
     if (rankTaken) {
       throw new ConflictException(`Grade rank ${dto.rank} already taken by ${rankTaken.code}`);
     }
@@ -89,12 +93,16 @@ export class GradesService {
   }
 
   async update(id: string, dto: UpdateGradeDto) {
-    const existing = await this.prisma.grade.findUnique({ where: { id } });
+    const existing = await this.prisma.grade.findFirst({
+      where: { id, deletedAt: null },
+    });
     if (!existing) {
       throw new NotFoundException('Grade not found');
     }
     if (dto.rank !== undefined && dto.rank !== existing.rank) {
-      const rankTaken = await this.prisma.grade.findFirst({ where: { rank: dto.rank } });
+      const rankTaken = await this.prisma.grade.findFirst({
+        where: { rank: dto.rank, deletedAt: null },
+      });
       if (rankTaken && rankTaken.id !== id) {
         throw new ConflictException(`Grade rank ${dto.rank} already taken by ${rankTaken.code}`);
       }
@@ -106,9 +114,13 @@ export class GradesService {
   }
 
   async remove(id: string) {
-    const existing = await this.prisma.grade.findUnique({
-      where: { id },
-      include: { _count: { select: { positionGrades: true } } },
+    const existing = await this.prisma.grade.findFirst({
+      where: { id, deletedAt: null },
+      include: {
+        _count: {
+          select: { positionGrades: { where: { position: { deletedAt: null } } } },
+        },
+      },
     });
     if (!existing) {
       throw new NotFoundException('Grade not found');
@@ -120,14 +132,16 @@ export class GradesService {
     }
     await this.prisma.grade.update({
       where: { id },
-      data: { isActive: false },
+      data: { isActive: false, deletedAt: new Date() },
     });
   }
 
   private async generateCode(): Promise<string> {
     for (let i = 0; i < 10; i++) {
       const code = `GRD-${randomBytes(4).toString('hex').toUpperCase()}`;
-      const existing = await this.prisma.grade.findUnique({ where: { code } });
+      const existing = await this.prisma.grade.findFirst({
+        where: { code, deletedAt: null },
+      });
       if (!existing) return code;
     }
     throw new BadRequestException('Failed to generate unique code after multiple attempts');

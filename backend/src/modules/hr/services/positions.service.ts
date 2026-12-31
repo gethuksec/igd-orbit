@@ -43,16 +43,32 @@ export class PositionsService {
 
   async findAll() {
     const positions = await (this.prisma as any).position.findMany({
-      where: { isActive: true },
+      where: { isActive: true, deletedAt: null },
       include: this.include,
       orderBy: [{ rank: 'asc' }, { name: 'asc' }],
     });
     return { data: positions, total: positions.length };
   }
 
-  async findAllPaginated(page: number, limit: number, search?: string, rank?: number, includeInactive?: boolean) {
+  async findAllPaginated(
+    page: number,
+    limit: number,
+    search?: string,
+    rank?: number,
+    includeInactive?: boolean,
+    status?: string,
+  ) {
     const skip = (page - 1) * limit;
-    const where: any = includeInactive ? {} : { isActive: true };
+    const where: any = { deletedAt: null };
+    if (status === 'active') {
+      where.isActive = true;
+    } else if (status === 'inactive') {
+      where.isActive = false;
+    } else if (status === 'all') {
+      // Show all live records - no isActive filter
+    } else if (!includeInactive) {
+      where.isActive = true;
+    }
     if (search) {
       where.AND = buildPerWordSearch(search, [
         'name',
@@ -79,8 +95,8 @@ export class PositionsService {
   }
 
   async findById(id: string) {
-    const position = await (this.prisma as any).position.findUnique({
-      where: { id },
+    const position = await (this.prisma as any).position.findFirst({
+      where: { id, deletedAt: null },
       include: {
         ...this.include,
         employees: { select: { id: true, nip: true }, take: 50 },
@@ -100,7 +116,9 @@ export class PositionsService {
    */
   async getGradesByPosition(positionId: string) {
     const db = this.prisma as any;
-    const position = await db.position.findUnique({ where: { id: positionId } });
+    const position = await db.position.findFirst({
+      where: { id: positionId, deletedAt: null },
+    });
     if (!position) {
       throw new NotFoundException('Position not found');
     }
@@ -109,7 +127,10 @@ export class PositionsService {
         where: { positionId },
         include: { grade: true },
       }),
-      db.grade.findMany({ where: { isActive: true }, orderBy: { rank: 'asc' } }),
+      db.grade.findMany({
+        where: { isActive: true, deletedAt: null },
+        orderBy: { rank: 'asc' },
+      }),
     ]);
     const pivotByGrade = new Map(pivots.map((p: any) => [p.gradeId, p]));
     return {
@@ -135,7 +156,9 @@ export class PositionsService {
    */
   async updateGrades(positionId: string, gradeIds: string[]) {
     const db = this.prisma as any;
-    const position = await db.position.findUnique({ where: { id: positionId } });
+    const position = await db.position.findFirst({
+      where: { id: positionId, deletedAt: null },
+    });
     if (!position) {
       throw new NotFoundException('Position not found');
     }
@@ -143,7 +166,9 @@ export class PositionsService {
     if (uniqueIds.length === 0) {
       throw new BadRequestException('A title must allow at least one grade');
     }
-    const grades = await db.grade.findMany({ where: { id: { in: uniqueIds } } });
+    const grades = await db.grade.findMany({
+      where: { id: { in: uniqueIds }, deletedAt: null },
+    });
     if (grades.length !== uniqueIds.length) {
       throw new BadRequestException('Grade not found');
     }
@@ -183,7 +208,9 @@ export class PositionsService {
     if (selfId && parentId === selfId) {
       throw new BadRequestException('A position cannot be its own atasan (N+1)');
     }
-    const parent = await (this.prisma as any).position.findUnique({ where: { id: parentId } });
+    const parent = await (this.prisma as any).position.findFirst({
+      where: { id: parentId, deletedAt: null },
+    });
     if (!parent || !parent.isActive) {
       throw new BadRequestException('Parent position not found or inactive');
     }
@@ -199,8 +226,8 @@ export class PositionsService {
       }
       if (seen.has(cursor)) break;
       seen.add(cursor);
-      const next = await (this.prisma as any).position.findUnique({
-        where: { id: cursor },
+      const next = await (this.prisma as any).position.findFirst({
+        where: { id: cursor, deletedAt: null },
         select: { parentPositionId: true },
       });
       cursor = (next?.parentPositionId as string | null) ?? null;
@@ -210,19 +237,25 @@ export class PositionsService {
   private async assertRefsExist(dto: { divisionId?: string | null; departmentId?: string | null; defaultRoleId?: string | null; defaultShiftId?: string | null }) {
     const db = this.prisma as any;
     if (dto.divisionId) {
-      const division = await db.division.findUnique({ where: { id: dto.divisionId } });
+      const division = await db.division.findFirst({
+        where: { id: dto.divisionId, deletedAt: null },
+      });
       if (!division || !division.isActive) {
         throw new BadRequestException('Division not found or inactive');
       }
     }
     if (dto.departmentId) {
-      const department = await db.department.findUnique({ where: { id: dto.departmentId } });
+      const department = await db.department.findFirst({
+        where: { id: dto.departmentId, deletedAt: null },
+      });
       if (!department || !department.isActive) {
         throw new BadRequestException('Department not found or inactive');
       }
     }
     if (dto.defaultRoleId) {
-      const role = await db.role.findUnique({ where: { id: dto.defaultRoleId } });
+      const role = await db.role.findFirst({
+        where: { id: dto.defaultRoleId, deletedAt: null },
+      });
       if (!role || !role.isActive) {
         throw new BadRequestException('Role not found or inactive');
       }
@@ -242,12 +275,14 @@ export class PositionsService {
     const db = this.prisma as any;
     if (rank === STAFF_RANK) {
       const grades = await db.grade.findMany({
-        where: { isActive: true },
+        where: { isActive: true, deletedAt: null },
         orderBy: { rank: 'asc' },
       });
       return grades.map((g: any) => g.id);
     }
-    const g1 = await db.grade.findUnique({ where: { code: 'G1' } });
+    const g1 = await db.grade.findFirst({
+      where: { code: 'G1', deletedAt: null },
+    });
     if (!g1 || !g1.isActive) {
       throw new BadRequestException('Grade G1 not found or inactive');
     }
@@ -257,7 +292,9 @@ export class PositionsService {
   async create(dto: CreatePositionDto) {
     const db = this.prisma as any;
     const code = dto.code ?? (await this.generateCode());
-    const existing = await db.position.findUnique({ where: { code } });
+    const existing = await db.position.findFirst({
+      where: { code, deletedAt: null },
+    });
     if (existing) {
       throw new ConflictException('Position code already exists');
     }
@@ -296,7 +333,9 @@ export class PositionsService {
 
   async update(id: string, dto: UpdatePositionDto) {
     const db = this.prisma as any;
-    const existing = await db.position.findUnique({ where: { id } });
+    const existing = await db.position.findFirst({
+      where: { id, deletedAt: null },
+    });
     if (!existing) {
       throw new NotFoundException('Position not found');
     }
@@ -331,9 +370,13 @@ export class PositionsService {
 
   async remove(id: string) {
     const db = this.prisma as any;
-    const existing = await db.position.findUnique({
-      where: { id },
-      include: { _count: { select: { employees: true } } },
+    const existing = await db.position.findFirst({
+      where: { id, deletedAt: null },
+      include: {
+        _count: {
+          select: { employees: { where: { deletedAt: null } } },
+        },
+      },
     });
     if (!existing) {
       throw new NotFoundException('Position not found');
@@ -344,7 +387,7 @@ export class PositionsService {
       );
     }
     const n1Children = await db.position.count({
-      where: { parentPositionId: id, isActive: true },
+      where: { parentPositionId: id, isActive: true, deletedAt: null },
     });
     if (n1Children > 0) {
       throw new BadRequestException(
@@ -353,7 +396,7 @@ export class PositionsService {
     }
     await db.position.update({
       where: { id },
-      data: { isActive: false },
+      data: { isActive: false, deletedAt: new Date() },
     });
   }
 
@@ -361,7 +404,9 @@ export class PositionsService {
     const db = this.prisma as any;
     for (let i = 0; i < 10; i++) {
       const code = `POS-${randomBytes(4).toString('hex').toUpperCase()}`;
-      const existing = await db.position.findUnique({ where: { code } });
+      const existing = await db.position.findFirst({
+        where: { code, deletedAt: null },
+      });
       if (!existing) return code;
     }
     throw new BadRequestException('Failed to generate unique code after multiple attempts');

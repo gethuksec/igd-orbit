@@ -14,6 +14,7 @@ import WilayahCascade from '@/components/WilayahCascade';
 import GreetingSelect from '@/components/GreetingSelect';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { FormSelect } from '@/components/ui/form-select';
 import { Textarea } from '@/components/ui/textarea';
 import { CurrencyInput } from '@/components/ui/currency-input';
@@ -58,6 +59,7 @@ export default function CustomerForm() {
     paymentTermId: '',
     tier: 'USER', // Will be converted to tierId
     notes: '',
+    isActive: true,
   });
 
   const { data: customer, isLoading: loadingCustomer } = useQuery({
@@ -111,6 +113,7 @@ export default function CustomerForm() {
             ? customer.tier.code
             : customer.tier || 'USER',
         notes: (customer as any).notes || '',
+        isActive: (customer as any).isActive !== false,
       });
     }
   }, [customer]);
@@ -144,6 +147,7 @@ export default function CustomerForm() {
         paymentTermDays: data.paymentTermDays || 0,
         paymentTermId: data.paymentTermId || '',
         notes: data.notes || undefined,
+        isActive: data.isActive,
       };
 
       // Convert tier code to tierCode field for backend
@@ -271,6 +275,22 @@ export default function CustomerForm() {
                       <option value="PLATINUM">Platinum</option>
                     </FormSelect>
                 </div>
+
+                {isEdit && (
+                  <div>
+                    <Label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2.5">Status</Label>
+                    <div className="flex h-10 items-center gap-2.5">
+                      <Switch
+                        checked={formData.isActive}
+                        onCheckedChange={(v) => setFormData({ ...formData, isActive: v })}
+                        aria-label="Status pelanggan"
+                      />
+                      <span className="text-sm text-gray-600 dark:text-gray-400">
+                        {formData.isActive ? 'Aktif' : 'Tidak Aktif'}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
         </section>

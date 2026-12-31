@@ -122,7 +122,7 @@ describe('StockOpnameService', () => {
       },
       category: { findMany: jest.fn().mockResolvedValue([]) },
       user: { findMany: jest.fn().mockResolvedValue([]) },
-      role: { findUnique: jest.fn().mockResolvedValue(null) },
+      role: { findFirst: jest.fn().mockResolvedValue(null) },
       // IGDERP-236 (OP4): approver setting + outlet role holders
       opnameApproverSetting: {
         findFirst: jest.fn().mockResolvedValue(null),
@@ -1730,7 +1730,7 @@ describe('StockOpnameService', () => {
       prisma.opnameApproverSetting.findUnique.mockResolvedValue(null);
       prisma.opnameApproverSetting.findFirst.mockResolvedValue({ outletId: null, role: 'SPV' });
       prisma.opnameApproverSetting.findMany.mockResolvedValue([]);
-      prisma.role.findUnique.mockResolvedValue({ code: 'SPV' });
+      prisma.role.findFirst.mockResolvedValue({ code: 'SPV' });
       prisma.userBranch.findMany.mockResolvedValue([
         { userId: 'spv-a', user: { id: 'spv-a' } },
       ]);
@@ -1743,17 +1743,17 @@ describe('StockOpnameService', () => {
       prisma.opnameApproverSetting.findMany.mockResolvedValue([]);
 
       await expect(service.getApproverSetting()).resolves.toMatchObject({ defaultRole: 'HS' });
-      expect(prisma.role.findUnique).not.toHaveBeenCalled();
+      expect(prisma.role.findFirst).not.toHaveBeenCalled();
     });
 
     it('approver setting: fossil saved role (MGR) heals to HS', async () => {
       prisma.opnameApproverSetting.findFirst.mockResolvedValue({ outletId: null, role: 'MGR' });
       prisma.opnameApproverSetting.findMany.mockResolvedValue([]);
-      prisma.role.findUnique.mockResolvedValue(null);
+      prisma.role.findFirst.mockResolvedValue(null);
 
       await expect(service.getApproverSetting()).resolves.toMatchObject({ defaultRole: 'HS' });
-      expect(prisma.role.findUnique).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { code: 'MGR' } }),
+      expect(prisma.role.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { code: 'MGR', deletedAt: null } }),
       );
     });
 

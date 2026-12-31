@@ -28,9 +28,6 @@ describe('Payroll master boundary (integration)', () => {
   beforeEach(async () => {
     prisma = {
       payrollComponentMaster: {
-        findUnique: jest.fn(async ({ where }: any) =>
-          componentRows.find((r) => r.code === where.code) ?? null,
-        ),
         findFirst: jest.fn(async ({ where }: any) =>
           componentRows.find((r) => (where.id ? r.id === where.id : true) && (where.name ? r.name === where.name : true)) ?? null,
         ),

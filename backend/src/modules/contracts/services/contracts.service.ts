@@ -1004,10 +1004,14 @@ export class ContractsService {
     if (dto.probationEndDate && dto.type !== 'trial' && dto.type !== 'probation') {
       throw new BadRequestException('Probation end date only applies to trial/probation contracts');
     }
-    const existingEmail = await this.prisma.user.findUnique({ where: { email: dto.email } });
+    const existingEmail = await this.prisma.user.findFirst({
+      where: { email: dto.email, deletedAt: null },
+    });
     if (existingEmail) throw new ConflictException('Email already registered');
     if (dto.username) {
-      const existingUsername = await this.prisma.user.findUnique({ where: { username: dto.username } });
+      const existingUsername = await this.prisma.user.findFirst({
+        where: { username: dto.username, deletedAt: null },
+      });
       if (existingUsername) throw new ConflictException('Username already taken');
     }
     // First-login flow: HR never sets a password. The account is created
@@ -1205,7 +1209,9 @@ export class ContractsService {
       // here (draft); the activation gate still enforces a real date.
       if (endDate && endDate <= startDate) throw new BadRequestException('End date must be after start date');
     }
-    const takenEmail = await this.prisma.user.findUnique({ where: { email: dto.email } });
+    const takenEmail = await this.prisma.user.findFirst({
+      where: { email: dto.email, deletedAt: null },
+    });
     if (takenEmail) throw new ConflictException('Email already registered');
     // NIP optional — null stays null; provided NIPs stay unique.
     const nipValue = dto.nip?.trim() || null;

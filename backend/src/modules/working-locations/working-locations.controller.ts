@@ -43,9 +43,15 @@ export class WorkingLocationsController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('search') search?: string,
+    @Query('status') status?: string,
   ) {
     if (page || limit) {
-      return this.svc.findAllPaginated(page ? parseInt(page) : 1, limit ? parseInt(limit) : 20, search);
+      return this.svc.findAllPaginated(
+        page ? parseInt(page) : 1,
+        limit ? parseInt(limit) : 20,
+        search,
+        status,
+      );
     }
     return this.svc.findAll();
   }

@@ -252,7 +252,7 @@ export default function UserDetail() {
                   Apakah Anda yakin ingin menghapus pengguna <strong>{user.fullName}</strong>?
                 </p>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Tindakan ini tidak dapat dibatalkan. Semua data pengguna akan dihapus secara permanen.
+                  Tindakan ini akan melakukan soft delete. Data pengguna tidak akan muncul di daftar, tetapi masih tersimpan di database.
                 </p>
               </div>
             </div>

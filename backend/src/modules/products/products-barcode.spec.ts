@@ -22,12 +22,12 @@ describe('ProductsService — barcode 12-digit lifetime (IGDERP-309)', () => {
 
   beforeEach(async () => {
     prisma = {
-      product: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
-      category: { findUnique: jest.fn() },
+      product: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
+      category: { findFirst: jest.fn() },
       $queryRaw: jest.fn(),
     };
-    prisma.product.findUnique.mockResolvedValue(null);
-    prisma.category.findUnique.mockResolvedValue({ id: 'cat-1' });
+    prisma.product.findFirst.mockResolvedValue(null);
+    prisma.category.findFirst.mockResolvedValue({ id: 'cat-1' });
     prisma.product.create.mockImplementation(async ({ data }: any) => ({ id: 'p1', ...data }));
     prisma.product.update.mockImplementation(async ({ data }: any) => ({ id: 'p1', ...data }));
     // Lifetime sequence: first value consumed is 1
@@ -80,7 +80,7 @@ describe('ProductsService — barcode 12-digit lifetime (IGDERP-309)', () => {
 
   it('update accepts an unchanged legacy barcode but rejects changing to one', async () => {
     // Unchanged legacy value (pre-backfill row edited for price only) passes through
-    prisma.product.findUnique.mockResolvedValueOnce({
+    prisma.product.findFirst.mockResolvedValueOnce({
       id: 'p1',
       sku: 'S-1',
       barcode: 'BRC-OLD',
@@ -91,7 +91,7 @@ describe('ProductsService — barcode 12-digit lifetime (IGDERP-309)', () => {
     expect(prisma.product.update).toHaveBeenCalled();
 
     // Changing the barcode to a legacy value is rejected
-    prisma.product.findUnique.mockResolvedValueOnce({
+    prisma.product.findFirst.mockResolvedValueOnce({
       id: 'p1',
       sku: 'S-1',
       barcode: '310720160001',

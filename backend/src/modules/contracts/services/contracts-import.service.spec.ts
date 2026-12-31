@@ -139,7 +139,7 @@ function stubMasters(prisma: any) {
   prisma.employee.findUnique.mockImplementation(async (a: any) =>
     a.where.nip === 'IGD.23-0008' || a.where.id === 'emp-1' ? { id: 'emp-1' } : null,
   );
-  prisma.position.findUnique.mockImplementation(async (a: any) =>
+  const positionImpl = async (a: any) =>
     a.where.code === 'TC' || a.where.id === 'pos-tc'
       ? { id: 'pos-tc', departmentId: 'dept-ops', divisionId: 'div-srv', isActive: true }
       : a.where.code === 'HS' || a.where.id === 'pos-hs'
@@ -152,27 +152,33 @@ function stubMasters(prisma: any) {
               ? { id: 'pos-as-srv', departmentId: 'dept-ops', divisionId: null, isActive: true }
               : a.where.code === 'AS-SE' || a.where.id === 'pos-as-se'
                 ? { id: 'pos-as-se', departmentId: 'dept-ops', divisionId: null, isActive: true }
-                : null,
-  );
-  prisma.grade.findUnique.mockImplementation(async (a: any) =>
+                : null;
+  prisma.position.findUnique.mockImplementation(positionImpl);
+  prisma.position.findFirst.mockImplementation(positionImpl);
+  const gradeImpl = async (a: any) =>
     a.where.code === 'G2' || a.where.id === 'g-2'
       ? { id: 'g-2' }
       : a.where.code === 'G1' || a.where.id === 'g-1'
         ? { id: 'g-1' }
-        : null,
-  );
-  prisma.division.findUnique.mockImplementation(async (a: any) =>
+        : null;
+  prisma.grade.findUnique.mockImplementation(gradeImpl);
+  prisma.grade.findFirst.mockImplementation(gradeImpl);
+  const divisionImpl = async (a: any) =>
     a.where.code === 'DIV-OPS-SRV' || a.where.id === 'div-srv'
       ? { id: 'div-srv' }
       : a.where.code === 'DIV-OPS-SE' || a.where.id === 'div-se'
         ? { id: 'div-se' }
-        : null,
+        : null;
+  prisma.division.findUnique.mockImplementation(divisionImpl);
+  prisma.division.findFirst.mockImplementation(divisionImpl);
+  const departmentImpl = async (a: any) =>
+    a.where.code === 'DEPT-OPS' || a.where.id === 'dept-ops' ? { id: 'dept-ops' } : null;
+  prisma.department.findUnique.mockImplementation(departmentImpl);
+  prisma.department.findFirst.mockImplementation(departmentImpl);
+  prisma.branch.findFirst.mockImplementation(async (a: any) =>
+    a.where.code === 'BR-001' ? { id: 'b-1' } : null,
   );
-  prisma.department.findUnique.mockImplementation(async (a: any) =>
-    a.where.code === 'DEPT-OPS' || a.where.id === 'dept-ops' ? { id: 'dept-ops' } : null,
-  );
-  prisma.branch.findUnique.mockImplementation(async (a: any) => (a.where.code === 'BR-001' ? { id: 'b-1' } : null));
-  prisma.user.findUnique.mockResolvedValue(null);
+  prisma.user.findFirst.mockResolvedValue(null);
 }
 
 const CLEAN_ROW = [

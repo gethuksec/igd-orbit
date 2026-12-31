@@ -82,6 +82,7 @@ describe('HR master-data module boundary (integration)', () => {
   it('leave filing resolves the master and stores leaveTypeId', async () => {
     const d = new Date();
     d.setDate(d.getDate() + 10);
+    while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
     const iso = d.toISOString().slice(0, 10);
     const res: any = await leave.requestLeave(
       { leave_type: 'CUTI-TAHUNAN', start_date: iso, end_date: iso, reason: 'cuti' } as any,

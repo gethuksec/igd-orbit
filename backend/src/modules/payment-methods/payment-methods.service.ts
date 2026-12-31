@@ -117,19 +117,15 @@ export class PaymentMethodsService {
       typeof limit === 'string' ? parseInt(limit, 10) : limit || 20;
 
     const skip = (pageNum - 1) * limitNum;
-    const where: Prisma.PaymentMethodWhereInput = {};
+    const where: Prisma.PaymentMethodWhereInput = { deletedAt: null };
 
-    // Same status convention as payment-terms: delete() sets
-    // isActive=false AND deletedAt=now, so the inactive filter must look at
-    // trashed rows instead of excluding them.
+    // Soft-deleted rows are always excluded from list views.
     if (status === 'inactive') {
       where.isActive = false;
-      where.deletedAt = { not: null };
     } else if (status === 'all' || (includeInactive && !status)) {
-      where.deletedAt = undefined;
+      // Show all live records - no isActive filter
     } else {
       where.isActive = true;
-      where.deletedAt = null;
     }
 
     if (search) {
@@ -207,8 +203,8 @@ export class PaymentMethodsService {
       );
     }
 
-    const existing = await this.prisma.paymentMethod.findUnique({
-      where: { code },
+    const existing = await this.prisma.paymentMethod.findFirst({
+      where: { code, deletedAt: null },
     });
     if (existing) {
       throw new ConflictException('Payment method code already exists');
@@ -265,8 +261,8 @@ export class PaymentMethodsService {
 
     if (updateDto.code && updateDto.code !== method.code) {
       const code = normalizePaymentMethodCode(updateDto.code);
-      const existing = await this.prisma.paymentMethod.findUnique({
-        where: { code },
+      const existing = await this.prisma.paymentMethod.findFirst({
+        where: { code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Payment method code already exists');

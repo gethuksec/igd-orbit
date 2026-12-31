@@ -35,8 +35,8 @@ export class ShiftsService {
       const random = randomBytes(4).toString('hex').toUpperCase();
       code = `SHF-${random}`;
 
-      const existing = await (this.prisma as any).shift.findUnique({
-        where: { code },
+      const existing = await (this.prisma as any).shift.findFirst({
+        where: { code, deletedAt: null },
       });
 
       if (!existing) {
@@ -135,8 +135,8 @@ export class ShiftsService {
     if (!code) {
       code = await this.generateCode();
     } else {
-      const existing = await (this.prisma as any).shift.findUnique({
-        where: { code },
+      const existing = await (this.prisma as any).shift.findFirst({
+        where: { code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Shift code already exists');
@@ -193,8 +193,8 @@ export class ShiftsService {
     }
 
     if ((dto as any).code && (dto as any).code !== row.code) {
-      const existing = await (this.prisma as any).shift.findUnique({
-        where: { code: (dto as any).code },
+      const existing = await (this.prisma as any).shift.findFirst({
+        where: { code: (dto as any).code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Shift code already exists');

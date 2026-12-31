@@ -44,18 +44,21 @@ describe('ProductGradesService (IGDERP-333)', () => {
     service = module.get<ProductGradesService>(ProductGradesService);
   });
 
-  it('listGrades returns global grades ordered by name', async () => {
+  it('listGrades returns global live grades ordered by name', async () => {
     await expect(service.listGrades()).resolves.toEqual([gradeRow]);
     expect(prisma.productGrade.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ orderBy: { name: 'asc' } }),
+      expect.objectContaining({
+        where: expect.objectContaining({ deletedAt: null }),
+        orderBy: { name: 'asc' },
+      }),
     );
   });
 
-  it('listGrades supports activeOnly + search filters', async () => {
+  it('listGrades supports activeOnly + search filters while excluding deleted rows', async () => {
     await service.listGrades(true, 'ori');
     expect(prisma.productGrade.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ isActive: true }),
+        where: expect.objectContaining({ isActive: true, deletedAt: null }),
         orderBy: { name: 'asc' },
       }),
     );
@@ -79,11 +82,25 @@ describe('ProductGradesService (IGDERP-333)', () => {
     await expect(service.createGrade({ name: 'ori' })).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it('createGrade rejects duplicate codes', async () => {
-    prisma.productGrade.findUnique.mockResolvedValue({ id: 'other' });
+  it('createGrade rejects duplicate live codes', async () => {
+    prisma.productGrade.findFirst.mockImplementation(async ({ where }: any) => {
+      if (where.code) return { id: 'other' };
+      return null;
+    });
     await expect(service.createGrade({ name: 'KW', code: 'AAAAAAAAAA' })).rejects.toBeInstanceOf(
       ConflictException,
     );
+  });
+
+  it('createGrade allows reusing the code of a soft-deleted grade', async () => {
+    prisma.productGrade.findFirst.mockResolvedValue(null);
+    await expect(service.createGrade({ name: 'KW', code: 'AAAAAAAAAA' })).resolves.toMatchObject({
+      code: 'AAAAAAAAAA',
+    });
+    expect(prisma.productGrade.findFirst).toHaveBeenCalledWith({
+      where: { code: 'AAAAAAAAAA', deletedAt: null },
+      select: { id: true },
+    });
   });
 
   it('createGrade requires a name', async () => {
@@ -91,42 +108,63 @@ describe('ProductGradesService (IGDERP-333)', () => {
   });
 
   it('updateGrade renames and recodes', async () => {
-    prisma.productGrade.findUnique.mockResolvedValue({ ...gradeRow });
+    prisma.productGrade.findFirst
+      .mockResolvedValueOnce({ ...gradeRow })
+      .mockResolvedValue(null);
     const updated = await service.updateGrade('grade-1', { name: 'Premium', code: 'CCCCCCCCCC' });
     expect(updated).toMatchObject({ name: 'Premium', code: 'CCCCCCCCCC' });
+    expect(prisma.productGrade.findFirst).toHaveBeenCalledWith({
+      where: { id: 'grade-1', deletedAt: null },
+    });
   });
 
-  it('updateGrade 404s unknown grades', async () => {
-    prisma.productGrade.findUnique.mockResolvedValue(null);
+  it('updateGrade 404s unknown/deleted grades', async () => {
+    prisma.productGrade.findFirst.mockResolvedValue(null);
     await expect(service.updateGrade('nope', { name: 'X' })).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('updateGrade rejects a rename that collides globally (case-insensitive)', async () => {
-    prisma.productGrade.findUnique.mockResolvedValue({ ...gradeRow });
-    prisma.productGrade.findFirst.mockResolvedValue({ id: 'grade-2' });
+    prisma.productGrade.findFirst
+      .mockResolvedValueOnce({ ...gradeRow })
+      .mockResolvedValueOnce({ id: 'grade-2' })
+      .mockResolvedValue(null);
     await expect(service.updateGrade('grade-1', { name: 'kw' })).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.productGrade.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          name: { equals: 'kw', mode: 'insensitive' },
+          deletedAt: null,
+        }),
+      }),
+    );
   });
 
-  it('updateGrade blocks deactivating a grade linked to products', async () => {
-    prisma.productGrade.findUnique.mockResolvedValue({ ...gradeRow });
+  it('updateGrade blocks deactivating a grade linked to live products', async () => {
+    prisma.productGrade.findFirst.mockResolvedValue({ ...gradeRow });
     prisma.product.count.mockResolvedValue(3);
     await expect(service.updateGrade('grade-1', { isActive: false })).rejects.toBeInstanceOf(
       BadRequestException,
     );
+    expect(prisma.product.count).toHaveBeenCalledWith({
+      where: { gradeId: 'grade-1', deletedAt: null },
+    });
   });
 
   it('updateGrade allows deactivating an unlinked grade', async () => {
-    prisma.productGrade.findUnique.mockResolvedValue({ ...gradeRow });
+    prisma.productGrade.findFirst.mockResolvedValue({ ...gradeRow });
     const updated = await service.updateGrade('grade-1', { isActive: false });
     expect(updated.isActive).toBe(false);
   });
 
-  it('deleteGrade soft-deletes; blocked while products reference it', async () => {
-    prisma.productGrade.findUnique.mockResolvedValue({ ...gradeRow });
+  it('deleteGrade true soft-deletes; blocked while live products reference it', async () => {
+    prisma.productGrade.findFirst.mockResolvedValue({ ...gradeRow });
     await service.deleteGrade('grade-1');
+    expect(prisma.productGrade.findFirst).toHaveBeenCalledWith({
+      where: { id: 'grade-1', deletedAt: null },
+    });
     expect(prisma.productGrade.update).toHaveBeenCalledWith({
       where: { id: 'grade-1' },
-      data: { isActive: false },
+      data: { isActive: false, deletedAt: expect.any(Date) },
     });
 
     prisma.product.count.mockResolvedValue(1);

@@ -26,7 +26,6 @@ async function boot(ServiceClass: any, delegateName: string, extra: Record<strin
 describe('PenaltyTypesService (IGDERP-261)', () => {
   it('creates with percent-tier calculation + tiers config', async () => {
     const { service, prisma }: any = await boot(PenaltyTypesService, 'penaltyType');
-    prisma.penaltyType.findUnique.mockResolvedValue(null);
     prisma.penaltyType.findFirst.mockResolvedValue(null);
     prisma.penaltyType.create.mockImplementation(async ({ data }: any) => ({ id: 'p-1', ...data }));
     const res: any = await service.create({
@@ -42,19 +41,21 @@ describe('PenaltyTypesService (IGDERP-261)', () => {
 
   it('defaults calculation to fixed', async () => {
     const { service, prisma }: any = await boot(PenaltyTypesService, 'penaltyType');
-    prisma.penaltyType.findUnique.mockResolvedValue(null);
     prisma.penaltyType.findFirst.mockResolvedValue(null);
     prisma.penaltyType.create.mockImplementation(async ({ data }: any) => ({ id: 'p-2', ...data }));
     const res: any = await service.create({ code: 'DENDA-X', name: 'X' });
     expect(res.calculation).toBe('fixed');
   });
 
-  it('rejects duplicate code', async () => {
+  it('rejects duplicate code among live rows', async () => {
     const { service, prisma }: any = await boot(PenaltyTypesService, 'penaltyType');
-    prisma.penaltyType.findUnique.mockResolvedValue({ id: 'dup' });
+    prisma.penaltyType.findFirst.mockResolvedValue({ id: 'dup' });
     await expect(service.create({ code: 'DENDA-A', name: 'A' } as any)).rejects.toBeInstanceOf(
       ConflictException,
     );
+    expect(prisma.penaltyType.findFirst).toHaveBeenCalledWith({
+      where: { code: 'DENDA-A', deletedAt: null },
+    });
   });
 
   it('soft-deletes with audit timestamp', async () => {
@@ -65,6 +66,29 @@ describe('PenaltyTypesService (IGDERP-261)', () => {
     expect(prisma.penaltyType.update).toHaveBeenCalledWith({
       where: { id: 'p-9' },
       data: { isActive: false, deletedAt: expect.any(Date) },
+    });
+  });
+
+  it('update wires isActive independently of delete', async () => {
+    const { service, prisma }: any = await boot(PenaltyTypesService, 'penaltyType');
+    prisma.penaltyType.findFirst.mockResolvedValue({ id: 'p-1', code: 'DENDA-X', name: 'X' });
+    prisma.penaltyType.update.mockResolvedValue({ id: 'p-1', isActive: false });
+    await service.update('p-1', { isActive: false } as any);
+    expect(prisma.penaltyType.update).toHaveBeenCalledWith({
+      where: { id: 'p-1' },
+      data: { isActive: false },
+    });
+  });
+
+  it('code change duplicate check ignores soft-deleted rows', async () => {
+    const { service, prisma }: any = await boot(PenaltyTypesService, 'penaltyType');
+    prisma.penaltyType.findFirst
+      .mockResolvedValueOnce({ id: 'p-1', code: 'OLD', name: 'X' })
+      .mockResolvedValueOnce(null);
+    prisma.penaltyType.update.mockResolvedValue({ id: 'p-1' });
+    await service.update('p-1', { code: 'NEW' } as any);
+    expect(prisma.penaltyType.findFirst).toHaveBeenLastCalledWith({
+      where: { code: 'NEW', deletedAt: null },
     });
   });
 });

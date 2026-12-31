@@ -31,7 +31,9 @@ export class ServiceCheckpointsService {
       typeof limit === 'string' ? parseInt(limit, 10) : limit || 20;
 
     const skip = (pageNum - 1) * limitNum;
-    const where: Prisma.ServiceCheckpointWhereInput = {};
+    const where: Prisma.ServiceCheckpointWhereInput = {
+      deletedAt: null,
+    };
 
     if (status === 'active') {
       where.isActive = true;
@@ -70,7 +72,7 @@ export class ServiceCheckpointsService {
    */
   async findActive() {
     return this.prisma.serviceCheckpoint.findMany({
-      where: { isActive: true },
+      where: { isActive: true, deletedAt: null },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
     });
   }
@@ -79,8 +81,8 @@ export class ServiceCheckpointsService {
    * Find checkpoint by ID
    */
   async findById(id: string) {
-    const checkpoint = await this.prisma.serviceCheckpoint.findUnique({
-      where: { id },
+    const checkpoint = await this.prisma.serviceCheckpoint.findFirst({
+      where: { id, deletedAt: null },
     });
 
     if (!checkpoint) {
@@ -96,7 +98,7 @@ export class ServiceCheckpointsService {
   async create(dto: CreateServiceCheckpointDto) {
     // Check duplicate name
     const existing = await this.prisma.serviceCheckpoint.findFirst({
-      where: { name: dto.name, isActive: true },
+      where: { name: dto.name, isActive: true, deletedAt: null },
     });
 
     if (existing) {
@@ -125,8 +127,8 @@ export class ServiceCheckpointsService {
    * Update checkpoint
    */
   async update(id: string, dto: UpdateServiceCheckpointDto) {
-    const checkpoint = await this.prisma.serviceCheckpoint.findUnique({
-      where: { id },
+    const checkpoint = await this.prisma.serviceCheckpoint.findFirst({
+      where: { id, deletedAt: null },
     });
 
     if (!checkpoint) {
@@ -139,6 +141,7 @@ export class ServiceCheckpointsService {
         where: {
           name: dto.name,
           isActive: true,
+          deletedAt: null,
           id: { not: id },
         },
       });
@@ -161,12 +164,12 @@ export class ServiceCheckpointsService {
   }
 
   /**
-   * Delete checkpoint (soft delete — sets isActive=false so the inactive
-   * filter can list it and the name stays reusable; orders keep JSON snapshot)
+   * Delete checkpoint (true soft delete — sets deletedAt + isActive=false;
+   * the name stays reusable; orders keep JSON snapshot)
    */
   async delete(id: string): Promise<void> {
-    const checkpoint = await this.prisma.serviceCheckpoint.findUnique({
-      where: { id },
+    const checkpoint = await this.prisma.serviceCheckpoint.findFirst({
+      where: { id, deletedAt: null },
     });
 
     if (!checkpoint) {
@@ -175,7 +178,7 @@ export class ServiceCheckpointsService {
 
     await this.prisma.serviceCheckpoint.update({
       where: { id },
-      data: { isActive: false },
+      data: { isActive: false, deletedAt: new Date() },
     });
   }
 }

@@ -164,6 +164,30 @@ describe('SuppliersService (IGDERP-381)', () => {
 
       expect((result.data[0] as any).stokTerhutang).toBe(0);
     });
+
+    it("filter[status]=inactive enforces deletedAt null and isActive false", async () => {
+      prisma.supplier.findMany.mockResolvedValue([]);
+      prisma.supplier.count.mockResolvedValue(0);
+
+      await service.findAll({ 'filter[status]': 'inactive' } as any);
+
+      expect(prisma.supplier.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ deletedAt: null, isActive: false }),
+        }),
+      );
+    });
+
+    it("filter[status]=all enforces deletedAt null without isActive", async () => {
+      prisma.supplier.findMany.mockResolvedValue([]);
+      prisma.supplier.count.mockResolvedValue(0);
+
+      await service.findAll({ 'filter[status]': 'all' } as any);
+
+      const where = prisma.supplier.findMany.mock.calls[0][0].where;
+      expect(where.deletedAt).toBeNull();
+      expect(where.isActive).toBeUndefined();
+    });
   });
 
   describe('findById', () => {
@@ -180,7 +204,6 @@ describe('SuppliersService (IGDERP-381)', () => {
     const dto = { name: 'PT Baru', phone: '0812000111333' } as any;
 
     beforeEach(() => {
-      prisma.supplier.findUnique.mockResolvedValue(null);
       prisma.supplier.findFirst.mockResolvedValue(null);
       prisma.supplier.create.mockImplementation((args: any) =>
         Promise.resolve(supplierRow({ ...args.data, id: 'sup-new' })),
@@ -188,7 +211,7 @@ describe('SuppliersService (IGDERP-381)', () => {
     });
 
     it('auto-generates a 10-char code when none is provided', async () => {
-      prisma.supplier.findUnique.mockResolvedValue(null);
+      prisma.supplier.findFirst.mockResolvedValue(null);
 
       await service.create(dto, 'user-1');
 
@@ -197,29 +220,36 @@ describe('SuppliersService (IGDERP-381)', () => {
     });
 
     it('rejects duplicate supplier codes', async () => {
-      prisma.supplier.findUnique.mockResolvedValue(supplierRow());
+      prisma.supplier.findFirst.mockResolvedValue(supplierRow());
 
       await expect(
         service.create({ ...dto, supplierCode: 'ABC1234567' } as any, 'user-1'),
       ).rejects.toThrow(ConflictException);
       // uniqueness probe only — no write attempted
+      expect(prisma.supplier.findFirst).toHaveBeenCalledWith({
+        where: { supplierCode: 'ABC1234567', deletedAt: null },
+      });
       expect(prisma.supplier.create).not.toHaveBeenCalled();
     });
 
     it('rejects duplicate email and phone', async () => {
-      prisma.supplier.findFirst.mockResolvedValueOnce(supplierRow());
+      prisma.supplier.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(supplierRow());
 
       await expect(
         service.create({ ...dto, email: 'a@b.co' } as any, 'user-1'),
       ).rejects.toThrow(ConflictException);
 
       prisma.supplier.findFirst.mockReset();
-      prisma.supplier.findFirst.mockResolvedValue(supplierRow());
+      prisma.supplier.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(supplierRow());
       await expect(service.create(dto, 'user-1')).rejects.toThrow(ConflictException);
     });
 
     it('writes to the suppliers delegate only', async () => {
-      prisma.supplier.findUnique.mockResolvedValue(null);
+      prisma.supplier.findFirst.mockResolvedValue(null);
 
       await service.create(dto, 'user-1');
 
@@ -300,14 +330,14 @@ describe('SuppliersService (IGDERP-381)', () => {
 
   describe('generateSupplierCode', () => {
     it('retries past collisions', async () => {
-      prisma.supplier.findUnique
+      prisma.supplier.findFirst
         .mockResolvedValueOnce(supplierRow())
         .mockResolvedValueOnce(null);
 
       const code = await service.generateSupplierCode();
 
       expect(code).toMatch(/^[A-Z0-9]{10}$/);
-      expect(prisma.supplier.findUnique).toHaveBeenCalledTimes(2);
+      expect(prisma.supplier.findFirst).toHaveBeenCalledTimes(2);
     });
   });
 });

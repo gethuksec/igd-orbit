@@ -20,16 +20,25 @@ export class DivisionsService {
 
   async findAll() {
     const divisions = await this.prisma.division.findMany({
-      where: { isActive: true },
+      where: { isActive: true, deletedAt: null },
       include: this.include,
       orderBy: { name: 'asc' },
     });
     return { data: divisions, total: divisions.length };
   }
 
-  async findAllPaginated(page: number, limit: number, search?: string) {
+  async findAllPaginated(page: number, limit: number, search?: string, status?: string) {
     const skip = (page - 1) * limit;
-    const where: any = { isActive: true };
+    const where: any = { deletedAt: null };
+    if (status === 'active') {
+      where.isActive = true;
+    } else if (status === 'inactive') {
+      where.isActive = false;
+    } else if (status === 'all') {
+      // Show all live records - no isActive filter
+    } else {
+      where.isActive = true;
+    }
     if (search) {
       where.AND = buildPerWordSearch(search, [
         'name',
@@ -53,8 +62,8 @@ export class DivisionsService {
   }
 
   async findById(id: string) {
-    const division = await this.prisma.division.findUnique({
-      where: { id },
+    const division = await this.prisma.division.findFirst({
+      where: { id, deletedAt: null },
       include: {
         ...this.include,
         employees: { select: { id: true, nip: true }, take: 50 },
@@ -69,12 +78,14 @@ export class DivisionsService {
 
   async create(dto: CreateDivisionDto) {
     const code = dto.code ?? (await this.generateCode());
-    const existing = await this.prisma.division.findUnique({ where: { code } });
+    const existing = await this.prisma.division.findFirst({
+      where: { code, deletedAt: null },
+    });
     if (existing) {
       throw new ConflictException('Division code already exists');
     }
-    const department = await this.prisma.department.findUnique({
-      where: { id: dto.departmentId },
+    const department = await this.prisma.department.findFirst({
+      where: { id: dto.departmentId, deletedAt: null },
     });
     if (!department || !department.isActive) {
       throw new BadRequestException('Department not found or inactive');
@@ -91,13 +102,15 @@ export class DivisionsService {
   }
 
   async update(id: string, dto: UpdateDivisionDto) {
-    const existing = await this.prisma.division.findUnique({ where: { id } });
+    const existing = await this.prisma.division.findFirst({
+      where: { id, deletedAt: null },
+    });
     if (!existing) {
       throw new NotFoundException('Division not found');
     }
     if (dto.departmentId) {
-      const department = await this.prisma.department.findUnique({
-        where: { id: dto.departmentId },
+      const department = await this.prisma.department.findFirst({
+        where: { id: dto.departmentId, deletedAt: null },
       });
       if (!department || !department.isActive) {
         throw new BadRequestException('Department not found or inactive');
@@ -115,9 +128,16 @@ export class DivisionsService {
   }
 
   async remove(id: string) {
-    const existing = await this.prisma.division.findUnique({
-      where: { id },
-      include: { _count: { select: { employees: true, positions: true } } },
+    const existing = await this.prisma.division.findFirst({
+      where: { id, deletedAt: null },
+      include: {
+        _count: {
+          select: {
+            employees: { where: { deletedAt: null } },
+            positions: { where: { deletedAt: null } },
+          },
+        },
+      },
     });
     if (!existing) {
       throw new NotFoundException('Division not found');
@@ -129,14 +149,16 @@ export class DivisionsService {
     }
     await this.prisma.division.update({
       where: { id },
-      data: { isActive: false },
+      data: { isActive: false, deletedAt: new Date() },
     });
   }
 
   private async generateCode(): Promise<string> {
     for (let i = 0; i < 10; i++) {
       const code = `DIV-${randomBytes(4).toString('hex').toUpperCase()}`;
-      const existing = await this.prisma.division.findUnique({ where: { code } });
+      const existing = await this.prisma.division.findFirst({
+        where: { code, deletedAt: null },
+      });
       if (!existing) return code;
     }
     throw new BadRequestException('Failed to generate unique code after multiple attempts');

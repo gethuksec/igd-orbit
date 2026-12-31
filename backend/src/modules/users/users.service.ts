@@ -174,13 +174,13 @@ export class UsersService {
 
     const skip = (pageNum - 1) * limitNum;
     const where: Prisma.UserWhereInput = {
-      deletedAt:
-        filterStatus === 'all'
-          ? undefined
-          : filterStatus === 'active'
-            ? null
-            : { not: null },
+      deletedAt: null,
     };
+    if (filterStatus === 'active') {
+      where.isActive = true;
+    } else if (filterStatus === 'inactive') {
+      where.isActive = false;
+    }
 
     // Search filter - per-word AND search across fields
     if (search) {
@@ -193,8 +193,8 @@ export class UsersService {
 
     // Role filter
     if (filterRole) {
-      const role = await this.prisma.role.findUnique({
-        where: { code: filterRole },
+      const role = await this.prisma.role.findFirst({
+        where: { code: filterRole, deletedAt: null },
       });
       if (role) {
         where.userBranches = {
@@ -330,7 +330,7 @@ export class UsersService {
    */
   async findById(id: string, currentUser: any): Promise<TransformedUser> {
     const user = await this.prisma.user.findUnique({
-      where: { id },
+      where: { id, deletedAt: null },
       include: {
         userBranches: {
           include: {
@@ -394,7 +394,7 @@ export class UsersService {
       },
     });
 
-    if (!user) {
+    if (!user || user.deletedAt) {
       throw new NotFoundException('User not found');
     }
 
@@ -430,8 +430,8 @@ export class UsersService {
    * @returns User or null
    */
   async findByEmail(email: string) {
-    return this.prisma.user.findUnique({
-      where: { email },
+    return this.prisma.user.findFirst({
+      where: { email, deletedAt: null },
       include: {
         userBranches: {
           include: {
@@ -455,17 +455,17 @@ export class UsersService {
     _updatedBy: string,
   ): Promise<TransformedUser> {
     const user = await this.prisma.user.findUnique({
-      where: { id },
+      where: { id, deletedAt: null },
     });
 
-    if (!user) {
+    if (!user || user.deletedAt) {
       throw new NotFoundException('User not found');
     }
 
     // Check email uniqueness (if updating email)
     if (updateUserDto.email && updateUserDto.email !== user.email) {
-      const existingEmail = await this.prisma.user.findUnique({
-        where: { email: updateUserDto.email },
+      const existingEmail = await this.prisma.user.findFirst({
+        where: { email: updateUserDto.email, deletedAt: null },
       });
 
       if (existingEmail) {
@@ -475,8 +475,8 @@ export class UsersService {
 
     // Check username uniqueness (if updating username)
     if (updateUserDto.username && updateUserDto.username !== user.username) {
-      const existingUsername = await this.prisma.user.findUnique({
-        where: { username: updateUserDto.username },
+      const existingUsername = await this.prisma.user.findFirst({
+        where: { username: updateUserDto.username, deletedAt: null },
       });
 
       if (existingUsername) {
@@ -741,10 +741,10 @@ export class UsersService {
    */
   async softDelete(id: string, _deletedBy: string): Promise<void> {
     const user = await this.prisma.user.findUnique({
-      where: { id },
+      where: { id, deletedAt: null },
     });
 
-    if (!user) {
+    if (!user || user.deletedAt) {
       throw new NotFoundException('User not found');
     }
 
@@ -781,7 +781,7 @@ export class UsersService {
    */
   async reactivate(id: string, _reactivatedBy: string): Promise<{ message: string }> {
     const user = await this.prisma.user.findUnique({
-      where: { id },
+      where: { id, deletedAt: null },
       include: {
         userBranches: {
           include: {
@@ -791,7 +791,7 @@ export class UsersService {
       },
     });
 
-    if (!user) {
+    if (!user || user.deletedAt) {
       throw new NotFoundException("User not found");
     }
 

@@ -502,7 +502,11 @@ export default function StockOpnameCount() {
   };
 
   const handleCancel = () => {
-    if (window.confirm('Batalkan stock opname ini? Semua hasil perhitungan akan dibuang.')) {
+    if (
+      window.confirm(
+        'Yakin ingin membatalkan opname ini? Status opname akan menjadi Dibatalkan; hasil perhitungan yang sudah masuk tetap tersimpan sebagai riwayat, sesi ini berakhir dan stok tidak berubah.',
+      )
+    ) {
       cancelMutation.mutate();
     }
   };

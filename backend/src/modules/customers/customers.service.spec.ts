@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ValidationPipe } from '@nestjs/common';
+import { NotFoundException, ValidationPipe } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { CustomersService } from './customers.service';
 import { CreateCustomerDto } from './dto/create-customer.dto';
@@ -271,12 +271,16 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
 
   describe('update', () => {
     beforeEach(() => {
-      prisma.customer.findUnique.mockResolvedValue({
-        id: 'cust-1',
-        email: 'old@test.com',
-        phone: '0811111111111',
+      prisma.customer.findFirst.mockImplementation(async ({ where }: any) => {
+        if (where?.id === 'cust-1') {
+          return {
+            id: 'cust-1',
+            email: 'old@test.com',
+            phone: '0811111111111',
+          };
+        }
+        return null;
       });
-      prisma.customer.findFirst.mockResolvedValue(null);
       prisma.customer.update.mockImplementation(async ({ data }: any) => ({
         id: 'cust-1',
         customerCode: 'CUST-TEST-001',
@@ -493,7 +497,7 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
     const setup = async (customer: any, counts: any = {}) => {
       const mockPrisma: any = {
         customer: {
-          findUnique: jest.fn().mockResolvedValue(customer),
+          findFirst: jest.fn().mockResolvedValue(customer),
           update: jest.fn().mockResolvedValue({}),
         },
         salesTransaction: { count: jest.fn().mockResolvedValue(counts.txs ?? 0) },
@@ -535,6 +539,80 @@ describe('CustomersService tier handling (IGDERP-68)', () => {
         where: { id: 'sup-1' },
         data: { deletedAt: expect.any(Date), isActive: false },
       });
+    });
+  });
+
+  describe('soft-delete read/update guards', () => {
+    const setup = async (customer: any) => {
+      const mockPrisma: any = {
+        customer: {
+          findFirst: jest.fn().mockResolvedValue(customer),
+          findMany: jest.fn().mockResolvedValue([]),
+          count: jest.fn().mockResolvedValue(0),
+          update: jest.fn().mockResolvedValue({}),
+        },
+        supplier: {
+          findMany: jest.fn().mockResolvedValue([]),
+          findFirst: jest.fn().mockResolvedValue(null),
+        },
+      };
+      const module: TestingModule = await Test.createTestingModule({
+        providers: [CustomersService, { provide: PrismaService, useValue: mockPrisma }],
+      }).compile();
+      return { service: module.get<CustomersService>(CustomersService), mockPrisma };
+    };
+
+    it("findAll status='inactive' enforces deletedAt null and isActive false", async () => {
+      const { service, mockPrisma } = await setup(null);
+
+      await service.findAll({ 'filter[status]': 'inactive' } as any);
+
+      expect(mockPrisma.customer.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ deletedAt: null, isActive: false }),
+        }),
+      );
+    });
+
+    it("findAll status='all' enforces deletedAt null without isActive", async () => {
+      const { service, mockPrisma } = await setup(null);
+
+      await service.findAll({ 'filter[status]': 'all' } as any);
+
+      const where = mockPrisma.customer.findMany.mock.calls[0][0].where;
+      expect(where.deletedAt).toBeNull();
+      expect(where.isActive).toBeUndefined();
+    });
+
+    it('findById returns 404 for soft-deleted customers', async () => {
+      const { service, mockPrisma } = await setup(null);
+
+      await expect(service.findById('deleted-id')).rejects.toThrow(NotFoundException);
+      expect(mockPrisma.customer.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'deleted-id', deletedAt: null } }),
+      );
+    });
+
+    it('update returns 404 for soft-deleted customers', async () => {
+      const { service, mockPrisma } = await setup(null);
+
+      await expect(
+        service.update('deleted-id', { name: 'X' } as UpdateCustomerDto, 'u-1'),
+      ).rejects.toThrow(NotFoundException);
+      expect(mockPrisma.customer.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'deleted-id', deletedAt: null } }),
+      );
+    });
+
+    it('softDelete returns 404 for already soft-deleted customers', async () => {
+      const { service, mockPrisma } = await setup(null);
+
+      await expect(service.softDelete('deleted-id', 'u-1')).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(mockPrisma.customer.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'deleted-id', deletedAt: null } }),
+      );
     });
   });
 });
@@ -1000,7 +1078,7 @@ describe('CustomersService tier auto-upgrade + tierProgress', () => {
     const withSpend = (totalPurchases: number, activeTiers: any[], tier: any) =>
       setup({
         customer: {
-          findUnique: jest.fn().mockResolvedValue(baseCustomer(tier)),
+          findFirst: jest.fn().mockResolvedValue(baseCustomer(tier)),
           update: jest.fn().mockResolvedValue({}),
         },
         customerTier: {

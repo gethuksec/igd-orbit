@@ -40,8 +40,8 @@ export class PaymentTermsService {
       const random = randomBytes(4).toString('hex').toUpperCase();
       code = `PYM-${random}`;
 
-      const existing = await this.prisma.paymentTerm.findUnique({
-        where: { code },
+      const existing = await this.prisma.paymentTerm.findFirst({
+        where: { code, deletedAt: null },
       });
 
       if (!existing) {
@@ -71,21 +71,16 @@ export class PaymentTermsService {
     const limitNum = typeof limit === 'string' ? parseInt(limit, 10) : limit || 20;
 
     const skip = (pageNum - 1) * limitNum;
-    const where: Prisma.PaymentTermWhereInput = {};
+    const where: Prisma.PaymentTermWhereInput = { deletedAt: null };
 
-    // Apply status filter (products-style: deletedAt follows status —
-    // delete() sets isActive=false AND deletedAt=now, so the inactive
-    // filter must look at trashed rows instead of excluding them)
+    // Soft-deleted rows are always excluded from list views.
     if (status === 'inactive') {
       where.isActive = false;
-      where.deletedAt = { not: null };
     } else if (status === 'all' || (includeInactive && !status)) {
-      // Show all records - no deletedAt / isActive filter
-      where.deletedAt = undefined;
+      // Show all live records - no isActive filter
     } else {
-      // Default + status === 'active': live rows only (backward compatible)
+      // Default + status === 'active': live active rows (backward compatible)
       where.isActive = true;
-      where.deletedAt = null;
     }
 
     // Search filter
@@ -195,8 +190,8 @@ export class PaymentTermsService {
       code = await this.generateCode();
     } else {
       // Check code uniqueness
-      const existing = await this.prisma.paymentTerm.findUnique({
-        where: { code },
+      const existing = await this.prisma.paymentTerm.findFirst({
+        where: { code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Payment term code already exists');
@@ -276,8 +271,8 @@ export class PaymentTermsService {
 
     // Check code uniqueness if updating
     if (updatePaymentTermDto.code && updatePaymentTermDto.code !== paymentTerm.code) {
-      const existing = await this.prisma.paymentTerm.findUnique({
-        where: { code: updatePaymentTermDto.code },
+      const existing = await this.prisma.paymentTerm.findFirst({
+        where: { code: updatePaymentTermDto.code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Payment term code already exists');
@@ -350,8 +345,8 @@ export class PaymentTermsService {
 
     // Block removal while any master/transaction still points at the term.
     const [customers, suppliers, serviceOrders, sales] = await Promise.all([
-      this.prisma.customer.count({ where: { paymentTermId: id } }),
-      this.prisma.supplier.count({ where: { paymentTermId: id } }),
+      this.prisma.customer.count({ where: { paymentTermId: id, deletedAt: null } }),
+      this.prisma.supplier.count({ where: { paymentTermId: id, deletedAt: null } }),
       this.prisma.serviceOrder.count({ where: { paymentTermId: id } }),
       this.prisma.salesTransaction.count({ where: { paymentTermId: id } }),
     ]);

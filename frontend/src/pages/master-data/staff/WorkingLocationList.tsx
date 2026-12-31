@@ -8,6 +8,7 @@ import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
 import { FormSelect } from '@/components/ui/form-select';
@@ -129,12 +130,12 @@ export default function WorkingLocationList() {
     mutationFn: (id: string) => api.delete(`/working-locations/${id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["working-locations"] });
-      toast.success("Lokasi berhasil dinonaktifkan");
+      toast.success("Lokasi berhasil dihapus");
       setDeleteModalOpen(false);
       setToDelete(null);
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.message || "Gagal menonaktifkan lokasi");
+      toast.error(error.response?.data?.message || "Gagal menghapus lokasi");
     },
   });
 
@@ -285,7 +286,8 @@ export default function WorkingLocationList() {
             </button>
             <button
               type="button"
-              title="Nonaktifkan"
+              title="Hapus"
+              aria-label={`Hapus ${row.name}`}
               onClick={() => {
                 setToDelete({ id: row.id, name: row.name });
                 setDeleteModalOpen(true);
@@ -458,6 +460,20 @@ export default function WorkingLocationList() {
                 />
               </div>
             </div>
+            {editing && (
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Status</label>
+                <label className="flex cursor-pointer items-center gap-2.5">
+                  <Switch
+                    checked={formData.isActive}
+                    onCheckedChange={(v) => setFormData({ ...formData, isActive: v })}
+                  />
+                  <StatusDot tone={formData.isActive ? "ok" : "off"}>
+                    {formData.isActive ? "Aktif" : "Tidak Aktif"}
+                  </StatusDot>
+                </label>
+              </div>
+            )}
             <div className="flex gap-2">
               <Button type="submit" disabled={saveMutation.isPending} className="flex-1">
                 {saveMutation.isPending ? "Menyimpan..." : "Simpan"}
@@ -473,12 +489,14 @@ export default function WorkingLocationList() {
       <Dialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Nonaktifkan Lokasi</DialogTitle>
+            <DialogTitle>Konfirmasi Hapus</DialogTitle>
           </DialogHeader>
           <div className="flex items-start gap-3 bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-800 rounded-lg p-4">
             <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <p className="text-sm text-amber-800 dark:text-amber-200">
-              Nonaktifkan <b>{toDelete?.name}</b>? Riwayat kontrak yang menunjuk lokasi ini tetap tersimpan.
+              Apakah Anda yakin ingin menghapus lokasi <b>{toDelete?.name}</b>? Tindakan ini akan
+              melakukan soft delete: data tidak akan muncul di daftar, tetapi masih tersimpan di database.
+              Riwayat kontrak yang menunjuk lokasi ini tetap tersimpan.
             </p>
           </div>
           <div className="flex gap-2 mt-4">
@@ -494,7 +512,7 @@ export default function WorkingLocationList() {
               disabled={deleteMutation.isPending}
               onClick={() => toDelete && deleteMutation.mutate(toDelete.id)}
             >
-              {deleteMutation.isPending ? "Memproses..." : "Nonaktifkan"}
+              {deleteMutation.isPending ? "Menghapus..." : "Hapus"}
             </Button>
           </div>
         </DialogContent>

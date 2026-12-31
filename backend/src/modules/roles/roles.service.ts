@@ -68,7 +68,7 @@ export class RolesService {
     }
 
     const skip = (pageNum - 1) * limitNum;
-    const where: Prisma.RoleWhereInput = {};
+    const where: Prisma.RoleWhereInput = { deletedAt: null };
 
     if (search) {
       where.AND = buildPerWordSearch(search, [
@@ -128,8 +128,8 @@ export class RolesService {
    * Find role by ID
    */
   async findById(id: string) {
-    const role = await this.prisma.role.findUnique({
-      where: { id },
+    const role = await this.prisma.role.findFirst({
+      where: { id, deletedAt: null },
       include: {
         parentRole: {
           select: {
@@ -190,8 +190,8 @@ export class RolesService {
    * Find role by code
    */
   async findByCode(code: string) {
-    const role = await this.prisma.role.findUnique({
-      where: { code },
+    const role = await this.prisma.role.findFirst({
+      where: { code, deletedAt: null },
     });
 
     if (!role) {
@@ -206,8 +206,8 @@ export class RolesService {
    */
   async create(dto: CreateRoleDto, _createdBy: string) {
     // Check if code already exists
-    const existing = await this.prisma.role.findUnique({
-      where: { code: dto.code },
+    const existing = await this.prisma.role.findFirst({
+      where: { code: dto.code, deletedAt: null },
     });
 
     if (existing) {
@@ -250,8 +250,8 @@ export class RolesService {
    * Update role
    */
   async update(id: string, dto: UpdateRoleDto, _updatedBy: string, user?: any) {
-    const role = await this.prisma.role.findUnique({
-      where: { id },
+    const role = await this.prisma.role.findFirst({
+      where: { id, deletedAt: null },
     });
 
     if (!role) {
@@ -335,8 +335,8 @@ export class RolesService {
    * Soft delete role (set isActive to false)
    */
   async softDelete(id: string, _deletedBy: string, user?: any) {
-    const role = await this.prisma.role.findUnique({
-      where: { id },
+    const role = await this.prisma.role.findFirst({
+      where: { id, deletedAt: null },
       include: {
         _count: {
           select: {
@@ -370,10 +370,10 @@ export class RolesService {
       );
     }
 
-    // Soft delete by setting isActive to false
+    // Soft delete by setting isActive to false and stamping deletedAt
     const updated = await this.prisma.role.update({
       where: { id },
-      data: { isActive: false },
+      data: { isActive: false, deletedAt: new Date() },
     });
 
     // D-PERM: role deactivated → invalidate all holders' JWTs
@@ -386,8 +386,8 @@ export class RolesService {
    * Clone role
    */
   async cloneRole(roleId: string, dto: CloneRoleDto, _clonedBy: string) {
-    const sourceRole = await this.prisma.role.findUnique({
-      where: { id: roleId },
+    const sourceRole = await this.prisma.role.findFirst({
+      where: { id: roleId, deletedAt: null },
     });
 
     if (!sourceRole) {
@@ -395,8 +395,8 @@ export class RolesService {
     }
 
     // Check if new code already exists
-    const existing = await this.prisma.role.findUnique({
-      where: { code: dto.newCode },
+    const existing = await this.prisma.role.findFirst({
+      where: { code: dto.newCode, deletedAt: null },
     });
 
     if (existing) {

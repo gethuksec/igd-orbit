@@ -13,7 +13,7 @@ describe('ServiceOrdersService detail round — internalNotes, removeLayanan', (
       customer: { findUnique: jest.fn() },
       deviceType: { findFirst: jest.fn().mockResolvedValue({ code: 'handphone' }) },
       serviceType: {
-        findUnique: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
+        findFirst: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
         findMany: jest.fn().mockResolvedValue([{ id: 'st-1', name: 'Ganti LCD', slaHours: 24, basePrice: 950000 }]),
       },
       product: { findMany: jest.fn().mockResolvedValue([]) },
@@ -48,7 +48,7 @@ describe('ServiceOrdersService detail round — internalNotes, removeLayanan', (
       customer: { findUnique: jest.fn() },
       deviceType: { findFirst: jest.fn().mockResolvedValue({ code: 'handphone' }) },
       serviceType: {
-        findUnique: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
+        findFirst: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
         findMany: jest.fn().mockResolvedValue([{ id: 'st-1', name: 'Ganti LCD', slaHours: 24, basePrice: 950000 }]),
       },
       product: { findMany: jest.fn().mockResolvedValue([]) },
@@ -145,7 +145,7 @@ describe('ServiceOrdersService detail round — internalNotes, removeLayanan', (
     };
     const prisma = {
       serviceOrder: { findUnique: jest.fn().mockResolvedValue({ id: 'so-1', status: 'in-progress', slaDueDate: null }) },
-      serviceType: { findUnique: jest.fn().mockResolvedValue(null) },
+      serviceType: { findFirst: jest.fn().mockResolvedValue(null) },
       $transaction: jest.fn((callback: (client: typeof tx) => unknown) => callback(tx)),
     };
     const service = new ServiceOrdersService(prisma as any, {} as any, {} as any);

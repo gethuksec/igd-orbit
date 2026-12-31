@@ -16,8 +16,10 @@ datasource db {
 
 model User {
   id                  String    @id @default(uuid())
-  email               String    @unique
-  username            String?   @unique
+  // email/username uniqueness are partial unique indexes (WHERE deleted_at IS NULL);
+  // do NOT re-add @unique here.
+  email               String
+  username            String?
   passwordHash        String    @map("password_hash")
   fullName            String?   @map("full_name")
   phone               String?
@@ -88,7 +90,8 @@ model PasswordChangeRequest {
 
 model Role {
   id                 String   @id @default(uuid())
-  code               String   @unique
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code               String
   name               String
   description        String?
   level              Int // Hierarchical level (0=SUPERADMIN, 1=OWNER, etc.) — ordering only, NOT the menu gate
@@ -168,7 +171,9 @@ model UserBranch {
 
 model Branch {
   id              String   @id @default(uuid())
-  code            String   @unique
+  // code/intakeToken/intakeSlug uniqueness are partial unique indexes
+  // (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code            String
   name            String
   type            String   @default("SALES") @map("type") // SALES | NON_SALES
   outletLevel     Int      @default(1) @map("outlet_level")
@@ -187,8 +192,8 @@ model Branch {
   printHeaderSubtitle String? @map("print_header_subtitle")
   headOfServiceId String?  @map("head_of_service_id") // HS (Head of Store) responsible for this branch
   isActive        Boolean  @default(true) @map("is_active")
-  intakeToken     String?  @unique @map("intake_token") // unguessable public intake token (GForm-style link gate)
-  intakeSlug      String?  @unique @map("intake_slug") // human-friendly public intake slug, e.g. jember-pusat-x7k2 (stable across token rotations)
+  intakeToken     String?  @map("intake_token") // unguessable public intake token (GForm-style link gate)
+  intakeSlug      String?  @map("intake_slug") // human-friendly public intake slug, e.g. jember-pusat-x7k2 (stable across token rotations)
   operatingHours  Json?    @map("operating_hours") // JSONB: {"monday": {"open": "08:00", "close": "22:00"}, ...}
   latitude        Decimal? @map("latitude") @db.Decimal(10, 7) // IGDERP-275: attendance GPS anchor
   longitude       Decimal? @map("longitude") @db.Decimal(10, 7) // IGDERP-275: attendance GPS anchor
@@ -227,6 +232,8 @@ model Branch {
   outletTargetConfigs OutletTargetConfig[]
 
   @@index([code])
+  @@index([intakeToken])
+  @@index([intakeSlug])
   @@index([type])
   @@index([isActive])
   @@index([headOfServiceId])
@@ -275,7 +282,8 @@ model OutletTargetConfig {
 
 model Warehouse {
   id            String   @id @default(uuid())
-  code          String   @unique
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code          String
   name          String
   subdistrict   String?  @map("subdistrict") // Kecamatan — wilayah cascade (dropdown standard)
   city          String?
@@ -321,6 +329,7 @@ model Warehouse {
   goodsReceipts      GoodsReceipt[]         @relation("GoodsReceiptWarehouse")
   purchaseReturns    PurchaseReturn[]       @relation("PurchaseReturnWarehouse")
 
+  @@index([code])
   @@index([outletId])
   @@index([isActive])
   @@index([type, isActive])
@@ -330,7 +339,8 @@ model Warehouse {
 
 model Department {
   id                 String   @id @default(uuid())
-  code               String   @unique
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code               String
   name               String
   level              Int      @default(1) @map("level") // L2 org = 1 root (Marketing/Operation/Support); child = parent + 1; 0 reserved
   parentDepartmentId String?  @map("parent_department_id") // For hierarchical structure
@@ -364,7 +374,8 @@ model Department {
 // to divisions; contract snapshots (IGDERP-270) carry division history.
 model Division {
   id           String   @id @default(uuid())
-  code         String   @unique
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code         String
   name         String
   departmentId String   @map("department_id")
   isActive     Boolean  @default(true) @map("is_active")
@@ -532,7 +543,8 @@ model KpiPeriodLock {
 // non-staff G1 only); contracts snapshot the chosen rung in gradeId.
 model Grade {
   id        String   @id @default(uuid())
-  code      String   @unique // G1..G6
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code      String   // G1..G6
   name      String
   rank      Int      @map("rank") // 1-6
   isActive  Boolean  @default(true) @map("is_active")
@@ -555,7 +567,8 @@ model Grade {
 // live on the position_grades pivot (staff G1-G6, L0-L5 G1 only).
 model Position {
   id            String   @id @default(uuid())
-  code          String   @unique
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code          String
   name          String
   rank          Int      @map("rank") // chart level L0-L6 (ordering only, like Role.level)
   divisionId    String?  @map("division_id")
@@ -620,13 +633,15 @@ model PositionGrade {
 
 model Category {
   id               String   @id @default(uuid())
-  code             String   @unique
+  // code/rackPrefix uniqueness are partial unique indexes (WHERE deleted_at IS NULL);
+  // do NOT re-add @unique here.
+  code             String
   name             String
   parentCategoryId String?  @map("parent_category_id") // For hierarchical categories
   description      String?
   isActive         Boolean  @default(true) @map("is_active")
   tierMargins      Json?    @map("tier_margins")
-  rackPrefix       String?  @unique @map("rack_prefix") // IGDERP-324: frozen readable prefix (first-3 alpha of name, fallback scan, pad X)
+  rackPrefix       String?  @map("rack_prefix") // IGDERP-324: frozen readable prefix (first-3 alpha of name, fallback scan, pad X)
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
   deletedAt DateTime? @map("deleted_at")
@@ -640,6 +655,7 @@ model Category {
   racks               Rack[] // IGDERP-324: auto-created slots for this category
 
   @@index([code])
+  @@index([rackPrefix])
   @@index([parentCategoryId])
   @@index([isActive])
   @@map("categories")
@@ -652,8 +668,10 @@ model Category {
 // unrelated HR staff tier ladder (G1-G6) — do not merge the two.
 model ProductGrade {
   id        String   @id @default(uuid())
-  code      String   @unique
-  name      String   @unique
+  // code/name uniqueness are partial unique indexes (WHERE deleted_at IS NULL);
+  // do NOT re-add @unique here.
+  code      String
+  name      String
   isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -664,13 +682,15 @@ model ProductGrade {
   racks    Rack[] // IGDERP-324: slots holding this grade
 
   @@index([code])
+  @@index([name])
   @@index([isActive])
   @@map("product_grades")
 }
 
 model Brand {
   id          String   @id @default(uuid())
-  code        String   @unique
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code        String
   name        String
   logoUrl     String?  @map("logo_url")
   description String?
@@ -689,7 +709,8 @@ model Brand {
 
 model Color {
   id        String   @id @default(uuid())
-  code      String   @unique
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code      String
   name      String
   notes     String?
   isActive  Boolean  @default(true) @map("is_active")
@@ -707,7 +728,8 @@ model Color {
 
 model Unit {
   id        String   @id @default(uuid())
-  code      String   @unique
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code      String
   name      String
   isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at")
@@ -724,7 +746,8 @@ model Unit {
 
 model Size {
   id        String   @id @default(uuid())
-  code      String   @unique
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code      String
   name      String
   isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at")
@@ -741,7 +764,8 @@ model Size {
 
 model Expedition {
   id          String    @id @default(uuid())
-  code        String    @unique
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code        String
   name        String
   description String? // Keterangan
   isActive    Boolean   @default(true) @map("is_active")
@@ -759,7 +783,8 @@ model Expedition {
 
 model CustomerType {
   id        String   @id @default(uuid())
-  code      String   @unique
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code      String
   name      String
   isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at")
@@ -774,7 +799,8 @@ model CustomerType {
 
 model PaymentTerm {
   id        String   @id @default(uuid())
-  code      String   @unique
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code      String
   name      String
   days      Int      @default(0)
   isActive  Boolean  @default(true) @map("is_active")
@@ -819,7 +845,8 @@ model PaymentTermRole {
 // (Tunai cash) are immutable like the Tunai payment term.
 model PaymentMethod {
   id        String   @id @default(uuid())
-  code      String   @unique
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code      String
   name      String
   isActive  Boolean  @default(true) @map("is_active")
   isSystem  Boolean  @default(false) @map("is_system")
@@ -831,14 +858,17 @@ model PaymentMethod {
   updatedAt DateTime @updatedAt @map("updated_at")
   deletedAt DateTime? @map("deleted_at")
 
+  @@index([code])
   @@index([isActive])
   @@map("payment_methods")
 }
 
 model Product {
   id                    String    @id @default(uuid())
-  barcode               String?   @unique
-  sku                   String    @unique
+  // barcode/sku uniqueness are partial unique indexes (WHERE deleted_at IS NULL);
+  // do NOT re-add @unique here.
+  barcode               String?
+  sku                   String
   name                  String
   printedName           String?   @map("printed_name") // Nama Tercetak
   categoryId            String    @map("category_id")
@@ -1186,7 +1216,9 @@ model CustomerTier {
 
 model Customer {
   id                   String    @id @default(uuid())
-  customerCode         String    @unique @map("customer_code")
+  // customerCode/linkedBranchId uniqueness are partial unique indexes
+  // (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  customerCode         String    @map("customer_code")
   tierId               String?   @map("tier_id")
   greeting             String?   // Sapaan: mas, mbak, bapak, ibu, toko (IGDERP-360)
   name                 String
@@ -1219,7 +1251,7 @@ model Customer {
   paymentTermId        String?   @map("payment_term_id")
   paymentTermDays      Int?      @map("payment_term_days")
   preferredBranchId    String?   @map("preferred_branch_id")
-  linkedBranchId       String?   @unique @map("linked_branch_id")
+  linkedBranchId       String?   @map("linked_branch_id")
   depositBalance       Decimal   @default(0) @map("deposit_balance") @db.Decimal(15, 2)
   isBlacklisted        Boolean   @default(false) @map("is_blacklisted")
   blacklistReason      String?   @map("blacklist_reason")
@@ -1243,6 +1275,7 @@ model Customer {
   customerDeposits CustomerDeposit[]
 
   @@index([customerCode])
+  @@index([linkedBranchId])
   @@index([email])
   @@index([phone])
   @@index([tierId])
@@ -1257,7 +1290,9 @@ model Customer {
 // legacyCustomerId maps rows backfilled from the old shared table.
 model Supplier {
   id                   String    @id @default(uuid())
-  supplierCode         String    @unique @map("supplier_code") // 10-char alphanumeric, same scheme as legacy wholesale codes
+  // supplierCode/linkedBranchId uniqueness are partial unique indexes
+  // (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  supplierCode         String    @map("supplier_code") // 10-char alphanumeric, same scheme as legacy wholesale codes
   legacyCustomerId     String?   @unique @map("legacy_customer_id") // customers.id this row was migrated from; null for natively created suppliers
   name                 String
   contactPerson        String?   @map("contact_person")
@@ -1280,7 +1315,7 @@ model Supplier {
   taxTransactionDetail String?   @map("tax_transaction_detail") // Detail Transaksi Pajak (01/02/03..dst)
   paymentTermId        String?   @map("payment_term_id") // IGDERP-387: termin pembayaran supplier
   paymentTermDays      Int?      @map("payment_term_days") // snapshot of the term's days
-  linkedBranchId       String?   @unique @map("linked_branch_id")
+  linkedBranchId       String?   @map("linked_branch_id")
   notes                String?   @db.Text // Keterangan
   isActive             Boolean   @default(true) @map("is_active")
   createdAt            DateTime  @default(now()) @map("created_at")
@@ -1296,6 +1331,7 @@ model Supplier {
   stockLots       StockLot[] // IGDERP-385: provenance of FIFO cost layers
 
   @@index([supplierCode])
+  @@index([linkedBranchId])
   @@index([legacyCustomerId])
   @@index([isActive])
   @@index([deletedAt])
@@ -2005,7 +2041,8 @@ model StockImportLog {
 
 model ServiceType {
   id          String   @id @default(uuid())
-  code        String   @unique
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code        String
   name        String
   description String?  @db.Text
   basePrice   Decimal  @map("base_price") @db.Decimal(15, 2)
@@ -2226,7 +2263,8 @@ model ServiceCheckpoint {
 // IGDERP-169: device type master (strict source for intake — no free "lainnya")
 model DeviceType {
   id        String   @id @default(uuid())
-  code      String   @unique // stable intake value: handphone, laptop, tablet, smartwatch
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code      String   // stable intake value: handphone, laptop, tablet, smartwatch
   name      String
   isActive  Boolean  @default(true) @map("is_active")
   sortOrder Int      @default(0) @map("sort_order")
@@ -2234,6 +2272,7 @@ model DeviceType {
   updatedAt DateTime @updatedAt @map("updated_at")
   deletedAt DateTime? @map("deleted_at")
 
+  @@index([code])
   @@index([isActive, sortOrder])
   @@map("device_types")
 }
@@ -2915,7 +2954,8 @@ model LiburRequest {
 // ── Shift (work schedules + employee assignments) ──
 model Shift {
   id               String   @id @default(uuid())
-  code             String   @unique
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code             String
   name             String
   clockIn          String   @map("clock_in") // 'HH:MM'
   clockOut         String   @map("clock_out") // 'HH:MM'
@@ -2937,6 +2977,7 @@ model Shift {
   swapFromRequests ShiftSwapRequest[] @relation("ShiftSwapFrom")
   swapToRequests   ShiftSwapRequest[] @relation("ShiftSwapTo")
 
+  @@index([code])
   @@map("shifts")
 }
 
@@ -3063,7 +3104,8 @@ model PayrollComponent {
 // (popup lists it separately); LEVEL normalization uses the Grade master.
 model PayrollComponentMaster {
   id            String   @id @default(uuid())
-  code          String   @unique // 'GAJI-POKOK', 'TUNJ-JABATAN', 'NOMINAL-TFS', ...
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code          String   // 'GAJI-POKOK', 'TUNJ-JABATAN', 'NOMINAL-TFS', ...
   name          String
   description   String?  @db.Text // prefill/computation rule shown in popup
   category      String // 'earning' | 'deduction'
@@ -3090,7 +3132,8 @@ model PayrollComponentMaster {
 
 model LeaveType {
   id                  String    @id @default(uuid())
-  code                String    @unique // 'CUTI-TAHUNAN', 'SAKIT', 'DARURAT', 'TANPA-GAJI'
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code                String    // 'CUTI-TAHUNAN', 'SAKIT', 'DARURAT', 'TANPA-GAJI'
   name                String
   description         String?   @db.Text
   isPaid              Boolean   @default(true) @map("is_paid")
@@ -3114,7 +3157,8 @@ model LeaveType {
 
 model PenaltyType {
   id               String    @id @default(uuid())
-  code             String    @unique // 'DENDA-TERLAMBAT', 'DENDA-LEBIH-LIBUR', 'DENDA-ALPHA', 'DENDA-PULANG-CEPAT', 'DENDA-KELALAIAN', 'DENDA-INDISIPLINER'
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code             String    // 'DENDA-TERLAMBAT', 'DENDA-LEBIH-LIBUR', 'DENDA-ALPHA', 'DENDA-PULANG-CEPAT', 'DENDA-KELALAIAN', 'DENDA-INDISIPLINER'
   name             String
   description      String?   @db.Text
   calculation      String    @default("fixed") @map("calculation") // 'fixed' | 'percent-tier' | 'flexible'
@@ -3143,7 +3187,8 @@ model PenaltyType {
 
 model WorkingLocation {
   id        String   @id @default(uuid())
-  code      String   @unique
+  // partial unique index (WHERE deleted_at IS NULL); do NOT re-add @unique here.
+  code      String
   name      String
   address   String?
   branchId  String?  @map("branch_id") // optional link to an outlet branch

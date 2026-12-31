@@ -18,7 +18,7 @@ describe('ServiceOrdersService.create — Recipient staff (IGDERP-393)', () => {
       customer: { findUnique: jest.fn() },
       deviceType: { findFirst: jest.fn().mockResolvedValue({ code: 'handphone' }) },
       serviceType: {
-        findUnique: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
+        findFirst: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
         findMany: jest.fn().mockResolvedValue([{ id: 'st-1', name: 'Ganti LCD', slaHours: 24, basePrice: 950000 }]),
       },
       product: { findMany: jest.fn().mockResolvedValue([]) },

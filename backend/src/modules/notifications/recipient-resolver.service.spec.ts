@@ -10,7 +10,8 @@ describe('RecipientResolverService', () => {
     userBranch: { findMany: jest.Mock };
     approvalSetting: { findUnique: jest.Mock };
     opnameApproverSetting: { findUnique: jest.Mock; findFirst: jest.Mock };
-    role: { findUnique: jest.Mock };
+    role: { findFirst: jest.Mock };
+    user: { findFirst: jest.Mock; findMany: jest.Mock };
   };
 
   beforeEach(async () => {
@@ -25,7 +26,11 @@ describe('RecipientResolverService', () => {
         findUnique: jest.fn().mockResolvedValue(null),
         findFirst: jest.fn().mockResolvedValue(null),
       },
-      role: { findUnique: jest.fn().mockResolvedValue(null) },
+      role: { findFirst: jest.fn().mockResolvedValue(null) },
+      user: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -110,7 +115,11 @@ describe('RecipientResolverService', () => {
       expect(prisma.employee.findMany).not.toHaveBeenCalled();
       expect(prisma.userBranch.findMany).toHaveBeenCalledWith({
         where: {
-          role: { code: { in: ['OWNER', 'SUPERADMIN'] } },
+          role: {
+            code: { in: ['OWNER', 'SUPERADMIN'] },
+            isActive: true,
+            deletedAt: null,
+          },
           user: { isActive: true, deletedAt: null },
         },
         select: { userId: true },
@@ -145,11 +154,11 @@ describe('RecipientResolverService', () => {
         where: {
           OR: [
             {
-              role: { code: 'CHR' },
+              role: { code: 'CHR', isActive: true, deletedAt: null },
               user: { isActive: true, deletedAt: null },
             },
             {
-              role: { code: 'SPV-HRD' },
+              role: { code: 'SPV-HRD', isActive: true, deletedAt: null },
               branchId: 'branch-1',
               user: { isActive: true, deletedAt: null },
             },
@@ -168,11 +177,11 @@ describe('RecipientResolverService', () => {
         where: {
           OR: [
             {
-              role: { code: 'CHR' },
+              role: { code: 'CHR', isActive: true, deletedAt: null },
               user: { isActive: true, deletedAt: null },
             },
             {
-              role: { code: 'SPV-HRD' },
+              role: { code: 'SPV-HRD', isActive: true, deletedAt: null },
               user: { isActive: true, deletedAt: null },
             },
           ],
@@ -189,6 +198,7 @@ describe('RecipientResolverService', () => {
         roles: ['CFO'],
         userIds: ['u-1', 'u-1', 'u-2'],
       });
+      prisma.user.findMany.mockResolvedValue([{ id: 'u-1' }, { id: 'u-2' }]);
 
       await expect(
         service.resolveApprovalSettingUsers('GOODS_RECEIPT', 'branch-1'),
@@ -197,6 +207,28 @@ describe('RecipientResolverService', () => {
       expect(prisma.approvalSetting.findUnique).toHaveBeenCalledWith({
         where: { category: 'GOODS_RECEIPT' },
       });
+      expect(prisma.user.findMany).toHaveBeenCalledWith({
+        where: {
+          id: { in: ['u-1', 'u-2'] },
+          isActive: true,
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      expect(prisma.userBranch.findMany).not.toHaveBeenCalled();
+    });
+
+    it('drops inactive or soft-deleted configured userIds', async () => {
+      prisma.approvalSetting.findUnique.mockResolvedValue({
+        category: 'GOODS_RECEIPT',
+        roles: ['CFO'],
+        userIds: ['u-1', 'u-deleted', 'u-inactive'],
+      });
+      prisma.user.findMany.mockResolvedValue([{ id: 'u-1' }]);
+
+      await expect(
+        service.resolveApprovalSettingUsers('GOODS_RECEIPT', 'branch-1'),
+      ).resolves.toEqual(['u-1']);
       expect(prisma.userBranch.findMany).not.toHaveBeenCalled();
     });
 
@@ -217,7 +249,11 @@ describe('RecipientResolverService', () => {
 
       expect(prisma.userBranch.findMany).toHaveBeenCalledWith({
         where: {
-          role: { code: { in: ['CFO', 'SPV'] } },
+          role: {
+            code: { in: ['CFO', 'SPV'] },
+            isActive: true,
+            deletedAt: null,
+          },
           user: { isActive: true, deletedAt: null },
           branchId: 'branch-1',
         },
@@ -235,7 +271,11 @@ describe('RecipientResolverService', () => {
 
       expect(prisma.userBranch.findMany).toHaveBeenCalledWith({
         where: {
-          role: { code: { in: DEFAULT_APPROVER_ROLES } },
+          role: {
+            code: { in: DEFAULT_APPROVER_ROLES },
+            isActive: true,
+            deletedAt: null,
+          },
           user: { isActive: true, deletedAt: null },
           branchId: 'branch-2',
         },
@@ -250,6 +290,7 @@ describe('RecipientResolverService', () => {
         outletId: 'outlet-1',
         userId: 'u-override',
       });
+      prisma.user.findFirst.mockResolvedValue({ id: 'u-override' });
 
       await expect(service.resolveOpnameApprovers('outlet-1')).resolves.toEqual([
         'u-override',
@@ -258,8 +299,29 @@ describe('RecipientResolverService', () => {
       expect(prisma.opnameApproverSetting.findUnique).toHaveBeenCalledWith({
         where: { outletId: 'outlet-1' },
       });
+      expect(prisma.user.findFirst).toHaveBeenCalledWith({
+        where: { id: 'u-override', isActive: true, deletedAt: null },
+        select: { id: true },
+      });
       expect(prisma.opnameApproverSetting.findFirst).not.toHaveBeenCalled();
       expect(prisma.userBranch.findMany).not.toHaveBeenCalled();
+    });
+
+    it('ignores an inactive or soft-deleted outlet override user', async () => {
+      prisma.opnameApproverSetting.findUnique.mockResolvedValue({
+        outletId: 'outlet-1',
+        userId: 'u-deleted',
+      });
+      prisma.user.findFirst.mockResolvedValue(null);
+      prisma.opnameApproverSetting.findFirst.mockResolvedValue({
+        outletId: null,
+        role: 'HS',
+      });
+      prisma.userBranch.findMany.mockResolvedValue([{ userId: 'u-hs' }]);
+
+      await expect(service.resolveOpnameApprovers('outlet-1')).resolves.toEqual([
+        'u-hs',
+      ]);
     });
 
     it('falls back to the global default role when no outlet override exists', async () => {
@@ -277,10 +339,10 @@ describe('RecipientResolverService', () => {
       expect(prisma.opnameApproverSetting.findFirst).toHaveBeenCalledWith({
         where: { outletId: null },
       });
-      expect(prisma.role.findUnique).not.toHaveBeenCalled();
+      expect(prisma.role.findFirst).not.toHaveBeenCalled();
       expect(prisma.userBranch.findMany).toHaveBeenCalledWith({
         where: {
-          role: { code: { in: ['HS'] } },
+          role: { code: { in: ['HS'] }, isActive: true, deletedAt: null },
           user: { isActive: true, deletedAt: null },
           branchId: 'outlet-1',
         },
@@ -294,18 +356,18 @@ describe('RecipientResolverService', () => {
         outletId: null,
         role: 'spv',
       });
-      prisma.role.findUnique.mockResolvedValue(null);
+      prisma.role.findFirst.mockResolvedValue(null);
       prisma.userBranch.findMany.mockResolvedValue([{ userId: 'u-hs' }]);
 
       await expect(service.resolveOpnameApprovers(null)).resolves.toEqual(['u-hs']);
 
-      expect(prisma.role.findUnique).toHaveBeenCalledWith({
-        where: { code: 'SPV' },
+      expect(prisma.role.findFirst).toHaveBeenCalledWith({
+        where: { code: 'SPV', deletedAt: null, isActive: true },
         select: { code: true },
       });
       expect(prisma.userBranch.findMany).toHaveBeenCalledWith({
         where: {
-          role: { code: { in: ['HS'] } },
+          role: { code: { in: ['HS'] }, isActive: true, deletedAt: null },
           user: { isActive: true, deletedAt: null },
         },
         select: { userId: true },
@@ -329,7 +391,11 @@ describe('RecipientResolverService', () => {
 
       expect(prisma.userBranch.findMany).toHaveBeenCalledWith({
         where: {
-          role: { code: { in: ['SPV', 'CSO'] } },
+          role: {
+            code: { in: ['SPV', 'CSO'] },
+            isActive: true,
+            deletedAt: null,
+          },
           user: { isActive: true, deletedAt: null },
           branchId: 'branch-1',
         },
@@ -346,7 +412,7 @@ describe('RecipientResolverService', () => {
 
       expect(prisma.userBranch.findMany).toHaveBeenCalledWith({
         where: {
-          role: { code: { in: ['OWNER'] } },
+          role: { code: { in: ['OWNER'] }, isActive: true, deletedAt: null },
           user: { isActive: true, deletedAt: null },
         },
         select: { userId: true },

@@ -13,12 +13,12 @@ export type BranchType = (typeof BRANCH_TYPES)[number];
 
 export function outletOnlyWhere<T extends object = Record<string, never>>(
   extra?: T,
-): { isActive: true; type: 'SALES' } & T {
-  return { isActive: true, type: 'SALES', ...(extra ?? ({} as T)) };
+): { isActive: true; deletedAt: null; type: 'SALES' } & T {
+  return { isActive: true, deletedAt: null, type: 'SALES', ...(extra ?? ({} as T)) };
 }
 
 export function activeBranchesWhere<T extends object = Record<string, never>>(
   extra?: T,
-): { isActive: true } & T {
-  return { isActive: true, ...(extra ?? ({} as T)) };
+): { isActive: true; deletedAt: null } & T {
+  return { isActive: true, deletedAt: null, ...(extra ?? ({} as T)) };
 }

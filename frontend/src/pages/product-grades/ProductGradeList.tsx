@@ -86,7 +86,7 @@ export default function ProductGradeList() {
     mutationFn: (gradeId: string) => productGradesService.delete(gradeId),
     onSuccess: () => {
       invalidate();
-      toast.success("Grade dinonaktifkan");
+      toast.success("Grade berhasil dihapus");
       setDeleteTarget(null);
     },
     onError: (error: any) => {
@@ -488,7 +488,10 @@ export default function ProductGradeList() {
           </DialogHeader>
           <p className="text-sm text-gray-600 dark:text-gray-400">
             Hapus grade <span className="font-semibold">"{deleteTarget?.name}"</span>?
-            {deleteTarget && " Grade yang masih dipakai produk tidak bisa dihapus."}
+            <span className="block mt-1">
+              Tindakan ini akan melakukan soft delete. Data grade tidak akan muncul di daftar, tetapi masih tersimpan di database.
+              {deleteTarget && " Grade yang masih dipakai produk tidak bisa dihapus."}
+            </span>
           </p>
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => setDeleteTarget(null)}>

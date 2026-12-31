@@ -26,23 +26,29 @@ describe('ShiftsService', () => {
 
   describe('generateCode / create', () => {
     it('auto-generates an SHF-XXXXXXXX code when omitted', async () => {
-      prisma.shift.findUnique.mockResolvedValue(null);
       prisma.shift.findFirst.mockResolvedValue(null);
       prisma.shift.create.mockImplementation(async ({ data }: any) => ({ id: 'new', ...data }));
       const res: any = await service.create({ name: 'Pagi', clockIn: '08:00', clockOut: '17:00' } as any);
       expect(res.code).toMatch(/^SHF-[0-9A-F]{8}$/);
+      expect(prisma.shift.findFirst).toHaveBeenCalledWith({
+        where: { code: expect.stringMatching(/^SHF-/), deletedAt: null },
+      });
     });
 
-    it('rejects duplicate code', async () => {
-      prisma.shift.findUnique.mockResolvedValue({ id: 'x' });
+    it('rejects duplicate code among live shifts', async () => {
+      prisma.shift.findFirst.mockResolvedValue({ id: 'x' });
       await expect(
         service.create({ code: 'SHF-DUP', name: 'Pagi', clockIn: '08:00', clockOut: '17:00' } as any),
       ).rejects.toBeInstanceOf(ConflictException);
+      expect(prisma.shift.findFirst).toHaveBeenCalledWith({
+        where: { code: 'SHF-DUP', deletedAt: null },
+      });
     });
 
     it('rejects duplicate name', async () => {
-      prisma.shift.findUnique.mockResolvedValue(null);
-      prisma.shift.findFirst.mockResolvedValue({ id: 'x' });
+      prisma.shift.findFirst.mockImplementation(async ({ where }: any) =>
+        where.name ? { id: 'x' } : null,
+      );
       await expect(
         service.create({ name: 'Pagi', clockIn: '08:00', clockOut: '17:00' } as any),
       ).rejects.toBeInstanceOf(ConflictException);
@@ -105,6 +111,17 @@ describe('ShiftsService', () => {
       await expect(service.update('nope', { name: 'X' } as any)).rejects.toBeInstanceOf(
         NotFoundException,
       );
+    });
+
+    it('code change duplicate check ignores soft-deleted rows', async () => {
+      prisma.shift.findFirst
+        .mockResolvedValueOnce({ id: 's-1', code: 'OLD', name: 'Pagi' })
+        .mockResolvedValueOnce(null);
+      prisma.shift.update.mockResolvedValue({ id: 's-1' });
+      await service.update('s-1', { code: 'NEW' } as any);
+      expect(prisma.shift.findFirst).toHaveBeenLastCalledWith({
+        where: { code: 'NEW', deletedAt: null },
+      });
     });
   });
 

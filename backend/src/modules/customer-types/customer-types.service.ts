@@ -33,8 +33,8 @@ export class CustomerTypesService {
       const random = randomBytes(4).toString('hex').toUpperCase();
       code = `SLT-${random}`;
 
-      const existing = await this.prisma.customerType.findUnique({
-        where: { code },
+      const existing = await this.prisma.customerType.findFirst({
+        where: { code, deletedAt: null },
       });
 
       if (!existing) {
@@ -138,8 +138,8 @@ export class CustomerTypesService {
       code = await this.generateCode();
     } else {
       // Check code uniqueness
-      const existing = await this.prisma.customerType.findUnique({
-        where: { code },
+      const existing = await this.prisma.customerType.findFirst({
+        where: { code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Customer type code already exists');
@@ -202,8 +202,8 @@ export class CustomerTypesService {
 
     // Check code uniqueness if updating
     if (updateCustomerTypeDto.code && updateCustomerTypeDto.code !== customerType.code) {
-      const existing = await this.prisma.customerType.findUnique({
-        where: { code: updateCustomerTypeDto.code },
+      const existing = await this.prisma.customerType.findFirst({
+        where: { code: updateCustomerTypeDto.code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Customer type code already exists');

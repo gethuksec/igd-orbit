@@ -38,7 +38,12 @@ describe('RolesService SUPERADMIN guard (IGDERP-121)', () => {
 
   beforeEach(() => {
     prisma = {
-      role: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
+      role: {
+        findUnique: jest.fn(),
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn(),
+        update: jest.fn(),
+      },
       userBranch: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const redis: any = { incr: jest.fn() };
@@ -60,7 +65,7 @@ describe('RolesService SUPERADMIN guard (IGDERP-121)', () => {
     ['parentRoleId', { parentRoleId: 'role-owner' }],
     ['defaultPermissions', { defaultPermissions: [] }],
   ])('rejects SUPERADMIN update touching %s', async (_field, dto) => {
-    prisma.role.findUnique.mockResolvedValue(SUPERADMIN_ROW);
+    prisma.role.findFirst.mockResolvedValue(SUPERADMIN_ROW);
     await expect(
       service.update('role-superadmin', dto as any, 'u1', { roles: ['SUPERADMIN'] }),
     ).rejects.toThrow(BadRequestException);
@@ -68,14 +73,14 @@ describe('RolesService SUPERADMIN guard (IGDERP-121)', () => {
   });
 
   it('allows a no-op update call on SUPERADMIN (no DB-only violation)', async () => {
-    prisma.role.findUnique.mockResolvedValue(SUPERADMIN_ROW);
+    prisma.role.findFirst.mockResolvedValue(SUPERADMIN_ROW);
     prisma.role.update.mockResolvedValue(SUPERADMIN_ROW);
     await service.update('role-superadmin', {}, 'u1', { roles: ['SUPERADMIN'] });
     expect(prisma.role.update).toHaveBeenCalled();
   });
 
   it('lets flexible roles update normally (121: only SUPERADMIN is fixed)', async () => {
-    prisma.role.findUnique.mockResolvedValue(OWNER_ROW);
+    prisma.role.findFirst.mockResolvedValue(OWNER_ROW);
     prisma.role.update.mockResolvedValue({ ...OWNER_ROW, name: 'Pemilik' });
     const out = await service.update(
       'role-owner',
@@ -87,14 +92,17 @@ describe('RolesService SUPERADMIN guard (IGDERP-121)', () => {
   });
 
   it('rejects unknown role ids before any guard logic', async () => {
-    prisma.role.findUnique.mockResolvedValue(null);
+    prisma.role.findFirst.mockResolvedValue(null);
     await expect(
       service.update('nope', { name: 'x' } as any, 'u1'),
     ).rejects.toThrow(NotFoundException);
+    expect(prisma.role.findFirst).toHaveBeenCalledWith({
+      where: { id: 'nope', deletedAt: null },
+    });
   });
 
   it('refuses to deactivate SUPERADMIN via softDelete', async () => {
-    prisma.role.findUnique.mockResolvedValue({
+    prisma.role.findFirst.mockResolvedValue({
       ...SUPERADMIN_ROW,
       _count: { userBranches: 1 },
     });
@@ -105,7 +113,7 @@ describe('RolesService SUPERADMIN guard (IGDERP-121)', () => {
   });
 
   it('lets SUPERADMIN deactivate a flexible assigned role (manual ops stay possible)', async () => {
-    prisma.role.findUnique.mockResolvedValue({
+    prisma.role.findFirst.mockResolvedValue({
       ...OWNER_ROW,
       _count: { userBranches: 2 },
     });
@@ -114,5 +122,9 @@ describe('RolesService SUPERADMIN guard (IGDERP-121)', () => {
       roles: ['SUPERADMIN'],
     });
     expect(out.isActive).toBe(false);
+    expect(prisma.role.update).toHaveBeenCalledWith({
+      where: { id: 'role-owner' },
+      data: { isActive: false, deletedAt: expect.any(Date) },
+    });
   });
 });

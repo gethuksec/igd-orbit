@@ -8,6 +8,7 @@ import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
 import { FormSelect } from '@/components/ui/form-select';
@@ -201,12 +202,12 @@ export default function PositionList() {
     mutationFn: (id: string) => api.delete(`/positions/${id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["positions"] });
-      toast.success("Jabatan berhasil dinonaktifkan");
+      toast.success("Jabatan berhasil dihapus");
       setDeleteModalOpen(false);
       setToDelete(null);
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.message || "Gagal menonaktifkan jabatan");
+      toast.error(error.response?.data?.message || "Gagal menghapus jabatan");
     },
   });
 
@@ -452,7 +453,8 @@ export default function PositionList() {
             </button>
             <button
               type="button"
-              title="Nonaktifkan"
+              title="Hapus"
+              aria-label={`Hapus ${row.name}`}
               onClick={() => {
                 setToDelete({ id: row.id, name: row.name });
                 setDeleteModalOpen(true);
@@ -495,7 +497,8 @@ export default function PositionList() {
                 </button>
                 <button
                   type="button"
-                  title="Nonaktifkan"
+                  title="Hapus"
+                  aria-label={`Hapus ${row.name}`}
                   onClick={() => {
                     setToDelete({ id: row.id, name: row.name });
                     setDeleteModalOpen(true);
@@ -600,6 +603,7 @@ export default function PositionList() {
                 showOnSrPicker: formData.showOnSrPicker,
                 showOnTechnicianPicker: formData.showOnTechnicianPicker,
                 showOnStockRequestPicker: formData.showOnStockRequestPicker,
+                ...(editing ? { isActive: formData.isActive } : {}),
               });
             }}
             className="space-y-4"
@@ -732,6 +736,20 @@ export default function PositionList() {
                 Dipakai sebagai saran shift saat assign roster &amp; acuan jam attendance bila tanpa roster.
               </p>
             </div>
+            {editing && (
+              <div>
+                <label className="block text-sm font-medium mb-1">Status</label>
+                <label className="flex cursor-pointer items-center gap-2.5">
+                  <Switch
+                    checked={formData.isActive}
+                    onCheckedChange={(v) => setFormData({ ...formData, isActive: v })}
+                  />
+                  <StatusDot tone={formData.isActive ? "ok" : "off"}>
+                    {formData.isActive ? "Aktif" : "Tidak Aktif"}
+                  </StatusDot>
+                </label>
+              </div>
+            )}
             <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-2">
               <p className="text-sm font-medium">Tampil di pilihan staff</p>
               <label className="flex items-center gap-2 text-sm cursor-pointer">
@@ -786,13 +804,14 @@ export default function PositionList() {
       <Dialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Nonaktifkan Jabatan</DialogTitle>
+            <DialogTitle>Konfirmasi Hapus</DialogTitle>
           </DialogHeader>
           <div className="flex items-start gap-3 bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-800 rounded-lg p-3">
             <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 mt-0.5" />
             <p className="text-sm text-amber-800 dark:text-amber-200">
-              Jabatan <b>{toDelete?.name}</b> akan dinonaktifkan. Jabatan yang masih dipakai karyawan
-              tidak bisa dinonaktifkan — pindahkan dulu.
+              Apakah Anda yakin ingin menghapus jabatan <b>{toDelete?.name}</b>? Tindakan ini akan
+              melakukan soft delete: data tidak akan muncul di daftar, tetapi masih tersimpan di database.
+              Jabatan yang masih dipakai karyawan tidak bisa dihapus — pindahkan dulu.
             </p>
           </div>
           <div className="flex gap-2 pt-2">
@@ -804,7 +823,7 @@ export default function PositionList() {
               disabled={deleteMutation.isPending}
               onClick={() => toDelete && deleteMutation.mutate(toDelete.id)}
             >
-              {deleteMutation.isPending ? "Memproses..." : "Nonaktifkan"}
+              {deleteMutation.isPending ? "Menghapus..." : "Hapus"}
             </Button>
           </div>
         </DialogContent>

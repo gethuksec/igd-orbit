@@ -274,7 +274,7 @@ export class OutletTargetsIoService {
     userId?: string,
   ): Promise<{ savedCount: number; branchId: string; year: number }> {
     const branch = await this.prisma.branch.findUnique({
-      where: { id: dto.branchId },
+      where: { id: dto.branchId, deletedAt: null },
       select: { id: true },
     });
     if (!branch) {

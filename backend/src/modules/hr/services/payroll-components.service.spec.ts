@@ -25,12 +25,12 @@ async function boot() {
 describe('PayrollComponentsService (IGDERP-284)', () => {
   it('creates an earning component with generated code', async () => {
     const { service, prisma }: any = await boot();
-    prisma.payrollComponentMaster.findUnique.mockResolvedValue(null);
     prisma.payrollComponentMaster.findFirst.mockResolvedValue(null);
     prisma.payrollComponentMaster.create.mockImplementation(async ({ data }: any) => ({ id: 'c-1', ...data }));
     const res: any = await service.create({ name: 'Gaji Pokok', category: 'earning', source: 'manual' });
     expect(res.category).toBe('earning');
     expect(res.code).toMatch(/^CMP-/);
+    expect(prisma.payrollComponentMaster.findUnique).not.toHaveBeenCalled();
   });
 
   it('rejects unknown category', async () => {
@@ -54,18 +54,22 @@ describe('PayrollComponentsService (IGDERP-284)', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('rejects duplicate code', async () => {
+  it('rejects duplicate code among live rows', async () => {
     const { service, prisma }: any = await boot();
-    prisma.payrollComponentMaster.findUnique.mockResolvedValue({ id: 'c-0', code: 'GAJI-POKOK' });
+    prisma.payrollComponentMaster.findFirst.mockResolvedValue({ id: 'c-0', code: 'GAJI-POKOK' });
     await expect(
       service.create({ code: 'GAJI-POKOK', name: 'Other', category: 'earning' } as any),
     ).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.payrollComponentMaster.findFirst).toHaveBeenCalledWith({
+      where: { code: 'GAJI-POKOK', deletedAt: null },
+    });
   });
 
   it('rejects duplicate name among live rows', async () => {
     const { service, prisma }: any = await boot();
-    prisma.payrollComponentMaster.findUnique.mockResolvedValue(null);
-    prisma.payrollComponentMaster.findFirst.mockResolvedValue({ id: 'c-0', name: 'Gaji Pokok' });
+    prisma.payrollComponentMaster.findFirst.mockImplementation(async ({ where }: any) =>
+      where.name ? { id: 'c-0', name: 'Gaji Pokok' } : null,
+    );
     await expect(
       service.create({ name: 'Gaji Pokok', category: 'earning' } as any),
     ).rejects.toBeInstanceOf(ConflictException);
@@ -99,5 +103,17 @@ describe('PayrollComponentsService (IGDERP-284)', () => {
     const { service, prisma }: any = await boot();
     prisma.payrollComponentMaster.findFirst.mockResolvedValue(null);
     await expect(service.remove('nope')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('update duplicate-code check ignores soft-deleted rows', async () => {
+    const { service, prisma }: any = await boot();
+    prisma.payrollComponentMaster.findFirst
+      .mockResolvedValueOnce({ id: 'c-1', code: 'OLD', name: 'Old' })
+      .mockResolvedValueOnce(null); // new code free
+    prisma.payrollComponentMaster.update.mockResolvedValue({ id: 'c-1' });
+    await service.update('c-1', { code: 'NEW' } as any);
+    expect(prisma.payrollComponentMaster.findFirst).toHaveBeenLastCalledWith({
+      where: { code: 'NEW', deletedAt: null },
+    });
   });
 });

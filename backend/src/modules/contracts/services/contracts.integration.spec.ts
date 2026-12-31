@@ -81,12 +81,12 @@ describe('HR contracts boundary (IGDERP-270 integration)', () => {
     expect(prisma.branch.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: outletOnlyWhere() }),
     );
-    expect(prisma.branch.findMany.mock.calls[0][0].where).toEqual({ isActive: true, type: 'SALES' });
+    expect(prisma.branch.findMany.mock.calls[0][0].where).toEqual({ isActive: true, type: 'SALES', deletedAt: null });
 
     await stockRequests.listIntakeLinks();
     const lastCall =
       prisma.branch.findMany.mock.calls[prisma.branch.findMany.mock.calls.length - 1][0];
-    expect(lastCall.where).toEqual({ isActive: true, type: 'SALES' });
+    expect(lastCall.where).toEqual({ isActive: true, type: 'SALES', deletedAt: null });
 
     expect(prisma.workingLocation.findMany).not.toHaveBeenCalled();
     expect(prisma.workingLocation.findFirst).not.toHaveBeenCalled();
@@ -101,7 +101,7 @@ describe('HR contracts boundary (IGDERP-270 integration)', () => {
       userBranch: { create: jest.fn() },
     };
     prisma.$transaction.mockImplementation(async (cb: any) => cb(tx));
-    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.findFirst.mockResolvedValue(null);
     prisma.position.findUnique.mockResolvedValue({
       id: 'pos-1',
       isActive: true,

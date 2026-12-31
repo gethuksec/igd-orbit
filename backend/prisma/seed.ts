@@ -50,7 +50,7 @@ function generateIntakeToken(): string {
 async function generateUniqueIntakeToken(maxAttempts = 10): Promise<string> {
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const intakeToken = generateIntakeToken();
-    const existing = await prisma.branch.findUnique({ where: { intakeToken } });
+    const existing = await prisma.branch.findFirst({ where: { intakeToken, deletedAt: null } });
     if (!existing) return intakeToken;
   }
   throw new Error('Failed to generate unique intake token after multiple attempts');
@@ -60,7 +60,7 @@ async function generateUniqueIntakeSlug(name: string, maxAttempts = 10): Promise
   const base = slugifyBranchName(name);
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const intakeSlug = `${base}-${shortToken()}`;
-    const existing = await prisma.branch.findUnique({ where: { intakeSlug } });
+    const existing = await prisma.branch.findFirst({ where: { intakeSlug, deletedAt: null } });
     if (!existing) return intakeSlug;
   }
   throw new Error('Failed to generate unique intake slug after multiple attempts');
@@ -93,85 +93,103 @@ async function main() {
     intakeToken: await generateUniqueIntakeToken(),
     intakeSlug: await generateUniqueIntakeSlug('IGD Jember'),
   };
-  const branch1 = await prisma.branch.upsert({
-    where: { code: 'BR-001' },
-    update: {
-      name: 'IGD Jember',
-      phone: '0331-123456',
-      email: 'jember.pusat@igdgroup.com',
-      address: 'Jl. Sudirman No. 123',
-      city: 'Jember',
-      province: 'Jawa Timur',
-      isActive: true,
-    },
-    create: {
-      code: 'BR-001',
-      name: 'IGD Jember',
-      phone: '0331-123456',
-      email: 'jember.pusat@igdgroup.com',
-      address: 'Jl. Sudirman No. 123',
-      city: 'Jember',
-      province: 'Jawa Timur',
-      isActive: true,
-      ...branch1Intake,
-    },
+  const branch1Existing = await prisma.branch.findFirst({
+    where: { code: 'BR-001', deletedAt: null },
   });
+  const branch1 = branch1Existing
+    ? await prisma.branch.update({
+        where: { id: branch1Existing.id },
+        data: {
+          name: 'IGD Jember',
+          phone: '0331-123456',
+          email: 'jember.pusat@igdgroup.com',
+          address: 'Jl. Sudirman No. 123',
+          city: 'Jember',
+          province: 'Jawa Timur',
+          isActive: true,
+        },
+      })
+    : await prisma.branch.create({
+        data: {
+          code: 'BR-001',
+          name: 'IGD Jember',
+          phone: '0331-123456',
+          email: 'jember.pusat@igdgroup.com',
+          address: 'Jl. Sudirman No. 123',
+          city: 'Jember',
+          province: 'Jawa Timur',
+          isActive: true,
+          ...branch1Intake,
+        },
+      });
 
   const branch2Intake = {
     intakeToken: await generateUniqueIntakeToken(),
     intakeSlug: await generateUniqueIntakeSlug('IGD Kalisat'),
   };
-  const branch2 = await prisma.branch.upsert({
-    where: { code: 'BR-002' },
-    update: {
-      name: 'IGD Kalisat',
-      phone: '0331-234567',
-      email: 'jember.kalisat@igdgroup.com',
-      address: 'Jl. PB. Sudirman No. 2, Kalisat',
-      city: 'Jember',
-      province: 'Jawa Timur',
-      isActive: true,
-    },
-    create: {
-      code: 'BR-002',
-      name: 'IGD Kalisat',
-      phone: '0331-234567',
-      email: 'jember.kalisat@igdgroup.com',
-      address: 'Jl. PB. Sudirman No. 2, Kalisat',
-      city: 'Jember',
-      province: 'Jawa Timur',
-      isActive: true,
-      ...branch2Intake,
-    },
+  const branch2Existing = await prisma.branch.findFirst({
+    where: { code: 'BR-002', deletedAt: null },
   });
+  const branch2 = branch2Existing
+    ? await prisma.branch.update({
+        where: { id: branch2Existing.id },
+        data: {
+          name: 'IGD Kalisat',
+          phone: '0331-234567',
+          email: 'jember.kalisat@igdgroup.com',
+          address: 'Jl. PB. Sudirman No. 2, Kalisat',
+          city: 'Jember',
+          province: 'Jawa Timur',
+          isActive: true,
+        },
+      })
+    : await prisma.branch.create({
+        data: {
+          code: 'BR-002',
+          name: 'IGD Kalisat',
+          phone: '0331-234567',
+          email: 'jember.kalisat@igdgroup.com',
+          address: 'Jl. PB. Sudirman No. 2, Kalisat',
+          city: 'Jember',
+          province: 'Jawa Timur',
+          isActive: true,
+          ...branch2Intake,
+        },
+      });
 
   const branch3Intake = {
     intakeToken: await generateUniqueIntakeToken(),
     intakeSlug: await generateUniqueIntakeSlug('iSaid Jember'),
   };
-  const branch3 = await prisma.branch.upsert({
-    where: { code: 'BR-003' },
-    update: {
-      name: 'iSaid Jember',
-      phone: '0331-345678',
-      email: 'jember.isaid@igdgroup.com',
-      address: 'Jl. Imam Bonjol No. 10, Jember',
-      city: 'Jember',
-      province: 'Jawa Timur',
-      isActive: true,
-    },
-    create: {
-      code: 'BR-003',
-      name: 'iSaid Jember',
-      phone: '0331-345678',
-      email: 'jember.isaid@igdgroup.com',
-      address: 'Jl. Imam Bonjol No. 10, Jember',
-      city: 'Jember',
-      province: 'Jawa Timur',
-      isActive: true,
-      ...branch3Intake,
-    },
+  const branch3Existing = await prisma.branch.findFirst({
+    where: { code: 'BR-003', deletedAt: null },
   });
+  const branch3 = branch3Existing
+    ? await prisma.branch.update({
+        where: { id: branch3Existing.id },
+        data: {
+          name: 'iSaid Jember',
+          phone: '0331-345678',
+          email: 'jember.isaid@igdgroup.com',
+          address: 'Jl. Imam Bonjol No. 10, Jember',
+          city: 'Jember',
+          province: 'Jawa Timur',
+          isActive: true,
+        },
+      })
+    : await prisma.branch.create({
+        data: {
+          code: 'BR-003',
+          name: 'iSaid Jember',
+          phone: '0331-345678',
+          email: 'jember.isaid@igdgroup.com',
+          address: 'Jl. Imam Bonjol No. 10, Jember',
+          city: 'Jember',
+          province: 'Jawa Timur',
+          isActive: true,
+          ...branch3Intake,
+        },
+      });
 
   // Backfill only missing intake identity fields on existing seeded SALES branches.
   for (const branch of [branch1, branch2, branch3]) {
@@ -199,11 +217,19 @@ async function main() {
     { code: 'WH-ISA-BAD', name: 'Gudang Rusak - iSaid Jember', city: 'Jember', address: 'Jl. Imam Bonjol No. 10, Jember', phone: '0331-345678', email: 'jember.isaid@igdgroup.com', type: 'BAD', scope: 'OUTLET', outletId: branch3.id },
   ];
   for (const w of outletWarehouses) {
-    await prisma.warehouse.upsert({
-      where: { code: w.code },
-      update: { name: w.name, city: w.city, address: w.address, phone: w.phone, email: w.email, type: w.type, scope: w.scope, outletId: w.outletId, isActive: true },
-      create: { code: w.code, name: w.name, city: w.city, address: w.address, phone: w.phone, email: w.email, type: w.type, scope: w.scope, outletId: w.outletId, isActive: true },
+    const existing = await prisma.warehouse.findFirst({
+      where: { code: w.code, deletedAt: null },
     });
+    if (existing) {
+      await prisma.warehouse.update({
+        where: { id: existing.id },
+        data: { name: w.name, city: w.city, address: w.address, phone: w.phone, email: w.email, type: w.type, scope: w.scope, outletId: w.outletId, isActive: true },
+      });
+    } else {
+      await prisma.warehouse.create({
+        data: { code: w.code, name: w.name, city: w.city, address: w.address, phone: w.phone, email: w.email, type: w.type, scope: w.scope, outletId: w.outletId, isActive: true },
+      });
+    }
   }
   const systemWarehouses = [
     { code: 'CENTRAL-GOOD', name: 'Central Good Stock', type: 'GOOD', isMarketplace: false },
@@ -212,11 +238,19 @@ async function main() {
     { code: 'CENTRAL-MP', name: 'Central Marketplace Stock', type: 'GOOD', isMarketplace: true },
   ];
   for (const w of systemWarehouses) {
-    await prisma.warehouse.upsert({
-      where: { code: w.code },
-      update: { name: w.name, city: 'Jember', type: w.type, scope: 'SYSTEM', outletId: null, isActive: true, isMarketplace: w.isMarketplace },
-      create: { code: w.code, name: w.name, city: 'Jember', type: w.type, scope: 'SYSTEM', outletId: null, isActive: true, isMarketplace: w.isMarketplace },
+    const existing = await prisma.warehouse.findFirst({
+      where: { code: w.code, deletedAt: null },
     });
+    if (existing) {
+      await prisma.warehouse.update({
+        where: { id: existing.id },
+        data: { name: w.name, city: 'Jember', type: w.type, scope: 'SYSTEM', outletId: null, isActive: true, isMarketplace: w.isMarketplace },
+      });
+    } else {
+      await prisma.warehouse.create({
+        data: { code: w.code, name: w.name, city: 'Jember', type: w.type, scope: 'SYSTEM', outletId: null, isActive: true, isMarketplace: w.isMarketplace },
+      });
+    }
   }
 
   // 2. Create Roles — ORG-REAL tree (IGDERP-237, chart locked 2026-11-04)
@@ -225,14 +259,20 @@ async function main() {
   console.log('👥 Creating roles (ORG-REAL tree)...');
   const roleByCode = new Map<string, { id: string }>();
   for (const r of ROLE_TREE) {
-    const saved = await prisma.role.upsert({
-      where: { code: r.code },
-      update: { name: r.name, description: r.description, level: r.level, isActive: true },
-      // IGDERP-383: showOnPos is create-only by design (like isSystemRole) —
-      // reseed must never clobber an admin's toggle. Existing rows converge
-      // via migration 20261208150000_role_show_on_pos_r383 backfill.
-      create: { code: r.code, name: r.name, description: r.description, level: r.level, defaultPermissions: r.permissions, isSystemRole: r.code === 'SUPERADMIN', isActive: true, showOnPos: r.showOnPos ?? false },
+    const existing = await prisma.role.findFirst({
+      where: { code: r.code, deletedAt: null },
     });
+    const saved = existing
+      ? await prisma.role.update({
+          where: { id: existing.id },
+          data: { name: r.name, description: r.description, level: r.level, isActive: true },
+        })
+      : await prisma.role.create({
+          // IGDERP-383: showOnPos is create-only by design (like isSystemRole) —
+          // reseed must never clobber an admin's toggle. Existing rows converge
+          // via migration 20261208150000_role_show_on_pos_r383 backfill.
+          data: { code: r.code, name: r.name, description: r.description, level: r.level, defaultPermissions: r.permissions, isSystemRole: r.code === 'SUPERADMIN', isActive: true, showOnPos: r.showOnPos ?? false },
+        });
     roleByCode.set(r.code, saved);
   }
   // Second pass: wire parentRoleId (parents guaranteed to exist now)
@@ -285,11 +325,19 @@ async function main() {
   // Tunai is immutable (no edit/delete/deactivate) and implicitly allowed to
   // every role. Non-Tunai terms default to AS-SE / AS-SRV / HS.
   console.log('💳 Seeding payment terms (Tunai + role access)...');
-  await prisma.paymentTerm.upsert({
-    where: { code: 'TUNAI' },
-    update: { isSystem: true },
-    create: { code: 'TUNAI', name: 'Tunai', days: 0, isActive: true, isSystem: true },
+  const existingTunai = await prisma.paymentTerm.findFirst({
+    where: { code: 'TUNAI', deletedAt: null },
   });
+  if (existingTunai) {
+    await prisma.paymentTerm.update({
+      where: { id: existingTunai.id },
+      data: { isSystem: true },
+    });
+  } else {
+    await prisma.paymentTerm.create({
+      data: { code: 'TUNAI', name: 'Tunai', days: 0, isActive: true, isSystem: true },
+    });
+  }
   const termAccessRoles = ['AS-SE', 'AS-SRV', 'HS']
     .map((code) => roleByCode.get(code))
     .filter(Boolean) as Array<{ id: string }>;
@@ -324,11 +372,17 @@ async function main() {
     { code: 'deposit', name: 'Deposit', isSystem: false, showInPos: false, showInSr: false, showInService: false, sortOrder: 5 },
   ];
   for (const seed of paymentMethodSeeds) {
-    await prisma.paymentMethod.upsert({
-      where: { code: seed.code },
-      update: seed.isSystem ? { isSystem: true } : {},
-      create: { ...seed, isActive: true },
+    const existing = await prisma.paymentMethod.findFirst({
+      where: { code: seed.code, deletedAt: null },
     });
+    if (!existing) {
+      await prisma.paymentMethod.create({ data: { ...seed, isActive: true } });
+    } else if (seed.isSystem) {
+      await prisma.paymentMethod.update({
+        where: { id: existing.id },
+        data: { isSystem: true },
+      });
+    }
   }
   console.log('✅ Payment methods seeded (canonical + surface toggles)');
 
@@ -344,7 +398,7 @@ async function main() {
     OWNER: moduleWildcards,
   };
   for (const [roleCode, keys] of Object.entries(moduleAccessByRole)) {
-    const role = await prisma.role.findUnique({ where: { code: roleCode } });
+    const role = await prisma.role.findFirst({ where: { code: roleCode, deletedAt: null } });
     if (!role) continue;
     const merged = [...new Set([...role.defaultPermissions, ...keys])];
     if (merged.length !== role.defaultPermissions.length) {
@@ -363,7 +417,7 @@ async function main() {
     OWNER: ['inventory.request.approve'],
   };
   for (const [roleCode, keys] of Object.entries(requestApproveByRole)) {
-    const role = await prisma.role.findUnique({ where: { code: roleCode } });
+    const role = await prisma.role.findFirst({ where: { code: roleCode, deletedAt: null } });
     if (!role) continue;
     const merged = [...new Set([...role.defaultPermissions, ...keys])];
     if (merged.length !== role.defaultPermissions.length) {
@@ -382,7 +436,7 @@ async function main() {
     OWNER: ['inventory.rack.capacity.edit'],
   };
   for (const [roleCode, keys] of Object.entries(rackCapacityByRole)) {
-    const role = await prisma.role.findUnique({ where: { code: roleCode } });
+    const role = await prisma.role.findFirst({ where: { code: roleCode, deletedAt: null } });
     if (!role) continue;
     const merged = [...new Set([...role.defaultPermissions, ...keys])];
     if (merged.length !== role.defaultPermissions.length) {
@@ -397,12 +451,12 @@ async function main() {
   // 3. Bootstrap users (ORG-REAL, empty-first: only the two login accounts)
   console.log('👤 Creating bootstrap users...');
   const superadminPassword = await hashPassword('SuperAdmin@1234');
-  const existingSuperadmin = await prisma.user.findUnique({
-    where: { email: 'superadmin@igdgroup.com' },
+  const existingSuperadmin = await prisma.user.findFirst({
+    where: { email: 'superadmin@igdgroup.com', deletedAt: null },
   });
   const superadmin = existingSuperadmin
     ? await prisma.user.update({
-        where: { email: 'superadmin@igdgroup.com' },
+        where: { id: existingSuperadmin.id },
         data: {
           passwordHash: superadminPassword, // Force update password
           fullName: 'Super Administrator',
@@ -423,22 +477,28 @@ async function main() {
       });
 
   // OWNER user (Tier 1)
-  const owner = await prisma.user.upsert({
-    where: { email: 'owner@igdgroup.com' },
-    update: {
-      passwordHash: tier1Password,
-      fullName: 'Budi Santoso',
-    },
-    create: {
-      email: 'owner@igdgroup.com',
-      username: 'owner',
-      passwordHash: tier1Password,
-      fullName: 'Budi Santoso',
-      phone: '081234567890',
-      isActive: true,
-      isVerified: true,
-    },
+  const existingOwner = await prisma.user.findFirst({
+    where: { email: 'owner@igdgroup.com', deletedAt: null },
   });
+  const owner = existingOwner
+    ? await prisma.user.update({
+        where: { id: existingOwner.id },
+        data: {
+          passwordHash: tier1Password,
+          fullName: 'Budi Santoso',
+        },
+      })
+    : await prisma.user.create({
+        data: {
+          email: 'owner@igdgroup.com',
+          username: 'owner',
+          passwordHash: tier1Password,
+          fullName: 'Budi Santoso',
+          phone: '081234567890',
+          isActive: true,
+          isVerified: true,
+        },
+      });
 
   // 4. Assign bootstrap roles (superadmin + owner only)
   console.log('🔗 Assigning user roles...');
@@ -496,60 +556,75 @@ async function main() {
   }
 
   console.log('📁 Creating categories...');
-  await prisma.category.upsert({
-    where: { code: 'ELEC000001' },
-    update: {},
-    create: {
-      code: 'ELEC000001',
-      name: 'Elektronik',
-      description: 'Produk elektronik umum',
-      isActive: true,
-    },
+  const existingElektronik = await prisma.category.findFirst({
+    where: { code: 'ELEC000001', deletedAt: null },
   });
+  if (!existingElektronik) {
+    await prisma.category.create({
+      data: {
+        code: 'ELEC000001',
+        name: 'Elektronik',
+        description: 'Produk elektronik umum',
+        isActive: true,
+      },
+    });
+  }
 
-  await prisma.category.upsert({
-    where: { code: 'PHONE00001' },
-    update: {},
-    create: {
-      code: 'PHONE00001',
-      name: 'Handphone',
-      description: 'Smartphone dan aksesoris',
-      isActive: true,
-    },
+  const existingHandphone = await prisma.category.findFirst({
+    where: { code: 'PHONE00001', deletedAt: null },
   });
+  if (!existingHandphone) {
+    await prisma.category.create({
+      data: {
+        code: 'PHONE00001',
+        name: 'Handphone',
+        description: 'Smartphone dan aksesoris',
+        isActive: true,
+      },
+    });
+  }
 
-  await prisma.category.upsert({
-    where: { code: 'LAPTOP0001' },
-    update: {},
-    create: {
-      code: 'LAPTOP0001',
-      name: 'Laptop',
-      description: 'Laptop dan komputer',
-      isActive: true,
-    },
+  const existingLaptop = await prisma.category.findFirst({
+    where: { code: 'LAPTOP0001', deletedAt: null },
   });
+  if (!existingLaptop) {
+    await prisma.category.create({
+      data: {
+        code: 'LAPTOP0001',
+        name: 'Laptop',
+        description: 'Laptop dan komputer',
+        isActive: true,
+      },
+    });
+  }
 
-  await prisma.category.upsert({
-    where: { code: 'SPAREPART1' },
-    update: {},
-    create: {
-      code: 'SPAREPART1',
-      name: 'Sparepart',
-      description: 'Sparepart untuk perbaikan handphone dan laptop',
-      isActive: true,
-    },
+  const existingSparepart = await prisma.category.findFirst({
+    where: { code: 'SPAREPART1', deletedAt: null },
   });
+  if (!existingSparepart) {
+    await prisma.category.create({
+      data: {
+        code: 'SPAREPART1',
+        name: 'Sparepart',
+        description: 'Sparepart untuk perbaikan handphone dan laptop',
+        isActive: true,
+      },
+    });
+  }
 
-  await prisma.category.upsert({
-    where: { code: 'ACCESSORY1' },
-    update: {},
-    create: {
-      code: 'ACCESSORY1',
-      name: 'Accessories',
-      description: 'Aksesoris handphone dan laptop',
-      isActive: true,
-    },
+  const existingAccessory = await prisma.category.findFirst({
+    where: { code: 'ACCESSORY1', deletedAt: null },
   });
+  if (!existingAccessory) {
+    await prisma.category.create({
+      data: {
+        code: 'ACCESSORY1',
+        name: 'Accessories',
+        description: 'Aksesoris handphone dan laptop',
+        isActive: true,
+      },
+    });
+  }
 
   // IGDERP seeder update 2026-12-02: sparepart sub-categories (skip existing)
   const extraCategories = [
@@ -560,69 +635,87 @@ async function main() {
     { code: 'TOOLS00001', name: 'TOOLS', description: 'Tools / alat servis' },
   ];
   for (const c of extraCategories) {
-    await prisma.category.upsert({
-      where: { code: c.code },
-      update: {},
-      create: { code: c.code, name: c.name, description: c.description, isActive: true },
+    const existing = await prisma.category.findFirst({
+      where: { code: c.code, deletedAt: null },
     });
+    if (!existing) {
+      await prisma.category.create({
+        data: { code: c.code, name: c.name, description: c.description, isActive: true },
+      });
+    }
   }
 
   // 6. Create Brands
   console.log('🏷️ Creating brands...');
-  await prisma.brand.upsert({
-    where: { code: 'SAMSUNG001' },
-    update: {},
-    create: {
-      code: 'SAMSUNG001',
-      name: 'Samsung',
-      description: 'Samsung Electronics',
-      isActive: true,
-    },
+  const existingSamsung = await prisma.brand.findFirst({
+    where: { code: 'SAMSUNG001', deletedAt: null },
   });
+  if (!existingSamsung) {
+    await prisma.brand.create({
+      data: {
+        code: 'SAMSUNG001',
+        name: 'Samsung',
+        description: 'Samsung Electronics',
+        isActive: true,
+      },
+    });
+  }
 
-  await prisma.brand.upsert({
-    where: { code: 'APPLE00001' },
-    update: {},
-    create: {
-      code: 'APPLE00001',
-      name: 'Apple',
-      description: 'Apple Inc.',
-      isActive: true,
-    },
+  const existingApple = await prisma.brand.findFirst({
+    where: { code: 'APPLE00001', deletedAt: null },
   });
+  if (!existingApple) {
+    await prisma.brand.create({
+      data: {
+        code: 'APPLE00001',
+        name: 'Apple',
+        description: 'Apple Inc.',
+        isActive: true,
+      },
+    });
+  }
 
-  await prisma.brand.upsert({
-    where: { code: 'ASUS000001' },
-    update: {},
-    create: {
-      code: 'ASUS000001',
-      name: 'ASUS',
-      description: 'ASUS Computer',
-      isActive: true,
-    },
+  const existingAsus = await prisma.brand.findFirst({
+    where: { code: 'ASUS000001', deletedAt: null },
   });
+  if (!existingAsus) {
+    await prisma.brand.create({
+      data: {
+        code: 'ASUS000001',
+        name: 'ASUS',
+        description: 'ASUS Computer',
+        isActive: true,
+      },
+    });
+  }
 
-  await prisma.brand.upsert({
-    where: { code: 'GENERIC001' },
-    update: {},
-    create: {
-      code: 'GENERIC001',
-      name: 'Generic',
-      description: 'Brand generic untuk sparepart dan accessories',
-      isActive: true,
-    },
+  const existingGeneric = await prisma.brand.findFirst({
+    where: { code: 'GENERIC001', deletedAt: null },
   });
+  if (!existingGeneric) {
+    await prisma.brand.create({
+      data: {
+        code: 'GENERIC001',
+        name: 'Generic',
+        description: 'Brand generic untuk sparepart dan accessories',
+        isActive: true,
+      },
+    });
+  }
 
-  await prisma.brand.upsert({
-    where: { code: 'XIAOMI0001' },
-    update: {},
-    create: {
-      code: 'XIAOMI0001',
-      name: 'Xiaomi',
-      description: 'Xiaomi Electronics',
-      isActive: true,
-    },
+  const existingXiaomi = await prisma.brand.findFirst({
+    where: { code: 'XIAOMI0001', deletedAt: null },
   });
+  if (!existingXiaomi) {
+    await prisma.brand.create({
+      data: {
+        code: 'XIAOMI0001',
+        name: 'Xiaomi',
+        description: 'Xiaomi Electronics',
+        isActive: true,
+      },
+    });
+  }
 
   // IGDERP seeder update 2026-12-02: sparepart/accessory brands (dedupe ODM/BP, skip existing)
   const extraBrands = [
@@ -643,25 +736,34 @@ async function main() {
     { code: 'RELIFE0001', name: 'RELIFE' },
   ];
   for (const b of extraBrands) {
-    await prisma.brand.upsert({
-      where: { code: b.code },
-      update: {},
-      create: { code: b.code, name: b.name, description: b.name, isActive: true },
+    const existing = await prisma.brand.findFirst({
+      where: { code: b.code, deletedAt: null },
     });
+    if (!existing) {
+      await prisma.brand.create({
+        data: { code: b.code, name: b.name, description: b.name, isActive: true },
+      });
+    }
   }
 
   // 7. Create Units
   console.log('📦 Creating units...');
-  await prisma.unit.upsert({
-    where: { code: 'PCS0000001' },
-    update: {},
-    create: { code: 'PCS0000001', name: 'pcs', isActive: true },
+  const existingPcs = await prisma.unit.findFirst({
+    where: { code: 'PCS0000001', deletedAt: null },
   });
-  await prisma.unit.upsert({
-    where: { code: 'SERVICE001' },
-    update: {},
-    create: { code: 'SERVICE001', name: 'service', isActive: true },
+  if (!existingPcs) {
+    await prisma.unit.create({
+      data: { code: 'PCS0000001', name: 'pcs', isActive: true },
+    });
+  }
+  const existingServiceUnit = await prisma.unit.findFirst({
+    where: { code: 'SERVICE001', deletedAt: null },
   });
+  if (!existingServiceUnit) {
+    await prisma.unit.create({
+      data: { code: 'SERVICE001', name: 'service', isActive: true },
+    });
+  }
 
   // 7. Products — removed 2026-12-02 (master catalog managed elsewhere, not seeded).
 
@@ -703,11 +805,19 @@ async function main() {
     { code: 'MARKETPLACE', name: 'Marketplace' },
   ];
   for (const ct of customerTypes) {
-    await prisma.customerType.upsert({
-      where: { code: ct.code },
-      update: { name: ct.name, isActive: true },
-      create: { code: ct.code, name: ct.name, isActive: true },
+    const existing = await prisma.customerType.findFirst({
+      where: { code: ct.code, deletedAt: null },
     });
+    if (existing) {
+      await prisma.customerType.update({
+        where: { id: existing.id },
+        data: { name: ct.name, isActive: true },
+      });
+    } else {
+      await prisma.customerType.create({
+        data: { code: ct.code, name: ct.name, isActive: true },
+      });
+    }
   }
 
   // 12. Create Service Types
@@ -741,11 +851,10 @@ async function main() {
 
   const createdServiceTypes = [];
   for (const st of serviceTypes) {
-    const created = await prisma.serviceType.upsert({
-      where: { code: st.code },
-      update: {},
-      create: st,
+    const existing = await prisma.serviceType.findFirst({
+      where: { code: st.code, deletedAt: null },
     });
+    const created = existing ?? await prisma.serviceType.create({ data: st });
     createdServiceTypes.push(created);
   }
 
@@ -862,22 +971,34 @@ async function main() {
   console.log('🏢 Creating departments...');
   const deptByCode = new Map<string, { id: string }>();
   for (const d of ORG_DEPARTMENTS) {
-    const saved = await prisma.department.upsert({
-      where: { code: d.code },
-      update: { name: d.name, level: 1, parentDepartmentId: null, isActive: true },
-      create: { code: d.code, name: d.name, level: 1, isActive: true },
+    const existing = await prisma.department.findFirst({
+      where: { code: d.code, deletedAt: null },
     });
+    const saved = existing
+      ? await prisma.department.update({
+          where: { id: existing.id },
+          data: { name: d.name, level: 1, parentDepartmentId: null, isActive: true },
+        })
+      : await prisma.department.create({
+          data: { code: d.code, name: d.name, level: 1, isActive: true },
+        });
     deptByCode.set(d.code, saved);
   }
   console.log('🏗️ Creating divisions...');
   const divByCode = new Map<string, { id: string }>();
   for (const d of ORG_DIVISIONS) {
     const dept = deptByCode.get(d.department)!;
-    const saved = await prisma.division.upsert({
-      where: { code: d.code },
-      update: { name: d.name, departmentId: dept.id, isActive: true },
-      create: { code: d.code, name: d.name, departmentId: dept.id, isActive: true },
+    const existing = await prisma.division.findFirst({
+      where: { code: d.code, deletedAt: null },
     });
+    const saved = existing
+      ? await prisma.division.update({
+          where: { id: existing.id },
+          data: { name: d.name, departmentId: dept.id, isActive: true },
+        })
+      : await prisma.division.create({
+          data: { code: d.code, name: d.name, departmentId: dept.id, isActive: true },
+        });
     divByCode.set(d.code, saved);
   }
   // 16a. Grades + Positions — one row per title + position_grades pivot
@@ -885,11 +1006,17 @@ async function main() {
   console.log('🏗️ Creating grades, positions...');
   const gradeByCode = new Map<string, { id: string }>();
   for (const g of ORG_GRADES) {
-    const saved = await prisma.grade.upsert({
-      where: { code: g.code },
-      update: { name: g.name, rank: g.rank, isActive: true },
-      create: { code: g.code, name: g.name, rank: g.rank, isActive: true },
+    const existing = await prisma.grade.findFirst({
+      where: { code: g.code, deletedAt: null },
     });
+    const saved = existing
+      ? await prisma.grade.update({
+          where: { id: existing.id },
+          data: { name: g.name, rank: g.rank, isActive: true },
+        })
+      : await prisma.grade.create({
+          data: { code: g.code, name: g.name, rank: g.rank, isActive: true },
+        });
     gradeByCode.set(g.code, saved);
   }
   const STAFF_RANK_SEED = 6;
@@ -902,6 +1029,7 @@ async function main() {
   ]);
   const SR_PICKER_CODES = new Set([...POS_PICKER_CODES, 'SE']);
   let positionCount = 0;
+  const positionByCode = new Map<string, { id: string }>();
   for (const t of ORG_POSITION_TITLES) {
     const divisionId = t.division ? divByCode.get(t.division)!.id : null;
     const departmentId = t.department ? deptByCode.get(t.department)!.id : null;
@@ -912,20 +1040,27 @@ async function main() {
       showOnTechnicianPicker: t.titleCode === 'TC' || t.name.toLowerCase().includes('teknisi'),
       showOnStockRequestPicker: ['ASA', 'CS', 'CSO', 'SE'].includes(t.titleCode),
     };
-    const saved = await prisma.position.upsert({
-      where: { code: t.titleCode },
-      update: {
-        name: t.name, rank: t.rank, divisionId, departmentId,
-        defaultRoleId, isActive: true,
-        // NOTE: picker flags intentionally NOT in update — admin reticks
-        // in Position master must survive re-seeds; defaults apply on create.
-      },
-      create: {
-        code: t.titleCode, name: t.name, rank: t.rank, divisionId, departmentId,
-        defaultRoleId, isActive: true,
-        ...pickerFlags,
-      },
+    const existing = await prisma.position.findFirst({
+      where: { code: t.titleCode, deletedAt: null },
     });
+    const saved = existing
+      ? await prisma.position.update({
+          where: { id: existing.id },
+          data: {
+            name: t.name, rank: t.rank, divisionId, departmentId,
+            defaultRoleId, isActive: true,
+            // NOTE: picker flags intentionally NOT in update — admin reticks
+            // in Position master must survive re-seeds; defaults apply on create.
+          },
+        })
+      : await prisma.position.create({
+          data: {
+            code: t.titleCode, name: t.name, rank: t.rank, divisionId, departmentId,
+            defaultRoleId, isActive: true,
+            ...pickerFlags,
+          },
+        });
+    positionByCode.set(t.titleCode, saved);
     // Allowed rungs: staff G1-G6, non-staff G1 only.
     const rungCodes = t.rank === STAFF_RANK_SEED
       ? ORG_GRADES.map((g) => g.code)
@@ -947,13 +1082,14 @@ async function main() {
     let parentId: string | null = null;
     if (parentCode) {
       const parentRow = await prisma.position.findFirst({
-        where: { code: parentCode, isActive: true },
+        where: { code: parentCode, isActive: true, deletedAt: null },
       });
       if (!parentRow) throw new Error(`N+1 seed: parent title ${parentCode} has no position row`);
       parentId = parentRow.id;
     }
+    const childRow = positionByCode.get(t.titleCode)!;
     await prisma.position.update({
-      where: { code: t.titleCode },
+      where: { id: childRow.id },
       data: { parentPositionId: parentId },
     });
   }
@@ -967,7 +1103,17 @@ async function main() {
     { code: 'TANPA-GAJI', name: 'Tanpa Gaji', isPaid: false, quotaDays: 0, maxApplyDelayDays: null, maxRequestsPerMonth: null, requiresAttachment: false },
   ];
   for (const lt of leaveTypes) {
-    await prisma.leaveType.upsert({ where: { code: lt.code }, update: { ...lt, isActive: true }, create: lt });
+    const existing = await prisma.leaveType.findFirst({
+      where: { code: lt.code, deletedAt: null },
+    });
+    if (existing) {
+      await prisma.leaveType.update({
+        where: { id: existing.id },
+        data: { ...lt, isActive: true },
+      });
+    } else {
+      await prisma.leaveType.create({ data: lt });
+    }
   }
   const penaltyTypes = [
     { code: 'DENDA-TERLAMBAT', name: 'Denda Terlambat', calculation: 'fixed', defaultAmount: 0, priority: 5, approverRole: 'HS' },
@@ -978,7 +1124,17 @@ async function main() {
     { code: 'DENDA-INDISIPLINER', name: 'Denda Indisipliner', calculation: 'flexible', defaultAmount: 0, priority: 6, approverRole: 'HS' },
   ];
   for (const pt of penaltyTypes) {
-    await prisma.penaltyType.upsert({ where: { code: pt.code }, update: { ...pt, isActive: true }, create: pt as any });
+    const existing = await prisma.penaltyType.findFirst({
+      where: { code: pt.code, deletedAt: null },
+    });
+    if (existing) {
+      await prisma.penaltyType.update({
+        where: { id: existing.id },
+        data: { ...pt, isActive: true },
+      });
+    } else {
+      await prisma.penaltyType.create({ data: pt as any });
+    }
   }
   // 16b2. Payroll component master — IGDERP-284 (thread 20261120).
   // Non-denda income/deduction backing the create-period checklist + template
@@ -1013,32 +1169,56 @@ async function main() {
   ];
   for (const pc of payrollComponents) {
     const { isActive, ...rest } = pc as any;
-    await (prisma as any).payrollComponentMaster.upsert({
-      where: { code: pc.code },
-      update: { ...rest, isActive: isActive ?? true },
-      create: { ...rest, isActive: isActive ?? true },
+    const existing = await (prisma as any).payrollComponentMaster.findFirst({
+      where: { code: pc.code, deletedAt: null },
     });
+    if (existing) {
+      await (prisma as any).payrollComponentMaster.update({
+        where: { id: existing.id },
+        data: { ...rest, isActive: isActive ?? true },
+      });
+    } else {
+      await (prisma as any).payrollComponentMaster.create({
+        data: { ...rest, isActive: isActive ?? true },
+      });
+    }
   }
   // 16c. Working locations (IGDERP-270) — HQ + one row per branch,
   // each branch row linked via branchId. HQ-like sites live here, never
   // as branches, so outlet dropdowns stay pure.
   console.log('📍 Creating working locations...');
-  await prisma.workingLocation.upsert({
-    where: { code: 'HQ-JBR' },
-    update: { name: 'HQ Jember', address: 'Jl. Sudirman No. 123, Jember', latitude: -8.1845, longitude: 113.6687, radiusM: 100, branchId: null, isActive: true },
-    create: { code: 'HQ-JBR', name: 'HQ Jember', address: 'Jl. Sudirman No. 123, Jember', latitude: -8.1845, longitude: 113.6687, radiusM: 100, isActive: true },
+  const existingHqLocation = await prisma.workingLocation.findFirst({
+    where: { code: 'HQ-JBR', deletedAt: null },
   });
+  if (existingHqLocation) {
+    await prisma.workingLocation.update({
+      where: { id: existingHqLocation.id },
+      data: { name: 'HQ Jember', address: 'Jl. Sudirman No. 123, Jember', latitude: -8.1845, longitude: 113.6687, radiusM: 100, branchId: null, isActive: true },
+    });
+  } else {
+    await prisma.workingLocation.create({
+      data: { code: 'HQ-JBR', name: 'HQ Jember', address: 'Jl. Sudirman No. 123, Jember', latitude: -8.1845, longitude: 113.6687, radiusM: 100, isActive: true },
+    });
+  }
   const branchLocations = [
     { code: 'WL-JBR', name: 'IGD Jember', address: 'Jl. Sudirman No. 123', branchId: branch1.id },
     { code: 'WL-KLS', name: 'IGD Kalisat', address: 'Jl. PB. Sudirman No. 2, Kalisat', branchId: branch2.id },
     { code: 'WL-ISA', name: 'iSaid Jember', address: 'Jl. Imam Bonjol No. 10, Jember', branchId: branch3.id },
   ];
   for (const wl of branchLocations) {
-    await prisma.workingLocation.upsert({
-      where: { code: wl.code },
-      update: { name: wl.name, address: wl.address, branchId: wl.branchId, radiusM: 100, isActive: true },
-      create: { code: wl.code, name: wl.name, address: wl.address, branchId: wl.branchId, radiusM: 100, isActive: true },
+    const existing = await prisma.workingLocation.findFirst({
+      where: { code: wl.code, deletedAt: null },
     });
+    if (existing) {
+      await prisma.workingLocation.update({
+        where: { id: existing.id },
+        data: { name: wl.name, address: wl.address, branchId: wl.branchId, radiusM: 100, isActive: true },
+      });
+    } else {
+      await prisma.workingLocation.create({
+        data: { code: wl.code, name: wl.name, address: wl.address, branchId: wl.branchId, radiusM: 100, isActive: true },
+      });
+    }
   }
   // Service returns — removed 2026-12-02 (no transactional seed).
 
@@ -1087,7 +1267,7 @@ async function main() {
     { code: 'smartwatch', name: 'Smartwatch', sortOrder: 3 },
   ];
   for (const dt of defaultDeviceTypes) {
-    const existing = await prisma.deviceType.findFirst({ where: { code: dt.code } });
+    const existing = await prisma.deviceType.findFirst({ where: { code: dt.code, deletedAt: null } });
     if (!existing) {
       await prisma.deviceType.create({ data: { ...dt, isActive: true } });
     }

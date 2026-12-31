@@ -9,6 +9,7 @@ import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
 import { FormSelect } from '@/components/ui/form-select';
@@ -135,12 +136,12 @@ export default function DivisionList() {
     mutationFn: (id: string) => api.delete(`/divisions/${id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["divisions"] });
-      toast.success("Divisi berhasil dinonaktifkan");
+      toast.success("Divisi berhasil dihapus");
       setDeleteModalOpen(false);
       setToDelete(null);
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.message || "Gagal menonaktifkan divisi");
+      toast.error(error.response?.data?.message || "Gagal menghapus divisi");
     },
   });
 
@@ -214,7 +215,8 @@ export default function DivisionList() {
       </button>
       <button
         type="button"
-        title="Nonaktifkan"
+        title="Hapus"
+        aria-label={`Hapus ${row.name}`}
         onClick={() => {
           setToDelete({ id: row.id, name: row.name });
           setDeleteModalOpen(true);
@@ -413,7 +415,11 @@ export default function DivisionList() {
                 toast.error("Departemen wajib dipilih");
                 return;
               }
-              saveMutation.mutate({ name: formData.name, departmentId: formData.departmentId });
+              saveMutation.mutate({
+                name: formData.name,
+                departmentId: formData.departmentId,
+                ...(editing ? { isActive: formData.isActive } : {}),
+              });
             }}
             className="space-y-4"
           >
@@ -457,6 +463,20 @@ export default function DivisionList() {
                   Nominal dasar per divisi — payroll menghitung bonus = NILAI × nominal ini.
                 </p>
               </div>
+              {editing && (
+                <div>
+                  <label className="block text-sm font-medium mb-1">Status</label>
+                  <label className="flex cursor-pointer items-center gap-2.5">
+                    <Switch
+                      checked={formData.isActive}
+                      onCheckedChange={(v) => setFormData({ ...formData, isActive: v })}
+                    />
+                    <StatusDot tone={formData.isActive ? "ok" : "off"}>
+                      {formData.isActive ? "Aktif" : "Tidak Aktif"}
+                    </StatusDot>
+                  </label>
+                </div>
+              )}
             <div className="flex gap-2 pt-2">
               <Button type="button" variant="outline" className="flex-1" onClick={() => setFormModalOpen(false)}>
                 Batal
@@ -472,13 +492,14 @@ export default function DivisionList() {
       <Dialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Nonaktifkan Divisi</DialogTitle>
+            <DialogTitle>Konfirmasi Hapus</DialogTitle>
           </DialogHeader>
           <div className="flex items-start gap-3 bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-800 rounded-lg p-3">
             <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 mt-0.5" />
             <p className="text-sm text-amber-800 dark:text-amber-200">
-              Divisi <b>{toDelete?.name}</b> akan dinonaktifkan. Divisi yang masih punya karyawan atau
-              jabatan tidak bisa dinonaktifkan — pindahkan dulu.
+              Apakah Anda yakin ingin menghapus divisi <b>{toDelete?.name}</b>? Tindakan ini akan
+              melakukan soft delete: data tidak akan muncul di daftar, tetapi masih tersimpan di database.
+              Divisi yang masih punya karyawan atau jabatan tidak bisa dihapus — pindahkan dulu.
             </p>
           </div>
           <div className="flex gap-2 pt-2">
@@ -490,7 +511,7 @@ export default function DivisionList() {
               disabled={deleteMutation.isPending}
               onClick={() => toDelete && deleteMutation.mutate(toDelete.id)}
             >
-              {deleteMutation.isPending ? "Memproses..." : "Nonaktifkan"}
+              {deleteMutation.isPending ? "Menghapus..." : "Hapus"}
             </Button>
           </div>
         </DialogContent>

@@ -7,6 +7,7 @@ import type { Column } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { formatDateTimeId } from "@/lib/utils";
 import { NumberInput } from "@/components/ui/number-input";
@@ -89,11 +90,11 @@ export default function ShiftMasterPage() {
     mutationFn: (id: string) => shiftsService.delete(id),
     onSuccess: () => {
       invalidate();
-      toast.success("Shift berhasil dinonaktifkan");
+      toast.success("Shift berhasil dihapus");
       setDeleteModalOpen(false);
       setToDelete(null);
     },
-    onError: (e: any) => toast.error(e.response?.data?.message || "Gagal menonaktifkan shift"),
+    onError: (e: any) => toast.error(e.response?.data?.message || "Gagal menghapus shift"),
   });
 
   const openCreateModal = () => {
@@ -266,7 +267,8 @@ export default function ShiftMasterPage() {
             </button>
             <button
               type="button"
-              title="Nonaktifkan"
+              title="Hapus"
+              aria-label={`Hapus ${row.code} · ${row.name}`}
               onClick={() => {
                 setToDelete({ id: row.id, name: `${row.code} · ${row.name}` });
                 setDeleteModalOpen(true);
@@ -312,7 +314,8 @@ export default function ShiftMasterPage() {
                 </button>
                 <button
                   type="button"
-                  title="Nonaktifkan"
+                  title="Hapus"
+                  aria-label={`Hapus ${row.code} · ${row.name}`}
                   onClick={() => {
                     setToDelete({ id: row.id, name: `${row.code} · ${row.name}` });
                     setDeleteModalOpen(true);
@@ -486,6 +489,20 @@ export default function ShiftMasterPage() {
                 />
               </div>
             </div>
+            {editing && (
+              <div>
+                <label className="block text-sm font-medium mb-1">Status</label>
+                <label className="flex cursor-pointer items-center gap-2.5">
+                  <Switch
+                    checked={formData.isActive}
+                    onCheckedChange={(v) => setFormData({ ...formData, isActive: v })}
+                  />
+                  <StatusDot tone={formData.isActive ? "ok" : "off"}>
+                    {formData.isActive ? "Aktif" : "Tidak Aktif"}
+                  </StatusDot>
+                </label>
+              </div>
+            )}
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -509,13 +526,14 @@ export default function ShiftMasterPage() {
       <Dialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Nonaktifkan Shift</DialogTitle>
+            <DialogTitle>Konfirmasi Hapus</DialogTitle>
           </DialogHeader>
           <div className="flex items-start gap-3 bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-800 rounded-lg p-3">
             <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 mt-0.5" />
             <p className="text-sm text-amber-800 dark:text-amber-200">
-              Shift <b>{toDelete?.name}</b> akan dinonaktifkan. Shift yang masih punya penempatan aktif tidak bisa
-              dinonaktifkan — akhiri penempatannya dulu.
+              Apakah Anda yakin ingin menghapus shift <b>{toDelete?.name}</b>? Tindakan ini akan
+              melakukan soft delete: data tidak akan muncul di daftar, tetapi masih tersimpan di database.
+              Shift yang masih punya penempatan aktif tidak bisa dihapus — akhiri penempatannya dulu.
             </p>
           </div>
           <div className="flex gap-2 pt-2">
@@ -527,7 +545,7 @@ export default function ShiftMasterPage() {
               disabled={deleteMutation.isPending}
               onClick={() => toDelete && deleteMutation.mutate(toDelete.id)}
             >
-              {deleteMutation.isPending ? "Memproses..." : "Nonaktifkan"}
+              {deleteMutation.isPending ? "Menghapus..." : "Hapus"}
             </Button>
           </div>
         </DialogContent>

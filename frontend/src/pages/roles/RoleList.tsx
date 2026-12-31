@@ -451,7 +451,7 @@ export default function RoleList() {
                   Apakah Anda yakin ingin menghapus role <strong>{roleToDelete?.name}</strong>?
                 </p>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Tindakan ini tidak dapat dibatalkan. Semua data role akan dihapus secara permanen.
+                  Tindakan ini akan melakukan soft delete. Data role tidak akan muncul di daftar, tetapi masih tersimpan di database.
                 </p>
               </div>
             </div>

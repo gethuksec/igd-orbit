@@ -73,15 +73,16 @@ export class RecipientResolverService {
 
   async resolveHrFinalizers(branchId?: string | null): Promise<string[]> {
     const userActive = { isActive: true, deletedAt: null };
-    const filters: any[] = [{ role: { code: 'CHR' }, user: userActive }];
+    const roleActive = { isActive: true, deletedAt: null };
+    const filters: any[] = [{ role: { code: 'CHR', ...roleActive }, user: userActive }];
     if (branchId) {
       filters.push({
-        role: { code: 'SPV-HRD' },
+        role: { code: 'SPV-HRD', ...roleActive },
         branchId,
         user: userActive,
       });
     } else {
-      filters.push({ role: { code: 'SPV-HRD' }, user: userActive });
+      filters.push({ role: { code: 'SPV-HRD', ...roleActive }, user: userActive });
     }
 
     const rows: any[] = await this.prisma.userBranch.findMany({
@@ -96,7 +97,13 @@ export class RecipientResolverService {
       where: { category },
     });
     if (setting?.userIds?.length) {
-      return this.uniqueIds(setting.userIds);
+      const ids = this.uniqueIds(setting.userIds);
+      const activeUsers: any[] = await this.prisma.user.findMany({
+        where: { id: { in: ids }, isActive: true, deletedAt: null },
+        select: { id: true },
+      });
+      const activeIds = new Set((activeUsers ?? []).map((user) => user?.id));
+      return ids.filter((id) => activeIds.has(id));
     }
     const roles =
       setting?.roles?.length > 0 ? setting.roles : [...DEFAULT_APPROVER_ROLES];
@@ -108,7 +115,13 @@ export class RecipientResolverService {
       const override: any = await this.prisma.opnameApproverSetting.findUnique({
         where: { outletId },
       });
-      if (override?.userId) return [override.userId];
+      if (override?.userId) {
+        const activeUser = await this.prisma.user.findFirst({
+          where: { id: override.userId, isActive: true, deletedAt: null },
+          select: { id: true },
+        });
+        if (activeUser) return [override.userId];
+      }
     }
 
     const global: any = await this.prisma.opnameApproverSetting.findFirst({
@@ -116,10 +129,10 @@ export class RecipientResolverService {
     });
     let role = (global?.role || 'HS').trim().toUpperCase() || 'HS';
     const roleDelegate = (this.prisma as any)?.role;
-    if (role !== 'HS' && typeof roleDelegate?.findUnique === 'function') {
+    if (role !== 'HS' && typeof roleDelegate?.findFirst === 'function') {
       try {
-        const exists = await roleDelegate.findUnique({
-          where: { code: role },
+        const exists = await roleDelegate.findFirst({
+          where: { code: role, deletedAt: null, isActive: true },
           select: { code: true },
         });
         if (!exists) role = 'HS';
@@ -142,7 +155,7 @@ export class RecipientResolverService {
 
     const rows: any[] = await this.prisma.userBranch.findMany({
       where: {
-        role: { code: { in: codes } },
+        role: { code: { in: codes }, isActive: true, deletedAt: null },
         user: { isActive: true, deletedAt: null },
         ...(branchId ? { branchId } : {}),
       },

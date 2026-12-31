@@ -32,8 +32,8 @@ export class SizesService {
     while (!isUnique && attempts < maxAttempts) {
       code = generateMasterCode();
 
-      const existing = await this.prisma.size.findUnique({
-        where: { code },
+      const existing = await this.prisma.size.findFirst({
+        where: { code, deletedAt: null },
       });
 
       if (!existing) {
@@ -63,26 +63,18 @@ export class SizesService {
     const limitNum = typeof limit === 'string' ? parseInt(limit, 10) : limit || 20;
 
     const skip = (pageNum - 1) * limitNum;
-    const where: Prisma.SizeWhereInput = {};
+    // Soft-deleted rows are hidden from every status view; isActive is the
+    // separate active/inactive toggle.
+    const where: Prisma.SizeWhereInput = { deletedAt: null };
 
-    // Apply status filter (status-aware deletedAt, cf. products.service.ts:
-    // soft-delete sets isActive=false AND deletedAt=now, so the deletedAt
-    // clause must follow the requested status instead of hardcoded null)
     if (status === 'inactive') {
-      where.deletedAt = { not: null };
       where.isActive = false;
-    } else if (status === 'all') {
-      // Show all records - no filter
-      where.deletedAt = undefined;
+    } else if (status === 'all' || includeInactive) {
+      // Show all live rows (active + inactive, never deleted)
     } else if (status === 'active') {
-      where.deletedAt = null;
       where.isActive = true;
-    } else if (includeInactive) {
-      // Legacy flag: show all records including inactive
-      where.deletedAt = undefined;
     } else {
       // Default: active only (backward compatible)
-      where.deletedAt = null;
       where.isActive = true;
     }
 
@@ -215,8 +207,8 @@ export class SizesService {
       code = await this.generateCode();
     } else {
       // Check code uniqueness
-      const existing = await this.prisma.size.findUnique({
-        where: { code },
+      const existing = await this.prisma.size.findFirst({
+        where: { code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Size code already exists');
@@ -297,8 +289,8 @@ export class SizesService {
 
     // Check code uniqueness if updating
     if (updateSizeDto.code && updateSizeDto.code !== size.code) {
-      const existing = await this.prisma.size.findUnique({
-        where: { code: updateSizeDto.code },
+      const existing = await this.prisma.size.findFirst({
+        where: { code: updateSizeDto.code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Size code already exists');
@@ -352,7 +344,7 @@ export class SizesService {
       include: {
         _count: {
           select: {
-            products: true,
+            products: { where: { deletedAt: null } },
           },
         },
       },
@@ -369,7 +361,7 @@ export class SizesService {
       );
     }
 
-    // Soft delete (set isActive to false)
+    // True soft delete (set isActive to false + deletedAt)
     await this.prisma.size.update({
       where: { id },
       data: {

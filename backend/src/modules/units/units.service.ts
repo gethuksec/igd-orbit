@@ -32,8 +32,8 @@ export class UnitsService {
     while (!isUnique && attempts < maxAttempts) {
       code = generateMasterCode();
 
-      const existing = await this.prisma.unit.findUnique({
-        where: { code },
+      const existing = await this.prisma.unit.findFirst({
+        where: { code, deletedAt: null },
       });
 
       if (!existing) {
@@ -208,8 +208,8 @@ export class UnitsService {
       code = await this.generateCode();
     } else {
       // Check code uniqueness
-      const existing = await this.prisma.unit.findUnique({
-        where: { code },
+      const existing = await this.prisma.unit.findFirst({
+        where: { code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Unit code already exists');
@@ -290,8 +290,8 @@ export class UnitsService {
 
     // Check code uniqueness if updating
     if (updateUnitDto.code && updateUnitDto.code !== unit.code) {
-      const existing = await this.prisma.unit.findUnique({
-        where: { code: updateUnitDto.code },
+      const existing = await this.prisma.unit.findFirst({
+        where: { code: updateUnitDto.code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Unit code already exists');
@@ -345,7 +345,7 @@ export class UnitsService {
       include: {
         _count: {
           select: {
-            products: true,
+            products: { where: { deletedAt: null } },
           },
         },
       },
@@ -362,7 +362,7 @@ export class UnitsService {
       );
     }
 
-    // Soft delete (set isActive to false)
+    // True soft delete (set isActive to false + deletedAt)
     await this.prisma.unit.update({
       where: { id },
       data: {

@@ -29,8 +29,8 @@ export class PenaltyTypesService {
       const random = randomBytes(4).toString('hex').toUpperCase();
       code = `DENDA-${random}`;
 
-      const existing = await (this.prisma as any).penaltyType.findUnique({
-        where: { code },
+      const existing = await (this.prisma as any).penaltyType.findFirst({
+        where: { code, deletedAt: null },
       });
 
       if (!existing) {
@@ -113,8 +113,8 @@ export class PenaltyTypesService {
     if (!code) {
       code = await this.generateCode();
     } else {
-      const existing = await (this.prisma as any).penaltyType.findUnique({
-        where: { code },
+      const existing = await (this.prisma as any).penaltyType.findFirst({
+        where: { code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Penalty type code already exists');
@@ -165,8 +165,8 @@ export class PenaltyTypesService {
     }
 
     if ((dto as any).code && (dto as any).code !== row.code) {
-      const existing = await (this.prisma as any).penaltyType.findUnique({
-        where: { code: (dto as any).code },
+      const existing = await (this.prisma as any).penaltyType.findFirst({
+        where: { code: (dto as any).code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Penalty type code already exists');
@@ -203,6 +203,9 @@ export class PenaltyTypesService {
     }
     if ((dto as any).tiers !== undefined) {
       updateData.tiers = (dto as any).tiers;
+    }
+    if ((dto as any).isActive !== undefined) {
+      updateData.isActive = (dto as any).isActive;
     }
 
     const updated = await (this.prisma as any).penaltyType.update({

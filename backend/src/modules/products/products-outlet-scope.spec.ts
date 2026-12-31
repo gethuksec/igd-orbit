@@ -28,7 +28,7 @@ describe('ProductsService — outlet-scoped branch masters', () => {
   let service: ProductsService;
   let prisma: any;
 
-  const SALES_ONLY_WHERE = { isActive: true, type: 'SALES' };
+  const SALES_ONLY_WHERE = { isActive: true, type: 'SALES', deletedAt: null };
 
   beforeEach(async () => {
     prisma = {

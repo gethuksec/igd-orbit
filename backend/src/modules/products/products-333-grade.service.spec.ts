@@ -49,16 +49,15 @@ describe('ProductsService global grade (IGDERP-333)', () => {
 
   beforeEach(async () => {
     prisma = {
-      product: { findUnique: jest.fn(), findFirst: jest.fn(), create: jest.fn(), update: jest.fn(), count: jest.fn() },
-      category: { findUnique: jest.fn().mockResolvedValue({ id: 'cat-1' }) },
+      product: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn(), count: jest.fn() },
+      category: { findFirst: jest.fn().mockResolvedValue({ id: 'cat-1' }) },
       productGrade: {
-        findUnique: jest.fn().mockResolvedValue({ id: 'grade-1', name: 'ORI', isActive: true }),
-        findFirst: jest.fn().mockResolvedValue(null),
+        findFirst: jest.fn().mockResolvedValue({ id: 'grade-1', name: 'ORI', isActive: true }),
         create: jest.fn().mockImplementation(async (args: any) => ({ id: 'grade-new', name: args?.data?.name })),
       },
       $queryRaw: jest.fn().mockResolvedValue([{ next: 99 }]),
     };
-    prisma.product.findUnique.mockResolvedValue(null);
+    prisma.product.findFirst.mockResolvedValue(null);
     prisma.product.create.mockImplementation(async ({ data }: any) => ({ id: 'p1', ...data }));
 
     const module: TestingModule = await Test.createTestingModule({
@@ -76,7 +75,7 @@ describe('ProductsService global grade (IGDERP-333)', () => {
   });
 
   it('create no longer rejects a grade used by another category (global)', async () => {
-    prisma.productGrade.findUnique.mockResolvedValue({
+    prisma.productGrade.findFirst.mockResolvedValue({
       id: 'grade-9',
       name: 'X',
       isActive: true,
@@ -88,7 +87,7 @@ describe('ProductsService global grade (IGDERP-333)', () => {
   });
 
   it('create rejects an inactive gradeId', async () => {
-    prisma.productGrade.findUnique.mockResolvedValue({
+    prisma.productGrade.findFirst.mockResolvedValue({
       id: 'grade-1',
       name: 'ORI',
       isActive: false,
@@ -99,22 +98,22 @@ describe('ProductsService global grade (IGDERP-333)', () => {
   });
 
   it('create 404s on an unknown gradeId', async () => {
-    prisma.productGrade.findUnique.mockResolvedValue(null);
+    prisma.productGrade.findFirst.mockResolvedValue(null);
     await expect(service.create(baseDto({ gradeId: 'grade-1' }) as any, 'user-1')).rejects.toBeInstanceOf(
       NotFoundException,
     );
   });
 
   it('update keeps the grade link when the category changes (no scoping)', async () => {
-    prisma.product.findUnique.mockResolvedValue({ id: 'p1', categoryId: 'cat-1', sku: 'PROD-GRADE' });
+    prisma.product.findFirst.mockResolvedValue({ id: 'p1', categoryId: 'cat-1', sku: 'PROD-GRADE' });
     prisma.product.update.mockImplementation(async ({ data }: any) => ({ id: 'p1', ...data }));
-    prisma.productGrade.findUnique.mockResolvedValue({
+    prisma.productGrade.findFirst.mockResolvedValue({
       id: 'grade-1',
       name: 'ORI',
       isActive: true,
     });
     // moving to cat-2 while keeping grade-1 is fine — grades are global
-    prisma.category.findUnique.mockResolvedValue({ id: 'cat-2' });
+    prisma.category.findFirst.mockResolvedValue({ id: 'cat-2' });
     const ok = await service.update('p1', { categoryId: 'cat-2', gradeId: 'grade-1' } as any, 'user-1');
     expect((ok as any).gradeId ?? prisma.product.update.mock.calls[0][0].data.gradeId).toBe('grade-1');
   });
@@ -125,7 +124,6 @@ describe('ProductsService global grade (IGDERP-333)', () => {
     expect(prisma.productGrade.create).not.toHaveBeenCalled();
 
     prisma.productGrade.findFirst.mockResolvedValue(null);
-    prisma.productGrade.findUnique.mockResolvedValue(null);
     const created = await service.findOrCreateGrade('KW');
     expect(created).toMatchObject({ id: 'grade-new', name: 'KW' });
     const code = prisma.productGrade.create.mock.calls[0][0].data.code;
@@ -136,7 +134,6 @@ describe('ProductsService global grade (IGDERP-333)', () => {
 
   it('import auto-create shares one global row across categories (no per-category duplicates)', async () => {
     prisma.productGrade.findFirst.mockResolvedValue(null);
-    prisma.productGrade.findUnique.mockResolvedValue(null);
     const first = await service.findOrCreateGrade('Original');
     expect(first).toMatchObject({ id: 'grade-new', name: 'Original' });
 

@@ -34,6 +34,7 @@ export class DepartmentsController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('search') search?: string,
+    @Query('status') status?: string,
   ) {
     if (page || limit) {
       const pageNum = page ? parseInt(page) : 1;
@@ -42,6 +43,7 @@ export class DepartmentsController {
         pageNum,
         limitNum,
         search,
+        status,
       );
     }
     return await this.departmentsService.findAll();
