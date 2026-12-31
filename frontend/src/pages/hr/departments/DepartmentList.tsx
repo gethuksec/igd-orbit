@@ -44,6 +44,8 @@ export default function DepartmentList() {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<Department | null>(null);
   const [form, setForm] = useState<FormData>(defaultForm);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [toDelete, setToDelete] = useState<{ id: string; name: string } | null>(null);
   const queryClient = useQueryClient();
 
   const { data, isLoading } = useQuery({
@@ -103,7 +105,9 @@ export default function DepartmentList() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["departments-list"] });
       queryClient.invalidateQueries({ queryKey: ["departments"] });
-      toast.success("Departemen berhasil dinonaktifkan");
+      toast.success("Departemen berhasil dihapus");
+      setDeleteModalOpen(false);
+      setToDelete(null);
     },
     onError: (err: any) => toast.error(err?.response?.data?.message || "Gagal menghapus departemen"),
   });
@@ -216,8 +220,12 @@ export default function DepartmentList() {
       </button>
       <button
         type="button"
-        onClick={() => { if (confirm("Nonaktifkan departemen ini?")) deleteMutation.mutate(dept.id); }}
-        title="Nonaktifkan"
+        onClick={() => {
+          setToDelete({ id: dept.id, name: dept.name });
+          setDeleteModalOpen(true);
+        }}
+        title="Hapus"
+        aria-label={`Hapus ${dept.name}`}
         className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400"
       >
         <Trash2 className="h-4 w-4" />
@@ -406,6 +414,59 @@ export default function DepartmentList() {
             </Button>
           </div>
         </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={deleteModalOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleteModalOpen(false);
+            setToDelete(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Konfirmasi Hapus</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="flex-1">
+                <p className="text-sm text-gray-700 dark:text-gray-300 mb-2">
+                  Apakah Anda yakin ingin menghapus departemen <strong>{toDelete?.name}</strong>?
+                </p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Tindakan ini akan melakukan soft delete. Data tidak akan muncul di daftar, tetapi masih
+                  tersimpan di database.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-3 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="flex-1"
+                disabled={deleteMutation.isPending}
+                onClick={() => {
+                  setDeleteModalOpen(false);
+                  setToDelete(null);
+                }}
+              >
+                Batal
+              </Button>
+              <Button
+                type="button"
+                className="flex-1 bg-red-600 hover:bg-red-700 text-white"
+                disabled={deleteMutation.isPending}
+                onClick={() => {
+                  if (toDelete) deleteMutation.mutate(toDelete.id);
+                }}
+              >
+                {deleteMutation.isPending ? "Menghapus..." : "Hapus"}
+              </Button>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

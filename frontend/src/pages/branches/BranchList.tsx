@@ -431,7 +431,7 @@ export default function BranchList() {
               Apakah Anda yakin ingin menghapus cabang <strong>{branchToDelete?.name}</strong>?
               <br />
               <span className="text-xs text-red-600 dark:text-red-400 mt-1 block">
-                Tindakan ini tidak dapat dibatalkan. Cabang akan dinonaktifkan.
+                Tindakan ini akan melakukan soft delete. Data cabang akan dihapus dari daftar aktif &amp; nonaktif, tetapi masih tersimpan di database.
               </span>
             </p>
           </div>

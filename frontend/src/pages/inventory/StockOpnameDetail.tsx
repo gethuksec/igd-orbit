@@ -17,6 +17,7 @@ import { inventoryService } from '../../services/inventory.service';
 import { toast } from 'sonner';
 import { api } from '@/services/api';
 import { FormSelect } from '@/components/ui/form-select';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 export default function StockOpnameDetail() {
   const { id } = useParams<{ id: string }>();
@@ -55,6 +56,7 @@ export default function StockOpnameDetail() {
 
   // IGDERP-260: members — add/remove mid-session, counts/scans stay
   const [memberPick, setMemberPick] = useState('');
+  const [removeMemberTarget, setRemoveMemberTarget] = useState<{ uid: string; label: string } | null>(null);
   const { data: assignments } = useQuery({
     queryKey: ['inventory-opname-assignments', id],
     queryFn: () => inventoryService.listAssignments(id!),
@@ -88,6 +90,7 @@ export default function StockOpnameDetail() {
     mutationFn: (userId: string) => inventoryService.removeAssignment(id!, { userId }),
     onSuccess: () => {
       toast.success('Anggota dihapus — hasil scan tetap tersimpan');
+      setRemoveMemberTarget(null);
       queryClient.invalidateQueries({ queryKey: ['inventory-opname-assignments', id] });
     },
     onError: (error: any) => {
@@ -434,7 +437,12 @@ export default function StockOpnameDetail() {
                 {isActiveOpname && (
                   <button
                     type="button"
-                    onClick={() => removeMemberMutation.mutate(uid)}
+                    onClick={() =>
+                      setRemoveMemberTarget({
+                        uid,
+                        label: u ? u.fullName || u.username : uid.slice(0, 8),
+                      })
+                    }
                     disabled={removeMemberMutation.isPending}
                     className="font-bold hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50"
                     title="Hapus anggota"
@@ -687,6 +695,49 @@ export default function StockOpnameDetail() {
           )}
         </div>
       )}
+
+      <Dialog
+        open={!!removeMemberTarget}
+        onOpenChange={(open) => {
+          if (!open) setRemoveMemberTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Hapus Anggota</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-gray-700 dark:text-gray-300">
+            Hapus anggota <strong>{removeMemberTarget?.label}</strong> dari sesi opname? Hasil scan
+            anggota yang dihapus tetap tersimpan.
+          </p>
+          <div className="flex gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => setRemoveMemberTarget(null)}
+              disabled={removeMemberMutation.isPending}
+              className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 font-medium transition-colors"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (removeMemberTarget) removeMemberMutation.mutate(removeMemberTarget.uid);
+              }}
+              disabled={removeMemberMutation.isPending}
+              className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+            >
+              {removeMemberMutation.isPending ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" /> Menghapus...
+                </>
+              ) : (
+                'Hapus'
+              )}
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

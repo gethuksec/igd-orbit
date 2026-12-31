@@ -496,7 +496,7 @@ export default function CustomerTierList() {
                 Apakah Anda yakin ingin menghapus tier <strong>{tierToDelete?.name}</strong>?
               </p>
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                Tindakan ini akan menghapus tier pelanggan secara permanen.
+                Tindakan ini akan melakukan soft delete. Data tier pelanggan tidak akan muncul di daftar, tetapi masih tersimpan di database.
               </p>
             </div>
           </div>

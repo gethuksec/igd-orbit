@@ -452,7 +452,7 @@ export default function ServiceCheckpointList() {
                   Apakah Anda yakin ingin menghapus kelengkapan <strong>{itemToDelete?.name}</strong>?
                 </p>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Data akan dihapus permanen. Service order lama tetap menyimpan snapshot kelengkapan masing-masing.
+                  Tindakan ini akan melakukan soft delete. Data kelengkapan tidak akan muncul di daftar, tetapi masih tersimpan di database. Service order lama tetap menyimpan snapshot kelengkapan masing-masing.
                 </p>
               </div>
             </div>

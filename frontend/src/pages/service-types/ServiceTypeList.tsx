@@ -684,7 +684,7 @@ export default function ServiceTypeList() {
                 Apakah Anda yakin ingin menghapus layanan <strong>{serviceTypeToDelete?.name}</strong>?
               </p>
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                Tindakan ini akan melakukan soft delete (set isActive = false). Layanan tidak akan muncul di daftar, tetapi masih tersimpan di database.
+                Tindakan ini akan melakukan soft delete. Layanan tidak akan muncul di daftar, tetapi masih tersimpan di database.
               </p>
             </div>
           </div>

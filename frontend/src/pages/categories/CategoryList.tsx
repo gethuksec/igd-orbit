@@ -530,8 +530,8 @@ export default function CategoryList() {
                 Apakah Anda yakin ingin menghapus kategori <strong>{categoryToDelete?.name}</strong>?
               </p>
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                Tindakan ini akan menghapus kategori secara permanen. Pastikan kategori tidak memiliki
-                produk atau subkategori yang terkait.
+                Tindakan ini akan melakukan soft delete. Data kategori tidak akan muncul di daftar, tetapi masih tersimpan di database.
+                Pastikan kategori tidak memiliki produk atau subkategori yang terkait.
               </p>
             </div>
           </div>

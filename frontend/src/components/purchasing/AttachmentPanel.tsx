@@ -4,6 +4,7 @@ import { FileText, Image as ImageIcon, Trash2, Paperclip, Loader2 } from 'lucide
 import { toast } from 'sonner';
 import { purchasingService } from '@/services/purchasing.service';
 import { FormSelect } from '@/components/ui/form-select';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 const DOC_TYPES = ['INVOICE', 'DELIVERY_NOTE', 'ORDER_CONFIRM', 'OTHER'];
 const DOC_TYPE_LABEL: Record<string, string> = {
@@ -43,6 +44,7 @@ export default function AttachmentPanel({
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const [docType, setDocType] = useState('INVOICE');
+  const [toDelete, setToDelete] = useState<Attachment | null>(null);
 
   const { data: attachments = [], isLoading } = useQuery({
     queryKey: ['attachments', entityType, entityId],
@@ -65,6 +67,7 @@ export default function AttachmentPanel({
     mutationFn: (id: string) => purchasingService.deleteAttachment(id),
     onSuccess: () => {
       toast.success('Lampiran dihapus');
+      setToDelete(null);
       queryClient.invalidateQueries({ queryKey: ['attachments', entityType, entityId] });
     },
     onError: () => toast.error('Gagal menghapus lampiran'),
@@ -150,7 +153,7 @@ export default function AttachmentPanel({
                 </div>
               </div>
               <button
-                onClick={() => deleteMutation.mutate(att.id)}
+                onClick={() => setToDelete(att)}
                 disabled={deleteMutation.isPending}
                 className="p-2 text-gray-400 dark:text-gray-500 hover:text-red-600 dark:hover:text-red-400 transition-colors"
                 title="Hapus lampiran"
@@ -161,6 +164,49 @@ export default function AttachmentPanel({
           ))}
         </div>
       )}
+
+      <Dialog
+        open={!!toDelete}
+        onOpenChange={(open) => {
+          if (!open) setToDelete(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Konfirmasi Hapus</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-gray-700 dark:text-gray-300">
+            Apakah Anda yakin ingin menghapus lampiran <strong>{toDelete?.fileName}</strong>? Lampiran
+            yang dihapus tidak dapat dikembalikan.
+          </p>
+          <div className="flex gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => setToDelete(null)}
+              disabled={deleteMutation.isPending}
+              className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 font-medium transition-colors"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (toDelete) deleteMutation.mutate(toDelete.id);
+              }}
+              disabled={deleteMutation.isPending}
+              className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+            >
+              {deleteMutation.isPending ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" /> Menghapus...
+                </>
+              ) : (
+                'Hapus'
+              )}
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
