@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { Decimal } from '@prisma/client/runtime/library';
 import { SalesTransactionsService } from './sales-transactions.service';
 
@@ -19,6 +20,31 @@ describe('SalesTransactionsService.findAll sort (datatables parity)', () => {
     createdAt: new Date('2026-01-01T00:00:00Z'),
     ...over,
   });
+
+  const searchOr = (term: string) => [
+    { transactionNumber: { contains: term, mode: 'insensitive' } },
+    { customer: { name: { contains: term, mode: 'insensitive' } } },
+    { customer: { customerCode: { contains: term, mode: 'insensitive' } } },
+    {
+      items: {
+        some: {
+          product: {
+            OR: [
+              { name: { contains: term, mode: 'insensitive' } },
+              { sku: { contains: term, mode: 'insensitive' } },
+            ],
+          },
+        },
+      },
+    },
+  ];
+
+  const listQueries = () => [
+    prisma.salesTransaction.findMany,
+    prisma.salesTransaction.count,
+    prisma.salesTransaction.aggregate,
+    prisma.salesTransaction.groupBy,
+  ];
 
   beforeEach(() => {
     prisma = {
@@ -113,30 +139,15 @@ describe('SalesTransactionsService.findAll sort (datatables parity)', () => {
   });
 
   it('applies trimmed case-insensitive search OR filter to all list queries', async () => {
-    const expectedOr = [
-      { transactionNumber: { contains: 'INV-99', mode: 'insensitive' } },
-      { customer: { name: { contains: 'INV-99', mode: 'insensitive' } } },
-      { customer: { customerCode: { contains: 'INV-99', mode: 'insensitive' } } },
-      {
-        items: {
-          some: {
-            product: {
-              OR: [
-                { name: { contains: 'INV-99', mode: 'insensitive' } },
-                { sku: { contains: 'INV-99', mode: 'insensitive' } },
-              ],
-            },
-          },
-        },
-      },
-    ];
+    const expectedOr = searchOr('INV-99');
 
     await service.findAll({ search: '  INV-99  ' });
 
-    expect(prisma.salesTransaction.findMany.mock.calls[0][0].where.OR).toEqual(expectedOr);
-    expect(prisma.salesTransaction.count.mock.calls[0][0].where.OR).toEqual(expectedOr);
-    expect(prisma.salesTransaction.aggregate.mock.calls[0][0].where.OR).toEqual(expectedOr);
-    expect(prisma.salesTransaction.groupBy.mock.calls[0][0].where.OR).toEqual(expectedOr);
+    for (const query of listQueries()) {
+      const where = query.mock.calls[0][0].where;
+      expect(where.AND).toEqual([{ OR: expectedOr }]);
+      expect(where.OR).toBeUndefined();
+    }
   });
 
   it('propagates branchFilter branchIds into aggregate and groupBy where clauses', async () => {
@@ -158,5 +169,145 @@ describe('SalesTransactionsService.findAll sort (datatables parity)', () => {
     const out: any = await service.findAll({});
 
     expect(out.summary.totalRevenue).toBe(0);
+  });
+
+  describe('effective-date period filter', () => {
+    const range = (from = '2026-12-01', to = '2026-12-31') => ({
+      OR: [
+        {
+          invoiceDate: {
+            gte: new Date(`${from}T00:00:00.000Z`),
+            lte: new Date(`${to}T23:59:59.999Z`),
+          },
+        },
+        {
+          invoiceDate: null,
+          createdAt: {
+            gte: new Date(`${from}T00:00:00.000+07:00`),
+            lte: new Date(`${to}T23:59:59.999+07:00`),
+          },
+        },
+      ],
+    });
+
+    it('filters by startDate and endDate across all list queries', async () => {
+      await service.findAll({ startDate: '2026-12-01', endDate: '2026-12-31' });
+
+      for (const query of listQueries()) {
+        const where = query.mock.calls[0][0].where;
+        expect(where.AND).toEqual([range()]);
+        expect(where.OR).toBeUndefined();
+      }
+    });
+
+    it('produces the identical filter for dateFrom and dateTo aliases', async () => {
+      await service.findAll({ startDate: '2026-12-01', endDate: '2026-12-31' });
+      await service.findAll({ dateFrom: '2026-12-01', dateTo: '2026-12-31' });
+
+      for (const query of listQueries()) {
+        const canonical = query.mock.calls[0][0].where.AND;
+        const aliased = query.mock.calls[1][0].where.AND;
+        expect(aliased).toEqual(canonical);
+        expect(aliased).toEqual([range()]);
+      }
+    });
+
+    it('supports startDate-only ranges with gte bounds only', async () => {
+      await service.findAll({ startDate: '2026-12-01' });
+
+      const expected = {
+        OR: [
+          { invoiceDate: { gte: new Date('2026-12-01T00:00:00.000Z') } },
+          {
+            invoiceDate: null,
+            createdAt: { gte: new Date('2026-12-01T00:00:00.000+07:00') },
+          },
+        ],
+      };
+
+      for (const query of listQueries()) {
+        const where = query.mock.calls[0][0].where;
+        expect(where.AND).toEqual([expected]);
+        const [invoiceBranch, createdBranch] = where.AND[0].OR;
+        expect(invoiceBranch.invoiceDate.lte).toBeUndefined();
+        expect(createdBranch.createdAt.lte).toBeUndefined();
+      }
+    });
+
+    it('supports endDate-only ranges with lte bounds only', async () => {
+      await service.findAll({ endDate: '2026-12-31' });
+
+      const expected = {
+        OR: [
+          { invoiceDate: { lte: new Date('2026-12-31T23:59:59.999Z') } },
+          {
+            invoiceDate: null,
+            createdAt: { lte: new Date('2026-12-31T23:59:59.999+07:00') },
+          },
+        ],
+      };
+
+      for (const query of listQueries()) {
+        const where = query.mock.calls[0][0].where;
+        expect(where.AND).toEqual([expected]);
+        const [invoiceBranch, createdBranch] = where.AND[0].OR;
+        expect(invoiceBranch.invoiceDate.gte).toBeUndefined();
+        expect(createdBranch.createdAt.gte).toBeUndefined();
+      }
+    });
+
+    it('combines search and date filters in where.AND without overwriting either', async () => {
+      await service.findAll({
+        search: 'INV-99',
+        startDate: '2026-12-01',
+        endDate: '2026-12-31',
+      });
+
+      for (const query of listQueries()) {
+        const where = query.mock.calls[0][0].where;
+        expect(where.AND).toHaveLength(2);
+        expect(where.AND).toEqual(
+          expect.arrayContaining([{ OR: searchOr('INV-99') }, range()]),
+        );
+        expect(where.OR).toBeUndefined();
+      }
+    });
+
+    it.each(['not-a-date', '2026-02-30'])(
+      'rejects invalid startDate %s with BadRequestException',
+      async (invalid) => {
+        await expect(
+          service.findAll({ startDate: invalid }),
+        ).rejects.toThrow(BadRequestException);
+      },
+    );
+
+    it.each(['not-a-date', '2026-02-30'])(
+      'rejects invalid endDate %s with BadRequestException',
+      async (invalid) => {
+        await expect(
+          service.findAll({ endDate: invalid }),
+        ).rejects.toThrow(BadRequestException);
+      },
+    );
+
+    it('rejects inverted date ranges with BadRequestException', async () => {
+      await expect(
+        service.findAll({ startDate: '2026-12-31', endDate: '2026-12-01' }),
+      ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  it('includes invoiceDate on returned rows from tx.invoiceDate or null when absent', async () => {
+    const invoiceDate = new Date('2026-12-05T00:00:00.000Z');
+    prisma.salesTransaction.findMany.mockResolvedValue([
+      row({ id: 'tx-1', invoiceDate }),
+      row({ id: 'tx-2' }),
+    ]);
+
+    const out: any = await service.findAll({});
+
+    expect(out.data[0].invoiceDate).toEqual(invoiceDate);
+    expect(out.data[1].invoiceDate).toBeNull();
   });
 });

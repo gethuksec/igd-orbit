@@ -2142,7 +2142,50 @@ export class SalesTransactionsService {
       branchFilter,
       sort = 'createdAt',
       search,
+      startDate,
+      endDate,
+      dateFrom,
+      dateTo,
     } = query;
+
+    const rawStart =
+      typeof startDate === 'string' && startDate.trim()
+        ? startDate.trim()
+        : typeof dateFrom === 'string' && dateFrom.trim()
+          ? dateFrom.trim()
+          : '';
+    const rawEnd =
+      typeof endDate === 'string' && endDate.trim()
+        ? endDate.trim()
+        : typeof dateTo === 'string' && dateTo.trim()
+          ? dateTo.trim()
+          : '';
+
+    const isValidCalendarDate = (value: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+      const [y, m, d] = value.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      return (
+        dt.getUTCFullYear() === y &&
+        dt.getUTCMonth() === m - 1 &&
+        dt.getUTCDate() === d
+      );
+    };
+    if (rawStart && !isValidCalendarDate(rawStart)) {
+      throw new BadRequestException(
+        'Format tanggal tidak valid (gunakan YYYY-MM-DD)',
+      );
+    }
+    if (rawEnd && !isValidCalendarDate(rawEnd)) {
+      throw new BadRequestException(
+        'Format tanggal tidak valid (gunakan YYYY-MM-DD)',
+      );
+    }
+    if (rawStart && rawEnd && rawStart > rawEnd) {
+      throw new BadRequestException(
+        'Tanggal mulai tidak boleh melebihi tanggal akhir',
+      );
+    }
 
     // Ensure page and limit are numbers (fallback if transform didn't work)
     const pageNum = typeof page === 'string' ? parseInt(page, 10) : page || 1;
@@ -2176,25 +2219,49 @@ export class SalesTransactionsService {
     if (transactionType) {
       where.transactionType = transactionType;
     }
+    const andConditions: any[] = [];
     if (typeof search === 'string' && search.trim()) {
       const trimmedSearch = search.trim();
-      where.OR = [
-        { transactionNumber: { contains: trimmedSearch, mode: 'insensitive' } },
-        { customer: { name: { contains: trimmedSearch, mode: 'insensitive' } } },
-        { customer: { customerCode: { contains: trimmedSearch, mode: 'insensitive' } } },
-        {
-          items: {
-            some: {
-              product: {
-                OR: [
-                  { name: { contains: trimmedSearch, mode: 'insensitive' } },
-                  { sku: { contains: trimmedSearch, mode: 'insensitive' } },
-                ],
+      andConditions.push({
+        OR: [
+          { transactionNumber: { contains: trimmedSearch, mode: 'insensitive' } },
+          { customer: { name: { contains: trimmedSearch, mode: 'insensitive' } } },
+          { customer: { customerCode: { contains: trimmedSearch, mode: 'insensitive' } } },
+          {
+            items: {
+              some: {
+                product: {
+                  OR: [
+                    { name: { contains: trimmedSearch, mode: 'insensitive' } },
+                    { sku: { contains: trimmedSearch, mode: 'insensitive' } },
+                  ],
+                },
               },
             },
           },
-        },
-      ];
+        ],
+      });
+    }
+    if (rawStart || rawEnd) {
+      const invoiceDateRange: Record<string, Date> = {};
+      const createdAtRange: Record<string, Date> = {};
+      if (rawStart) {
+        invoiceDateRange.gte = new Date(`${rawStart}T00:00:00.000Z`);
+        createdAtRange.gte = new Date(`${rawStart}T00:00:00.000+07:00`);
+      }
+      if (rawEnd) {
+        invoiceDateRange.lte = new Date(`${rawEnd}T23:59:59.999Z`);
+        createdAtRange.lte = new Date(`${rawEnd}T23:59:59.999+07:00`);
+      }
+      andConditions.push({
+        OR: [
+          { invoiceDate: invoiceDateRange },
+          { invoiceDate: null, createdAt: createdAtRange },
+        ],
+      });
+    }
+    if (andConditions.length > 0) {
+      where.AND = andConditions;
     }
 
     const revenueWhere = status
@@ -2315,6 +2382,7 @@ export class SalesTransactionsService {
           })),
         } : {}),
         createdAt: tx.createdAt,
+        invoiceDate: tx.invoiceDate ?? null,
       })),
       meta: {
         total,

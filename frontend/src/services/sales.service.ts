@@ -41,6 +41,7 @@ export interface SalesTransaction {
     quantity: number;
     unitPrice: number;
   }>;
+  invoiceDate?: string | null;
   createdAt: string;
 }
 
@@ -284,6 +285,8 @@ export const salesService = {
     search?: string;
     status?: string;
     branchId?: string;
+    startDate?: string;
+    endDate?: string;
     sort?: string;
     order?: 'asc' | 'desc';
   }): Promise<SalesTransactionListResponse> {
