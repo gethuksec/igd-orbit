@@ -1,10 +1,10 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, Receipt, RotateCcw, Upload, ArrowRight, Banknote, CheckCircle2, X } from 'lucide-react';
+import { Eye, Receipt, RotateCcw, Upload, ArrowRight, Banknote, CheckCircle2 } from 'lucide-react';
 import { salesService } from '../../services/sales.service';
 import { usePermissions } from '@/hooks/usePermissions';
-import { useBranchFilter } from '@/components/branch/BranchFilter';
+import { useBranchFilter, isGlobalBranchUser } from '@/components/branch/BranchFilter';
 import { getDefaultSalesDateRange } from '../reports/sales/sales-report-utils';
 import {
   BreadcrumbHeader,
@@ -19,7 +19,6 @@ import {
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
 import SalesImportModal from './SalesImportModal';
 
 const STATUS_TONE: Record<string, { label: string; tone: 'ok' | 'warn' | 'off' | 'bad' }> = {
@@ -45,7 +44,7 @@ export default function SalesHistory() {
   const [sortBy, setSortBy] = useState<'createdAt' | 'transactionNumber'>('createdAt');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [showImportModal, setShowImportModal] = useState(false);
-  const { branchId, setBranchId } = useBranchFilter({ scope: 'sales' });
+  const { branchId, setBranchId, defaultBranchId } = useBranchFilter({ scope: 'sales', defaultAll: isGlobalBranchUser() });
   const { hasPermission } = usePermissions();
 
   const canCreateReturn = hasPermission('sales.retur.create');
@@ -305,14 +304,6 @@ export default function SalesHistory() {
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder="Cari nomor transaksi, pelanggan, atau produk..."
-        branchFilter={{
-          value: branchId,
-          onChange: (v) => {
-            setBranchId(v);
-            setPage(1);
-          },
-          allowAll: true,
-        }}
         branchScope="sales"
         fields={[
           {
@@ -329,64 +320,33 @@ export default function SalesHistory() {
               { value: 'cancelled', label: 'Batal' },
             ],
           },
+          { key: 'branchId', label: 'Cabang', type: 'branch' },
+          { key: 'date', label: 'Periode', type: 'date-range' },
         ]}
-        values={{ status: filterStatus }}
+        values={{ status: filterStatus, branchId, dateFrom: startDate, dateTo: endDate }}
         onFieldChange={(key, v) => {
           if (key === 'status') {
             setFilterStatus(v);
+            setPage(1);
+          } else if (key === 'branchId') {
+            setBranchId(v);
+            setPage(1);
+          } else if (key === 'dateFrom') {
+            setStartDate(v);
+            setPage(1);
+          } else if (key === 'dateTo') {
+            setEndDate(v);
             setPage(1);
           }
         }}
         onReset={() => {
           setFilterStatus('');
+          setBranchId(defaultBranchId);
           setStartDate(defaultRange.dateFrom);
           setEndDate(defaultRange.dateTo);
           setPage(1);
         }}
-      >
-        <div className="flex items-center gap-1.5">
-          <Input
-            type="date"
-            aria-label="Tanggal mulai"
-            value={startDate}
-            max={endDate || undefined}
-            onChange={(e) => {
-              setStartDate(e.target.value);
-              setPage(1);
-            }}
-            className="h-10 w-[145px]"
-          />
-          <span className="text-xs text-muted-foreground">–</span>
-          <Input
-            type="date"
-            aria-label="Tanggal akhir"
-            value={endDate}
-            min={startDate || undefined}
-            onChange={(e) => {
-              setEndDate(e.target.value);
-              setPage(1);
-            }}
-            className="h-10 w-[145px]"
-          />
-          {(startDate || endDate) && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              title="Semua periode"
-              aria-label="Hapus filter periode"
-              onClick={() => {
-                setStartDate('');
-                setEndDate('');
-                setPage(1);
-              }}
-              className="h-10 w-8 text-muted-foreground hover:text-foreground"
-            >
-              <X className="h-4 w-4" />
-            </Button>
-          )}
-        </div>
-      </FilterToolbar>
+      />
 
       <div className="hidden lg:block">
         <DataTable

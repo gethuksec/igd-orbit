@@ -29,3 +29,5 @@ export { CustomerPickerModal } from './CustomerPickerModal';
 export type { CustomerPickerModalProps } from './CustomerPickerModal';
 export { TextCombobox } from './TextCombobox';
 export type { TextComboboxProps } from './TextCombobox';
+export { DateRangeInput, formatDateRangeLabel, getPresetRange, resolveRangeClick, parseIsoDate, toIsoDate, formatShortDateId } from './DateRangeInput';
+export type { DateRangeInputProps, DateRangePreset } from './DateRangeInput';

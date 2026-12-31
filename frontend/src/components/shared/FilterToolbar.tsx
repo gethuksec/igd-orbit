@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { BranchFilterSelect } from '@/components/branch/BranchFilter';
+import { BranchFilterSelect, isGlobalBranchUser } from '@/components/branch/BranchFilter';
+import { DateRangeInput, formatDateRangeLabel } from './DateRangeInput';
 import { useBranchStore } from '@/stores/branchStore';
 import { cn } from '@/lib/utils';
 import { FormSelect } from '@/components/ui/form-select';
@@ -130,11 +131,9 @@ function getFieldSummary(
   labelOf?: (value: string) => string,
 ): string {
   if (field.type === 'date-range') {
-    const from = values[`${field.key}From`];
-    const to = values[`${field.key}To`];
-    if (from && to) return `${from} – ${to}`;
-    if (from) return `dari ${from}`;
-    return `sampai ${to}`;
+    const from = values[`${field.key}From`] || '';
+    const to = values[`${field.key}To`] || '';
+    return formatDateRangeLabel(from, to);
   }
   if (field.type === 'number-compare') {
     const op = values[`${field.key}Op`] || 'eq';
@@ -307,6 +306,11 @@ export function FilterToolbar({
 
   // IGDERP-192: resolve branch ids to names for chips (falls back to raw id)
   const { availableBranches } = useBranchStore();
+  const scopedBranches =
+    branchScope === 'sales'
+      ? availableBranches.filter((b) => b.type !== 'NON_SALES')
+      : availableBranches;
+  const isBranchLocked = !isGlobalBranchUser() && scopedBranches.length === 1;
   const branchName = (id: string) =>
     availableBranches.find((b) => b.id === id)?.name || id;
 
@@ -409,14 +413,16 @@ export function FilterToolbar({
               className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/5 px-2.5 py-0.5 text-xs font-medium text-primary-700 dark:text-primary-300"
             >
               {field.label}: {getFieldSummary(field, values, branchName, labelOf)}
-              <button
-                type="button"
-                aria-label={`Hapus filter ${field.label}`}
-                onClick={() => removeChip(field)}
-                className="text-primary-600 dark:text-primary-400 hover:text-primary-800 dark:hover:text-primary-200"
-              >
-                <X className="h-3 w-3" />
-              </button>
+              {!(field.type === 'branch' && isBranchLocked) && (
+                <button
+                  type="button"
+                  aria-label={`Hapus filter ${field.label}`}
+                  onClick={() => removeChip(field)}
+                  className="text-primary-600 dark:text-primary-400 hover:text-primary-800 dark:hover:text-primary-200"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
             </span>
           ))}
           <button
@@ -455,25 +461,17 @@ export function FilterToolbar({
                   </FormSelect>
                 )}
                 {field.type === 'date-range' && (
-                  <div className="flex items-center gap-2">
-                    <Input
-                      type="date"
-                      value={draft[`${field.key}From`] ?? ''}
-                      onChange={(e) =>
-                        setDraft((d) => ({ ...d, [`${field.key}From`]: e.target.value }))
-                      }
-                      className="h-9"
-                    />
-                    <span className="text-muted-foreground">–</span>
-                    <Input
-                      type="date"
-                      value={draft[`${field.key}To`] ?? ''}
-                      onChange={(e) =>
-                        setDraft((d) => ({ ...d, [`${field.key}To`]: e.target.value }))
-                      }
-                      className="h-9"
-                    />
-                  </div>
+                  <DateRangeInput
+                    from={draft[`${field.key}From`] ?? ''}
+                    to={draft[`${field.key}To`] ?? ''}
+                    onChange={(from, to) =>
+                      setDraft((d) => ({
+                        ...d,
+                        [`${field.key}From`]: from,
+                        [`${field.key}To`]: to,
+                      }))
+                    }
+                  />
                 )}
                 {field.type === 'input' && (
                   <Input

@@ -25,7 +25,7 @@ const getStoredUser = (): any => {
   }
 };
 
-function isGlobalBranchUser(): boolean {
+export function isGlobalBranchUser(): boolean {
   const user = getStoredUser();
   const roles: string[] =
     Array.isArray(user?.roles) && user.roles.length > 0
@@ -119,6 +119,14 @@ export function useBranchFilter(options?: UseBranchFilterOptions) {
 
   const isLocked = !isGlobalBranchUser() && branches.length === 1;
   const lockedBranchId = isLocked ? branches[0].id : null;
+  const defaultBranchId =
+    isLocked && lockedBranchId
+      ? lockedBranchId
+      : branches.length === 1
+        ? branches[0].id
+        : !defaultAll && branches.length > 0
+          ? branches[0].id
+          : '';
 
   const handleSetBranchId = useCallback(
     (id: string) => {
@@ -151,7 +159,7 @@ export function useBranchFilter(options?: UseBranchFilterOptions) {
     // Multi-branch lists: stay on '' = "Semua Cabang"
   }, [branches, branchId, defaultAll, isLocked, lockedBranchId]);
 
-  return { branchId, setBranchId: handleSetBranchId, branches, isLocked };
+  return { branchId, setBranchId: handleSetBranchId, branches, isLocked, defaultBranchId };
 }
 
 interface BranchFilterSelectProps {
