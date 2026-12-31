@@ -32,8 +32,8 @@ export class BrandsService {
     while (!isUnique && attempts < maxAttempts) {
       code = generateMasterCode();
 
-      const existing = await this.prisma.brand.findUnique({
-        where: { code },
+      const existing = await this.prisma.brand.findFirst({
+        where: { code, deletedAt: null },
       });
 
       if (!existing) {
@@ -63,7 +63,9 @@ export class BrandsService {
     const limitNum = typeof limit === 'string' ? parseInt(limit, 10) : limit || 20;
 
     const skip = (pageNum - 1) * limitNum;
-    const where: Prisma.BrandWhereInput = {};
+    const where: Prisma.BrandWhereInput = {
+      deletedAt: null,
+    };
 
     // Apply status filter
     if (status === 'active') {
@@ -171,8 +173,8 @@ export class BrandsService {
    * @returns Brand detail
    */
   async findById(id: string) {
-    const brand = await this.prisma.brand.findUnique({
-      where: { id },
+    const brand = await this.prisma.brand.findFirst({
+      where: { id, deletedAt: null },
       include: {
         _count: {
           select: {
@@ -212,8 +214,8 @@ export class BrandsService {
       code = await this.generateCode();
     } else {
       // Check code uniqueness
-      const existing = await this.prisma.brand.findUnique({
-        where: { code },
+      const existing = await this.prisma.brand.findFirst({
+        where: { code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Brand code already exists');
@@ -225,6 +227,7 @@ export class BrandsService {
       where: {
         name: createBrandDto.name,
         isActive: true,
+        deletedAt: null,
       },
     });
 
@@ -278,8 +281,8 @@ export class BrandsService {
    * @returns Updated brand
    */
   async update(id: string, updateBrandDto: UpdateBrandDto) {
-    const brand = await this.prisma.brand.findUnique({
-      where: { id },
+    const brand = await this.prisma.brand.findFirst({
+      where: { id, deletedAt: null },
     });
 
     if (!brand) {
@@ -292,6 +295,7 @@ export class BrandsService {
         where: {
           name: updateBrandDto.name,
           isActive: true,
+          deletedAt: null,
           id: { not: id },
         },
       });
@@ -303,8 +307,8 @@ export class BrandsService {
 
     // Check code uniqueness if updating
     if (updateBrandDto.code && updateBrandDto.code !== brand.code) {
-      const existing = await this.prisma.brand.findUnique({
-        where: { code: updateBrandDto.code },
+      const existing = await this.prisma.brand.findFirst({
+        where: { code: updateBrandDto.code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Brand code already exists');
@@ -329,10 +333,9 @@ export class BrandsService {
     if (updateBrandDto.code !== undefined) {
       updateData.code = updateBrandDto.code;
     }
-    // isActive is not in UpdateBrandDto, but can be added if needed
-    // if (updateBrandDto.isActive !== undefined) {
-    //   updateData.isActive = updateBrandDto.isActive;
-    // }
+    if (updateBrandDto.isActive !== undefined) {
+      updateData.isActive = updateBrandDto.isActive;
+    }
 
     // Update brand
     const updatedBrand = await this.prisma.brand.update({
@@ -366,12 +369,12 @@ export class BrandsService {
    * @param id - Brand ID
    */
   async delete(id: string): Promise<void> {
-    const brand = await this.prisma.brand.findUnique({
-      where: { id },
+    const brand = await this.prisma.brand.findFirst({
+      where: { id, deletedAt: null },
       include: {
         _count: {
           select: {
-            products: true,
+            products: { where: { deletedAt: null } },
           },
         },
       },
@@ -388,11 +391,12 @@ export class BrandsService {
       );
     }
 
-    // Soft delete (set isActive to false)
+    // True soft delete: timestamp the deletion and deactivate.
     await this.prisma.brand.update({
       where: { id },
       data: {
         isActive: false,
+        deletedAt: new Date(),
       },
     });
   }

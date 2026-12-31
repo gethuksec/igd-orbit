@@ -211,7 +211,7 @@ export class KPIService {
     const scope = await this.scopeDivisionIds(userId, roles, branchIds);
     const branchScope = this.resolveBranchScope(roles, branchIds);
     const divisions = await (this.prisma as any).division.findMany({
-      where: scope ? { id: { in: scope } } : {},
+      where: { deletedAt: null, ...(scope ? { id: { in: scope } } : {}) },
       orderBy: { name: 'asc' },
     });
     const { month, year } = currentPeriod();

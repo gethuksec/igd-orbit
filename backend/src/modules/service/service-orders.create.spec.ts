@@ -14,7 +14,7 @@ describe('ServiceOrdersService.create — Smart Repair v9 payload', () => {
       customer: { findUnique: jest.fn() },
       deviceType: { findFirst: jest.fn().mockResolvedValue({ code: 'handphone' }) },
       serviceType: {
-        findUnique: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
+        findFirst: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
         findMany: jest.fn().mockResolvedValue([{ id: 'st-1', name: 'Ganti LCD', slaHours: 24, basePrice: 950000 }]),
       },
       product: { findMany: jest.fn().mockResolvedValue([{ id: 'prod-1', costPrice: new Decimal(100000) }]) },
@@ -75,7 +75,7 @@ describe('ServiceOrdersService.create — Smart Repair v9 payload', () => {
         },
         deviceType: { findFirst: jest.fn().mockResolvedValue({ code: 'handphone' }) },
         serviceType: {
-          findUnique: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
+          findFirst: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
           findMany: jest.fn().mockResolvedValue([{ id: 'st-1', name: 'Ganti LCD', slaHours: 24, basePrice: 950000 }]),
         },
         product: {
@@ -157,7 +157,7 @@ describe('ServiceOrdersService.create — Smart Repair v9 payload', () => {
       customer: { findUnique: jest.fn() },
       deviceType: { findFirst: jest.fn().mockResolvedValue({ code: 'handphone' }) },
       serviceType: {
-        findUnique: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
+        findFirst: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
         findMany: jest.fn().mockResolvedValue([{ id: 'st-1', name: 'Ganti LCD', slaHours: 24, basePrice: 950000 }]),
       },
       product: { findMany: jest.fn().mockResolvedValue([{ id: 'prod-1', costPrice: new Decimal(100000) }]) },
@@ -209,7 +209,7 @@ describe('ServiceOrdersService.create — Smart Repair v9 payload', () => {
       customer: { findUnique: jest.fn() },
       deviceType: { findFirst: jest.fn().mockResolvedValue({ code: 'handphone' }) },
       serviceType: {
-        findUnique: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
+        findFirst: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
         findMany: jest.fn().mockResolvedValue([
           { id: 'st-1', name: 'Interface', slaHours: 24, basePrice: 400000 },
           { id: 'st-2', name: 'Software', slaHours: 6, basePrice: 200000 },
@@ -263,7 +263,7 @@ describe('ServiceOrdersService.create — Smart Repair v9 payload', () => {
         customer: { findUnique: jest.fn() },
         deviceType: { findFirst: jest.fn().mockResolvedValue({ code: 'smartwatch' }) },
         serviceType: {
-          findUnique: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
+          findFirst: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
           findMany: jest.fn().mockResolvedValue([]),
         },
         product: { findMany: jest.fn().mockResolvedValue([]) },
@@ -458,7 +458,7 @@ describe('ServiceOrdersService.create — Smart Repair v9 payload', () => {
         customer: { findUnique: jest.fn() },
         deviceType: { findFirst: jest.fn().mockResolvedValue({ code: 'handphone' }) },
         serviceType: {
-          findUnique: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
+          findFirst: jest.fn().mockResolvedValue({ id: 'st-1', slaHours: 24 }),
           findMany: jest.fn().mockResolvedValue([{ id: 'st-1', name: 'Ganti LCD', slaHours: 24, basePrice: 950000 }]),
         },
         product: { findMany: jest.fn().mockResolvedValue([]) },
@@ -492,7 +492,7 @@ describe('ServiceOrdersService.create — Smart Repair v9 payload', () => {
     const prisma = {
       customer: { findUnique: jest.fn() },
       deviceType: { findFirst: jest.fn().mockResolvedValue(null) },
-      serviceType: { findUnique: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
+      serviceType: { findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
       product: { findMany: jest.fn().mockResolvedValue([]) },
       warehouse: { findUnique: jest.fn().mockResolvedValue({ id: 'wh-1', isActive: true, type: 'GOOD', scope: 'OUTLET', outletId: 'br-1' }) },
       serviceTag: { upsert: jest.fn().mockResolvedValue({}) },

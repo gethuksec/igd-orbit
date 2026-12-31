@@ -15,8 +15,8 @@ async function assignCFORole() {
 
     // Step 1: Find or create CFO role
     console.log('1. Checking CFO role...');
-    let cfoRole = await prisma.role.findUnique({
-      where: { code: 'CFO' },
+    let cfoRole = await prisma.role.findFirst({
+      where: { code: 'CFO', deletedAt: null },
     });
 
     if (!cfoRole) {
@@ -38,8 +38,8 @@ async function assignCFORole() {
 
     // Step 2: Find user
     console.log('\n2. Finding user...');
-    const user = await prisma.user.findUnique({
-      where: { email: userEmail },
+    const user = await prisma.user.findFirst({
+      where: { email: userEmail, deletedAt: null },
     });
 
     if (!user) {

@@ -33,7 +33,7 @@ describe('AuthService email-only login (IGDERP-275 integration)', () => {
 
   beforeEach(async () => {
     prisma = {
-      user: { findUnique: jest.fn(), update: jest.fn() },
+      user: { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
       employee: { findUnique: jest.fn() },
       userBranch: { findMany: jest.fn().mockResolvedValue([]) },
     };
@@ -51,25 +51,27 @@ describe('AuthService email-only login (IGDERP-275 integration)', () => {
   });
 
   it('email login works', async () => {
-    prisma.user.findUnique.mockResolvedValue(userRow());
+    prisma.user.findFirst.mockResolvedValue(userRow());
     const user = await service.validateUser('staff@igd.test', 'secret123');
     expect(user?.id).toBe('u-1');
-    expect(prisma.user.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { email: 'staff@igd.test' } }),
+    expect(prisma.user.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { email: 'staff@igd.test', deletedAt: null },
+      }),
     );
   });
 
   it('NIP string matches no email → null (no NIP login)', async () => {
-    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.findFirst.mockResolvedValue(null);
     await expect(service.validateUser('12345', 'secret123')).resolves.toBeNull();
     expect(prisma.employee.findUnique).not.toHaveBeenCalled();
   });
 
   it('unknown email returns null; wrong password throws', async () => {
-    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.findFirst.mockResolvedValue(null);
     await expect(service.validateUser('nobody@igd.test', 'secret123')).resolves.toBeNull();
 
-    prisma.user.findUnique.mockResolvedValue(userRow());
+    prisma.user.findFirst.mockResolvedValue(userRow());
     await expect(service.validateUser('staff@igd.test', 'wrong')).rejects.toBeInstanceOf(
       UnauthorizedException,
     );

@@ -96,36 +96,33 @@ describe('ProductsService — XLSX product import', () => {
       MASTERS.tiers.map((t, i) => ({ id: `tier-${t.toLowerCase()}`, code: t, name: t, level: i })),
     );
     prisma.branch.findMany.mockResolvedValue(MASTERS.branches.map((b) => ({ name: b })));
-    prisma.category.findUnique.mockResolvedValue({ id: 'cat-1', name: 'Spare Part' });
-    prisma.brand.findUnique.mockResolvedValue({ id: 'brand-1', name: 'Merek X' });
-    prisma.color.findUnique.mockResolvedValue(null);
+    prisma.category.findFirst.mockResolvedValue({ id: 'cat-1', name: 'Spare Part' });
+    prisma.brand.findFirst.mockResolvedValue({ id: 'brand-1', name: 'Merek X' });
+    prisma.color.findFirst.mockResolvedValue(null);
   };
 
   beforeEach(async () => {
     prisma = {
-      product: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]), create: jest.fn(), update: jest.fn() },
-      category: { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn() },
-      brand: { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn() },
+      product: { findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]), create: jest.fn(), update: jest.fn() },
+      category: { findMany: jest.fn(), findFirst: jest.fn(), create: jest.fn() },
+      brand: { findMany: jest.fn(), findFirst: jest.fn(), create: jest.fn() },
       productGrade: {
         findMany: jest.fn().mockResolvedValue([]),
         // Anchor-only (R8 over global master): unknown names resolve null
         // so preview/confirm reject them instead of auto-creating.
         findFirst: jest.fn().mockImplementation(async (args: any) => {
+          if (args?.where?.id === 'grade-1' || args?.where?.id === 'grade-new') {
+            return { id: args.where.id, name: 'Original', isActive: true };
+          }
           const name = args?.where?.name?.equals;
           if (name && String(name).toLowerCase() === 'original') {
             return { id: 'grade-1', name: 'Original', isActive: true };
           }
           return null;
         }),
-        findUnique: jest.fn().mockImplementation(async (args: any) => {
-          if (args?.where?.id === 'grade-1' || args?.where?.id === 'grade-new') {
-            return { id: args.where.id, name: 'Original', isActive: true };
-          }
-          return null;
-        }),
         create: jest.fn(),
       },
-      color: { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn() },
+      color: { findMany: jest.fn(), findFirst: jest.fn(), create: jest.fn() },
       unit: { findMany: jest.fn() },
       size: { findMany: jest.fn() },
       customerTier: { findMany: jest.fn().mockResolvedValue([]) },
@@ -138,7 +135,6 @@ describe('ProductsService — XLSX product import', () => {
       stockOpname: { findFirst: jest.fn().mockResolvedValue(null) },
       $queryRaw: jest.fn().mockResolvedValue([{ next: 7 }]),
     };
-    prisma.product.findUnique.mockResolvedValue(null);
     prisma.product.findFirst.mockResolvedValue(null);
     prisma.product.create.mockImplementation(async ({ data }: any) => ({
       id: 'prod-new',
@@ -478,12 +474,13 @@ describe('ProductsService — XLSX product import', () => {
     });
 
     it('updates the existing product matched by barcode', async () => {
-      prisma.product.findFirst.mockResolvedValue({ id: 'prod-1' });
-      prisma.product.findUnique.mockImplementation(async ({ where }: any) =>
-        where.id === 'prod-1'
-          ? { id: 'prod-1', sku: 'PROD-1', barcode: '310720160001', costPrice: 100000 }
-          : null,
-      );
+      prisma.product.findFirst.mockImplementation(async ({ where }: any) => {
+        if (where.id === 'prod-1') {
+          return { id: 'prod-1', sku: 'PROD-1', barcode: '310720160001', costPrice: 100000 };
+        }
+        if (where.barcode === '310720160001') return { id: 'prod-1' };
+        return null;
+      });
       const out = await service.confirmProductImport(
         {
           fileName: 'f.xlsx',
@@ -510,6 +507,7 @@ describe('ProductsService — XLSX product import', () => {
     });
 
     it('rejects an unknown category at confirm time (no auto-create)', async () => {
+      prisma.category.findFirst.mockResolvedValueOnce(null);
       const out = await service.confirmProductImport(
         {
           fileName: 'f.xlsx',
@@ -518,6 +516,8 @@ describe('ProductsService — XLSX product import', () => {
               rowNumbers: [3],
               name: 'Produk B',
               categoryName: 'Kategori Baru',
+              gradeId: 'grade-1',
+              grade: 'Original',
               costPrice: 30000,
               memberPricing: { 'tier-user': { price: 50000 } },
               stocks: fullStocks(),
@@ -557,7 +557,6 @@ describe('ProductsService — XLSX product import', () => {
 
     it('auto-creates an unknown color at confirm time', async () => {
       prisma.color.findFirst.mockResolvedValue(null);
-      prisma.color.findUnique.mockResolvedValue(null);
       prisma.color.create.mockResolvedValue({ id: 'color-new', name: 'Biru Langit', code: 'COLOR-NEW' });
       const out = await service.confirmProductImport(
         {
@@ -616,7 +615,7 @@ describe('ProductsService — XLSX product import', () => {
         'user-1',
       );
 
-      expect(prisma.warehouse.findMany).toHaveBeenCalledWith({ where: { isActive: true } });
+      expect(prisma.warehouse.findMany).toHaveBeenCalledWith({ where: { isActive: true, deletedAt: null } });
       expect(out).toMatchObject({ created: 1, failed: 0 });
     });
 
@@ -732,12 +731,13 @@ describe('ProductsService — XLSX product import', () => {
     });
 
     it('overwrites the existing product in overwrite mode', async () => {
-      prisma.product.findFirst.mockResolvedValue({ id: 'prod-1' });
-      prisma.product.findUnique.mockImplementation(async ({ where }: any) =>
-        where.id === 'prod-1'
-          ? { id: 'prod-1', sku: 'PROD-1', barcode: '310720160001', costPrice: 100000 }
-          : null,
-      );
+      prisma.product.findFirst.mockImplementation(async ({ where }: any) => {
+        if (where.id === 'prod-1') {
+          return { id: 'prod-1', sku: 'PROD-1', barcode: '310720160001', costPrice: 100000 };
+        }
+        if (where.barcode === '310720160001') return { id: 'prod-1' };
+        return null;
+      });
       const out = await service.confirmProductImport(
         {
           fileName: 'f.xlsx',
@@ -784,15 +784,15 @@ describe('ProductsService — XLSX product import', () => {
       const COLOR_NEW = '99999999-9999-4999-8999-999999999999';
 
       prisma.category.findMany.mockResolvedValue([{ id: CAT_ID, name: 'Spare Part', code: 'CAT-SP' }]);
-      prisma.category.findUnique.mockResolvedValue({ id: CAT_ID, name: 'Spare Part' });
+      prisma.category.findFirst.mockResolvedValue({ id: CAT_ID, name: 'Spare Part' });
       prisma.productGrade.findMany.mockResolvedValue([{ id: GRADE_ID, name: 'Original', isActive: true }]);
-      prisma.productGrade.findUnique.mockImplementation(async (args: any) =>
+      prisma.productGrade.findFirst.mockImplementation(async (args: any) =>
         args?.where?.id === GRADE_ID
           ? { id: GRADE_ID, name: 'Original', isActive: true }
           : null,
       );
       prisma.brand.findMany.mockResolvedValue([{ id: BRAND_ID, name: 'Merek X', code: 'BRAND-X' }]);
-      prisma.brand.findUnique.mockResolvedValue({ id: BRAND_ID, name: 'Merek X' });
+      prisma.brand.findFirst.mockResolvedValue({ id: BRAND_ID, name: 'Merek X' });
       prisma.unit.findMany.mockResolvedValue([{ id: UNIT_ID, name: 'Pcs' }]);
       prisma.size.findMany.mockResolvedValue([{ id: SIZE_ID, name: 'M' }]);
       prisma.color.findMany.mockResolvedValue([]);
@@ -802,7 +802,6 @@ describe('ProductsService — XLSX product import', () => {
       ]);
       prisma.supplier.findMany.mockResolvedValue([{ id: SUP_ID, name: 'Supplier Y' }]);
       prisma.color.findFirst.mockResolvedValue(null);
-      prisma.color.findUnique.mockResolvedValue(null);
       prisma.color.create.mockResolvedValue({ id: COLOR_NEW, name: 'Biru Langit', code: 'COLOR-NEW' });
 
       const buf = await xlsx(HEADERS, [fullRow({ Warna: 'Biru Langit' })]);

@@ -32,8 +32,8 @@ export class ProductGradesService {
     while (!isUnique && attempts < maxAttempts) {
       code = generateMasterCode();
 
-      const existing = await this.prisma.productGrade.findUnique({
-        where: { code },
+      const existing = await this.prisma.productGrade.findFirst({
+        where: { code, deletedAt: null },
       });
 
       if (!existing) {
@@ -56,6 +56,7 @@ export class ProductGradesService {
   async listGrades(activeOnly = false, search?: string) {
     return this.prisma.productGrade.findMany({
       where: {
+        deletedAt: null,
         ...(activeOnly ? { isActive: true } : {}),
         ...(buildPerWordSearch(search, ['name', 'code']) ?? {}),
       },
@@ -74,7 +75,7 @@ export class ProductGradesService {
       throw new BadRequestException('Grade name is required');
     }
     const clash = await this.prisma.productGrade.findFirst({
-      where: { name: { equals: name, mode: 'insensitive' } },
+      where: { name: { equals: name, mode: 'insensitive' }, deletedAt: null },
       select: { id: true },
     });
     if (clash) {
@@ -82,8 +83,8 @@ export class ProductGradesService {
     }
     let code = (dto.code || '').trim().toUpperCase();
     if (code) {
-      const codeTaken = await this.prisma.productGrade.findUnique({
-        where: { code },
+      const codeTaken = await this.prisma.productGrade.findFirst({
+        where: { code, deletedAt: null },
         select: { id: true },
       });
       if (codeTaken) {
@@ -102,8 +103,8 @@ export class ProductGradesService {
    * Deactivating a grade that is linked to products is blocked.
    */
   async updateGrade(gradeId: string, dto: UpdateProductGradeDto) {
-    const grade = await this.prisma.productGrade.findUnique({
-      where: { id: gradeId },
+    const grade = await this.prisma.productGrade.findFirst({
+      where: { id: gradeId, deletedAt: null },
     });
     if (!grade) {
       throw new NotFoundException('Grade not found');
@@ -117,6 +118,7 @@ export class ProductGradesService {
       const clash = await this.prisma.productGrade.findFirst({
         where: {
           name: { equals: name, mode: 'insensitive' },
+          deletedAt: null,
           NOT: { id: gradeId },
         },
         select: { id: true },
@@ -132,7 +134,7 @@ export class ProductGradesService {
         throw new BadRequestException('Grade code is required');
       }
       const codeTaken = await this.prisma.productGrade.findFirst({
-        where: { code, NOT: { id: gradeId } },
+        where: { code, deletedAt: null, NOT: { id: gradeId } },
         select: { id: true },
       });
       if (codeTaken) {
@@ -156,12 +158,12 @@ export class ProductGradesService {
   }
 
   /**
-   * IGDERP-333 — soft-delete a grade (isActive=false). Blocked while any
-   * product still references the grade.
+   * IGDERP-333 — true soft delete (deletedAt + isActive=false). Blocked while
+   * any live product still references the grade.
    */
   async deleteGrade(gradeId: string) {
-    const grade = await this.prisma.productGrade.findUnique({
-      where: { id: gradeId },
+    const grade = await this.prisma.productGrade.findFirst({
+      where: { id: gradeId, deletedAt: null },
     });
     if (!grade) {
       throw new NotFoundException('Grade not found');
@@ -169,7 +171,7 @@ export class ProductGradesService {
     await this.assertGradeNotLinked(gradeId, 'Cannot delete grade with linked product(s)');
     await this.prisma.productGrade.update({
       where: { id: gradeId },
-      data: { isActive: false },
+      data: { isActive: false, deletedAt: new Date() },
     });
   }
 
@@ -179,7 +181,7 @@ export class ProductGradesService {
    */
   private async assertGradeNotLinked(gradeId: string, message: string): Promise<void> {
     const linked = await this.prisma.product.count({
-      where: { gradeId },
+      where: { gradeId, deletedAt: null },
     });
     if (linked > 0) {
       throw new BadRequestException(`${message} (${linked}). Reassign those products first.`);

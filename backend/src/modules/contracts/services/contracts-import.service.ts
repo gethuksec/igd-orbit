@@ -852,7 +852,9 @@ export class ContractsImportService {
   private async refIdsFor(preview: ContractImportRowReport['preview']): Promise<any> {
     const out: any = {};
     if (preview.positionCode) {
-      const p = await this.prisma.position.findUnique({ where: { code: preview.positionCode } });
+      const p = await this.prisma.position.findFirst({
+        where: { code: preview.positionCode, deletedAt: null },
+      });
       if (p) {
         out.positionId = (p as any).id;
         out.departmentId = (p as any).departmentId ?? out.departmentId;
@@ -861,22 +863,30 @@ export class ContractsImportService {
       }
     }
     if (preview.gradeCode) {
-      const g = await this.prisma.grade.findUnique({ where: { code: preview.gradeCode } });
+      const g = await this.prisma.grade.findFirst({
+        where: { code: preview.gradeCode, deletedAt: null },
+      });
       if (g) out.gradeId = (g as any).id;
     }
     if (preview.divisionCode) {
-      const d = await this.prisma.division.findUnique({ where: { code: preview.divisionCode } });
+      const d = await this.prisma.division.findFirst({
+        where: { code: preview.divisionCode, deletedAt: null },
+      });
       if (d) out.divisionId = (d as any).id;
     }
     if (preview.departmentCode && !out.departmentId) {
-      const dep = await this.prisma.department.findUnique({ where: { code: preview.departmentCode } });
+      const dep = await this.prisma.department.findFirst({
+        where: { code: preview.departmentCode, deletedAt: null },
+      });
       if (dep) out.departmentId = (dep as any).id;
     }
     if (preview.branchCodes && preview.branchCodes.length > 0) {
       const ids: string[] = [];
       for (const code of preview.branchCodes) {
         const b =
-          (await this.prisma.branch.findUnique({ where: { code: code.toUpperCase() } }).catch(() => null)) as any;
+          (await this.prisma.branch
+            .findFirst({ where: { code: code.toUpperCase(), deletedAt: null } })
+            .catch(() => null)) as any;
         if (b) ids.push(b.id);
       }
       if (ids.length > 0) {

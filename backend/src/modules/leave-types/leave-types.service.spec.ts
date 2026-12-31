@@ -82,19 +82,55 @@ describe('LeaveTypesService (IGDERP-261)', () => {
 
   describe('create', () => {
     it('auto-generates a code when omitted', async () => {
-      prisma.leaveType.findUnique.mockResolvedValue(null);
       prisma.leaveType.findFirst.mockResolvedValue(null);
       prisma.leaveType.create.mockImplementation(async ({ data }: any) => ({ id: 'new', ...data }));
       const res: any = await service.create({ name: 'Cuti Tahunan' } as any);
       expect(res.code).toMatch(/^LVT-[0-9A-F]{8}$/);
+      expect(prisma.leaveType.findFirst).toHaveBeenCalledWith({
+        where: { code: expect.stringMatching(/^LVT-/), deletedAt: null },
+      });
     });
 
-    it('rejects duplicate name', async () => {
-      prisma.leaveType.findUnique.mockResolvedValue(null);
-      prisma.leaveType.findFirst.mockResolvedValue({ id: 'x' });
+    it('rejects duplicate code among live types', async () => {
+      prisma.leaveType.findFirst.mockResolvedValueOnce({ id: 'dup' });
       await expect(service.create({ code: 'CUTI-X', name: 'Cuti' } as any)).rejects.toBeInstanceOf(
         ConflictException,
       );
+      expect(prisma.leaveType.findFirst).toHaveBeenCalledWith({
+        where: { code: 'CUTI-X', deletedAt: null },
+      });
+    });
+
+    it('rejects duplicate name', async () => {
+      prisma.leaveType.findFirst.mockImplementation(async ({ where }: any) =>
+        where.name ? { id: 'x' } : null,
+      );
+      await expect(service.create({ code: 'CUTI-X', name: 'Cuti' } as any)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+    });
+  });
+
+  describe('update', () => {
+    it('wires isActive independently of delete', async () => {
+      prisma.leaveType.findFirst.mockResolvedValue({ id: 'lt-1', code: 'CUTI-X', name: 'Cuti' });
+      prisma.leaveType.update.mockResolvedValue({ id: 'lt-1', isActive: false });
+      await service.update('lt-1', { isActive: false } as any);
+      expect(prisma.leaveType.update).toHaveBeenCalledWith({
+        where: { id: 'lt-1' },
+        data: { isActive: false },
+      });
+    });
+
+    it('code change duplicate check ignores soft-deleted rows', async () => {
+      prisma.leaveType.findFirst
+        .mockResolvedValueOnce({ id: 'lt-1', code: 'OLD', name: 'Cuti' })
+        .mockResolvedValueOnce(null);
+      prisma.leaveType.update.mockResolvedValue({ id: 'lt-1' });
+      await service.update('lt-1', { code: 'NEW' } as any);
+      expect(prisma.leaveType.findFirst).toHaveBeenLastCalledWith({
+        where: { code: 'NEW', deletedAt: null },
+      });
     });
   });
 

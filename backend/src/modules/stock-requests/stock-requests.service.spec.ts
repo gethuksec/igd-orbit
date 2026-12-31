@@ -42,13 +42,13 @@ describe('StockRequestsService', () => {
 
   beforeEach(async () => {
     prisma = {
-      branch: { findUnique: jest.fn(), findMany: jest.fn(), update: jest.fn() },
+      branch: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn() },
       user: { findFirst: jest.fn(), findMany: jest.fn() },
       product: { findUnique: jest.fn(), findMany: jest.fn() },
       productStock: { aggregate: jest.fn() },
       category: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn() },
       district: { findFirst: jest.fn(), findMany: jest.fn() },
-      customer: { findUnique: jest.fn(), findMany: jest.fn(), create: jest.fn() },
+      customer: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn() },
       customerTier: { findMany: jest.fn().mockResolvedValue([]) },
       stockRequest: {
         create: jest.fn(),
@@ -68,7 +68,7 @@ describe('StockRequestsService', () => {
   });
 
   function mockBranchOk() {
-    prisma.branch.findUnique.mockResolvedValue(branch);
+    prisma.branch.findFirst.mockResolvedValue(branch);
   }
 
   describe('getIntakeContext', () => {
@@ -200,7 +200,7 @@ describe('StockRequestsService', () => {
     });
 
     it('rejects unknown outlet token', async () => {
-      prisma.branch.findUnique.mockResolvedValue(null);
+      prisma.branch.findFirst.mockResolvedValue(null);
       await expect(service.createIntake('bad', dto())).rejects.toThrow(NotFoundException);
     });
 
@@ -242,7 +242,7 @@ describe('StockRequestsService', () => {
       mockBranchOk();
       prisma.user.findFirst.mockResolvedValue(null);
       prisma.product.findUnique.mockResolvedValue(product);
-      prisma.customer.findUnique.mockResolvedValue({ id: 'cust-1', isActive: true });
+      prisma.customer.findFirst.mockResolvedValue({ id: 'cust-1', isActive: true });
       prisma.stockRequest.findUnique.mockResolvedValue(null);
       prisma.stockRequest.create.mockImplementation(async ({ data }: any) => ({ id: 'r', ...data }));
       const res: any = await service.createIntake(
@@ -430,9 +430,8 @@ describe('StockRequestsService', () => {
     });
 
     it('backfills a slug for legacy outlets missing one', async () => {
-      prisma.branch.findUnique
-        .mockResolvedValueOnce({ ...branch, intakeSlug: null })
-        .mockResolvedValue(null); // no slug clash
+      prisma.branch.findUnique.mockResolvedValue({ ...branch, intakeSlug: null });
+      prisma.branch.findFirst.mockResolvedValue(null); // no slug clash
       prisma.branch.update.mockImplementation(async ({ data }: any) => ({ ...branch, ...data }));
       const res = await service.rotateIntakeToken('branch-1');
       expect(res.intakeSlug).toMatch(/^jember-[0-9a-z]{4}$/);
@@ -463,7 +462,7 @@ describe('StockRequestsService', () => {
       ]);
       const res = await service.listIntakeLinks();
       expect(prisma.branch.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { isActive: true, type: 'SALES' } }),
+        expect.objectContaining({ where: { isActive: true, type: 'SALES', deletedAt: null } }),
       );
       expect(res).toEqual([
         { branchId: 'b1', branchCode: 'BR-001', branchName: 'Jember Pusat', intakeToken: 'tok1', intakeSlug: 'jember-pusat-x7k2', intakePath: '/r/jember-pusat-x7k2' },
@@ -481,12 +480,12 @@ describe('StockRequestsService', () => {
     });
 
     it('rejects unknown outlet token', async () => {
-      prisma.branch.findUnique.mockResolvedValue(null);
+      prisma.branch.findFirst.mockResolvedValue(null);
       await expect(service.searchIntakeCustomers('nope', 'budi')).rejects.toThrow(NotFoundException);
     });
 
     it('rejects an outlet token for a NON_SALES branch', async () => {
-      prisma.branch.findUnique.mockResolvedValue({ ...branch, type: 'NON_SALES' });
+      prisma.branch.findFirst.mockResolvedValue({ ...branch, type: 'NON_SALES' });
       await expect(
         service.searchIntakeCustomers('tok', 'budi'),
       ).rejects.toThrow(NotFoundException);
@@ -526,7 +525,7 @@ describe('StockRequestsService', () => {
 
   describe('searchIntakeDistricts', () => {
     it('rejects unknown outlet token without querying districts', async () => {
-      prisma.branch.findUnique.mockResolvedValue(null);
+      prisma.branch.findFirst.mockResolvedValue(null);
       await expect(
         service.searchIntakeDistricts('nope', 'jember patrang'),
       ).rejects.toThrow(NotFoundException);
@@ -628,7 +627,7 @@ describe('StockRequestsService', () => {
     it('creates a master row on valid input', async () => {
       mockBranchOk();
       prisma.district.findFirst.mockResolvedValue({ name: 'Sumbersari' });
-      prisma.customer.findUnique.mockResolvedValue(null); // code free
+      prisma.customer.findFirst.mockResolvedValue(null); // code free
       prisma.customer.create.mockImplementation(async ({ data }: any) => ({ id: 'c9', ...data }));
       const res = await service.quickAddIntakeCustomer('tok', {
         name: 'Ibu Rina',
@@ -646,7 +645,7 @@ describe('StockRequestsService', () => {
     it('assigns the lowest active customer tier on create', async () => {
       mockBranchOk();
       prisma.district.findFirst.mockResolvedValue({ name: 'Sumbersari' });
-      prisma.customer.findUnique.mockResolvedValue(null); // code free
+      prisma.customer.findFirst.mockResolvedValue(null); // code free
       prisma.customerTier.findMany.mockResolvedValue([
         { id: 'tier-silver', code: 'SILVER', level: 1 },
         { id: 'tier-user', code: 'USER', level: 0 },
@@ -672,7 +671,7 @@ describe('StockRequestsService', () => {
     it('accepts Indonesia-wide district and persists city/province', async () => {
       mockBranchOk();
       prisma.district.findFirst.mockResolvedValue({ name: 'Menteng' });
-      prisma.customer.findUnique.mockResolvedValue(null);
+      prisma.customer.findFirst.mockResolvedValue(null);
       prisma.customer.create.mockImplementation(async ({ data }: any) => ({ id: 'c11', ...data }));
       const res = await service.quickAddIntakeCustomer('tok', {
         name: 'Ibu Sari',
@@ -704,7 +703,7 @@ describe('StockRequestsService', () => {
           ? { name: row.name }
           : null;
       });
-      prisma.customer.findUnique.mockResolvedValue(null);
+      prisma.customer.findFirst.mockResolvedValue(null);
       prisma.customer.create.mockImplementation(async ({ data }: any) => ({ id: 'c13', ...data }));
 
       const res = await service.quickAddIntakeCustomer('tok', {
@@ -755,7 +754,7 @@ describe('StockRequestsService', () => {
         );
         return hit ? { name: hit.name } : null;
       });
-      prisma.customer.findUnique.mockResolvedValue(null);
+      prisma.customer.findFirst.mockResolvedValue(null);
       prisma.customer.create.mockImplementation(async ({ data }: any) => ({ id: 'c14', ...data }));
 
       const res = await service.quickAddIntakeCustomer('tok', {
@@ -774,7 +773,7 @@ describe('StockRequestsService', () => {
 
     it('accepts Lain-lain without a district master match', async () => {
       mockBranchOk();
-      prisma.customer.findUnique.mockResolvedValue(null);
+      prisma.customer.findFirst.mockResolvedValue(null);
       prisma.customer.create.mockImplementation(async ({ data }: any) => ({ id: 'c12', ...data }));
       const res = await service.quickAddIntakeCustomer('tok', {
         name: 'Ibu Luar',
@@ -800,7 +799,7 @@ describe('StockRequestsService', () => {
     it('accepts empty phone and stores null', async () => {
       mockBranchOk();
       prisma.district.findFirst.mockResolvedValue({ name: 'Sumbersari' });
-      prisma.customer.findUnique.mockResolvedValue(null);
+      prisma.customer.findFirst.mockResolvedValue(null);
       prisma.customer.create.mockImplementation(async ({ data }: any) => ({ id: 'c10', ...data }));
       const res = await service.quickAddIntakeCustomer('tok', {
         name: 'Tanpa WA',
@@ -861,13 +860,13 @@ describe('StockRequestsService', () => {
   describe('verifyIntakeMember', () => {
     it('404 on unknown member code', async () => {
       mockBranchOk();
-      prisma.customer.findUnique.mockResolvedValue(null);
+      prisma.customer.findFirst.mockResolvedValue(null);
       await expect(service.verifyIntakeMember('tok', 'MBR-999')).rejects.toThrow(NotFoundException);
     });
 
     it('returns member on exact match', async () => {
       mockBranchOk();
-      prisma.customer.findUnique.mockResolvedValue({
+      prisma.customer.findFirst.mockResolvedValue({
         id: 'c1',
         name: 'Budi',
         customerCode: 'MBR-001',

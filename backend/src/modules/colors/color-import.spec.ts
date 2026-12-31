@@ -224,7 +224,9 @@ describe('ColorsService — XLSX color import', () => {
         rows: [{ rowNumbers: [2], name: 'Hijau', code: 'CLR-HIJAU', isActive: true }],
       });
       expect(out).toMatchObject({ created: 1, failed: 0 });
-      expect(prisma.color.findUnique).toHaveBeenCalledWith({ where: { code: 'CLR-HIJAU' } });
+      expect(prisma.color.findFirst).toHaveBeenCalledWith({
+        where: { code: 'CLR-HIJAU', deletedAt: null },
+      });
       expect(prisma.color.create).toHaveBeenCalledWith({
         data: {
           code: 'CLR-HIJAU',
@@ -236,8 +238,9 @@ describe('ColorsService — XLSX color import', () => {
     });
 
     it('reports validation/conflict errors per row without throwing', async () => {
-      prisma.color.findFirst.mockResolvedValueOnce({ id: 'c1', code: 'CLR-1', deletedAt: null });
-      prisma.color.findUnique.mockResolvedValueOnce({ id: 'c2', code: 'CLR-2', deletedAt: null });
+      prisma.color.findFirst
+        .mockResolvedValueOnce({ id: 'c1', code: 'CLR-1', deletedAt: null })
+        .mockResolvedValueOnce({ id: 'c2', code: 'CLR-2', deletedAt: null });
 
       const out = await service.confirmColorImport({
         fileName: 'template-warna.xlsx',

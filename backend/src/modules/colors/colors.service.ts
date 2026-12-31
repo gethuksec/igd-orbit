@@ -43,8 +43,8 @@ export class ColorsService {
       const random = randomBytes(4).toString('hex').toUpperCase();
       code = `CLR-${random}`;
 
-      const existing = await this.prisma.color.findUnique({
-        where: { code },
+      const existing = await this.prisma.color.findFirst({
+        where: { code, deletedAt: null },
       });
 
       if (!existing) {
@@ -221,8 +221,8 @@ export class ColorsService {
       code = await this.generateCode();
     } else {
       // Check code uniqueness
-      const existing = await this.prisma.color.findUnique({
-        where: { code },
+      const existing = await this.prisma.color.findFirst({
+        where: { code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Color code already exists');
@@ -305,8 +305,8 @@ export class ColorsService {
 
     // Check code uniqueness if updating
     if (updateColorDto.code && updateColorDto.code !== color.code) {
-      const existing = await this.prisma.color.findUnique({
-        where: { code: updateColorDto.code },
+      const existing = await this.prisma.color.findFirst({
+        where: { code: updateColorDto.code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Color code already exists');
@@ -554,12 +554,9 @@ export class ColorsService {
         });
         let codeExisting: any = null;
         if (code) {
-          codeExisting = await this.prisma.color.findUnique({
-            where: { code },
+          codeExisting = await this.prisma.color.findFirst({
+            where: { code, deletedAt: null },
           });
-        }
-        if (codeExisting && codeExisting.deletedAt) {
-          throw new BadRequestException(`Kode '${code}' sudah digunakan`);
         }
         if (nameExisting && codeExisting && codeExisting.id !== nameExisting.id) {
           throw new BadRequestException(
@@ -615,7 +612,7 @@ export class ColorsService {
       include: {
         _count: {
           select: {
-            products: true,
+            products: { where: { deletedAt: null } },
           },
         },
       },
@@ -632,7 +629,7 @@ export class ColorsService {
       );
     }
 
-    // Soft delete (set isActive to false)
+    // True soft delete (set isActive to false + deletedAt)
     await this.prisma.color.update({
       where: { id },
       data: {

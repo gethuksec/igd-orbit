@@ -79,6 +79,10 @@ describe('UsersService findById — employee directory fields (IGDERP-373)', () 
     await service.findById('u-1', adminUser as any);
 
     expect(prisma.user.findUnique).toHaveBeenCalledTimes(1);
+    expect(prisma.user.findUnique.mock.calls[0][0].where).toEqual({
+      id: 'u-1',
+      deletedAt: null,
+    });
     const include = prisma.user.findUnique.mock.calls[0][0].include;
     expect(include.employee.include.position).toBeDefined();
     expect(include.employee.include.position.select.name).toBe(true);

@@ -66,11 +66,10 @@ describe('CategoriesService rack prefix (IGDERP-324)', () => {
   });
 
   it('rejects duplicate explicit rackPrefix', async () => {
-    prisma.category.findUnique.mockImplementation(async ({ where }: any) => {
+    prisma.category.findFirst.mockImplementation(async ({ where }: any) => {
       if (where.rackPrefix) return { id: 'other' };
       return null;
     });
-    prisma.category.findFirst.mockResolvedValue(null);
 
     await expect(service.create({ name: 'Accessories', rackPrefix: 'ACC' } as CreateCategoryDto)).rejects.toThrow(
       ConflictException,
@@ -85,7 +84,12 @@ describe('CategoriesService rack prefix (IGDERP-324)', () => {
   });
 
   it('never recomputes rackPrefix on rename (frozen)', async () => {
-    prisma.category.findUnique.mockResolvedValue({ id: 'cat-1', rackPrefix: 'ACC', parentCategoryId: null });
+    prisma.category.findFirst.mockImplementation(async ({ where }: any) => {
+      if (where.id === 'cat-1') {
+        return { id: 'cat-1', name: 'Accessories', rackPrefix: 'ACC', parentCategoryId: null };
+      }
+      return null;
+    });
 
     await service.update('cat-1', { name: 'Accessories HP' } as any);
 
@@ -95,7 +99,7 @@ describe('CategoriesService rack prefix (IGDERP-324)', () => {
   });
 
   it('allows explicit rackPrefix override on update', async () => {
-    prisma.category.findUnique.mockImplementation(async ({ where }: any) => {
+    prisma.category.findFirst.mockImplementation(async ({ where }: any) => {
       if (where.id === 'cat-1') return { id: 'cat-1', rackPrefix: 'ACC', parentCategoryId: null };
       return null; // no clash on the new prefix
     });
@@ -105,5 +109,19 @@ describe('CategoriesService rack prefix (IGDERP-324)', () => {
     expect(prisma.category.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ rackPrefix: 'AES' }) }),
     );
+  });
+
+  it('allows reusing a rackPrefix from a soft-deleted category', async () => {
+    prisma.category.findFirst.mockImplementation(async ({ where }: any) => {
+      if (where.rackPrefix) {
+        expect(where).toEqual({ rackPrefix: 'ACC', deletedAt: null });
+        return null;
+      }
+      return null;
+    });
+
+    await service.create({ name: 'Accessories', rackPrefix: 'ACC' } as CreateCategoryDto);
+
+    expect(prisma.category.create).toHaveBeenCalled();
   });
 });

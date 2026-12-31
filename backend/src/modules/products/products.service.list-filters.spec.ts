@@ -35,11 +35,11 @@ describe('ProductsService — list filters', () => {
 
   beforeEach(async () => {
     prisma = {
-      product: { findMany: jest.fn(), count: jest.fn(), findUnique: jest.fn() },
+      product: { findMany: jest.fn(), count: jest.fn(), findFirst: jest.fn() },
       productStock: { groupBy: jest.fn() },
       salesTransactionItem: { groupBy: jest.fn() },
       stockMovement: { groupBy: jest.fn() },
-      category: { findUnique: jest.fn() },
+      category: { findFirst: jest.fn() },
       $queryRaw: jest.fn().mockResolvedValue([]),
     };
     prisma.product.findMany.mockResolvedValue([baseProduct()]);
@@ -61,6 +61,20 @@ describe('ProductsService — list filters', () => {
     const calls = prisma.product.findMany.mock.calls;
     return calls[calls.length - 1][0].where;
   };
+
+  it('inactive status filter still excludes soft-deleted rows', async () => {
+    await service.findAll({ 'filter[status]': 'inactive' } as any);
+    const where = lastFindWhere();
+    expect(where.deletedAt).toBeNull();
+    expect(where.isActive).toBe(false);
+  });
+
+  it('all status filter still excludes soft-deleted rows', async () => {
+    await service.findAll({ 'filter[status]': 'all' } as any);
+    const where = lastFindWhere();
+    expect(where.deletedAt).toBeNull();
+    expect(where.isActive).toBeUndefined();
+  });
 
   it('applies classify filters (subCategory/color/size/unit/supplier) to where', async () => {
     await service.findAll({

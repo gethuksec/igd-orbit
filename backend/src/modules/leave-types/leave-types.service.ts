@@ -28,8 +28,8 @@ export class LeaveTypesService {
       const random = randomBytes(4).toString('hex').toUpperCase();
       code = `LVT-${random}`;
 
-      const existing = await (this.prisma as any).leaveType.findUnique({
-        where: { code },
+      const existing = await (this.prisma as any).leaveType.findFirst({
+        where: { code, deletedAt: null },
       });
 
       if (!existing) {
@@ -136,8 +136,8 @@ export class LeaveTypesService {
     if (!code) {
       code = await this.generateCode();
     } else {
-      const existing = await (this.prisma as any).leaveType.findUnique({
-        where: { code },
+      const existing = await (this.prisma as any).leaveType.findFirst({
+        where: { code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Leave type code already exists');
@@ -187,8 +187,8 @@ export class LeaveTypesService {
     }
 
     if ((dto as any).code && (dto as any).code !== row.code) {
-      const existing = await (this.prisma as any).leaveType.findUnique({
-        where: { code: (dto as any).code },
+      const existing = await (this.prisma as any).leaveType.findFirst({
+        where: { code: (dto as any).code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Leave type code already exists');
@@ -222,6 +222,9 @@ export class LeaveTypesService {
     }
     if ((dto as any).requiresAttachment !== undefined) {
       updateData.requiresAttachment = (dto as any).requiresAttachment;
+    }
+    if ((dto as any).isActive !== undefined) {
+      updateData.isActive = (dto as any).isActive;
     }
 
     const updated = await (this.prisma as any).leaveType.update({

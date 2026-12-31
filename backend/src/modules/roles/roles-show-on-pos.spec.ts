@@ -35,7 +35,7 @@ describe('RolesService showOnPos (IGDERP-383)', () => {
 
   beforeEach(() => {
     prisma = {
-      role: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
+      role: { findUnique: jest.fn(), findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
       userBranch: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const redis: any = { incr: jest.fn() };
@@ -43,7 +43,7 @@ describe('RolesService showOnPos (IGDERP-383)', () => {
   });
 
   it('update persists the showOnPos toggle', async () => {
-    prisma.role.findUnique.mockResolvedValue(SE_ROW);
+    prisma.role.findFirst.mockResolvedValue(SE_ROW);
     prisma.role.update.mockResolvedValue({ ...SE_ROW, showOnPos: true });
 
     await service.update('role-se', { showOnPos: true } as any, 'u1');
@@ -57,7 +57,7 @@ describe('RolesService showOnPos (IGDERP-383)', () => {
   });
 
   it('update turning the toggle off persists false', async () => {
-    prisma.role.findUnique.mockResolvedValue({ ...SE_ROW, showOnPos: true });
+    prisma.role.findFirst.mockResolvedValue({ ...SE_ROW, showOnPos: true });
     prisma.role.update.mockResolvedValue({ ...SE_ROW, showOnPos: false });
 
     await service.update('role-se', { showOnPos: false } as any, 'u1');
@@ -70,7 +70,7 @@ describe('RolesService showOnPos (IGDERP-383)', () => {
   });
 
   it('create defaults showOnPos to false unless given', async () => {
-    prisma.role.findUnique.mockResolvedValue(null);
+    prisma.role.findFirst.mockResolvedValue(null);
     prisma.role.create.mockImplementation(async ({ data }: any) => data);
 
     const created = await service.create(
@@ -82,7 +82,7 @@ describe('RolesService showOnPos (IGDERP-383)', () => {
   });
 
   it('create honors an explicit showOnPos true', async () => {
-    prisma.role.findUnique.mockResolvedValue(null);
+    prisma.role.findFirst.mockResolvedValue(null);
     prisma.role.create.mockImplementation(async ({ data }: any) => data);
 
     const created = await service.create(
@@ -94,7 +94,7 @@ describe('RolesService showOnPos (IGDERP-383)', () => {
   });
 
   it('SUPERADMIN stays immutable for showOnPos (DB-only)', async () => {
-    prisma.role.findUnique.mockResolvedValue(SUPERADMIN_ROW);
+    prisma.role.findFirst.mockResolvedValue(SUPERADMIN_ROW);
 
     await expect(
       service.update('role-superadmin', { showOnPos: true } as any, 'u1', {
@@ -105,7 +105,7 @@ describe('RolesService showOnPos (IGDERP-383)', () => {
   });
 
   it('cloneRule carries the source showOnPos flag', async () => {
-    prisma.role.findUnique
+    prisma.role.findFirst
       .mockResolvedValueOnce({ ...SE_ROW, showOnPos: true }) // source role
       .mockResolvedValueOnce(null); // no code clash
     prisma.role.create.mockImplementation(async ({ data }: any) => data);

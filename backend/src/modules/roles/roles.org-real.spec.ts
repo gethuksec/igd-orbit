@@ -121,6 +121,8 @@ describe('ORG-REAL roles service guards', () => {
     role: {
       findUnique: jest.Mock;
       findFirst: jest.Mock;
+      findMany: jest.Mock;
+      count: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
     };
@@ -131,6 +133,8 @@ describe('ORG-REAL roles service guards', () => {
       role: {
         findUnique: jest.fn(),
         findFirst: jest.fn(),
+        findMany: jest.fn(),
+        count: jest.fn(),
         create: jest.fn(),
         update: jest.fn(),
       },
@@ -146,9 +150,8 @@ describe('ORG-REAL roles service guards', () => {
   });
 
   it('creates an L6 role under its L5 parent', async () => {
-    prisma.role.findUnique
-      .mockResolvedValueOnce(null) // no duplicate code
-      .mockResolvedValueOnce({ id: 'as-se-id', code: 'AS-SE', level: 5 }); // parent exists
+    prisma.role.findFirst.mockResolvedValueOnce(null); // no duplicate code
+    prisma.role.findUnique.mockResolvedValueOnce({ id: 'as-se-id', code: 'AS-SE', level: 5 }); // parent exists
     prisma.role.create.mockResolvedValue({ id: 'se-id', code: 'SE', level: 6 });
     const dto = plainToInstance(CreateRoleDto, {
       code: 'SE',
@@ -173,7 +176,7 @@ describe('ORG-REAL roles service guards', () => {
   });
 
   it('rejects a duplicate role code', async () => {
-    prisma.role.findUnique.mockResolvedValue({ id: 'x', code: 'SE' });
+    prisma.role.findFirst.mockResolvedValue({ id: 'x', code: 'SE' });
     const dto = plainToInstance(CreateRoleDto, {
       code: 'SE',
       name: 'Sales Executive',
@@ -182,12 +185,14 @@ describe('ORG-REAL roles service guards', () => {
     await expect(service.create(dto, 'owner-id')).rejects.toThrow(
       ConflictException,
     );
+    expect(prisma.role.findFirst).toHaveBeenCalledWith({
+      where: { code: 'SE', deletedAt: null },
+    });
   });
 
   it('rejects a missing parent role', async () => {
-    prisma.role.findUnique
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null); // parent not found
+    prisma.role.findFirst.mockResolvedValueOnce(null); // no duplicate code
+    prisma.role.findUnique.mockResolvedValueOnce(null); // parent not found
     const dto = plainToInstance(CreateRoleDto, {
       code: 'SE',
       name: 'Sales Executive',
@@ -200,7 +205,7 @@ describe('ORG-REAL roles service guards', () => {
   });
 
   it('keeps SUPERADMIN undeletable', async () => {
-    prisma.role.findUnique.mockResolvedValue({
+    prisma.role.findFirst.mockResolvedValue({
       id: 'sa-id',
       code: 'SUPERADMIN',
       isSystemRole: true,
@@ -212,7 +217,7 @@ describe('ORG-REAL roles service guards', () => {
   });
 
   it('keeps system roles undeletable for non-superadmins', async () => {
-    prisma.role.findUnique.mockResolvedValue({
+    prisma.role.findFirst.mockResolvedValue({
       id: 'mu-id',
       code: 'MU',
       isSystemRole: false,
@@ -228,5 +233,41 @@ describe('ORG-REAL roles service guards', () => {
       roles: ['OWNER'],
     });
     expect(out).toEqual({ id: 'mu-id', isActive: false });
+    expect(prisma.role.update).toHaveBeenCalledWith({
+      where: { id: 'mu-id' },
+      data: { isActive: false, deletedAt: expect.any(Date) },
+    });
+  });
+
+  it('findAll excludes soft-deleted roles', async () => {
+    prisma.role.findMany.mockResolvedValue([]);
+    prisma.role.count.mockResolvedValue(0);
+
+    await service.findAll({ page: 1, limit: 20, isActive: false });
+
+    expect(prisma.role.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { deletedAt: null, isActive: false },
+      }),
+    );
+  });
+
+  it('treats soft-deleted roles as 404 on findById, update, softDelete and clone', async () => {
+    prisma.role.findFirst.mockResolvedValue(null);
+
+    await expect(service.findById('deleted')).rejects.toThrow(NotFoundException);
+    await expect(
+      service.update('deleted', { name: 'X' } as any, 'owner-id'),
+    ).rejects.toThrow(NotFoundException);
+    await expect(
+      service.softDelete('deleted', 'owner-id', { roles: ['OWNER'] }),
+    ).rejects.toThrow(NotFoundException);
+    await expect(
+      service.cloneRole('deleted', { newCode: 'COPY' } as any, 'owner-id'),
+    ).rejects.toThrow(NotFoundException);
+    expect(prisma.role.findFirst).toHaveBeenCalledWith({
+      where: { id: 'deleted', deletedAt: null },
+    });
+    expect(prisma.role.update).not.toHaveBeenCalled();
   });
 });

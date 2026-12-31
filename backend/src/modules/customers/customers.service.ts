@@ -200,8 +200,8 @@ export class CustomersService {
       const random = randomBytes(4).toString('hex').toUpperCase();
       code = `CUST-${random}`;
 
-      const existing = await this.prisma.customer.findUnique({
-        where: { customerCode: code },
+      const existing = await this.prisma.customer.findFirst({
+        where: { customerCode: code, deletedAt: null },
       });
 
       if (!existing) {
@@ -339,9 +339,18 @@ export class CustomersService {
     const migratedIds = await this.migratedCustomerIds();
 
     const where: Prisma.CustomerWhereInput = {
-      deletedAt: filterStatus === 'active' ? null : { not: null },
+      deletedAt: null,
       ...(migratedIds.length > 0 ? { id: { notIn: migratedIds } } : {}),
     };
+
+    // Status filter: soft-deleted rows are always excluded.
+    if (filterStatus === 'active') {
+      where.isActive = true;
+    } else if (filterStatus === 'inactive') {
+      where.isActive = false;
+    } else if (filterStatus === 'all') {
+      // Show all live records - no isActive filter
+    }
 
     // isActive filter - only apply if explicitly provided
     if (filterIsActive !== undefined) {
@@ -522,8 +531,8 @@ export class CustomersService {
    * @returns Customer detail
    */
   async findById(id: string) {
-    const customer = await this.prisma.customer.findUnique({
-      where: { id },
+    const customer = await this.prisma.customer.findFirst({
+      where: { id, deletedAt: null },
       include: {
         tier: true,
         paymentTerm: {
@@ -689,8 +698,8 @@ export class CustomersService {
       customerCode = await this.generateCustomerCode();
     } else {
       // Check code uniqueness
-      const existing = await this.prisma.customer.findUnique({
-        where: { customerCode },
+      const existing = await this.prisma.customer.findFirst({
+        where: { customerCode, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Customer code already exists');
@@ -932,8 +941,8 @@ export class CustomersService {
    * @returns Updated customer
    */
   async update(id: string, updateCustomerDto: UpdateCustomerDto, _userId: string) {
-    const customer = await this.prisma.customer.findUnique({
-      where: { id },
+    const customer = await this.prisma.customer.findFirst({
+      where: { id, deletedAt: null },
     });
 
     if (!customer) {
@@ -1194,8 +1203,8 @@ export class CustomersService {
    * @param _userId - User ID who deleted this customer
    */
   async softDelete(id: string, _userId: string): Promise<void> {
-    const customer = await this.prisma.customer.findUnique({
-      where: { id },
+    const customer = await this.prisma.customer.findFirst({
+      where: { id, deletedAt: null },
     });
 
     if (!customer) {
@@ -2068,7 +2077,7 @@ export class CustomersService {
     }
     if (codes.length) {
       const found = await this.prisma.customer.findMany({
-        where: { customerCode: { in: codes } },
+        where: { customerCode: { in: codes }, deletedAt: null },
         select: { id: true, customerCode: true },
       });
       for (const c of found) byCode.set(c.customerCode, c);
@@ -2415,8 +2424,8 @@ export class CustomersService {
 
         let existing: { id: string } | null = null;
         if (customerCode) {
-          existing = await this.prisma.customer.findUnique({
-            where: { customerCode },
+          existing = await this.prisma.customer.findFirst({
+            where: { customerCode, deletedAt: null },
           });
         }
         if (!existing) {

@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { StorageService } from '../../shared/services/storage.service';
 import { FileTokenService } from '../../shared/services/file-token.service';
@@ -124,6 +124,19 @@ describe('BranchesService intake identity', () => {
       expect(emptyWhere).not.toHaveProperty('type');
     });
 
+    it('inactive filter still excludes soft-deleted rows', async () => {
+      prisma.branch.findMany.mockResolvedValue([]);
+      prisma.branch.count.mockResolvedValue(0);
+
+      await service.findAll(1, 20, undefined, undefined, 'inactive');
+
+      expect(prisma.branch.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ deletedAt: null, isActive: false }),
+        }),
+      );
+    });
+
     it('counts productStocks via warehouse.outletId instead of branch._count.productStocks', async () => {
       prisma.branch.findMany.mockResolvedValue([
         {
@@ -203,7 +216,7 @@ describe('BranchesService intake identity', () => {
     });
 
     it('counts stock and inventory relations via outlet warehouses instead of branch._count', async () => {
-      prisma.branch.findUnique.mockResolvedValue(branchRow());
+      prisma.branch.findFirst.mockResolvedValue(branchRow());
       prisma.warehouse.findMany.mockResolvedValue([{ id: 'w1' }, { id: 'w2' }]);
       prisma.productStock.count.mockResolvedValue(4);
       prisma.stockMovement.count.mockResolvedValue(5);
@@ -214,12 +227,13 @@ describe('BranchesService intake identity', () => {
 
       const res: any = await service.findById('b1');
 
-      const findUniqueArgs = prisma.branch.findUnique.mock.calls[0][0];
-      expect(findUniqueArgs.include._count.select).not.toHaveProperty('productStocks');
-      expect(findUniqueArgs.include._count.select).not.toHaveProperty('stockMovements');
-      expect(findUniqueArgs.include._count.select).not.toHaveProperty('stockTransfersFrom');
-      expect(findUniqueArgs.include._count.select).not.toHaveProperty('stockTransfersTo');
-      expect(findUniqueArgs.include._count.select).not.toHaveProperty('stockOpnames');
+      const findFirstArgs = prisma.branch.findFirst.mock.calls[0][0];
+      expect(findFirstArgs.where).toEqual({ id: 'b1', deletedAt: null });
+      expect(findFirstArgs.include._count.select).not.toHaveProperty('productStocks');
+      expect(findFirstArgs.include._count.select).not.toHaveProperty('stockMovements');
+      expect(findFirstArgs.include._count.select).not.toHaveProperty('stockTransfersFrom');
+      expect(findFirstArgs.include._count.select).not.toHaveProperty('stockTransfersTo');
+      expect(findFirstArgs.include._count.select).not.toHaveProperty('stockOpnames');
       expect(prisma.warehouse.findMany).toHaveBeenCalledWith({
         where: { outletId: 'b1' },
         select: { id: true },
@@ -255,7 +269,7 @@ describe('BranchesService intake identity', () => {
     });
 
     it('returns zero inventory counts when the outlet has no warehouses', async () => {
-      prisma.branch.findUnique.mockResolvedValue(branchRow());
+      prisma.branch.findFirst.mockResolvedValue(branchRow());
       prisma.warehouse.findMany.mockResolvedValue([]);
 
       const res: any = await service.findById('b1');
@@ -274,11 +288,20 @@ describe('BranchesService intake identity', () => {
       expect(prisma.stockTransfer.count).not.toHaveBeenCalled();
       expect(prisma.stockOpname.count).not.toHaveBeenCalled();
     });
+
+    it('throws 404 for soft-deleted branches', async () => {
+      prisma.branch.findFirst.mockResolvedValue(null);
+
+      await expect(service.findById('deleted')).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.branch.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'deleted', deletedAt: null } }),
+      );
+    });
   });
 
   describe('delete', () => {
     it('blocks delete when outlet warehouse stock exists despite branch._count.productStocks', async () => {
-      prisma.branch.findUnique.mockResolvedValue({
+      prisma.branch.findFirst.mockResolvedValue({
         id: 'b1',
         _count: { userBranches: 0, salesTransactions: 0, serviceOrders: 0, productStocks: 0 },
       });
@@ -286,8 +309,9 @@ describe('BranchesService intake identity', () => {
 
       await expect(service.delete('b1')).rejects.toThrow(/Cannot delete branch/);
 
-      const findUniqueArgs = prisma.branch.findUnique.mock.calls[0][0];
-      expect(findUniqueArgs.include._count.select).not.toHaveProperty('productStocks');
+      const findFirstArgs = prisma.branch.findFirst.mock.calls[0][0];
+      expect(findFirstArgs.where).toEqual({ id: 'b1', deletedAt: null });
+      expect(findFirstArgs.include._count.select).not.toHaveProperty('productStocks');
       expect(prisma.productStock.count).toHaveBeenCalledWith({
         where: { warehouse: { outletId: 'b1' } },
       });
@@ -295,7 +319,7 @@ describe('BranchesService intake identity', () => {
     });
 
     it('soft deletes when no related data and no outlet warehouse stock', async () => {
-      prisma.branch.findUnique.mockResolvedValue({
+      prisma.branch.findFirst.mockResolvedValue({
         id: 'b1',
         _count: { userBranches: 0, salesTransactions: 0, serviceOrders: 0, productStocks: 99 },
       });
@@ -309,8 +333,15 @@ describe('BranchesService intake identity', () => {
       });
       expect(prisma.branch.update).toHaveBeenCalledWith({
         where: { id: 'b1' },
-        data: { isActive: false },
+        data: { isActive: false, deletedAt: expect.any(Date) },
       });
+    });
+
+    it('throws 404 when deleting an already soft-deleted branch', async () => {
+      prisma.branch.findFirst.mockResolvedValue(null);
+
+      await expect(service.delete('deleted')).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.branch.update).not.toHaveBeenCalled();
     });
   });
 
@@ -438,7 +469,7 @@ describe('BranchesService intake identity', () => {
 
   describe('update', () => {
     it('blocks SALES -> NON_SALES when sales transactions or service orders exist', async () => {
-      prisma.branch.findUnique.mockResolvedValue({
+      prisma.branch.findFirst.mockResolvedValue({
         id: 'b1',
         code: 'BR-1',
         name: 'Jember',
@@ -457,7 +488,7 @@ describe('BranchesService intake identity', () => {
     });
 
     it('blocks SALES -> NON_SALES when the branch still owns warehouses', async () => {
-      prisma.branch.findUnique.mockResolvedValue({
+      prisma.branch.findFirst.mockResolvedValue({
         id: 'b1',
         code: 'BR-1',
         name: 'Jember',
@@ -478,7 +509,7 @@ describe('BranchesService intake identity', () => {
     });
 
     it('allows SALES -> NON_SALES when there are no transactions or warehouses', async () => {
-      prisma.branch.findUnique.mockResolvedValue({
+      prisma.branch.findFirst.mockResolvedValue({
         id: 'b1',
         code: 'BR-1',
         name: 'Jember',
@@ -507,7 +538,7 @@ describe('BranchesService intake identity', () => {
     });
 
     it('returns intake fields when switching NON_SALES -> SALES', async () => {
-      prisma.branch.findUnique
+      prisma.branch.findFirst
         .mockResolvedValueOnce({
           id: 'b1',
           code: 'BR-1',
@@ -532,6 +563,15 @@ describe('BranchesService intake identity', () => {
       expect(res.intakeToken).toMatch(/^[0-9a-f]{48}$/);
       expect(res.intakeSlug).toMatch(/^jember-pusat-[0-9a-z]{4}$/);
       expect(res.intakePath).toBe(`/r/${res.intakeSlug}`);
+    });
+
+    it('throws 404 when updating an already soft-deleted branch', async () => {
+      prisma.branch.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.update('deleted', { name: 'Renamed' } as any),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.branch.update).not.toHaveBeenCalled();
     });
   });
 
@@ -611,6 +651,11 @@ describe('BranchesService intake identity', () => {
         }),
       );
       expect(tx.customer.create).not.toHaveBeenCalled();
+      expect(tx.customer.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ customerCode: 'OUT-BR-004', deletedAt: null }),
+        }),
+      );
     });
 
     it('autoCreateSupplier re-links & re-activates an existing unlinked supplier', async () => {
@@ -657,6 +702,11 @@ describe('BranchesService intake identity', () => {
         }),
       );
       expect(tx.supplier.create).not.toHaveBeenCalled();
+      expect(tx.supplier.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ supplierCode: 'SUP-OUT-BR-001', deletedAt: null }),
+        }),
+      );
     });
 
     it('autoCreateCustomer falls back to a suffixed code when OUT-BR-004 belongs to another branch', async () => {
@@ -747,7 +797,7 @@ describe('BranchesService intake identity', () => {
     });
 
     it('findById attaches signed printLogoContentUrl and header text', async () => {
-      brandingPrisma.branch.findUnique.mockResolvedValue({
+      brandingPrisma.branch.findFirst.mockResolvedValue({
         id: 'b1',
         code: 'BR-1',
         name: 'Outlet 1',
@@ -777,7 +827,7 @@ describe('BranchesService intake identity', () => {
     });
 
     it('update persists header text and never accepts raw printLogoPath', async () => {
-      brandingPrisma.branch.findUnique.mockResolvedValue({
+      brandingPrisma.branch.findFirst.mockResolvedValue({
         id: 'b1',
         code: 'BR-1',
         name: 'Outlet 1',
@@ -906,7 +956,7 @@ describe('BranchesService intake identity', () => {
         { id: 'b1', name: 'Jember Pusat', intakeToken: null, intakeSlug: null },
         { id: 'b2', name: 'Kalisat', intakeToken: 'tok-existing', intakeSlug: 'kalisat-ab12' },
       ]);
-      prisma.branch.findUnique.mockResolvedValue(null); // generated values free
+      prisma.branch.findFirst.mockResolvedValue(null); // generated values free
       prisma.branch.update.mockImplementation(async () => ({}));
       const res = await service.backfillIntakeIdentities();
       expect(res).toEqual({ processed: 2, backfilled: 1 });

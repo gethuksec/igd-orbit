@@ -170,7 +170,7 @@ describe('KPIService scoping (IGDERP-266 rework)', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].status).toBe('unassigned');
     expect(prisma.division.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: { in: ['div-srv'] } } }),
+      expect.objectContaining({ where: { deletedAt: null, id: { in: ['div-srv'] } } }),
     );
   });
 

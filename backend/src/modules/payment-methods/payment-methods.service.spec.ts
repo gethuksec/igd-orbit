@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
 import {
   PaymentMethodsService,
@@ -175,23 +176,45 @@ describe('PaymentMethodsService (IGDERP-388)', () => {
       );
     });
 
-    it("status='inactive' looks at trashed rows", async () => {
+    it("status='inactive' excludes soft-deleted rows", async () => {
       await service.findAll({ status: 'inactive' } as any);
       expect(prisma.paymentMethod.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
             isActive: false,
-            deletedAt: { not: null },
+            deletedAt: null,
           }),
         }),
       );
     });
 
-    it("status='all' applies no deletedAt / isActive filter", async () => {
+    it("status='all' enforces deletedAt null without isActive filter", async () => {
       await service.findAll({ status: 'all' } as any);
       const where = prisma.paymentMethod.findMany.mock.calls[0][0].where;
-      expect(where.deletedAt).toBeUndefined();
+      expect(where.deletedAt).toBeNull();
       expect(where.isActive).toBeUndefined();
+    });
+
+    it('includeInactive without status enforces deletedAt null', async () => {
+      await service.findAll({ includeInactive: true } as any);
+      const where = prisma.paymentMethod.findMany.mock.calls[0][0].where;
+      expect(where.deletedAt).toBeNull();
+      expect(where.isActive).toBeUndefined();
+    });
+  });
+
+  describe('soft-delete guards', () => {
+    it('returns 404 for missing or soft-deleted rows', async () => {
+      prisma.paymentMethod.findFirst.mockResolvedValue(null);
+
+      await expect(service.findById('gone')).rejects.toThrow(NotFoundException);
+      await expect(
+        service.update('gone', { name: 'X' } as any),
+      ).rejects.toThrow(NotFoundException);
+      await expect(service.delete('gone')).rejects.toThrow(NotFoundException);
+      expect(prisma.paymentMethod.findFirst).toHaveBeenCalledWith({
+        where: { id: 'gone', deletedAt: null },
+      });
     });
   });
 
@@ -284,7 +307,6 @@ describe('PaymentMethodsService (IGDERP-388)', () => {
 
   describe('create', () => {
     it('normalizes a legacy code before persisting', async () => {
-      prisma.paymentMethod.findUnique.mockResolvedValue(null);
       prisma.paymentMethod.findFirst.mockResolvedValue(null);
       prisma.paymentMethod.create.mockResolvedValue({ id: 'n' });
       await service.create({ name: 'E-Wallet', code: 'e_wallet' } as any);
@@ -294,10 +316,13 @@ describe('PaymentMethodsService (IGDERP-388)', () => {
     });
 
     it('rejects duplicate codes', async () => {
-      prisma.paymentMethod.findUnique.mockResolvedValue({ id: 'old' });
+      prisma.paymentMethod.findFirst.mockResolvedValue({ id: 'old' });
       await expect(
         service.create({ name: 'Other', code: 'cash' } as any),
       ).rejects.toThrow('code already exists');
+      expect(prisma.paymentMethod.findFirst).toHaveBeenCalledWith({
+        where: { code: 'cash', deletedAt: null },
+      });
     });
   });
 });

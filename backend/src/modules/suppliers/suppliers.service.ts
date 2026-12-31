@@ -40,8 +40,8 @@ export class SuppliersService {
       const bytes = randomBytes(10);
       code = Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join('');
 
-      const existing = await this.prisma.supplier.findUnique({
-        where: { supplierCode: code },
+      const existing = await this.prisma.supplier.findFirst({
+        where: { supplierCode: code, deletedAt: null },
       });
 
       if (!existing) {
@@ -80,8 +80,17 @@ export class SuppliersService {
     const skip = (pageNum - 1) * limitNum;
 
     const where: Prisma.SupplierWhereInput = {
-      deletedAt: filterStatus === 'active' ? null : { not: null },
+      deletedAt: null,
     };
+
+    // Status filter: soft-deleted rows are always excluded.
+    if (filterStatus === 'active') {
+      where.isActive = true;
+    } else if (filterStatus === 'inactive') {
+      where.isActive = false;
+    } else if (filterStatus === 'all') {
+      // Show all live records - no isActive filter
+    }
 
     if (filterIsActive !== undefined) {
       where.isActive = filterIsActive;
@@ -247,8 +256,8 @@ export class SuppliersService {
     if (!supplierCode) {
       supplierCode = await this.generateSupplierCode();
     } else {
-      const existing = await this.prisma.supplier.findUnique({
-        where: { supplierCode },
+      const existing = await this.prisma.supplier.findFirst({
+        where: { supplierCode, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Supplier code already exists');

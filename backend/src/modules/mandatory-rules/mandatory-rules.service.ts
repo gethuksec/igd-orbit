@@ -31,7 +31,9 @@ export class MandatoryRulesService {
   }
 
   private async assertRoleExists(roleId: string) {
-    const role = await (this.prisma as any).role.findUnique({ where: { id: roleId } });
+    const role = await (this.prisma as any).role.findUnique({
+      where: { id: roleId, deletedAt: null },
+    });
     if (!role) throw new NotFoundException('Role tidak ditemukan');
     return role;
   }

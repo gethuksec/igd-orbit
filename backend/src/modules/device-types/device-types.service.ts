@@ -28,7 +28,9 @@ export class DeviceTypesService {
       typeof limit === 'string' ? parseInt(limit, 10) : limit || 20;
 
     const skip = (pageNum - 1) * limitNum;
-    const where: Prisma.DeviceTypeWhereInput = {};
+    const where: Prisma.DeviceTypeWhereInput = {
+      deletedAt: null,
+    };
 
     if (status === 'active') {
       where.isActive = true;
@@ -67,13 +69,15 @@ export class DeviceTypesService {
   /** Active device types for intake dropdowns — GET /api/v1/device-types/active */
   async findActive() {
     return this.prisma.deviceType.findMany({
-      where: { isActive: true },
+      where: { isActive: true, deletedAt: null },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
     });
   }
 
   async findById(id: string) {
-    const row = await this.prisma.deviceType.findUnique({ where: { id } });
+    const row = await this.prisma.deviceType.findFirst({
+      where: { id, deletedAt: null },
+    });
     if (!row) {
       throw new NotFoundException('Device type not found');
     }
@@ -90,7 +94,7 @@ export class DeviceTypesService {
   async create(dto: CreateDeviceTypeDto) {
     const code = dto.code?.trim() || this.codeOf(dto.name);
     const dup = await this.prisma.deviceType.findFirst({
-      where: { OR: [{ code }, { name: dto.name }] },
+      where: { OR: [{ code }, { name: dto.name }], deletedAt: null },
     });
     if (dup) {
       throw new BadRequestException('Tipe perangkat sudah ada (kode/nama duplikat)');
@@ -106,13 +110,15 @@ export class DeviceTypesService {
   }
 
   async update(id: string, dto: UpdateDeviceTypeDto) {
-    const row = await this.prisma.deviceType.findUnique({ where: { id } });
+    const row = await this.prisma.deviceType.findFirst({
+      where: { id, deletedAt: null },
+    });
     if (!row) {
       throw new NotFoundException('Device type not found');
     }
     if (dto.name && dto.name !== row.name) {
       const dup = await this.prisma.deviceType.findFirst({
-        where: { name: dto.name, id: { not: id } },
+        where: { name: dto.name, id: { not: id }, deletedAt: null },
       });
       if (dup) {
         throw new BadRequestException('Nama tipe perangkat sudah dipakai');
@@ -129,7 +135,9 @@ export class DeviceTypesService {
   }
 
   async delete(id: string): Promise<void> {
-    const row = await this.prisma.deviceType.findUnique({ where: { id } });
+    const row = await this.prisma.deviceType.findFirst({
+      where: { id, deletedAt: null },
+    });
     if (!row) {
       throw new NotFoundException('Device type not found');
     }
@@ -141,6 +149,9 @@ export class DeviceTypesService {
         `Tipe perangkat dipakai ${used} service order — nonaktifkan saja`,
       );
     }
-    await this.prisma.deviceType.delete({ where: { id } });
+    await this.prisma.deviceType.update({
+      where: { id },
+      data: { isActive: false, deletedAt: new Date() },
+    });
   }
 }

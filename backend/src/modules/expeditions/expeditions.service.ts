@@ -34,8 +34,8 @@ export class ExpeditionsService {
       const bytes = randomBytes(10);
       code = Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join('');
 
-      const existing = await this.prisma.expedition.findUnique({
-        where: { code },
+      const existing = await this.prisma.expedition.findFirst({
+        where: { code, deletedAt: null },
       });
 
       if (!existing) {
@@ -140,8 +140,8 @@ export class ExpeditionsService {
       code = await this.generateCode();
     } else {
       // Check code uniqueness
-      const existing = await this.prisma.expedition.findUnique({
-        where: { code },
+      const existing = await this.prisma.expedition.findFirst({
+        where: { code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Expedition code already exists');
@@ -205,8 +205,8 @@ export class ExpeditionsService {
 
     // Check code uniqueness if updating
     if (updateExpeditionDto.code && updateExpeditionDto.code !== expedition.code) {
-      const existing = await this.prisma.expedition.findUnique({
-        where: { code: updateExpeditionDto.code },
+      const existing = await this.prisma.expedition.findFirst({
+        where: { code: updateExpeditionDto.code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Expedition code already exists');

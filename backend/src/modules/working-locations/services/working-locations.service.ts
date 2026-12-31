@@ -27,16 +27,23 @@ export class WorkingLocationsService {
 
   async findAll() {
     const locations = await this.prisma.workingLocation.findMany({
-      where: { isActive: true },
+      where: { isActive: true, deletedAt: null },
       include: this.include,
       orderBy: [{ code: 'asc' }],
     });
     return { data: locations, total: locations.length };
   }
 
-  async findAllPaginated(page: number, limit: number, search?: string) {
+  async findAllPaginated(page: number, limit: number, search?: string, status?: string) {
     const skip = (page - 1) * limit;
-    const where: any = { isActive: true };
+    const where: any = { deletedAt: null };
+    if (status === 'inactive') {
+      where.isActive = false;
+    } else if (status === 'all') {
+      // no isActive filter
+    } else {
+      where.isActive = true;
+    }
     if (search) {
       where.AND = buildPerWordSearch(search, [
         'name',
@@ -60,8 +67,8 @@ export class WorkingLocationsService {
   }
 
   async findById(id: string) {
-    const location = await this.prisma.workingLocation.findUnique({
-      where: { id },
+    const location = await this.prisma.workingLocation.findFirst({
+      where: { id, deletedAt: null },
       include: {
         ...this.include,
         contractWorkingLocations: {
@@ -80,15 +87,19 @@ export class WorkingLocationsService {
 
   private async assertBranchRef(branchId?: string | null) {
     if (!branchId) return;
-    const branch = await this.prisma.branch.findUnique({ where: { id: branchId } });
-    if (!branch || !branch.isActive) {
+    const branch = await this.prisma.branch.findFirst({
+      where: { id: branchId, isActive: true, deletedAt: null },
+    });
+    if (!branch) {
       throw new BadRequestException('Branch not found or inactive');
     }
   }
 
   async create(dto: CreateWorkingLocationDto) {
     const code = dto.code ?? (await this.generateCode());
-    const existing = await this.prisma.workingLocation.findUnique({ where: { code } });
+    const existing = await this.prisma.workingLocation.findFirst({
+      where: { code, deletedAt: null },
+    });
     if (existing) {
       throw new ConflictException('Working location code already exists');
     }
@@ -129,17 +140,24 @@ export class WorkingLocationsService {
   }
 
   async remove(id: string) {
-    await this.findById(id);
+    const location = await this.prisma.workingLocation.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!location) {
+      throw new NotFoundException('Working location not found');
+    }
     await this.prisma.workingLocation.update({
       where: { id },
-      data: { isActive: false },
+      data: { isActive: false, deletedAt: new Date() },
     });
   }
 
   private async generateCode(): Promise<string> {
     for (let i = 0; i < 10; i++) {
       const code = `WL-${randomBytes(3).toString('hex').toUpperCase()}`;
-      const existing = await this.prisma.workingLocation.findUnique({ where: { code } });
+      const existing = await this.prisma.workingLocation.findFirst({
+        where: { code, deletedAt: null },
+      });
       if (!existing) return code;
     }
     throw new ConflictException('Could not generate a unique working location code');

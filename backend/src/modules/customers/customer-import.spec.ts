@@ -99,7 +99,6 @@ describe('CustomersService customer XLSX import', () => {
   });
 
   function mockCreateOk(id = 'cust-new') {
-    prisma.customer.findUnique.mockResolvedValue(null);
     prisma.customer.findFirst.mockResolvedValue(null);
     prisma.customerTier.findFirst.mockImplementation(async ({ where }: any) => {
       if (where?.code) return { id: `tier-${String(where.code).toLowerCase()}`, code: where.code };
@@ -399,12 +398,10 @@ describe('CustomersService customer XLSX import', () => {
       );
 
       prisma.customer.create.mockClear();
-      prisma.customer.findFirst.mockResolvedValue({
-        id: 'cust-1',
-        phone: '081234567891',
-      });
-      prisma.customer.findUnique.mockImplementation(async ({ where }: any) => {
-        if (where.id === 'cust-1') return { id: 'cust-1', phone: '081234567891' };
+      prisma.customer.findFirst.mockImplementation(async ({ where }: any) => {
+        if (where?.phone === '081234567891' || where?.id === 'cust-1') {
+          return { id: 'cust-1', phone: '081234567891' };
+        }
         return null;
       });
       mockUpdateOk('cust-1', '081234567891');
@@ -490,10 +487,6 @@ describe('CustomersService customer XLSX import', () => {
         id: 'cust-1',
         phone: '081234567890',
       });
-      prisma.customer.findUnique.mockImplementation(async ({ where }: any) => {
-        if (where.id === 'cust-1') return { id: 'cust-1', phone: '081234567890' };
-        return null;
-      });
       mockUpdateOk('cust-1', '081234567890');
       const res = await service.confirmCustomerImport(
         {
@@ -518,10 +511,6 @@ describe('CustomersService customer XLSX import', () => {
         id: 'cust-1',
         phone: '081234567890',
       });
-      prisma.customer.findUnique.mockImplementation(async ({ where }: any) => {
-        if (where.id === 'cust-1') return { id: 'cust-1', phone: '081234567890' };
-        return null;
-      });
       mockUpdateOk('cust-1', '081234567890');
       await service.confirmCustomerImport(
         {
@@ -544,10 +533,11 @@ describe('CustomersService customer XLSX import', () => {
     });
 
     it('prefers customerCode match over phone match', async () => {
-      prisma.customer.findUnique.mockResolvedValue({
-        id: 'cust-2',
-        customerCode: 'C-9',
-        phone: '081000000000',
+      prisma.customer.findFirst.mockImplementation(async ({ where }: any) => {
+        if (where?.customerCode === 'C-9' || where?.id === 'cust-2') {
+          return { id: 'cust-2', customerCode: 'C-9', phone: '081000000000' };
+        }
+        return null;
       });
       mockUpdateOk('cust-2', '081234567890');
       const res = await service.confirmCustomerImport(
@@ -565,6 +555,9 @@ describe('CustomersService customer XLSX import', () => {
         'user-1',
       );
       expect(res).toMatchObject({ created: 0, updated: 1, failed: 0 });
+      expect(prisma.customer.findFirst).toHaveBeenCalledWith({
+        where: { customerCode: 'C-9', deletedAt: null },
+      });
       expect(prisma.customer.update).toHaveBeenCalledWith(
         expect.objectContaining({ where: { id: 'cust-2' } }),
       );
@@ -620,10 +613,6 @@ describe('CustomersService customer XLSX import', () => {
       prisma.customer.findFirst.mockResolvedValue({
         id: 'cust-1',
         phone: '081234567890',
-      });
-      prisma.customer.findUnique.mockImplementation(async ({ where }: any) => {
-        if (where.id === 'cust-1') return { id: 'cust-1', phone: '081234567890' };
-        return null;
       });
       mockUpdateOk('cust-1', '081234567890');
       const res = await service.confirmCustomerImport(

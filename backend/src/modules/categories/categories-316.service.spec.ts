@@ -37,6 +37,7 @@ describe('CategoriesService master rework (IGDERP-316)', () => {
         }),
         count: jest.fn().mockResolvedValue(1),
         findUnique: jest.fn().mockResolvedValue(null),
+        findFirst: jest.fn().mockResolvedValue(null),
       },
       product: {
         findMany: jest.fn().mockResolvedValue([

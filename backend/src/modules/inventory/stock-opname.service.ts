@@ -830,8 +830,8 @@ export class StockOpnameService {
     // matches no holder — fall back to HS instead of returning a dead code.
     let defaultRole = role || 'HS';
     if (role) {
-      const exists = await this.prisma.role.findUnique({
-        where: { code: role },
+      const exists = await this.prisma.role.findFirst({
+        where: { code: role, deletedAt: null },
         select: { code: true },
       });
       if (!exists) defaultRole = 'HS';

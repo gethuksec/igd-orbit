@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { ExpeditionsService } from './expeditions.service';
 
@@ -15,6 +15,8 @@ describe('ExpeditionsService code + description (IGDERP-312)', () => {
     expedition: {
       findUnique: jest.Mock;
       findFirst: jest.Mock;
+      findMany: jest.Mock;
+      count: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
     };
@@ -25,6 +27,8 @@ describe('ExpeditionsService code + description (IGDERP-312)', () => {
       expedition: {
         findUnique: jest.fn(),
         findFirst: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(0),
         create: jest.fn(),
         update: jest.fn(),
       },
@@ -42,31 +46,56 @@ describe('ExpeditionsService code + description (IGDERP-312)', () => {
 
   describe('generateCode', () => {
     it('produces a 10-char alphanumeric code', async () => {
-      prisma.expedition.findUnique.mockResolvedValue(null);
+      prisma.expedition.findFirst.mockResolvedValue(null);
       const code = await service.generateCode();
       expect(code).toMatch(CODE_RE);
     });
 
     it('retries when the code already exists', async () => {
-      prisma.expedition.findUnique
+      prisma.expedition.findFirst
         .mockResolvedValueOnce({ id: 'taken' })
         .mockResolvedValue(null);
       const code = await service.generateCode();
       expect(code).toMatch(CODE_RE);
-      expect(prisma.expedition.findUnique).toHaveBeenCalledTimes(2);
+      expect(prisma.expedition.findFirst).toHaveBeenCalledTimes(2);
     });
 
     it('throws after 10 consecutive collisions', async () => {
-      prisma.expedition.findUnique.mockResolvedValue({ id: 'taken' });
+      prisma.expedition.findFirst.mockResolvedValue({ id: 'taken' });
       await expect(service.generateCode()).rejects.toThrow(BadRequestException);
-      expect(prisma.expedition.findUnique).toHaveBeenCalledTimes(10);
+      expect(prisma.expedition.findFirst).toHaveBeenCalledTimes(10);
+    });
+  });
+
+  describe('findAll', () => {
+    it("status='inactive' enforces deletedAt null and isActive false", async () => {
+      await service.findAll({ status: 'inactive' } as any);
+      expect(prisma.expedition.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ deletedAt: null, isActive: false }),
+        }),
+      );
+    });
+  });
+
+  describe('soft-delete guards', () => {
+    it('returns 404 for soft-deleted rows on read/update/delete', async () => {
+      prisma.expedition.findFirst.mockResolvedValue(null);
+
+      await expect(service.findById('gone')).rejects.toThrow(NotFoundException);
+      await expect(
+        service.update('gone', { name: 'X' } as any),
+      ).rejects.toThrow(NotFoundException);
+      await expect(service.delete('gone')).rejects.toThrow(NotFoundException);
+      expect(prisma.expedition.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'gone', deletedAt: null } }),
+      );
     });
   });
 
   describe('create', () => {
     beforeEach(() => {
-      prisma.expedition.findUnique.mockResolvedValue(null); // code free
-      prisma.expedition.findFirst.mockResolvedValue(null); // name free
+      prisma.expedition.findFirst.mockResolvedValue(null); // code + name free
       prisma.expedition.create.mockImplementation(async ({ data }: any) => ({
         id: 'exp-1',
         ...data,

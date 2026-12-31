@@ -267,8 +267,8 @@ export class CostingService {
     prisma: Prisma.TransactionClient | any,
     productId: string,
   ) {
-    const product = await prisma.product.findUnique({
-      where: { id: productId },
+    const product = await prisma.product.findFirst({
+      where: { id: productId, deletedAt: null },
       include: {
         supplier: { select: { id: true, name: true } },
         tierPrices: { include: { tier: { select: { id: true, code: true, name: true, level: true } } } },

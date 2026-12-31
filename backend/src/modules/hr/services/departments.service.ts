@@ -10,7 +10,7 @@ export class DepartmentsService {
 
   async findAll() {
     const departments = await this.prisma.department.findMany({
-      where: { isActive: true },
+      where: { isActive: true, deletedAt: null },
       include: {
         parentDepartment: { select: { id: true, name: true } },
         branch: { select: { id: true, name: true } },
@@ -21,9 +21,18 @@ export class DepartmentsService {
     return { data: departments, total: departments.length };
   }
 
-  async findAllPaginated(page: number, limit: number, search?: string) {
+  async findAllPaginated(page: number, limit: number, search?: string, status?: string) {
     const skip = (page - 1) * limit;
-    const where: any = {};
+    const where: any = { deletedAt: null };
+    if (status === 'active') {
+      where.isActive = true;
+    } else if (status === 'inactive') {
+      where.isActive = false;
+    } else if (status === 'all') {
+      // Show all live records - no isActive filter
+    } else {
+      where.isActive = true;
+    }
     if (search) {
       where.AND = buildPerWordSearch(search, [
         'name',
@@ -56,8 +65,8 @@ export class DepartmentsService {
   }
 
   async findById(id: string) {
-    const department = await this.prisma.department.findUnique({
-      where: { id },
+    const department = await this.prisma.department.findFirst({
+      where: { id, deletedAt: null },
       include: {
         parentDepartment: { select: { id: true, name: true } },
         branch: { select: { id: true, name: true } },
@@ -91,7 +100,9 @@ export class DepartmentsService {
   }
 
   async update(id: string, dto: UpdateDepartmentDto) {
-    const existing = await this.prisma.department.findUnique({ where: { id } });
+    const existing = await this.prisma.department.findFirst({
+      where: { id, deletedAt: null },
+    });
     if (!existing) {
       throw new NotFoundException('Department not found');
     }
@@ -125,7 +136,9 @@ export class DepartmentsService {
     if (!parentId) {
       return level ?? 1;
     }
-    const parent = await this.prisma.department.findUnique({ where: { id: parentId } });
+    const parent = await this.prisma.department.findFirst({
+      where: { id: parentId, deletedAt: null },
+    });
     if (!parent) {
       throw new BadRequestException('Parent department not found');
     }
@@ -137,14 +150,16 @@ export class DepartmentsService {
   }
 
   async remove(id: string) {
-    const existing = await this.prisma.department.findUnique({ where: { id } });
+    const existing = await this.prisma.department.findFirst({
+      where: { id, deletedAt: null },
+    });
     if (!existing) {
       throw new NotFoundException('Department not found');
     }
-    // Soft delete - set inactive
+    // Soft delete - set inactive + timestamp deletion
     await this.prisma.department.update({
       where: { id },
-      data: { isActive: false },
+      data: { isActive: false, deletedAt: new Date() },
     });
     return { message: 'Department deactivated successfully' };
   }

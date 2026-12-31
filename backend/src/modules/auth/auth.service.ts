@@ -72,11 +72,11 @@ export class AuthService {
    * @returns User object if valid, null otherwise
    */
   async validateUser(email: string, password: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { email },
+    const user = await this.prisma.user.findFirst({
+      where: { email, deletedAt: null },
       include: {
         userBranches: {
-          where: { role: { isActive: true } },
+          where: { role: { isActive: true, deletedAt: null } },
           include: {
             role: true,
           },
@@ -246,7 +246,7 @@ export class AuthService {
       await this.prisma.userBranch.findMany({
         where: {
           userId: user.id,
-          role: { isActive: true },
+          role: { isActive: true, deletedAt: null },
         },
         include: {
           role: true,
@@ -350,7 +350,9 @@ export class AuthService {
    * identity physically).
    */
   async getFirstLoginStatus(email: string): Promise<{ isFirstLogin: boolean }> {
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    const user = await this.prisma.user.findFirst({
+      where: { email, deletedAt: null },
+    });
     if (!user || (user as any).deletedAt) {
       throw new NotFoundException('Email tidak terdaftar');
     }
@@ -366,8 +368,8 @@ export class AuthService {
    * path (auto-login).
    */
   async setFirstPassword(dto: SetFirstPasswordDto) {
-    const user = await this.prisma.user.findUnique({
-      where: { email: dto.email },
+    const user = await this.prisma.user.findFirst({
+      where: { email: dto.email, deletedAt: null },
       include: {
         userBranches: {
           include: {
@@ -484,7 +486,7 @@ export class AuthService {
       where: { id: userId },
       include: {
         userBranches: {
-          where: { role: { isActive: true } },
+          where: { role: { isActive: true, deletedAt: null } },
           include: {
             role: true,
           },
@@ -552,8 +554,8 @@ export class AuthService {
    */
   async register(registerDto: RegisterDto) {
     // Check if email already exists
-    const existingUser = await this.prisma.user.findUnique({
-      where: { email: registerDto.email },
+    const existingUser = await this.prisma.user.findFirst({
+      where: { email: registerDto.email, deletedAt: null },
     });
 
     if (existingUser) {
@@ -562,8 +564,8 @@ export class AuthService {
 
     // Check if username already exists (if provided)
     if (registerDto.username) {
-      const existingUsername = await this.prisma.user.findUnique({
-        where: { username: registerDto.username },
+      const existingUsername = await this.prisma.user.findFirst({
+        where: { username: registerDto.username, deletedAt: null },
       });
 
       if (existingUsername) {
@@ -607,8 +609,12 @@ export class AuthService {
    * @param forgotPasswordDto - Email for password reset
    */
   async forgotPassword(forgotPasswordDto: ForgotPasswordDto): Promise<void> {
-    const user = await this.prisma.user.findUnique({
-      where: { email: forgotPasswordDto.email },
+    const user = await this.prisma.user.findFirst({
+      where: {
+        email: forgotPasswordDto.email,
+        deletedAt: null,
+        isActive: true,
+      },
     });
 
     if (!user) {
@@ -640,10 +646,10 @@ export class AuthService {
     }
 
     const user = await this.prisma.user.findUnique({
-      where: { id: userId },
+      where: { id: userId, deletedAt: null, isActive: true },
     });
 
-    if (!user) {
+    if (!user || !user.isActive || user.deletedAt) {
       throw new NotFoundException('User not found');
     }
 
@@ -684,7 +690,7 @@ export class AuthService {
       where: { id: userId },
       include: {
         userBranches: {
-          where: { role: { isActive: true } },
+          where: { role: { isActive: true, deletedAt: null } },
           include: {
             role: true,
           },
@@ -899,10 +905,10 @@ export class AuthService {
 
     // Check if approver has permission
     const approver = await this.prisma.user.findUnique({
-      where: { id: approverId },
+      where: { id: approverId, deletedAt: null, isActive: true },
     });
 
-    if (!approver || !approver.canChangePassword) {
+    if (!approver || !approver.isActive || approver.deletedAt || !approver.canChangePassword) {
       throw new UnauthorizedException(
         'You do not have permission to approve password change requests',
       );
@@ -963,10 +969,10 @@ export class AuthService {
     }
 
     const approver = await this.prisma.user.findUnique({
-      where: { id: approverId },
+      where: { id: approverId, deletedAt: null, isActive: true },
     });
 
-    if (!approver || !approver.canChangePassword) {
+    if (!approver || !approver.isActive || approver.deletedAt || !approver.canChangePassword) {
       throw new UnauthorizedException(
         'You do not have permission to reject password change requests',
       );
@@ -993,7 +999,10 @@ export class AuthService {
    */
   async getPendingPasswordRequests() {
     return this.prisma.passwordChangeRequest.findMany({
-      where: { status: 'pending' },
+      where: {
+        status: 'pending',
+        user: { isActive: true, deletedAt: null },
+      },
       include: {
         user: {
           select: {

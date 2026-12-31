@@ -7,7 +7,7 @@ import { SalesTransactionsService } from '../sales/sales-transactions.service';
 
 describe('ServiceOrdersService.updateStatus — Smart Repair lifecycle (IGDERP-133)', () => {
   let service: ServiceOrdersService;
-  let prisma: { serviceOrder: { findUnique: jest.Mock; update: jest.Mock }; serviceStatusHistory: { create: jest.Mock }; serviceType: { findUnique: jest.Mock }; $transaction: jest.Mock };
+  let prisma: { serviceOrder: { findUnique: jest.Mock; update: jest.Mock }; serviceStatusHistory: { create: jest.Mock }; serviceType: { findFirst: jest.Mock }; $transaction: jest.Mock };
 
   const order = (status: string) => ({
     id: 'so-1',
@@ -35,7 +35,7 @@ describe('ServiceOrdersService.updateStatus — Smart Repair lifecycle (IGDERP-1
     prisma = {
       serviceOrder: { findUnique: jest.fn(), update: jest.fn() },
       serviceStatusHistory: { create: jest.fn() },
-      serviceType: { findUnique: jest.fn() },
+      serviceType: { findFirst: jest.fn() },
       $transaction: jest.fn((fn) => fn(tx)),
     } as any;
 
@@ -84,7 +84,7 @@ describe('ServiceOrdersService.updateStatus — Smart Repair lifecycle (IGDERP-1
 
     it('extends promisedDate + slaDueDate and logs history', async () => {
       const at = '2026-09-05T10:00:00.000Z';
-      prisma.serviceType.findUnique.mockResolvedValue({ id: 'st-1', name: 'Ganti LCD' });
+      prisma.serviceType.findFirst.mockResolvedValue({ id: 'st-1', name: 'Ganti LCD' });
       await runAddTime('in-progress', { serviceTypeId: 'st-1', notes: 'nggak jadi balik', newEstimatedAt: at });
       expect(tx.serviceOrder.update).toHaveBeenCalled();
       const updateArgs = tx.serviceOrder.update.mock.calls[0][0];
@@ -362,7 +362,7 @@ describe('ServiceOrdersService.updateStatus — Smart Repair lifecycle (IGDERP-1
 
     it('adds layanan row + history at In Progress', async () => {
       prisma.serviceOrder.findUnique.mockResolvedValue(layananOrder('in-progress'));
-      prisma.serviceType.findUnique.mockResolvedValue({
+      prisma.serviceType.findFirst.mockResolvedValue({
         id: 'st-1',
         name: 'Flash',
         slaHours: { toString: () => '4' },
@@ -398,7 +398,7 @@ describe('ServiceOrdersService.updateStatus — Smart Repair lifecycle (IGDERP-1
 
     it('rejects unknown layanan (NotFound)', async () => {
       prisma.serviceOrder.findUnique.mockResolvedValue(layananOrder('in-progress'));
-      prisma.serviceType.findUnique.mockResolvedValue(null);
+      prisma.serviceType.findFirst.mockResolvedValue(null);
       await expect(service.addLayanan('so-1', { serviceTypeId: 'st-x' }, 'u')).rejects.toThrow(
         NotFoundException,
       );

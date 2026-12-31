@@ -402,7 +402,7 @@ describe('PurchaseOrdersService IGDERP-82 flows (create->pending, reject, update
 
     expect(prisma.userBranch.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { userId: 'sodo-1', branch: { isActive: true, type: 'SALES' } },
+        where: { userId: 'sodo-1', branch: { isActive: true, type: 'SALES', deletedAt: null } },
       }),
     );
     expect(prisma.branch.findFirst).not.toHaveBeenCalled();

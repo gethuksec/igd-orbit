@@ -52,20 +52,23 @@ describe('ServiceCheckpointsService soft delete (IGDERP-162B)', () => {
   });
 
   describe('delete', () => {
-    it('soft-deletes via update isActive=false instead of hard-deleting', async () => {
-      prisma.serviceCheckpoint.findUnique.mockResolvedValue(existing);
+    it('true soft-deletes via update isActive=false + deletedAt instead of hard-deleting', async () => {
+      prisma.serviceCheckpoint.findFirst.mockResolvedValue(existing);
 
       await service.delete('chk-1');
 
+      expect(prisma.serviceCheckpoint.findFirst).toHaveBeenCalledWith({
+        where: { id: 'chk-1', deletedAt: null },
+      });
       expect(prisma.serviceCheckpoint.update).toHaveBeenCalledWith({
         where: { id: 'chk-1' },
-        data: { isActive: false },
+        data: { isActive: false, deletedAt: expect.any(Date) },
       });
       expect(prisma.serviceCheckpoint.delete).not.toHaveBeenCalled();
     });
 
-    it('throws NotFoundException for unknown id (no update call)', async () => {
-      prisma.serviceCheckpoint.findUnique.mockResolvedValue(null);
+    it('throws NotFoundException for unknown/deleted id (no update call)', async () => {
+      prisma.serviceCheckpoint.findFirst.mockResolvedValue(null);
 
       await expect(service.delete('missing')).rejects.toThrow(NotFoundException);
       expect(prisma.serviceCheckpoint.update).not.toHaveBeenCalled();
@@ -74,29 +77,43 @@ describe('ServiceCheckpointsService soft delete (IGDERP-162B)', () => {
   });
 
   describe('findAll status filter', () => {
-    it("status='inactive' filters isActive=false (soft-deleted rows visible)", async () => {
+    it("status='inactive' filters isActive=false and excludes deleted rows", async () => {
       await service.findAll({ status: 'inactive' } as any);
 
       expect(prisma.serviceCheckpoint.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: expect.objectContaining({ isActive: false }),
+          where: expect.objectContaining({ isActive: false, deletedAt: null }),
         }),
       );
     });
 
-    it("status='active' filters isActive=true", async () => {
+    it("status='active' filters isActive=true and excludes deleted rows", async () => {
       await service.findAll({ status: 'active' } as any);
 
       expect(prisma.serviceCheckpoint.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: expect.objectContaining({ isActive: true }),
+          where: expect.objectContaining({ isActive: true, deletedAt: null }),
         }),
       );
     });
   });
 
+  describe('deleted rows behave as not found', () => {
+    it('findById and update 404 on soft-deleted rows', async () => {
+      prisma.serviceCheckpoint.findFirst.mockResolvedValue(null);
+
+      await expect(service.findById('chk-deleted')).rejects.toThrow(NotFoundException);
+      await expect(service.update('chk-deleted', { name: 'X' })).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(prisma.serviceCheckpoint.findFirst).toHaveBeenCalledWith({
+        where: { id: 'chk-deleted', deletedAt: null },
+      });
+    });
+  });
+
   describe('duplicate-name guards stay reusable after delete', () => {
-    it('create scopes the duplicate check to isActive:true so a deleted name can be reused', async () => {
+    it('create scopes the duplicate check to live rows so a deleted name can be reused', async () => {
       prisma.serviceCheckpoint.findFirst.mockResolvedValue(null);
       prisma.serviceCheckpoint.create.mockImplementation(async ({ data }: any) => ({
         id: 'chk-2',
@@ -106,20 +123,20 @@ describe('ServiceCheckpointsService soft delete (IGDERP-162B)', () => {
       await service.create({ name: 'Kelengkapan' } as any);
 
       expect(prisma.serviceCheckpoint.findFirst).toHaveBeenCalledWith({
-        where: { name: 'Kelengkapan', isActive: true },
+        where: { name: 'Kelengkapan', isActive: true, deletedAt: null },
       });
       expect(prisma.serviceCheckpoint.create).toHaveBeenCalled();
     });
   });
 
   describe('findActive (service forms)', () => {
-    it('returns isActive:true only', async () => {
+    it('returns live isActive:true only', async () => {
       prisma.serviceCheckpoint.findMany.mockResolvedValue([existing]);
 
       await service.findActive();
 
       expect(prisma.serviceCheckpoint.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { isActive: true } }),
+        expect.objectContaining({ where: { isActive: true, deletedAt: null } }),
       );
     });
   });

@@ -29,8 +29,8 @@ export class ServiceTypesService {
       const random = randomBytes(4).toString('hex').toUpperCase();
       code = `SVC-${random}`;
 
-      const existing = await this.prisma.serviceType.findUnique({
-        where: { code },
+      const existing = await this.prisma.serviceType.findFirst({
+        where: { code, deletedAt: null },
       });
 
       if (!existing) {
@@ -114,8 +114,8 @@ export class ServiceTypesService {
     const results = [];
 
     for (const serviceType of serviceTypes) {
-      const existing = await this.prisma.serviceType.findUnique({
-        where: { code: serviceType.code },
+      const existing = await this.prisma.serviceType.findFirst({
+        where: { code: serviceType.code, deletedAt: null },
       });
 
       if (!existing) {
@@ -219,8 +219,8 @@ export class ServiceTypesService {
       code = await this.generateCode();
     } else {
       // Check code uniqueness
-      const existing = await this.prisma.serviceType.findUnique({
-        where: { code },
+      const existing = await this.prisma.serviceType.findFirst({
+        where: { code, deletedAt: null },
       });
 
       if (existing) {
@@ -297,8 +297,8 @@ export class ServiceTypesService {
 
     // Check code uniqueness if updating code
     if (updateServiceTypeDto.code && updateServiceTypeDto.code !== serviceType.code) {
-      const existing = await this.prisma.serviceType.findUnique({
-        where: { code: updateServiceTypeDto.code },
+      const existing = await this.prisma.serviceType.findFirst({
+        where: { code: updateServiceTypeDto.code, deletedAt: null },
       });
 
       if (existing) {

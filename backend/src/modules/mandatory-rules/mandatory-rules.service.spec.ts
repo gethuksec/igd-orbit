@@ -60,6 +60,17 @@ describe('MandatoryRulesService (IGDERP-329/330)', () => {
   it('getRules rejects unknown role', async () => {
     prisma.role.findUnique.mockResolvedValue(null);
     await expect(service.getRules('nope', 'pos')).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.role.findUnique).toHaveBeenCalledWith({
+      where: { id: 'nope', deletedAt: null },
+    });
+  });
+
+  it('getRules rejects soft-deleted role', async () => {
+    prisma.role.findUnique.mockResolvedValue(null);
+    await expect(service.getRules('deleted', 'pos')).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.role.findUnique).toHaveBeenCalledWith({
+      where: { id: 'deleted', deletedAt: null },
+    });
   });
 
   it('getRules rejects unknown menu', async () => {

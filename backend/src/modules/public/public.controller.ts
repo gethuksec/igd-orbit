@@ -52,7 +52,10 @@ export class PublicController {
   @Get('branches')
   async getBranches(@Query('salesOnly') salesOnly?: string) {
     return this.prisma.branch.findMany({
-      where: salesOnly === 'true' ? outletOnlyWhere() : { isActive: true },
+      where:
+        salesOnly === 'true'
+          ? outletOnlyWhere()
+          : { isActive: true, deletedAt: null },
       select: {
         id: true,
         code: true,
@@ -79,7 +82,7 @@ export class PublicController {
   @Get('branches/:id')
   async getBranchById(@Param('id') id: string) {
     return this.prisma.branch.findUnique({
-      where: { id, isActive: true },
+      where: { id, isActive: true, deletedAt: null },
       select: {
         id: true,
         code: true,
@@ -122,12 +125,15 @@ export class PublicController {
   async getPopularProducts() {
     // Ambil semua item transaksi beserta produk terkait, lalu agregasi di memory.
     const items = await this.prisma.salesTransactionItem.findMany({
+      where: { product: { isActive: true, deletedAt: null } },
       include: {
         product: {
           select: {
             id: true,
             name: true,
             sku: true,
+            isActive: true,
+            deletedAt: true,
             tierPrices: { include: { tier: { select: { level: true, code: true } } } },
             brand: { select: { name: true } },
             category: { select: { name: true } },
@@ -151,7 +157,7 @@ export class PublicController {
     >();
 
     for (const item of items) {
-      if (!item.product) continue;
+      if (!item.product || item.product.isActive === false || item.product.deletedAt) continue;
       const key = item.product.id;
       const quantity = Number(item.quantity ?? 0);
       const unitPrice = Number(item.unitPrice ?? 0);

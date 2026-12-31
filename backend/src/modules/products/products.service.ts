@@ -110,8 +110,8 @@ export class ProductsService {
       const random = randomBytes(3).toString('hex').toUpperCase();
       sku = `PROD-${timestamp}-${random}`;
 
-      const existing = await this.prisma.product.findUnique({
-        where: { sku },
+      const existing = await this.prisma.product.findFirst({
+        where: { sku, deletedAt: null },
       });
 
       if (!existing) {
@@ -135,8 +135,8 @@ export class ProductsService {
    * @returns True if unique, throws ConflictException otherwise
    */
   async validateBarcode(barcode: string, excludeProductId?: string): Promise<boolean> {
-    const existing = await this.prisma.product.findUnique({
-      where: { barcode },
+    const existing = await this.prisma.product.findFirst({
+      where: { barcode, deletedAt: null },
     });
 
     if (existing && existing.id !== excludeProductId) {
@@ -188,8 +188,8 @@ export class ProductsService {
    * Returns the grade name (kept in sync with legacy `grade` text).
    */
   async resolveGradeName(gradeId: string): Promise<string> {
-    const grade = await this.prisma.productGrade.findUnique({
-      where: { id: gradeId },
+    const grade = await this.prisma.productGrade.findFirst({
+      where: { id: gradeId, deletedAt: null },
       select: { id: true, name: true, isActive: true },
     });
     if (!grade) {
@@ -212,7 +212,7 @@ export class ProductsService {
       throw new BadRequestException('Grade name is required');
     }
     const existing = await this.prisma.productGrade.findFirst({
-      where: { name: { equals: trimmed, mode: 'insensitive' } },
+      where: { name: { equals: trimmed, mode: 'insensitive' }, deletedAt: null },
       select: { id: true, name: true, isActive: true },
     });
     if (existing) {
@@ -222,8 +222,8 @@ export class ProductsService {
     let attempts = 0;
     while (attempts < 10) {
       const candidate = generateMasterCode();
-      const taken = await this.prisma.productGrade.findUnique({
-        where: { code: candidate },
+      const taken = await this.prisma.productGrade.findFirst({
+        where: { code: candidate, deletedAt: null },
         select: { id: true },
       });
       if (!taken) {
@@ -248,8 +248,8 @@ export class ProductsService {
    * @returns True if can be deleted, throws BadRequestException otherwise
    */
   async checkStockBeforeDelete(productId: string): Promise<boolean> {
-    const product = await this.prisma.product.findUnique({
-      where: { id: productId },
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, deletedAt: null },
       include: {
         productStocks: true,
       },
@@ -387,9 +387,17 @@ export class ProductsService {
     const limitNum = typeof limit === 'string' ? parseInt(limit, 10) : limit || 20;
 
     const skip = (pageNum - 1) * limitNum;
-    const where: Prisma.ProductWhereInput = {
-      deletedAt: filterStatus === 'all' ? undefined : filterStatus === 'active' ? null : { not: null },
-    };
+    // Soft-deleted products are hidden from every list view. isActive stays a
+    // separate toggle surfaced via the status filter.
+    const where: Prisma.ProductWhereInput = { deletedAt: null };
+    if (filterStatus === 'inactive') {
+      where.isActive = false;
+    } else if (filterStatus === 'all') {
+      // Show all live records - no isActive filter
+    } else {
+      // Default: active only
+      where.isActive = true;
+    }
 
     // Search filter - per-word AND search across fields
     if (search) {
@@ -877,8 +885,8 @@ export class ProductsService {
    * @returns Product detail
    */
   async findById(id: string, includeStock: boolean = true): Promise<TransformedProduct> {
-    const product = await this.prisma.product.findUnique({
-      where: { id },
+    const product = await this.prisma.product.findFirst({
+      where: { id, deletedAt: null },
       include: {
         category: true,
         subCategory: {
@@ -1122,8 +1130,8 @@ export class ProductsService {
       sku = await this.generateSKU();
     } else {
       // Check SKU uniqueness
-      const existing = await this.prisma.product.findUnique({
-        where: { sku },
+      const existing = await this.prisma.product.findFirst({
+        where: { sku, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('SKU already exists');
@@ -1137,8 +1145,8 @@ export class ProductsService {
     }
 
     // Validate category exists
-    const category = await this.prisma.category.findUnique({
-      where: { id: createProductDto.categoryId },
+    const category = await this.prisma.category.findFirst({
+      where: { id: createProductDto.categoryId, deletedAt: null },
     });
     if (!category) {
       throw new NotFoundException('Category not found');
@@ -1146,8 +1154,8 @@ export class ProductsService {
 
     // Validate brand if provided
     if (createProductDto.brandId) {
-      const brand = await this.prisma.brand.findUnique({
-        where: { id: createProductDto.brandId },
+      const brand = await this.prisma.brand.findFirst({
+        where: { id: createProductDto.brandId, deletedAt: null },
       });
       if (!brand) {
         throw new NotFoundException('Brand not found');
@@ -1249,8 +1257,8 @@ export class ProductsService {
     updateProductDto: UpdateProductDto,
     _userId: string,
   ): Promise<TransformedProduct> {
-    const product = await this.prisma.product.findUnique({
-      where: { id },
+    const product = await this.prisma.product.findFirst({
+      where: { id, deletedAt: null },
     });
 
     if (!product) {
@@ -1259,8 +1267,8 @@ export class ProductsService {
 
     // Check SKU uniqueness if updating
     if (updateProductDto.sku && updateProductDto.sku !== product.sku) {
-      const existing = await this.prisma.product.findUnique({
-        where: { sku: updateProductDto.sku },
+      const existing = await this.prisma.product.findFirst({
+        where: { sku: updateProductDto.sku, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('SKU already exists');
@@ -1274,8 +1282,8 @@ export class ProductsService {
     }
 
     if (updateProductDto.categoryId) {
-      const category = await this.prisma.category.findUnique({
-        where: { id: updateProductDto.categoryId },
+      const category = await this.prisma.category.findFirst({
+        where: { id: updateProductDto.categoryId, deletedAt: null },
       });
       if (!category) {
         throw new NotFoundException('Category not found');
@@ -1285,8 +1293,8 @@ export class ProductsService {
     // Validate brand if updating
     if (updateProductDto.brandId !== undefined) {
       if (updateProductDto.brandId) {
-        const brand = await this.prisma.brand.findUnique({
-          where: { id: updateProductDto.brandId },
+        const brand = await this.prisma.brand.findFirst({
+          where: { id: updateProductDto.brandId, deletedAt: null },
         });
         if (!brand) {
           throw new NotFoundException('Brand not found');
@@ -2169,14 +2177,14 @@ export class ProductsService {
       errors: [] as Array<{ row: number; error: string }>,
     };
 
-    // Get all categories and brands for lookup
-    const categories = await this.prisma.category.findMany();
-    const brands = await this.prisma.brand.findMany();
+    // Get all live categories and brands for lookup
+    const categories = await this.prisma.category.findMany({ where: { deletedAt: null } });
+    const brands = await this.prisma.brand.findMany({ where: { deletedAt: null } });
     const categoryMap = new Map(categories.map(c => [c.name.toLowerCase(), c.id]));
     const brandMap = new Map(brands.map(b => [b.name.toLowerCase(), b.id]));
-    const allUnits = await this.prisma.unit.findMany({ where: { isActive: true } });
-    const allSizes = await this.prisma.size.findMany({ where: { isActive: true } });
-    const allColors = await this.prisma.color.findMany({ where: { isActive: true } });
+    const allUnits = await this.prisma.unit.findMany({ where: { isActive: true, deletedAt: null } });
+    const allSizes = await this.prisma.size.findMany({ where: { isActive: true, deletedAt: null } });
+    const allColors = await this.prisma.color.findMany({ where: { isActive: true, deletedAt: null } });
     const unitMap = new Map(allUnits.map(u => [u.name.toLowerCase(), u.id]));
     const sizeMap = new Map(allSizes.map(s => [s.name.toLowerCase(), s.id]));
     const colorMap = new Map(allColors.map(c => [c.name.toLowerCase(), c.id]));
@@ -2390,14 +2398,14 @@ export class ProductsService {
   async buildProductImportTemplate(): Promise<Buffer> {
     const { buildProductImportTemplate } = require('../../shared/utils/product-import-template');
     const [tiers, branches, warehouses, categories, grades, brands, colors, units] = await Promise.all([
-      this.prisma.customerTier.findMany({ where: { isActive: true }, orderBy: { level: 'asc' } }).catch(() => []),
+      this.prisma.customerTier.findMany({ where: { isActive: true, deletedAt: null }, orderBy: { level: 'asc' } }).catch(() => []),
       this.prisma.branch.findMany({ where: outletOnlyWhere(), orderBy: { name: 'asc' } }).catch(() => []),
-      this.prisma.warehouse.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
-      this.prisma.category.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
-      this.prisma.productGrade.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
-      this.prisma.brand.findMany({ orderBy: { name: 'asc' } }).catch(() => []),
-      this.prisma.color.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
-      this.prisma.unit.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }).catch(() => []),
+      this.prisma.warehouse.findMany({ where: { isActive: true, deletedAt: null }, orderBy: { name: 'asc' } }).catch(() => []),
+      this.prisma.category.findMany({ where: { isActive: true, deletedAt: null }, orderBy: { name: 'asc' } }).catch(() => []),
+      this.prisma.productGrade.findMany({ where: { isActive: true, deletedAt: null }, orderBy: { name: 'asc' } }).catch(() => []),
+      this.prisma.brand.findMany({ where: { deletedAt: null }, orderBy: { name: 'asc' } }).catch(() => []),
+      this.prisma.color.findMany({ where: { isActive: true, deletedAt: null }, orderBy: { name: 'asc' } }).catch(() => []),
+      this.prisma.unit.findMany({ where: { isActive: true, deletedAt: null }, orderBy: { name: 'asc' } }).catch(() => []),
     ]);
     return buildProductImportTemplate({
       tiers: (tiers as any[]).map((t) => t.code),
@@ -2449,8 +2457,8 @@ export class ProductsService {
         },
         orderBy: { name: 'asc' },
       }),
-      this.prisma.warehouse.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }),
-      this.prisma.customerTier.findMany({ where: { isActive: true }, orderBy: { level: 'asc' } }).catch(() => []),
+      this.prisma.warehouse.findMany({ where: { isActive: true, deletedAt: null }, orderBy: { name: 'asc' } }),
+      this.prisma.customerTier.findMany({ where: { isActive: true, deletedAt: null }, orderBy: { level: 'asc' } }).catch(() => []),
       this.prisma.branch.findMany({ where: outletOnlyWhere(), orderBy: { name: 'asc' } }).catch(() => []),
     ]);
     const masters = {
@@ -2534,15 +2542,15 @@ export class ProductsService {
     const rawRows = await parseProductImportBuffer(buffer);
 
     const [categories, productGrades, brands, units, sizes, colors, warehouses, suppliers, liveTiers, liveBranches] = await Promise.all([
-      this.prisma.category.findMany(),
-      this.prisma.productGrade.findMany({ where: { isActive: true } }).catch(() => []),
-      this.prisma.brand.findMany(),
-      this.prisma.unit.findMany({ where: { isActive: true } }),
-      this.prisma.size.findMany({ where: { isActive: true } }),
-      this.prisma.color.findMany({ where: { isActive: true } }),
-      this.prisma.warehouse.findMany({ where: { isActive: true } }),
+      this.prisma.category.findMany({ where: { deletedAt: null } }),
+      this.prisma.productGrade.findMany({ where: { isActive: true, deletedAt: null } }).catch(() => []),
+      this.prisma.brand.findMany({ where: { deletedAt: null } }),
+      this.prisma.unit.findMany({ where: { isActive: true, deletedAt: null } }),
+      this.prisma.size.findMany({ where: { isActive: true, deletedAt: null } }),
+      this.prisma.color.findMany({ where: { isActive: true, deletedAt: null } }),
+      this.prisma.warehouse.findMany({ where: { isActive: true, deletedAt: null } }),
       this.prisma.supplier.findMany({ where: { deletedAt: null } }),
-      this.prisma.customerTier.findMany({ where: { isActive: true }, orderBy: { level: 'asc' } }).catch(() => []),
+      this.prisma.customerTier.findMany({ where: { isActive: true, deletedAt: null }, orderBy: { level: 'asc' } }).catch(() => []),
       this.prisma.branch.findMany({ where: outletOnlyWhere(), orderBy: { name: 'asc' } }).catch(() => []),
     ]);
     // Stale-template hard stop: the uploaded headers must cover every
@@ -2906,7 +2914,7 @@ export class ProductsService {
     // (inactive legacy duplicates included — prod still carries two disabled
     // JBR-*-BD rows) demanded a stock entry the file could not possibly have,
     // failing all 4901 rows with "Stok 'Stok IGD Jember SLS - Bad' wajib diisi".
-    const warehouses = await this.prisma.warehouse.findMany({ where: { isActive: true } });
+    const warehouses = await this.prisma.warehouse.findMany({ where: { isActive: true, deletedAt: null } });
     const warehouseByName = new Map(
       (warehouses as any[]).map((w) => [String(w.name).toLowerCase(), w]),
     );
@@ -2977,7 +2985,7 @@ export class ProductsService {
         const categoryName = row.categoryName?.trim();
         if (!categoryId && categoryName) {
           const existing = await this.prisma.category.findFirst({
-            where: { name: { equals: categoryName, mode: 'insensitive' } },
+            where: { name: { equals: categoryName, mode: 'insensitive' }, deletedAt: null },
           });
           if (existing) categoryId = existing.id;
           else throw new BadRequestException(`Kategori '${categoryName}' tidak dikenal — pilih dari master (tidak auto-create)`);
@@ -2989,7 +2997,7 @@ export class ProductsService {
         const brandName = row.brandName?.trim();
         if (!brandId && brandName) {
           const existing = await this.prisma.brand.findFirst({
-            where: { name: { equals: brandName, mode: 'insensitive' } },
+            where: { name: { equals: brandName, mode: 'insensitive' }, deletedAt: null },
           });
           if (existing) brandId = existing.id;
           else {
@@ -3004,7 +3012,7 @@ export class ProductsService {
         const colorName = row.colorName?.trim();
         if (!colorId && colorName) {
           const existing = await this.prisma.color.findFirst({
-            where: { name: { equals: colorName, mode: 'insensitive' } },
+            where: { name: { equals: colorName, mode: 'insensitive' }, deletedAt: null },
           });
           if (existing) colorId = existing.id;
           else {
@@ -3022,13 +3030,13 @@ export class ProductsService {
         let gradeText: string | undefined = row.grade?.trim() || undefined;
         if (!gradeId && gradeText) {
           const grade = await this.prisma.productGrade.findFirst({
-            where: { name: { equals: gradeText, mode: 'insensitive' }, isActive: true },
+            where: { name: { equals: gradeText, mode: 'insensitive' }, isActive: true, deletedAt: null },
           });
           if (!grade) throw new BadRequestException(`Grade '${gradeText}' tidak dikenal — pilih dari master (tidak auto-create)`);
           gradeId = grade.id;
           gradeText = grade.name;
         } else if (gradeId) {
-          const grade = await this.prisma.productGrade.findUnique({ where: { id: gradeId } });
+          const grade = await this.prisma.productGrade.findFirst({ where: { id: gradeId, deletedAt: null } });
           if (!grade || !grade.isActive) {
             throw new BadRequestException('Grade tidak valid');
           }
@@ -3156,7 +3164,7 @@ export class ProductsService {
     let attempts = 0;
     while (attempts < 10) {
       const code = generateMasterCode();
-      const existing = await this.prisma.category.findUnique({ where: { code } });
+      const existing = await this.prisma.category.findFirst({ where: { code, deletedAt: null } });
       if (!existing) return code;
       attempts++;
     }
@@ -3171,7 +3179,7 @@ export class ProductsService {
     let attempts = 0;
     while (attempts < 10) {
       const code = generateMasterCode();
-      const existing = await this.prisma.brand.findUnique({ where: { code } });
+      const existing = await this.prisma.brand.findFirst({ where: { code, deletedAt: null } });
       if (!existing) return code;
       attempts++;
     }
@@ -3186,7 +3194,7 @@ export class ProductsService {
     let attempts = 0;
     while (attempts < 10) {
       const code = generateMasterCode();
-      const existing = await this.prisma.color.findUnique({ where: { code } });
+      const existing = await this.prisma.color.findFirst({ where: { code, deletedAt: null } });
       if (!existing) return code;
       attempts++;
     }

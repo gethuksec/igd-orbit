@@ -94,8 +94,8 @@ export class BranchesService {
       const random = randomBytes(4).toString('hex').toUpperCase();
       code = `BR-${random}`;
 
-      const existing = await this.prisma.branch.findUnique({
-        where: { code },
+      const existing = await this.prisma.branch.findFirst({
+        where: { code, deletedAt: null },
       });
 
       if (!existing) {
@@ -118,8 +118,8 @@ export class BranchesService {
   async generateUniqueIntakeToken(maxAttempts = 10): Promise<string> {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const intakeToken = generateIntakeToken();
-      const existing = await this.prisma.branch.findUnique({
-        where: { intakeToken },
+      const existing = await this.prisma.branch.findFirst({
+        where: { intakeToken, deletedAt: null },
       });
       if (!existing) return intakeToken;
     }
@@ -134,8 +134,8 @@ export class BranchesService {
     const base = slugifyBranchName(name);
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const intakeSlug = `${base}-${shortToken()}`;
-      const existing = await this.prisma.branch.findUnique({
-        where: { intakeSlug },
+      const existing = await this.prisma.branch.findFirst({
+        where: { intakeSlug, deletedAt: null },
       });
       if (!existing) return intakeSlug;
     }
@@ -240,7 +240,7 @@ export class BranchesService {
     type?: string,
   ) {
     const skip = (page - 1) * limit;
-    const where: any = {};
+    const where: any = { deletedAt: null };
 
     if (status === 'inactive') {
       where.isActive = false;
@@ -372,8 +372,8 @@ export class BranchesService {
    * Find branch by ID
    */
   async findById(id: string) {
-    const branch = await this.prisma.branch.findUnique({
-      where: { id },
+    const branch = await this.prisma.branch.findFirst({
+      where: { id, deletedAt: null },
       include: {
         linkedCustomers: {
           select: { id: true, customerCode: true, name: true },
@@ -490,8 +490,8 @@ export class BranchesService {
       code = await this.generateCode();
     } else {
       // Check code uniqueness
-      const existing = await this.prisma.branch.findUnique({
-        where: { code: createBranchDto.code },
+      const existing = await this.prisma.branch.findFirst({
+        where: { code: createBranchDto.code, deletedAt: null },
       });
 
       if (existing) {
@@ -505,6 +505,7 @@ export class BranchesService {
       where: {
         name: createBranchDto.name,
         isActive: true,
+        deletedAt: null,
       },
     });
 
@@ -514,8 +515,8 @@ export class BranchesService {
 
     // Verify headOfServiceId exists and has HS role
     if (createBranchDto.headOfServiceId) {
-      const headOfService = await this.prisma.user.findUnique({
-        where: { id: createBranchDto.headOfServiceId },
+      const headOfService = await this.prisma.user.findFirst({
+        where: { id: createBranchDto.headOfServiceId, deletedAt: null },
         include: {
           userBranches: {
             include: {
@@ -635,8 +636,8 @@ export class BranchesService {
    * Update branch
    */
   async update(id: string, updateBranchDto: UpdateBranchDto) {
-    const branch = await this.prisma.branch.findUnique({
-      where: { id },
+    const branch = await this.prisma.branch.findFirst({
+      where: { id, deletedAt: null },
     });
 
     if (!branch) {
@@ -645,8 +646,8 @@ export class BranchesService {
 
     // Check code uniqueness if updating code
     if (updateBranchDto.code && updateBranchDto.code !== branch.code) {
-      const existing = await this.prisma.branch.findUnique({
-        where: { code: updateBranchDto.code },
+      const existing = await this.prisma.branch.findFirst({
+        where: { code: updateBranchDto.code, deletedAt: null },
       });
 
       if (existing) {
@@ -660,6 +661,7 @@ export class BranchesService {
         where: {
           name: updateBranchDto.name,
           isActive: true,
+          deletedAt: null,
           id: { not: id },
         },
       });
@@ -671,8 +673,8 @@ export class BranchesService {
 
     // Verify headOfServiceId exists and has HS role
     if (updateBranchDto.headOfServiceId) {
-      const headOfService = await this.prisma.user.findUnique({
-        where: { id: updateBranchDto.headOfServiceId },
+      const headOfService = await this.prisma.user.findFirst({
+        where: { id: updateBranchDto.headOfServiceId, deletedAt: null },
         include: {
           userBranches: {
             include: {
@@ -966,8 +968,8 @@ export class BranchesService {
           linkedCustomer = existing;
         } else {
           const baseCode = `OUT-${branch.code}`;
-          const byCode = await tx.customer.findUnique({
-            where: { customerCode: baseCode },
+          const byCode = await tx.customer.findFirst({
+            where: { customerCode: baseCode, deletedAt: null },
             select: {
               id: true,
               customerCode: true,
@@ -1070,8 +1072,8 @@ export class BranchesService {
           linkedSupplier = existing;
         } else {
           const baseCode = `SUP-OUT-${branch.code}`;
-          const byCode = await tx.supplier.findUnique({
-            where: { supplierCode: baseCode },
+          const byCode = await tx.supplier.findFirst({
+            where: { supplierCode: baseCode, deletedAt: null },
             select: {
               id: true,
               supplierCode: true,
@@ -1370,8 +1372,8 @@ export class BranchesService {
    * Delete branch (soft delete)
    */
   async delete(id: string) {
-    const branch = await this.prisma.branch.findUnique({
-      where: { id },
+    const branch = await this.prisma.branch.findFirst({
+      where: { id, deletedAt: null },
       include: {
         _count: {
           select: {
@@ -1407,10 +1409,10 @@ export class BranchesService {
       );
     }
 
-    // Soft delete (set isActive to false)
+    // Soft delete (set isActive to false and stamp deletedAt)
     return this.prisma.branch.update({
       where: { id },
-      data: { isActive: false },
+      data: { isActive: false, deletedAt: new Date() },
     });
   }
 }

@@ -503,8 +503,8 @@ export class ServiceOrdersService {
     let slaDueDate: Date | null = null;
     let serviceType = null;
     if (serviceTypeId) {
-      serviceType = await this.prisma.serviceType.findUnique({
-        where: { id: serviceTypeId },
+      serviceType = await this.prisma.serviceType.findFirst({
+        where: { id: serviceTypeId, deletedAt: null },
       });
       if (!serviceType) {
         throw new NotFoundException('Service type not found');
@@ -1697,7 +1697,7 @@ export class ServiceOrdersService {
       throw new BadRequestException('Estimasi baru tidak valid');
     }
     const layanan = dto.serviceTypeId
-      ? await this.prisma.serviceType.findUnique({ where: { id: dto.serviceTypeId } })
+      ? await this.prisma.serviceType.findFirst({ where: { id: dto.serviceTypeId, deletedAt: null } })
       : null;
 
     return this.prisma.$transaction(async (tx) => {
@@ -1734,7 +1734,7 @@ export class ServiceOrdersService {
     if (serviceOrder.layanan.some((r) => r.serviceTypeId === dto.serviceTypeId)) {
       throw new BadRequestException('Layanan sudah terpasang pada service order ini');
     }
-    const st = await this.prisma.serviceType.findUnique({ where: { id: dto.serviceTypeId } });
+    const st = await this.prisma.serviceType.findFirst({ where: { id: dto.serviceTypeId, deletedAt: null } });
     if (!st) {
       throw new NotFoundException('Layanan tidak ditemukan');
     }

@@ -51,8 +51,8 @@ export class CategoriesService {
     while (!isUnique && attempts < maxAttempts) {
       code = generateMasterCode();
 
-      const existing = await this.prisma.category.findUnique({
-        where: { code },
+      const existing = await this.prisma.category.findFirst({
+        where: { code, deletedAt: null },
       });
 
       if (!existing) {
@@ -81,8 +81,8 @@ export class CategoriesService {
 
     while (currentId && depth < 10) {
       const category: { parentCategoryId: string | null } | null =
-        await this.prisma.category.findUnique({
-          where: { id: currentId },
+        await this.prisma.category.findFirst({
+          where: { id: currentId, deletedAt: null },
           select: { parentCategoryId: true },
         });
 
@@ -137,6 +137,7 @@ export class CategoriesService {
     const categories = await this.prisma.category.findMany({
       where: {
         isActive: true,
+        deletedAt: null,
       },
       include: {
         _count: {
@@ -174,7 +175,7 @@ export class CategoriesService {
     isActive?: boolean,
   ) {
     const skip = (page - 1) * limit;
-    const where: any = {};
+    const where: any = { deletedAt: null };
 
     // Filter by active status if provided
     if (isActive !== undefined) {
@@ -305,12 +306,12 @@ export class CategoriesService {
    * @returns Category with relations
    */
   async findById(id: string) {
-    const category = await this.prisma.category.findUnique({
-      where: { id },
+    const category = await this.prisma.category.findFirst({
+      where: { id, deletedAt: null },
       include: {
         parentCategory: true,
         childCategories: {
-          where: { isActive: true },
+          where: { isActive: true, deletedAt: null },
           include: {
             _count: {
               select: {
@@ -373,8 +374,8 @@ export class CategoriesService {
       code = await this.generateCode();
     } else {
       // Check code uniqueness
-      const existing = await this.prisma.category.findUnique({
-        where: { code },
+      const existing = await this.prisma.category.findFirst({
+        where: { code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Category code already exists');
@@ -383,8 +384,8 @@ export class CategoriesService {
 
     // Validate parent category if provided
     if (createCategoryDto.parentCategoryId) {
-      const parent = await this.prisma.category.findUnique({
-        where: { id: createCategoryDto.parentCategoryId },
+      const parent = await this.prisma.category.findFirst({
+        where: { id: createCategoryDto.parentCategoryId, deletedAt: null },
       });
 
       if (!parent) {
@@ -398,24 +399,20 @@ export class CategoriesService {
       }
     }
 
-    // Check name uniqueness within same parent (check all categories, not just active)
-    // Allow duplicate name if existing category is inactive
+    // Check name uniqueness within same parent across live categories (active
+    // + inactive); names are reusable after soft delete.
     const existingName = await this.prisma.category.findFirst({
       where: {
         name: createCategoryDto.name,
         parentCategoryId: createCategoryDto.parentCategoryId || null,
+        deletedAt: null,
       },
     });
 
     if (existingName) {
-      // If existing category is active, throw error
-      if (existingName.isActive) {
-        throw new ConflictException(
-          'Category name must be unique within the same parent category',
-        );
-      }
-      // If existing category is inactive, we can still create, but log a warning
-      // (or optionally reactivate the existing one - for now we allow creation)
+      throw new ConflictException(
+        'Category name must be unique within the same parent category',
+      );
     }
 
     // IGDERP-324 R4 lock: category names must be at least 5 chars
@@ -428,13 +425,18 @@ export class CategoriesService {
     let rackPrefix: string;
     if (createCategoryDto.rackPrefix) {
       const normalized = createCategoryDto.rackPrefix.toUpperCase();
-      const clash = await this.prisma.category.findUnique({ where: { rackPrefix: normalized } });
+      const clash = await this.prisma.category.findFirst({
+        where: { rackPrefix: normalized, deletedAt: null },
+      });
       if (clash) {
         throw new ConflictException('Rack prefix already exists');
       }
       rackPrefix = normalized;
     } else {
-      const rows = await this.prisma.category.findMany({ select: { rackPrefix: true } });
+      const rows = await this.prisma.category.findMany({
+        where: { deletedAt: null },
+        select: { rackPrefix: true },
+      });
       const taken = new Set(rows.map((r) => r.rackPrefix).filter((p): p is string => !!p));
       rackPrefix = suggestRackPrefix(createCategoryDto.name, taken);
     }
@@ -507,8 +509,8 @@ export class CategoriesService {
    * @returns Updated category
    */
   async update(id: string, updateCategoryDto: UpdateCategoryDto) {
-    const category = await this.prisma.category.findUnique({
-      where: { id },
+    const category = await this.prisma.category.findFirst({
+      where: { id, deletedAt: null },
     });
 
     if (!category) {
@@ -523,8 +525,8 @@ export class CategoriesService {
     // Validate parent category if updating
     if (updateCategoryDto.parentCategoryId !== undefined) {
       if (updateCategoryDto.parentCategoryId) {
-        const parent = await this.prisma.category.findUnique({
-          where: { id: updateCategoryDto.parentCategoryId },
+        const parent = await this.prisma.category.findFirst({
+          where: { id: updateCategoryDto.parentCategoryId, deletedAt: null },
         });
 
         if (!parent) {
@@ -557,7 +559,7 @@ export class CategoriesService {
         where: {
           name: updateCategoryDto.name,
           parentCategoryId: parentId || null,
-          isActive: true,
+          deletedAt: null,
           id: { not: id },
         },
       });
@@ -598,8 +600,8 @@ export class CategoriesService {
     if (updateCategoryDto.code !== undefined) {
       // Check code uniqueness if updating
       if (updateCategoryDto.code !== category.code) {
-        const existing = await this.prisma.category.findUnique({
-          where: { code: updateCategoryDto.code },
+        const existing = await this.prisma.category.findFirst({
+          where: { code: updateCategoryDto.code, deletedAt: null },
         });
         if (existing) {
           throw new ConflictException('Category code already exists');
@@ -613,7 +615,9 @@ export class CategoriesService {
     if (updateCategoryDto.rackPrefix !== undefined) {
       const normalized = updateCategoryDto.rackPrefix.toUpperCase();
       if ((category as any).rackPrefix !== normalized) {
-        const clash = await this.prisma.category.findUnique({ where: { rackPrefix: normalized } });
+        const clash = await this.prisma.category.findFirst({
+          where: { rackPrefix: normalized, deletedAt: null },
+        });
         if (clash) {
           throw new ConflictException('Rack prefix already exists');
         }
@@ -677,8 +681,8 @@ export class CategoriesService {
       }
 
       const category: { parentCategoryId: string | null } | null =
-        await this.prisma.category.findUnique({
-          where: { id: currentId },
+        await this.prisma.category.findFirst({
+          where: { id: currentId, deletedAt: null },
           select: { parentCategoryId: true },
         });
 
@@ -693,19 +697,18 @@ export class CategoriesService {
   }
 
   /**
-   * Soft delete category (sets isActive=false so the trash view can list it).
-   * NOTE: Category has no deletedAt column (unlike Size/Product), so the
-   * soft-delete is isActive=false only.
+   * Soft delete category (true soft delete — sets deletedAt + isActive=false;
+   * hidden from every live read).
    * @param id - Category ID
    */
   async delete(id: string): Promise<void> {
-    const category = await this.prisma.category.findUnique({
-      where: { id },
+    const category = await this.prisma.category.findFirst({
+      where: { id, deletedAt: null },
       include: {
         _count: {
           select: {
-            products: true,
-            childCategories: true,
+            products: { where: { deletedAt: null } },
+            childCategories: { where: { deletedAt: null } },
           },
         },
       },
@@ -729,11 +732,10 @@ export class CategoriesService {
       );
     }
 
-    // Soft delete (set isActive to false) so the trash view
-    // (findAllPaginated with isActive=false) can list it
+    // True soft delete: timestamp the deletion and deactivate.
     await this.prisma.category.update({
       where: { id },
-      data: { isActive: false },
+      data: { isActive: false, deletedAt: new Date() },
     });
   }
 
@@ -746,8 +748,8 @@ export class CategoriesService {
     // TODO: Implement reorder when sortOrder field is added to schema
     // For now, we'll just validate that all categories exist
     for (const order of orders) {
-      const category = await this.prisma.category.findUnique({
-        where: { id: order.id },
+      const category = await this.prisma.category.findFirst({
+        where: { id: order.id, deletedAt: null },
       });
       if (!category) {
         throw new NotFoundException(`Category with ID ${order.id} not found`);

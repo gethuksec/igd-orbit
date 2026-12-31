@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ValidationPipe } from '@nestjs/common';
+import { NotFoundException, ValidationPipe } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { CategoriesService } from './categories.service';
 import { CreateCategoryDto } from './dto/create-category.dto';
@@ -56,8 +56,7 @@ describe('CategoriesService isActive handling (IGDERP-69)', () => {
 
   describe('update', () => {
     beforeEach(() => {
-      prisma.category.findUnique.mockResolvedValue(existingCategory);
-      prisma.category.findFirst.mockResolvedValue(null);
+      prisma.category.findFirst.mockResolvedValue(existingCategory);
       prisma.category.update.mockImplementation(async ({ data }: any) => ({
         ...existingCategory,
         ...data,
@@ -67,6 +66,9 @@ describe('CategoriesService isActive handling (IGDERP-69)', () => {
     });
 
     it('persists isActive:false on update (IGDERP-69 repro)', async () => {
+      prisma.category.findFirst
+        .mockResolvedValueOnce(existingCategory)
+        .mockResolvedValueOnce(null);
       const result = await service.update('cat-1', {
         name: 'TEST-E2E Kategori',
         description: 'Kategori E2E - sudah diedit',
@@ -83,7 +85,7 @@ describe('CategoriesService isActive handling (IGDERP-69)', () => {
     });
 
     it('persists isActive:true (reactivate) on update', async () => {
-      prisma.category.findUnique.mockResolvedValue({
+      prisma.category.findFirst.mockResolvedValue({
         ...existingCategory,
         isActive: false,
       });
@@ -266,8 +268,8 @@ describe('CategoriesService soft-delete (IGDERP-157)', () => {
   });
 
   describe('delete', () => {
-    it('soft-deletes via isActive=false instead of hard delete', async () => {
-      prisma.category.findUnique.mockResolvedValue(activeCategory);
+    it('true soft-deletes via isActive=false + deletedAt instead of hard delete', async () => {
+      prisma.category.findFirst.mockResolvedValue(activeCategory);
       prisma.category.update.mockImplementation(async ({ data }: any) => ({
         ...activeCategory,
         ...data,
@@ -275,15 +277,28 @@ describe('CategoriesService soft-delete (IGDERP-157)', () => {
 
       await service.delete('cat-1');
 
+      expect(prisma.category.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'cat-1', deletedAt: null },
+          include: expect.objectContaining({
+            _count: {
+              select: {
+                products: { where: { deletedAt: null } },
+                childCategories: { where: { deletedAt: null } },
+              },
+            },
+          }),
+        }),
+      );
       expect(prisma.category.update).toHaveBeenCalledWith({
         where: { id: 'cat-1' },
-        data: { isActive: false },
+        data: { isActive: false, deletedAt: expect.any(Date) },
       });
       expect(prisma.category.delete).not.toHaveBeenCalled();
     });
 
-    it('still blocks delete when category has products', async () => {
-      prisma.category.findUnique.mockResolvedValue({
+    it('still blocks delete when category has live products', async () => {
+      prisma.category.findFirst.mockResolvedValue({
         ...activeCategory,
         _count: { products: 2, childCategories: 0 },
       });
@@ -293,8 +308,8 @@ describe('CategoriesService soft-delete (IGDERP-157)', () => {
       expect(prisma.category.delete).not.toHaveBeenCalled();
     });
 
-    it('still blocks delete when category has subcategories', async () => {
-      prisma.category.findUnique.mockResolvedValue({
+    it('still blocks delete when category has live subcategories', async () => {
+      prisma.category.findFirst.mockResolvedValue({
         ...activeCategory,
         _count: { products: 0, childCategories: 1 },
       });
@@ -305,17 +320,17 @@ describe('CategoriesService soft-delete (IGDERP-157)', () => {
     });
   });
 
-  describe('trash view', () => {
-    it('findAllPaginated with isActive=false returns the trashed row', async () => {
-      const trashed = { ...activeCategory, isActive: false };
-      prisma.category.findMany.mockResolvedValue([trashed]);
+  describe('inactive filter excludes deleted rows', () => {
+    it('findAllPaginated with isActive=false keeps deletedAt:null', async () => {
+      const inactive = { ...activeCategory, isActive: false };
+      prisma.category.findMany.mockResolvedValue([inactive]);
       prisma.category.count.mockResolvedValue(1);
 
       const result = await service.findAllPaginated(1, 20, undefined, false);
 
       expect(prisma.category.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: expect.objectContaining({ isActive: false }),
+          where: expect.objectContaining({ isActive: false, deletedAt: null }),
         }),
       );
       expect(result.data).toHaveLength(1);
@@ -324,14 +339,24 @@ describe('CategoriesService soft-delete (IGDERP-157)', () => {
     });
   });
 
+  describe('deleted rows behave as not found', () => {
+    it('findById and update 404 on soft-deleted rows', async () => {
+      prisma.category.findFirst.mockResolvedValue(null);
+
+      await expect(service.findById('cat-deleted')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      await expect(
+        service.update('cat-deleted', {} as UpdateCategoryDto),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
   describe('name reuse after soft-delete', () => {
     it('create allows reusing the name of a soft-deleted category', async () => {
       prisma.category.findUnique.mockResolvedValue(null);
       prisma.category.findMany.mockResolvedValue([]);
-      prisma.category.findFirst.mockResolvedValue({
-        ...activeCategory,
-        isActive: false,
-      });
+      prisma.category.findFirst.mockResolvedValue(null);
       prisma.category.create.mockImplementation(async ({ data }: any) => ({
         id: 'cat-new',
         ...data,
@@ -344,8 +369,29 @@ describe('CategoriesService soft-delete (IGDERP-157)', () => {
         name: 'Kategori Aktif',
       } as CreateCategoryDto);
 
+      expect(prisma.category.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            name: 'Kategori Aktif',
+            deletedAt: null,
+          }),
+        }),
+      );
       expect(prisma.category.create).toHaveBeenCalled();
       expect(result.name).toBe('Kategori Aktif');
+    });
+
+    it('create rejects duplicate name while a live inactive category exists', async () => {
+      prisma.category.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ ...activeCategory, isActive: false });
+
+      await expect(
+        service.create({
+          code: 'CAT-NEW',
+          name: 'Kategori Aktif',
+        } as CreateCategoryDto),
+      ).rejects.toThrow('Category name must be unique within the same parent category');
     });
   });
 });

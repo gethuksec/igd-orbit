@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { UnitsService } from './units.service';
 import { MASTER_CODE_PATTERN } from '../../common/master-code.util';
@@ -27,6 +28,9 @@ describe('UnitsService master rework (IGDERP-316)', () => {
         ]),
         count: jest.fn().mockResolvedValue(1),
         findUnique: jest.fn().mockResolvedValue(null),
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn(),
+        update: jest.fn(),
       },
       product: {
         findMany: jest.fn().mockResolvedValue([{ id: 'p1', unitId: 'u1' }]),
@@ -56,5 +60,59 @@ describe('UnitsService master rework (IGDERP-316)', () => {
 
   it('generateCode returns 10-char codes', async () => {
     await expect(service.generateCode()).resolves.toMatch(MASTER_CODE_PATTERN);
+    expect(prisma.unit.findFirst).toHaveBeenCalledWith({
+      where: { code: expect.any(String), deletedAt: null },
+    });
+  });
+
+  it('inactive filter excludes soft-deleted rows', async () => {
+    await service.findAll({ status: 'inactive' } as any);
+    expect(prisma.unit.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ deletedAt: null, isActive: false }),
+      }),
+    );
+  });
+
+  it('delete true soft-deletes and scopes product guard to live rows', async () => {
+    prisma.unit.findFirst.mockResolvedValue({ id: 'u1', _count: { products: 0 } });
+    prisma.unit.update.mockResolvedValue({ id: 'u1' });
+
+    await service.delete('u1');
+
+    expect(prisma.unit.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'u1', deletedAt: null },
+        include: expect.objectContaining({
+          _count: {
+            select: { products: { where: { deletedAt: null } } },
+          },
+        }),
+      }),
+    );
+    expect(prisma.unit.update).toHaveBeenCalledWith({
+      where: { id: 'u1' },
+      data: { isActive: false, deletedAt: expect.any(Date) },
+    });
+  });
+
+  it('findById and update 404 on soft-deleted rows', async () => {
+    prisma.unit.findFirst.mockResolvedValue(null);
+    await expect(service.findById('deleted-id')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.update('deleted-id', {} as any)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('create code uniqueness check only considers live rows', async () => {
+    prisma.unit.create.mockImplementation(async ({ data }: any) => ({
+      id: 'u-new',
+      ...data,
+      _count: { products: 0 },
+    }));
+    await service.create({ code: 'AAAAAAAAAA', name: 'pcs' } as any);
+    expect(prisma.unit.findFirst).toHaveBeenCalledWith({
+      where: { code: 'AAAAAAAAAA', deletedAt: null },
+    });
   });
 });

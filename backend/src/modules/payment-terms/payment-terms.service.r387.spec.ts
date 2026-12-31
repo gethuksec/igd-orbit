@@ -82,6 +82,12 @@ describe('PaymentTermsService IGDERP-387 guards', () => {
     prisma.serviceOrder.count.mockResolvedValue(1);
 
     await expect(service.delete('t30')).rejects.toThrow(/masih dipakai/);
+    expect(prisma.customer.count).toHaveBeenCalledWith({
+      where: { paymentTermId: 't30', deletedAt: null },
+    });
+    expect(prisma.supplier.count).toHaveBeenCalledWith({
+      where: { paymentTermId: 't30', deletedAt: null },
+    });
     expect(prisma.paymentTerm.update).not.toHaveBeenCalled();
   });
 
@@ -99,6 +105,12 @@ describe('PaymentTermsService IGDERP-387 guards', () => {
         data: expect.objectContaining({ isActive: false }),
       }),
     );
+  });
+
+  it('delete() returns 404 for missing or soft-deleted term', async () => {
+    prisma.paymentTerm.findFirst.mockResolvedValue(null);
+
+    await expect(service.delete('gone')).rejects.toThrow(/not found/);
   });
 
   it('allowedForRoles() returns every active term for SUPERADMIN', async () => {

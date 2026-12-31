@@ -1,13 +1,11 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { SizesService } from './sizes.service';
 
 /**
- * IGDERP-158 — GET /api/v1/sizes?status=inactive always returned empty.
- * Root cause: findAll() hardcoded `deletedAt: null`, but delete()
- * soft-deletes by setting BOTH isActive=false AND deletedAt=now — so
- * trashed rows were excluded before the isActive filter could match.
- * Fix mirrors products.service.ts: deletedAt follows the status filter.
+ * Soft-deleted sizes (deletedAt != null) must stay hidden from every status
+ * view. isActive=false lists live inactive rows only.
  */
 describe('SizesService findAll status filter (IGDERP-158)', () => {
   let service: SizesService;
@@ -27,8 +25,8 @@ describe('SizesService findAll status filter (IGDERP-158)', () => {
       size: {
         findMany: jest.fn().mockResolvedValue([]),
         count: jest.fn().mockResolvedValue(0),
-        findFirst: jest.fn(),
-        findUnique: jest.fn(),
+        findFirst: jest.fn().mockResolvedValue(null),
+        findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn(),
         update: jest.fn(),
       },
@@ -49,18 +47,18 @@ describe('SizesService findAll status filter (IGDERP-158)', () => {
     return prisma.size.findMany.mock.calls[0][0].where;
   }
 
-  it('status=inactive queries soft-deleted rows (deletedAt not-null + isActive false)', async () => {
+  it('status=inactive queries live inactive rows only (deletedAt null + isActive false)', async () => {
     await service.findAll({ status: 'inactive' } as any);
 
     expect(lastWhere()).toEqual(
       expect.objectContaining({
-        deletedAt: { not: null },
+        deletedAt: null,
         isActive: false,
       }),
     );
     expect(prisma.size.count).toHaveBeenCalledWith({
       where: expect.objectContaining({
-        deletedAt: { not: null },
+        deletedAt: null,
         isActive: false,
       }),
     });
@@ -82,19 +80,61 @@ describe('SizesService findAll status filter (IGDERP-158)', () => {
     );
   });
 
-  it('status=all lifts both filters (deletedAt undefined, no isActive)', async () => {
+  it('status=all lifts isActive but still excludes deleted rows', async () => {
     await service.findAll({ status: 'all' } as any);
 
     const where = lastWhere();
-    expect(where.deletedAt).toBeUndefined();
+    expect(where.deletedAt).toBeNull();
     expect(where).not.toHaveProperty('isActive');
   });
 
-  it('includeInactive without status lifts both filters (backward compat)', async () => {
+  it('includeInactive without status lifts isActive but still excludes deleted rows', async () => {
     await service.findAll({ includeInactive: true } as any);
 
     const where = lastWhere();
-    expect(where.deletedAt).toBeUndefined();
+    expect(where.deletedAt).toBeNull();
     expect(where).not.toHaveProperty('isActive');
+  });
+
+  it('delete true soft-deletes and scopes product guard to live rows', async () => {
+    prisma.size.findFirst.mockResolvedValue({ id: 's1', _count: { products: 0 } });
+    prisma.size.update.mockResolvedValue({ id: 's1' });
+
+    await service.delete('s1');
+
+    expect(prisma.size.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 's1', deletedAt: null },
+        include: expect.objectContaining({
+          _count: {
+            select: { products: { where: { deletedAt: null } } },
+          },
+        }),
+      }),
+    );
+    expect(prisma.size.update).toHaveBeenCalledWith({
+      where: { id: 's1' },
+      data: { isActive: false, deletedAt: expect.any(Date) },
+    });
+  });
+
+  it('findById and update 404 on soft-deleted rows', async () => {
+    prisma.size.findFirst.mockResolvedValue(null);
+    await expect(service.findById('deleted-id')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.update('deleted-id', {} as any)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('create code uniqueness check only considers live rows', async () => {
+    prisma.size.create.mockImplementation(async ({ data }: any) => ({
+      id: 's-new',
+      ...data,
+      _count: { products: 0 },
+    }));
+    await service.create({ code: 'AAAAAAAAAA', name: 'XL' } as any);
+    expect(prisma.size.findFirst).toHaveBeenCalledWith({
+      where: { code: 'AAAAAAAAAA', deletedAt: null },
+    });
   });
 });

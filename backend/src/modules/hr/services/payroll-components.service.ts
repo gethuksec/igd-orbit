@@ -29,8 +29,8 @@ export class PayrollComponentsService {
     const prefix = category === 'deduction' ? 'POT' : 'CMP';
     for (let i = 0; i < 10; i++) {
       const code = `${prefix}-${randomBytes(3).toString('hex').toUpperCase()}`;
-      const existing = await this.prisma.payrollComponentMaster.findUnique({
-        where: { code },
+      const existing = await this.prisma.payrollComponentMaster.findFirst({
+        where: { code, deletedAt: null },
       });
       if (!existing) return code;
     }
@@ -122,8 +122,8 @@ export class PayrollComponentsService {
     if (!code) {
       code = await this.generateCode(dto.category);
     } else {
-      const existing = await this.prisma.payrollComponentMaster.findUnique({
-        where: { code },
+      const existing = await this.prisma.payrollComponentMaster.findFirst({
+        where: { code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Payroll component code already exists');
@@ -183,8 +183,8 @@ export class PayrollComponentsService {
     }
 
     if (dto.code !== undefined && dto.code !== row.code) {
-      const existing = await this.prisma.payrollComponentMaster.findUnique({
-        where: { code: dto.code },
+      const existing = await this.prisma.payrollComponentMaster.findFirst({
+        where: { code: dto.code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Payroll component code already exists');

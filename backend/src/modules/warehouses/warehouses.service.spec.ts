@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ConflictException, BadRequestException } from '@nestjs/common';
+import { ConflictException, BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { WarehousesService } from './warehouses.service';
 
@@ -30,7 +30,7 @@ describe('WarehousesService warehouse identity invariants', () => {
       update: jest.Mock;
       count: jest.Mock;
     };
-    branch: { findUnique: jest.Mock };
+    branch: { findFirst: jest.Mock };
     productStock: CountModel;
     stockMovement: CountModel;
     stockTransfer: CountModel;
@@ -51,7 +51,7 @@ describe('WarehousesService warehouse identity invariants', () => {
         update: jest.fn(),
         count: jest.fn(),
       },
-      branch: { findUnique: jest.fn().mockResolvedValue({ id: 'br-1', isActive: true }) },
+      branch: { findFirst: jest.fn().mockResolvedValue({ id: 'br-1', isActive: true, deletedAt: null }) },
       productStock: { count: jest.fn().mockResolvedValue(0) },
       stockMovement: { count: jest.fn().mockResolvedValue(0) },
       stockTransfer: { count: jest.fn().mockResolvedValue(0) },
@@ -127,8 +127,7 @@ describe('WarehousesService warehouse identity invariants', () => {
   });
 
   it('allows creating an outlet BAD warehouse (outlet bad stock)', async () => {
-    prisma.branch.findUnique.mockResolvedValue({ id: 'br-1' });
-    prisma.warehouse.findUnique.mockResolvedValue(null);
+    prisma.branch.findFirst.mockResolvedValue({ id: 'br-1' });
     prisma.warehouse.findFirst.mockResolvedValue(null);
     prisma.warehouse.create.mockImplementation(async ({ data }: any) => ({ id: 'wh-bad-1', ...data }));
 
@@ -153,8 +152,7 @@ describe('WarehousesService warehouse identity invariants', () => {
   });
 
   it('rejects creating a second outlet BAD warehouse for the same outlet', async () => {
-    prisma.branch.findUnique.mockResolvedValue({ id: 'br-1' });
-    prisma.warehouse.findUnique.mockResolvedValue(null);
+    prisma.branch.findFirst.mockResolvedValue({ id: 'br-1' });
     prisma.warehouse.findFirst.mockResolvedValue({ id: 'wh-bad-existing' });
 
     await expect(
@@ -171,7 +169,7 @@ describe('WarehousesService warehouse identity invariants', () => {
   });
 
   it('rejects creating an outlet warehouse for a NON_SALES branch', async () => {
-    prisma.branch.findUnique.mockResolvedValue({
+    prisma.branch.findFirst.mockResolvedValue({
       id: 'br-1',
       isActive: true,
       type: 'NON_SALES',
@@ -193,8 +191,8 @@ describe('WarehousesService warehouse identity invariants', () => {
   });
 
   it('rejects updating an outlet warehouse whose branch is NON_SALES', async () => {
-    prisma.warehouse.findUnique.mockResolvedValue(warehouseRow({ type: 'GOOD' }));
-    prisma.branch.findUnique.mockResolvedValue({
+    prisma.warehouse.findFirst.mockResolvedValue(warehouseRow({ type: 'GOOD' }));
+    prisma.branch.findFirst.mockResolvedValue({
       id: 'br-1',
       isActive: true,
       type: 'NON_SALES',
@@ -210,8 +208,9 @@ describe('WarehousesService warehouse identity invariants', () => {
   });
 
   it('rejects switching an outlet warehouse to BAD when the outlet already has one', async () => {
-    prisma.warehouse.findUnique.mockResolvedValue(warehouseRow({ type: 'GOOD' }));
-    prisma.warehouse.findFirst.mockResolvedValue({ id: 'wh-bad-existing' });
+    prisma.warehouse.findFirst
+      .mockResolvedValueOnce(warehouseRow({ type: 'GOOD' }))
+      .mockResolvedValueOnce({ id: 'wh-bad-existing' });
 
     await expect(
       service.update('wh-1', { type: 'BAD' } as any),
@@ -257,7 +256,6 @@ describe('WarehousesService warehouse identity invariants', () => {
           }
         : null,
     );
-    prisma.warehouse.findUnique.mockResolvedValue(null);
     prisma.warehouse.create.mockImplementation(async ({ data }: any) => ({ id: 'wh-mp', ...data }));
 
     const created = await service.create({
@@ -276,19 +274,18 @@ describe('WarehousesService warehouse identity invariants', () => {
   });
 
   it('allows flagging CENTRAL-MP as marketplace despite central-good (IGDERP-340)', async () => {
-    prisma.warehouse.findUnique.mockResolvedValue({
-      id: 'wh-mp',
-      name: 'Central Marketplace Stock',
-      code: 'CENTRAL-MP',
-      type: 'GOOD',
-      scope: 'SYSTEM',
-      outletId: null,
-      isActive: true,
-      isMarketplace: false,
-    });
-    prisma.warehouse.findFirst.mockImplementation(async ({ where }: any) =>
-      where?.isMarketplace === true ? null : { id: 'central-good-existing', isActive: true },
-    );
+    prisma.warehouse.findFirst
+      .mockResolvedValueOnce({
+        id: 'wh-mp',
+        name: 'Central Marketplace Stock',
+        code: 'CENTRAL-MP',
+        type: 'GOOD',
+        scope: 'SYSTEM',
+        outletId: null,
+        isActive: true,
+        isMarketplace: false,
+      })
+      .mockResolvedValueOnce(null);
     prisma.warehouse.update.mockImplementation(async ({ data }: any) => ({ id: 'wh-mp', ...data }));
 
     await service.update('wh-mp', { isMarketplace: true } as any);
@@ -299,7 +296,7 @@ describe('WarehousesService warehouse identity invariants', () => {
   });
 
   it('rejects deactivating the active Central Good Stock warehouse', async () => {
-    prisma.warehouse.findUnique.mockResolvedValue({
+    prisma.warehouse.findFirst.mockResolvedValue({
       id: 'central-good',
       type: 'GOOD',
       scope: 'SYSTEM',
@@ -317,7 +314,7 @@ describe('WarehousesService warehouse identity invariants', () => {
   });
 
   it('rejects deactivating the active Central Bad Stock warehouse', async () => {
-    prisma.warehouse.findUnique.mockResolvedValue({
+    prisma.warehouse.findFirst.mockResolvedValue({
       id: 'central-bad',
       type: 'BAD',
       scope: 'SYSTEM',
@@ -343,10 +340,11 @@ describe('WarehousesService warehouse identity invariants', () => {
       expect.objectContaining({
         where: {
           isActive: true,
+          deletedAt: null,
           scope: 'OUTLET',
           OR: [
             { outletId: null },
-            { outlet: { is: { type: 'SALES', isActive: true } } },
+            { outlet: { is: { type: 'SALES', isActive: true, deletedAt: null } } },
           ],
         },
       }),
@@ -362,12 +360,26 @@ describe('WarehousesService warehouse identity invariants', () => {
     expect(prisma.warehouse.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
+          deletedAt: null,
           OR: [
             { outletId: null },
-            { outlet: { is: { type: 'SALES', isActive: true } } },
+            { outlet: { is: { type: 'SALES', isActive: true, deletedAt: null } } },
           ],
           AND: expect.anything(),
         }),
+      }),
+    );
+  });
+
+  it('keeps inactive filter scoped to deletedAt null', async () => {
+    prisma.warehouse.findMany.mockResolvedValue([]);
+    prisma.warehouse.count.mockResolvedValue(0);
+
+    await service.findAll({ page: 1, limit: 20, status: 'inactive' } as any);
+
+    expect(prisma.warehouse.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ deletedAt: null, isActive: false }),
       }),
     );
   });
@@ -380,10 +392,11 @@ describe('WarehousesService warehouse identity invariants', () => {
     expect(prisma.warehouse.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
+          deletedAt: null,
           outletId: 'br-1',
           OR: [
             { outletId: null },
-            { outlet: { is: { type: 'SALES', isActive: true } } },
+            { outlet: { is: { type: 'SALES', isActive: true, deletedAt: null } } },
           ],
         }),
       }),
@@ -394,11 +407,12 @@ describe('WarehousesService warehouse identity invariants', () => {
       expect.objectContaining({
         where: {
           isActive: true,
+          deletedAt: null,
           outletId: 'br-1',
           scope: 'OUTLET',
           OR: [
             { outletId: null },
-            { outlet: { is: { type: 'SALES', isActive: true } } },
+            { outlet: { is: { type: 'SALES', isActive: true, deletedAt: null } } },
           ],
         },
       }),
@@ -444,14 +458,14 @@ describe('WarehousesService D8 delete/deactivate guard', () => {
   beforeEach(async () => {
     prisma = {
       warehouse: {
-        findUnique: jest.fn().mockResolvedValue(warehouseRow()),
-        findFirst: jest.fn().mockResolvedValue(null),
+        findUnique: jest.fn(),
+        findFirst: jest.fn().mockResolvedValue(warehouseRow()),
         findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn(),
         update: jest.fn().mockResolvedValue(warehouseRow()),
         count: jest.fn(),
       },
-      branch: { findUnique: jest.fn().mockResolvedValue({ id: 'br-1' }) },
+      branch: { findFirst: jest.fn().mockResolvedValue({ id: 'br-1', isActive: true, deletedAt: null }) },
       productStock: { count: jest.fn() },
       stockMovement: { count: jest.fn() },
       stockTransfer: { count: jest.fn() },
@@ -502,7 +516,7 @@ describe('WarehousesService D8 delete/deactivate guard', () => {
   });
 
   it('soft-deletes an unencumbered outlet BAD warehouse (central-only guard)', async () => {
-    prisma.warehouse.findUnique.mockResolvedValue(
+    prisma.warehouse.findFirst.mockResolvedValue(
       warehouseRow({ type: 'BAD', scope: 'OUTLET', outletId: 'br-1' }),
     );
 
@@ -510,17 +524,31 @@ describe('WarehousesService D8 delete/deactivate guard', () => {
 
     expect(prisma.warehouse.update).toHaveBeenCalledWith({
       where: { id: 'wh-1' },
-      data: { isActive: false },
+      data: { isActive: false, deletedAt: expect.any(Date) },
     });
   });
 
   it('soft-deletes an unencumbered warehouse (all counts zero)', async () => {
     await service.delete('wh-1');
 
+    expect(prisma.warehouse.findFirst).toHaveBeenCalledWith({
+      where: { id: 'wh-1', deletedAt: null },
+    });
     expect(prisma.warehouse.update).toHaveBeenCalledWith({
       where: { id: 'wh-1' },
-      data: { isActive: false },
+      data: { isActive: false, deletedAt: expect.any(Date) },
     });
+  });
+
+  it('throws 404 on soft-deleted rows for findById, update and delete', async () => {
+    prisma.warehouse.findFirst.mockResolvedValue(null);
+
+    await expect(service.findById('deleted')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.update('deleted', { city: 'Jember' } as any)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await expect(service.delete('deleted')).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.warehouse.update).not.toHaveBeenCalled();
   });
 
   it('blocks deactivation via update when the warehouse has stock', async () => {
@@ -555,7 +583,7 @@ describe('WarehousesService D8 delete/deactivate guard', () => {
   });
 
   it('does not re-check references when deactivating an already-inactive warehouse', async () => {
-    prisma.warehouse.findUnique.mockResolvedValue(warehouseRow({ isActive: false }));
+    prisma.warehouse.findFirst.mockResolvedValue(warehouseRow({ isActive: false }));
 
     await service.update('wh-1', { isActive: false } as any);
 

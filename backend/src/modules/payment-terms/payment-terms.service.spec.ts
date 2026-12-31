@@ -1,12 +1,11 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../shared/services/prisma.service';
 import { PaymentTermsService } from './payment-terms.service';
 
 /**
- * IGDERP-162A — payment-terms inactive filter always empty.
- * Root cause: findAll() hardcoded `deletedAt: null`, but delete() sets
- * isActive=false AND deletedAt=now, so trashed rows were always excluded.
- * Fix: products-style status-aware deletedAt logic.
+ * IGDERP-162A — payment-terms status filtering always excludes soft-deleted
+ * rows while still separating active vs inactive live rows.
  */
 describe('PaymentTermsService status filter (IGDERP-162A)', () => {
   let service: PaymentTermsService;
@@ -44,21 +43,21 @@ describe('PaymentTermsService status filter (IGDERP-162A)', () => {
   });
 
   describe('findAll where-clause', () => {
-    it("status='inactive' looks at trashed rows (deletedAt not null + isActive false)", async () => {
+    it("status='inactive' excludes soft-deleted rows (deletedAt null + isActive false)", async () => {
       await service.findAll({ status: 'inactive' } as any);
 
       expect(prisma.paymentTerm.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
             isActive: false,
-            deletedAt: { not: null },
+            deletedAt: null,
           }),
         }),
       );
       expect(prisma.paymentTerm.count).toHaveBeenCalledWith({
         where: expect.objectContaining({
           isActive: false,
-          deletedAt: { not: null },
+          deletedAt: null,
         }),
       });
     });
@@ -89,20 +88,28 @@ describe('PaymentTermsService status filter (IGDERP-162A)', () => {
       );
     });
 
-    it("status='all' applies no deletedAt / isActive filter", async () => {
+    it("status='all' enforces deletedAt null without isActive filter", async () => {
       await service.findAll({ status: 'all' } as any);
 
       const where = prisma.paymentTerm.findMany.mock.calls[0][0].where;
-      expect(where.deletedAt).toBeUndefined();
+      expect(where.deletedAt).toBeNull();
       expect(where.isActive).toBeUndefined();
     });
 
-    it('includeInactive without status shows all records', async () => {
+    it('includeInactive without status enforces deletedAt null', async () => {
       await service.findAll({ includeInactive: true } as any);
 
       const where = prisma.paymentTerm.findMany.mock.calls[0][0].where;
-      expect(where.deletedAt).toBeUndefined();
+      expect(where.deletedAt).toBeNull();
       expect(where.isActive).toBeUndefined();
+    });
+  });
+
+  describe('soft-delete guards', () => {
+    it('returns 404 for missing or soft-deleted rows', async () => {
+      prisma.paymentTerm.findFirst.mockResolvedValue(null);
+
+      await expect(service.findById('gone')).rejects.toThrow(NotFoundException);
     });
   });
 });

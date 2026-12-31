@@ -39,14 +39,14 @@ describe('AuthService first login (email-first flow)', () => {
   };
 
   async function boot(userRow: any = baseRow, pwValid: boolean | null = null) {
-    // Stateful doubles: update() mutates what findUnique() resolves,
+    // Stateful doubles: update() mutates what findFirst() resolves,
     // so the auto-login inside setFirstPassword reads the cleared flag.
     let current: any = userRow ? { ...userRow } : null;
     prisma = {
       // No employee/contract delegates: assertActiveContract skips the gate
       // (bare system account), same as the documented test-double behavior.
       user: {
-        findUnique: jest.fn(async () => (current ? { ...current } : null)),
+        findFirst: jest.fn(async () => (current ? { ...current } : null)),
         update: jest.fn(async ({ data }: any) => {
           current = { ...current, ...data };
           return { ...current };

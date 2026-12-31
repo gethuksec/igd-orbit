@@ -45,8 +45,8 @@ export class WarehousesService {
       const random = randomBytes(4).toString('hex').toUpperCase();
       code = `WH-${random}`;
 
-      const existing = await this.prisma.warehouse.findUnique({
-        where: { code },
+      const existing = await this.prisma.warehouse.findFirst({
+        where: { code, deletedAt: null },
       });
 
       if (!existing) {
@@ -77,7 +77,7 @@ export class WarehousesService {
     return {
       OR: [
         { outletId: null },
-        { outlet: { is: { type: 'SALES', isActive: true } } },
+        { outlet: { is: { type: 'SALES', isActive: true, deletedAt: null } } },
       ],
     };
   }
@@ -95,6 +95,7 @@ export class WarehousesService {
 
     const skip = (pageNum - 1) * limitNum;
     const where: Prisma.WarehouseWhereInput = {
+      deletedAt: null,
       ...this.salesOutletScopeWhere(),
     };
 
@@ -163,6 +164,7 @@ export class WarehousesService {
   async findActive(outletId?: string, includeSystem = false) {
     const where: Prisma.WarehouseWhereInput = {
       isActive: true,
+      deletedAt: null,
       ...this.salesOutletScopeWhere(),
     };
 
@@ -207,8 +209,8 @@ export class WarehousesService {
    * @returns Warehouse detail (with outlet info)
    */
   async findById(id: string) {
-    const warehouse = await this.prisma.warehouse.findUnique({
-      where: { id },
+    const warehouse = await this.prisma.warehouse.findFirst({
+      where: { id, deletedAt: null },
       include: { outlet: { select: this.outletSelect } },
     });
 
@@ -234,8 +236,8 @@ export class WarehousesService {
 
     // Verify outlet exists and is an active sales outlet for outlet-owned warehouses.
     if (identity.outletId) {
-      const outlet = await this.prisma.branch.findUnique({
-        where: { id: identity.outletId },
+      const outlet = await this.prisma.branch.findFirst({
+        where: { id: identity.outletId, deletedAt: null },
       });
       if (!outlet) {
         throw new NotFoundException('Outlet not found');
@@ -256,7 +258,7 @@ export class WarehousesService {
         await this.assertNoActiveMarketplace(null);
       } else {
         const existingSystem = await this.prisma.warehouse.findFirst({
-          where: { type: identity.type, scope: 'SYSTEM', isActive: true, isMarketplace: false },
+          where: { type: identity.type, scope: 'SYSTEM', isActive: true, isMarketplace: false, deletedAt: null },
         });
         if (existingSystem) {
           throw new ConflictException(
@@ -276,6 +278,7 @@ export class WarehousesService {
           scope: 'OUTLET',
           outletId: identity.outletId,
           isActive: true,
+          deletedAt: null,
         },
       });
       if (existingOutletBad) {
@@ -288,8 +291,8 @@ export class WarehousesService {
     if (!code) {
       code = await this.generateCode();
     } else {
-      const existing = await this.prisma.warehouse.findUnique({
-        where: { code },
+      const existing = await this.prisma.warehouse.findFirst({
+        where: { code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Warehouse code already exists');
@@ -301,6 +304,7 @@ export class WarehousesService {
       where: {
         name: dto.name,
         isActive: true,
+        deletedAt: null,
       },
     });
 
@@ -350,6 +354,7 @@ export class WarehousesService {
       where: {
         isMarketplace: true,
         isActive: true,
+        deletedAt: null,
         ...(exceptId ? { id: { not: exceptId } } : {}),
       },
     });
@@ -365,8 +370,8 @@ export class WarehousesService {
    * @returns Updated warehouse
    */
   async update(id: string, dto: UpdateWarehouseDto) {
-    const warehouse = await this.prisma.warehouse.findUnique({
-      where: { id },
+    const warehouse = await this.prisma.warehouse.findFirst({
+      where: { id, deletedAt: null },
     });
 
     if (!warehouse) {
@@ -387,8 +392,8 @@ export class WarehousesService {
     }
 
     if (identity.scope === 'OUTLET' && identity.outletId) {
-      const outlet = await this.prisma.branch.findUnique({
-        where: { id: identity.outletId },
+      const outlet = await this.prisma.branch.findFirst({
+        where: { id: identity.outletId, deletedAt: null },
       });
       if (!outlet) {
         throw new NotFoundException('Outlet not found');
@@ -436,6 +441,7 @@ export class WarehousesService {
             scope: 'SYSTEM',
             isActive: true,
             isMarketplace: false,
+            deletedAt: null,
             id: { not: id },
           },
         });
@@ -462,6 +468,7 @@ export class WarehousesService {
           scope: 'OUTLET',
           outletId: identity.outletId,
           isActive: true,
+          deletedAt: null,
           id: { not: id },
         },
       });
@@ -475,6 +482,7 @@ export class WarehousesService {
         where: {
           name: dto.name,
           isActive: true,
+          deletedAt: null,
           id: { not: id },
         },
       });
@@ -485,8 +493,8 @@ export class WarehousesService {
     }
 
     if (dto.code && dto.code !== warehouse.code) {
-      const existing = await this.prisma.warehouse.findUnique({
-        where: { code: dto.code },
+      const existing = await this.prisma.warehouse.findFirst({
+        where: { code: dto.code, deletedAt: null },
       });
       if (existing) {
         throw new ConflictException('Warehouse code already exists');
@@ -536,8 +544,8 @@ export class WarehousesService {
    * @param id - Warehouse ID
    */
   async delete(id: string): Promise<void> {
-    const warehouse = await this.prisma.warehouse.findUnique({
-      where: { id },
+    const warehouse = await this.prisma.warehouse.findFirst({
+      where: { id, deletedAt: null },
     });
 
     if (!warehouse) {
@@ -556,6 +564,7 @@ export class WarehousesService {
       where: { id },
       data: {
         isActive: false,
+        deletedAt: new Date(),
       },
     });
   }
