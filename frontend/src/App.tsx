@@ -8,6 +8,7 @@ import POSLayout from './layouts/POSLayout';
 import LandingPage from './pages/public/LandingPage';
 import ServiceTracking from './pages/public/ServiceTracking';
 import RequestIntakePage from './pages/request-intake/RequestIntakePage';
+import CustomerIntakePage from './pages/customer-intake/CustomerIntakePage';
 import StockRequestList from './pages/inventory/StockRequestList';
 import Login from './pages/auth/Login';
 import DashboardLayout from './layouts/DashboardLayout';
@@ -343,6 +344,7 @@ function App() {
             {/* Short alias for nota print / WA share — same page, shorter URL */}
             <Route path="/s/:serviceNumber" element={<ServiceTracking />} />
             <Route path="/r/:token" element={<RequestIntakePage />} />
+            <Route path="/c/:token" element={<CustomerIntakePage />} />
             
             {/* Protected Routes with DashboardLayout */}
             <Route

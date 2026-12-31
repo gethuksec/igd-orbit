@@ -208,6 +208,7 @@ model Branch {
   warehouses         Warehouse[]
   departments        Department[]
   preferredCustomers Customer[]
+  customerVisits     CustomerVisit[]
   salesTransactions  SalesTransaction[]
   salesReturns       SalesReturn[]
   heldTransactions   HeldTransaction[]
@@ -1221,6 +1222,7 @@ model Customer {
   customerCode         String    @map("customer_code")
   tierId               String?   @map("tier_id")
   greeting             String?   // Sapaan: mas, mbak, bapak, ibu, toko (IGDERP-360)
+  nickname             String?   @map("nickname")
   name                 String
   email                String?
   phone                String?
@@ -1236,6 +1238,12 @@ model Customer {
   country              String?   @default("Indonesia")
   religion             String? // Agama
   occupation           String?   @map("occupation") // Profesi
+  infoSource           String?   @map("info_source")
+  instagram            String?
+  tiktok               String?
+  facebook             String?
+  youtube              String?
+  threads              String?
   idType               String?   @map("id_type") // Jenis Identitas (KTP, SIM, PASSPORT, KITAS, ...)
   idNumber             String?   @map("id_number") // Nomor Identitas
   idName               String?   @map("id_name") // Nama pada identitas
@@ -1273,6 +1281,7 @@ model Customer {
   arPayments       ARPayment[]
   writeOffs        WriteOff[]
   customerDeposits CustomerDeposit[]
+  visits           CustomerVisit[]
 
   @@index([customerCode])
   @@index([linkedBranchId])
@@ -1283,6 +1292,26 @@ model Customer {
   @@index([isBlacklisted])
   @@index([deletedAt])
   @@map("customers")
+}
+
+model CustomerVisit {
+  id               String   @id @default(uuid())
+  customerId       String   @map("customer_id")
+  branchId         String   @map("branch_id")
+  queueNumber      String?  @map("queue_number")
+  hasVisitedBefore Boolean  @map("has_visited_before")
+  deviceBrand      String   @map("device_brand")
+  deviceModel      String   @map("device_model")
+  deviceComplaint  String?  @map("device_complaint") @db.Text
+  infoSource       String   @map("info_source")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  branch   Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@index([customerId, createdAt])
+  @@index([branchId, createdAt])
+  @@map("customer_visits")
 }
 
 // IGDERP-381: suppliers live in their own table. A supplier is the buy-side
