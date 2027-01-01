@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, Receipt, RotateCcw, Upload, ArrowRight, Banknote, CheckCircle2 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { Eye, Receipt, RotateCcw, ArrowRight, Banknote, CheckCircle2 } from 'lucide-react';
 import { salesService } from '../../services/sales.service';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useBranchFilter, isGlobalBranchUser } from '@/components/branch/BranchFilter';
@@ -19,7 +19,6 @@ import {
 import type { Column } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import SalesImportModal from './SalesImportModal';
 
 const STATUS_TONE: Record<string, { label: string; tone: 'ok' | 'warn' | 'off' | 'bad' }> = {
   draft: { label: 'Draft', tone: 'off' },
@@ -33,7 +32,6 @@ const STATUS_TONE: Record<string, { label: string; tone: 'ok' | 'warn' | 'off' |
 
 export default function SalesHistory() {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const defaultRange = useMemo(() => getDefaultSalesDateRange(), []);
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
@@ -43,14 +41,10 @@ export default function SalesHistory() {
   const [endDate, setEndDate] = useState(defaultRange.dateTo);
   const [sortBy, setSortBy] = useState<'createdAt' | 'transactionNumber'>('createdAt');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
-  const [showImportModal, setShowImportModal] = useState(false);
   const { branchId, setBranchId, defaultBranchId } = useBranchFilter({ scope: 'sales', defaultAll: isGlobalBranchUser() });
   const { hasPermission } = usePermissions();
 
   const canCreateReturn = hasPermission('sales.retur.create');
-  // Import writes via POST /sales/transactions (RolesGuard: CS, CR, HS, SPV);
-  // list viewers (sales.history.view) may open the modal, confirm is role-gated server-side.
-  const canImport = hasPermission('sales.history.view');
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: [
@@ -244,12 +238,6 @@ export default function SalesHistory() {
         title="Riwayat Penjualan"
         subtitle="Daftar semua transaksi penjualan"
       >
-        {canImport && (
-          <Button variant="outline" size="sm" onClick={() => setShowImportModal(true)}>
-            <Upload className="w-4 h-4" />
-            Import
-          </Button>
-        )}
         <Button asChild variant="outline" size="sm">
           <Link to="/sales/returns">
             Retur Penjualan <ArrowRight className="h-4 w-4" />
@@ -510,17 +498,6 @@ export default function SalesHistory() {
           </div>
         </div>
       )}
-
-      {/* Import Excel Modal (xlsx 3-step; preview/confirm endpoints land with BE) */}
-      <SalesImportModal
-        open={showImportModal}
-        onClose={() => setShowImportModal(false)}
-        onImported={() => {
-          setShowImportModal(false);
-          refetch();
-          queryClient.invalidateQueries({ queryKey: ['sales-transactions'] });
-        }}
-      />
     </div>
   );
 }

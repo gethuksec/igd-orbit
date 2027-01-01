@@ -103,57 +103,6 @@ export interface CustomerSearchResult {
   creditUsed: number;
 }
 
-// ── XLSX transaction import: template → preview (read-only) → confirm (writes) ──
-// Endpoints land with the BE import module; the Riwayat UI is wired-ready.
-export type SalesDuplicateMode = 'skip' | 'overwrite';
-
-export interface SalesImportPreviewRow {
-  rowNumber: number;
-  rowNumbers?: number[];
-  transactionNumber?: string;
-  customerCode?: string;
-  barcode?: string;
-  errors: string[];
-  notes?: string[];
-  isUpdate: boolean;
-  skipped?: 'retur' | 'service';
-  preview?: {
-    itemCount?: number;
-    items?: Array<{ productId: string; quantity: number; unitPrice: number; barcode?: string }>;
-    branchId?: string;
-    warehouseId?: string;
-    customerId?: string;
-    invoiceDate?: string | null;
-    paymentMethod?: string;
-    payment2Method?: string | null;
-    nominal1?: number | null;
-    nominal2?: number | null;
-    kas1?: string | null;
-    coaCode?: string | null;
-    coaId?: string | null;
-    outletName?: string;
-    gudangName?: string;
-    sales?: string;
-    itemTotal?: number;
-  };
-}
-
-export interface SalesImportPreview {
-  rows: SalesImportPreviewRow[];
-  validCount: number;
-  errorCount: number;
-  skippedRetur?: number;
-  skippedService?: number;
-}
-
-export interface SalesImportResult {
-  created: number;
-  updated: number;
-  skipped: number;
-  failed: number;
-  errors: Array<{ row: number; error: string }>;
-}
-
 export type SalesReturnMode = 'invoice' | 'manual';
 export type SalesReturnSettlementType = 'cash' | 'deposit' | 'exchange' | 'credit';
 
@@ -522,37 +471,6 @@ export const salesService = {
 
   async getReturnByTransaction(transactionId: string): Promise<any> {
     const response = await api.get(`/sales-returns/by-transaction/${transactionId}`);
-    return response.data;
-  },
-
-  // ── XLSX import: template → preview (read-only) → confirm (writes) ──
-  async downloadSalesImportTemplate(): Promise<Blob> {
-    const response = await api.get('/sales/transactions/import/template', { responseType: 'blob' });
-    return response.data;
-  },
-
-  async previewSalesImport(file: File): Promise<SalesImportPreview> {
-    const form = new FormData();
-    form.append('file', file);
-    const response = await api.post('/sales/transactions/import/preview', form, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
-    return response.data;
-  },
-
-  async confirmSalesImport(payload: {
-    fileName: string;
-    rows: Array<{
-      rowNumbers: number[];
-      transactionNumber?: string;
-      customerCode?: string;
-      barcode?: string;
-      detail?: SalesImportPreviewRow['preview'];
-    }>;
-    duplicateMode: SalesDuplicateMode;
-    bypassDepositBalance?: boolean;
-  }): Promise<SalesImportResult> {
-    const response = await api.post('/sales/transactions/import/confirm', payload);
     return response.data;
   },
 };

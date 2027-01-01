@@ -13,11 +13,8 @@ import {
   HttpCode,
   HttpStatus,
   BadRequestException,
-  UseInterceptors,
-  UploadedFile,
 } from '@nestjs/common';
 import { Request as ExpressRequest } from 'express';
-import { FileInterceptor } from '@nestjs/platform-express';
 import { SalesTransactionsService } from './sales-transactions.service';
 import { JwtAuthGuard } from '../../shared/guards';
 import { PermissionsGuard } from '../../shared/guards/permissions.guard';
@@ -92,53 +89,6 @@ export class SalesTransactionsController {
       branchFilter,
     };
     return this.salesTransactionsService.findAll(finalQuery);
-  }
-
-  /**
-   * Download transaction XLSX import template (master-fed outlet/warehouse anchors)
-   * GET /api/v1/sales/transactions/import/template
-   * NOTE: must sit before ':id' routes (Express order pitfall).
-   */
-  @Get('import/template')
-  @Permissions('action.pos.create', 'sales.history.view')
-  async downloadImportTemplate(@Res() res: any) {
-    const buffer = await this.salesTransactionsService.buildTransactionImportTemplate();
-    res.set({
-      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'Content-Disposition': 'attachment; filename="template-import-transaksi.xlsx"',
-      'Content-Length': buffer.length,
-    });
-    res.send(buffer);
-  }
-
-  /**
-   * Preview transaction XLSX import (read-only, no writes)
-   * POST /api/v1/sales/transactions/import/preview
-   */
-  @Post('import/preview')
-  @Permissions('action.pos.create', 'sales.history.view')
-  @UseInterceptors(FileInterceptor('file'))
-  async previewImport(@UploadedFile() file: any) {
-    if (!file?.buffer) throw new BadRequestException('File .xlsx wajib diunggah (field: file)');
-    try {
-      return await this.salesTransactionsService.previewTransactionImport(file.buffer);
-    } catch (e: any) {
-      throw new BadRequestException(e?.message || 'File tidak valid');
-    }
-  }
-
-  /**
-   * Confirm a previewed transaction XLSX import (writes)
-   * POST /api/v1/sales/transactions/import/confirm
-   */
-  @Post('import/confirm')
-  @Permissions('action.pos.create', 'sales.history.view')
-  @HttpCode(HttpStatus.CREATED)
-  async confirmImport(
-    @Body() dto: { fileName: string; rows: any[]; duplicateMode?: 'skip' | 'overwrite'; bypassDepositBalance?: boolean },
-    @Request() req: ExpressRequest & { user: any },
-  ) {
-    return this.salesTransactionsService.confirmTransactionImport(dto, req.user.id, req.user.roles ?? []);
   }
 
   /**

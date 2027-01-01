@@ -267,35 +267,6 @@ describe('SalesTransactionsService — CoA atomic posting (Wave 2)', () => {
     expect(journalEntriesService.postAutoEntry).toHaveBeenCalledTimes(1);
   });
 
-  it('respects skipJournal and does not resolve/post CoA', async () => {
-    await service.create(baseDto() as any, 'user-1', 'branch-1', [], {
-      skipJournal: true,
-    });
-
-    expect(journalEntriesService.postAutoEntry).not.toHaveBeenCalled();
-    expect(coaResolver.resolveSettlementAccount).not.toHaveBeenCalled();
-  });
-
-  it('preserves Excel import explicit paymentAccountId override', async () => {
-    await service.create(baseDto() as any, 'user-1', 'branch-1', [], {
-      paymentAccountId: 'coa-import',
-    });
-
-    expect(coaResolver.resolveSettlementAccount).toHaveBeenCalledWith(tx, {
-      branchId: 'branch-1',
-      line: 'SPP',
-      paymentMethod: 'cash',
-      explicitCoaId: 'coa-import',
-    });
-    const input = journalEntriesService.postAutoEntry.mock.calls[0][1];
-    expect(input.lines[0]).toEqual(
-      expect.objectContaining({
-        accountId: 'coa-cash',
-        debitAmount: 209000,
-      }),
-    );
-  });
-
   describe('void reversal', () => {
     beforeEach(() => {
       prisma.salesTransaction = {
