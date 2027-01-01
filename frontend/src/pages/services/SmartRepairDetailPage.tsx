@@ -49,6 +49,7 @@ import {
 } from '@/components/services/smart-repair-constants';
 import { serviceOrdersService } from '@/services/service-orders.service';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useDebouncedValue, SEARCH_DEBOUNCE_MS } from '@/hooks/useDebouncedValue';
 import { formatCurrency } from '@/utils/format';
 
 export default function SmartRepairDetailPage() {
@@ -96,6 +97,7 @@ export default function SmartRepairDetailPage() {
   const [waktuEstimasi, setWaktuEstimasi] = useState('');
   const [openBarang, setOpenBarang] = useState(false);
   const [barangSearch, setBarangSearch] = useState('');
+  const [debouncedBarangSearch] = useDebouncedValue(barangSearch, SEARCH_DEBOUNCE_MS, (v) => v.trim().length < 2);
   const [barangRows, setBarangRows] = useState<any[]>([]);
   const [photoCameraStage, setPhotoCameraStage] = useState<string | null>(null);
   const [openBayar, setOpenBayar] = useState(false);
@@ -230,11 +232,11 @@ export default function SmartRepairDetailPage() {
     enabled: !!id && !!order,
   });
 
-  const { data: barangResults = [] } = useQuery({
-    queryKey: ['sr-barang-search', barangSearch],
+  const { data: barangResults = [], isFetching: barangFetching } = useQuery({
+    queryKey: ['sr-barang-search', debouncedBarangSearch],
     queryFn: () =>
-      fetchList(`/api/v1/pos/products?q=${encodeURIComponent(barangSearch)}&limit=10`),
-    enabled: openBarang && canAddParts && barangSearch.length >= 2,
+      fetchList(`/api/v1/pos/products?q=${encodeURIComponent(debouncedBarangSearch)}&limit=10`),
+    enabled: openBarang && canAddParts && debouncedBarangSearch.trim().length >= 2,
   });
 
   // IGDERP-136 fix round: daftar gudang outlet utk pilihan gudang per-baris barang
@@ -988,7 +990,12 @@ export default function SmartRepairDetailPage() {
                 placeholder="Cari produk (nama/barcode)"
                 data-caps="off"
               />
-              {barangSearch.length >= 2 && barangResults.length > 0 && (
+              {barangSearch.trim().length >= 2 && (barangSearch !== debouncedBarangSearch || barangFetching) && (
+                <div className="absolute z-20 mt-1 w-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg px-3 py-2 text-sm text-gray-500 dark:text-gray-400">
+                  Mencari produk...
+                </div>
+              )}
+              {barangSearch.length >= 2 && barangResults.length > 0 && !(barangSearch.trim().length >= 2 && (barangSearch !== debouncedBarangSearch || barangFetching)) && (
                 <div className="absolute z-20 mt-1 w-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg max-h-48 overflow-auto">
                   {(barangResults as any[]).map((p) => (
                     <button

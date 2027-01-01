@@ -37,6 +37,7 @@ import type {
   StockInWarehouse,
 } from '../../services/inventory.service';
 import { productsService } from '../../services/products.service';
+import { useDebouncedValue, SEARCH_DEBOUNCE_MS } from '@/hooks/useDebouncedValue';
 
 const NO_SUPPLIER = 'NO_SUPPLIER';
 
@@ -93,6 +94,11 @@ export default function StockInForm({
 
   const [items, setItems] = useState<LineItem[]>([]);
   const [productSearch, setProductSearch] = useState('');
+  const [debouncedProductSearch] = useDebouncedValue(
+    productSearch,
+    SEARCH_DEBOUNCE_MS,
+    (v) => v.trim().length < 2,
+  );
 
   // Add Product dialog state
   const [showAddProduct, setShowAddProduct] = useState(false);
@@ -126,10 +132,10 @@ export default function StockInForm({
     },
   });
 
-  const { data: productResults = [] } = useQuery({
-    queryKey: ['stock-in-products', productSearch],
-    queryFn: () => inventoryService.searchStockInProducts(productSearch.trim()),
-    enabled: productSearch.trim().length >= 2,
+  const { data: productResults = [], isFetching: productFetching } = useQuery({
+    queryKey: ['stock-in-products', debouncedProductSearch],
+    queryFn: () => inventoryService.searchStockInProducts(debouncedProductSearch.trim()),
+    enabled: debouncedProductSearch.trim().length >= 2,
   });
 
   // (removed: recent-docs query lives on the list page now)
@@ -389,6 +395,13 @@ export default function StockInForm({
                   ))}
                 </div>
               )}
+              {productSearch.trim().length >= 2 &&
+                productResults.length === 0 &&
+                (productSearch !== debouncedProductSearch || productFetching) && (
+                  <div className="absolute z-20 mt-2 w-full border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 shadow-lg px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
+                    Mencari produk...
+                  </div>
+                )}
             </div>
             <Button type="button" onClick={() => setShowAddProduct(true)}>
               <Plus className="w-4 h-4 mr-2" />

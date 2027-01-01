@@ -29,6 +29,7 @@ import {
   CommandList,
 } from '@/components/ui/command';
 import { toast } from 'sonner';
+import { useDebouncedValue, SEARCH_DEBOUNCE_MS } from '@/hooks/useDebouncedValue';
 import { inventoryService } from '../../services/inventory.service';
 import type {
   StockTransfer,
@@ -72,6 +73,11 @@ export default function Mutasi() {
 
   const [items, setItems] = useState<LineItem[]>([]);
   const [productSearch, setProductSearch] = useState('');
+  const [debouncedProductSearch] = useDebouncedValue(
+    productSearch,
+    SEARCH_DEBOUNCE_MS,
+    (v) => v.trim().length < 2,
+  );
   // IGDERP-173 (§2): searchable destination picker + destination availability
   const [destOpen, setDestOpen] = useState(false);
   const [srcOpen, setSrcOpen] = useState(false);
@@ -87,14 +93,14 @@ export default function Mutasi() {
   });
 
   const { data: productResults = [] } = useQuery({
-    queryKey: ['mutasi-products', productSearch, fromWarehouseId],
+    queryKey: ['mutasi-products', debouncedProductSearch, fromWarehouseId],
     queryFn: () =>
       inventoryService.searchTransferProducts(
-        productSearch.trim(),
+        debouncedProductSearch.trim(),
         15,
         fromWarehouseId || undefined,
       ),
-    enabled: productSearch.trim().length >= 2,
+    enabled: debouncedProductSearch.trim().length >= 2,
   });
 
   // Recent-docs section removed per review (dedup with Mutasi list page).

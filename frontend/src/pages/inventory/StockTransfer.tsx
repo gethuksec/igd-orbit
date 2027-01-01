@@ -35,6 +35,7 @@ import type {
   StockTransferWarehouse,
   TransferStockProduct,
 } from '../../services/inventory.service';
+import { useDebouncedValue, SEARCH_DEBOUNCE_MS } from '@/hooks/useDebouncedValue';
 
 interface LineItem {
   productId: string;
@@ -68,6 +69,11 @@ export default function StockTransfer() {
 
   const [items, setItems] = useState<LineItem[]>([]);
   const [productSearch, setProductSearch] = useState('');
+  const [debouncedProductSearch] = useDebouncedValue(
+    productSearch,
+    SEARCH_DEBOUNCE_MS,
+    (v) => v.trim().length < 2,
+  );
   // Searchable pickers for every gudang/outlet selection (review).
   const [outletOpen, setOutletOpen] = useState(false);
   const [srcOpen, setSrcOpen] = useState(false);
@@ -97,15 +103,15 @@ export default function StockTransfer() {
   const whLabel = (w: StockTransferWarehouse) => `${w.name} (${w.code})`;
   const selectedOutlet = (branches as any[]).find((b: any) => b.id === outletId);
 
-  const { data: productResults = [] } = useQuery({
-    queryKey: ['transfer-products', productSearch, warehouseId],
+  const { data: productResults = [], isFetching: productFetching } = useQuery({
+    queryKey: ['transfer-products', debouncedProductSearch, warehouseId],
     queryFn: () =>
       inventoryService.searchTransferProducts(
-        productSearch.trim(),
+        debouncedProductSearch.trim(),
         15,
         warehouseId || undefined,
       ),
-    enabled: productSearch.trim().length >= 2,
+    enabled: debouncedProductSearch.trim().length >= 2,
   });
 
   // Recent-docs section removed per review (dedup with Transfer list page).
@@ -465,6 +471,13 @@ export default function StockTransfer() {
                 ))}
               </div>
             )}
+            {productSearch.trim().length >= 2 &&
+              productResults.length === 0 &&
+              (productSearch !== debouncedProductSearch || productFetching) && (
+                <div className="absolute z-20 mt-2 w-full border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 shadow-lg px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
+                  Mencari produk...
+                </div>
+              )}
           </div>
         </div>
 

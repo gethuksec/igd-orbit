@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { inventoryService } from '../../services/inventory.service';
 import { productsService } from '../../services/products.service';
+import { useDebouncedValue, SEARCH_DEBOUNCE_MS } from '@/hooks/useDebouncedValue';
 import { useBranchFilter } from '@/components/branch/BranchFilter';
 import { toast } from 'sonner';
 import { branchesService } from '@/services/branches.service';
@@ -47,6 +48,11 @@ export default function StockAdjustment() {
   });
 
   const [productSearch, setProductSearch] = useState('');
+  const [debouncedProductSearch] = useDebouncedValue(
+    productSearch,
+    SEARCH_DEBOUNCE_MS,
+    (v) => v.length <= 2,
+  );
 
   const { data: branches } = useQuery({
     queryKey: ['branches-active', { salesOnly: true }],
@@ -54,14 +60,14 @@ export default function StockAdjustment() {
   });
 
   const { data: productsData } = useQuery({
-    queryKey: ['products', 'search', productSearch],
+    queryKey: ['products', 'search', debouncedProductSearch],
     queryFn: () =>
       productsService.getAll({
         page: 1,
         limit: 10,
-        search: productSearch || undefined,
+        search: debouncedProductSearch || undefined,
       }),
-    enabled: productSearch.length > 2,
+    enabled: debouncedProductSearch.length > 2,
   });
 
   const { data: currentStock } = useQuery({

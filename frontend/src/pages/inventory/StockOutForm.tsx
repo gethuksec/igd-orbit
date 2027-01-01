@@ -27,6 +27,7 @@ import type {
   StockOutProduct,
   StockOutWarehouse,
 } from '../../services/inventory.service';
+import { useDebouncedValue, SEARCH_DEBOUNCE_MS } from '@/hooks/useDebouncedValue';
 
 interface LineItem {
   productId: string;
@@ -69,6 +70,11 @@ export default function StockOutForm({
 
   const [items, setItems] = useState<LineItem[]>([]);
   const [productSearch, setProductSearch] = useState('');
+  const [debouncedProductSearch] = useDebouncedValue(
+    productSearch,
+    SEARCH_DEBOUNCE_MS,
+    (v) => v.trim().length < 2,
+  );
 
   // ── Supporting lists ──
   const { data: branches = [] } = useQuery({
@@ -94,15 +100,15 @@ export default function StockOutForm({
     },
   });
 
-  const { data: productResults = [] } = useQuery({
-    queryKey: ['stock-out-products', productSearch, warehouseId],
+  const { data: productResults = [], isFetching: productFetching } = useQuery({
+    queryKey: ['stock-out-products', debouncedProductSearch, warehouseId],
     queryFn: () =>
       inventoryService.searchStockOutProducts(
-        productSearch.trim(),
+        debouncedProductSearch.trim(),
         15,
         warehouseId || undefined,
       ),
-    enabled: productSearch.trim().length >= 2,
+    enabled: debouncedProductSearch.trim().length >= 2,
   });
 
   // (removed: recent-docs query lives on the list page now)
@@ -398,6 +404,13 @@ export default function StockOutForm({
                 ))}
               </div>
             )}
+            {productSearch.trim().length >= 2 &&
+              productResults.length === 0 &&
+              (productSearch !== debouncedProductSearch || productFetching) && (
+                <div className="absolute z-20 mt-2 w-full border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 shadow-lg px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
+                  Mencari produk...
+                </div>
+              )}
           </div>
         </div>
 
