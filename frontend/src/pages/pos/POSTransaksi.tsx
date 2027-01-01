@@ -15,7 +15,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { formatCurrency } from '@/utils/format';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { salesService } from '../../services/sales.service';
 import { api } from '@/services/api';
@@ -31,6 +31,10 @@ import {
   filterCustomers,
   customerKontak,
   customerTierName,
+  customerTierCode,
+  customerTierLevel,
+  isLowestCustomerTier,
+  resolvePivotPrice,
   productT0,
   productT1,
   appendCustomerToCatalogCache,
@@ -49,6 +53,7 @@ import {
   Save,
   List,
   Users,
+  RotateCcw,
 } from 'lucide-react';
 import {
   CustomerSearchCombobox,
@@ -102,7 +107,9 @@ interface FormData {
   pelangganId: string;
   // D1–D3: membership tier drives T1 pricing; deposit/kontak shown inline.
   pelangganTierId: string;
+  pelangganTierCode: string;
   pelangganTierName: string;
+  pelangganTierLevel: number | null;
   transferOutlet: boolean;
   targetWarehouseId: string;
   targetWarehouseName: string;
@@ -146,6 +153,40 @@ function productRowPricing(product: any) {
     tierPrices: Array.isArray(product?.tierPrices) ? product.tierPrices : [],
     isManualPrice: false,
   };
+}
+
+function resolveItemRowPricing(
+  row: Pick<ItemRow, 'basePrice' | 'price' | 'tierPrices'>,
+  catalogProduct: any,
+  tier: { id?: string; code?: string; name?: string; level?: number | null } | null,
+) {
+  const storedTierPrices = Array.isArray(row.tierPrices) ? row.tierPrices : [];
+  const catalogTierPrices = Array.isArray(catalogProduct?.tierPrices)
+    ? catalogProduct.tierPrices
+    : [];
+  const tierId = tier?.id ? String(tier.id) : null;
+  const includesTier = (list: any[]) =>
+    !tierId || resolvePivotPrice(list, tierId) !== null;
+  const tierPrices =
+    storedTierPrices.length > 0 && includesTier(storedTierPrices)
+      ? storedTierPrices
+      : catalogTierPrices.length > 0 && includesTier(catalogTierPrices)
+        ? catalogTierPrices
+        : storedTierPrices.length > 0
+          ? storedTierPrices
+          : catalogTierPrices;
+  const basePrice =
+    row.basePrice ?? (catalogProduct ? productT0(catalogProduct) : null) ?? row.price;
+  const resolved = productT1(
+    {
+      t0: basePrice,
+      tierPrices,
+      memberPricing: catalogProduct?.memberPricing,
+    },
+    tier,
+  );
+  const price = toNullableNumber(resolved ?? basePrice ?? 0);
+  return { basePrice, tierPrices, price };
 }
 
 function createInitialRows(): ItemRow[] {
@@ -262,7 +303,9 @@ export default function POSTransaksi() {
     pelanggan: '',
     pelangganId: '',
     pelangganTierId: '',
+    pelangganTierCode: '',
     pelangganTierName: '',
+    pelangganTierLevel: null,
     transferOutlet: false,
     targetWarehouseId: '',
     targetWarehouseName: '',
@@ -294,6 +337,8 @@ export default function POSTransaksi() {
 
   // ── Item Rows ──
   const [rows, setRows] = useState<ItemRow[]>(createInitialRows);
+  const rowsRef = useRef<ItemRow[]>(rows);
+  rowsRef.current = rows;
 
   // ── Totals ──
   const totalQty = rows.reduce((sum, r) => sum + (r.quantity ?? 0), 0);
@@ -349,6 +394,7 @@ export default function POSTransaksi() {
   }, [form.gudang, applyCatalog, refreshCatalog]);
 
   const [customerSearch, setCustomerSearch] = useState('');
+  const selectedCustomerLabelRef = useRef<string>('');
   const [quickAddCustomerOpen, setQuickAddCustomerOpen] = useState(false);
   const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
   const [selectedCustomerLinkedBranchId, setSelectedCustomerLinkedBranchId] = useState<string | null>(null);
@@ -405,58 +451,64 @@ export default function POSTransaksi() {
   // (Row-level product search removed — rows are read-only, products come
   // from the top quick-search / barcode scan only.)
   const selectedTier = form.pelangganTierId
-    ? { id: form.pelangganTierId, name: form.pelangganTierName || undefined }
+    ? {
+        id: form.pelangganTierId,
+        code: form.pelangganTierCode || undefined,
+        name: form.pelangganTierName || undefined,
+        level: form.pelangganTierLevel,
+      }
     : null;
-  const latestTierRef = useRef<{ id?: string; code?: string; name?: string } | null>(null);
+  const showMemberTierPrice = !!selectedTier && !isLowestCustomerTier(selectedTier);
+  const latestTierRef = useRef<{
+    id?: string;
+    code?: string;
+    name?: string;
+    level?: number | null;
+  } | null>(null);
 
   const repriceRowsForTier = useCallback(
-    (tier: { id?: string; code?: string; name?: string } | null) => {
+    (
+      tier: { id?: string; code?: string; name?: string; level?: number | null } | null,
+      options?: { notify?: boolean },
+    ) => {
       latestTierRef.current = tier;
+      const notify = options?.notify === true;
+      let didNotify = false;
       const apply = (catalogProducts: any[] | null | undefined) => {
         if (latestTierRef.current !== tier) return;
         const byId = new Map<string, any>(
           (catalogProducts ?? []).filter(Boolean).map((p: any) => [String(p.id), p]),
         );
-        setRows((prev) =>
-          prev.map((row) => {
-            if (!row.productId || row.isManualPrice) return row;
-            const catalogProduct = byId.get(String(row.productId));
-            const storedTierPrices = Array.isArray(row.tierPrices)
-              ? row.tierPrices
-              : [];
-            const catalogTierPrices = Array.isArray(catalogProduct?.tierPrices)
-              ? catalogProduct.tierPrices
-              : [];
-            const tierId = tier?.id ? String(tier.id) : null;
-            const includesTier = (list: any[]) =>
-              !tierId ||
-              list.some((r: any) => String(r?.tierId) === tierId);
-            const tierPrices =
-              storedTierPrices.length > 0 && includesTier(storedTierPrices)
-                ? storedTierPrices
-                : catalogTierPrices.length > 0 &&
-                    includesTier(catalogTierPrices)
-                  ? catalogTierPrices
-                  : storedTierPrices.length > 0
-                    ? storedTierPrices
-                    : catalogTierPrices;
-            const basePrice =
-              row.basePrice ??
-              (catalogProduct ? productT0(catalogProduct) : null) ??
-              row.price;
-            const resolved = productT1({ t0: basePrice, tierPrices }, tier);
-            const nextPrice = toNullableNumber(resolved ?? basePrice ?? 0);
-            const qty = row.quantity ?? 0;
-            const discount = row.discount ?? 0;
-            return {
-              ...row,
-              basePrice,
-              tierPrices,
-              price: nextPrice,
-              total: Math.max(0, qty * (nextPrice ?? 0) - discount),
-            };
-          }),
-        );
+        let changed = 0;
+        let skippedManual = 0;
+        const nextRows = rowsRef.current.map((row) => {
+          if (!row.productId) return row;
+          if (row.isManualPrice) {
+            skippedManual += 1;
+            return row;
+          }
+          const catalogProduct = byId.get(String(row.productId));
+          const pricing = resolveItemRowPricing(row, catalogProduct, tier);
+          const nextPrice = pricing.price;
+          const qty = row.quantity ?? 0;
+          const discount = row.discount ?? 0;
+          const nextTotal = Math.max(0, qty * (nextPrice ?? 0) - discount);
+          if (nextPrice !== row.price || nextTotal !== row.total) changed += 1;
+          return {
+            ...row,
+            ...pricing,
+            total: nextTotal,
+          };
+        });
+        if (notify && !didNotify && (changed > 0 || skippedManual > 0)) {
+          didNotify = true;
+          const parts: string[] = [];
+          if (changed > 0) parts.push(`${changed} harga barang diperbarui ke tier pelanggan`);
+          if (skippedManual > 0) parts.push(`${skippedManual} harga manual tidak diubah`);
+          toast.info(parts.join(' · '));
+        }
+        rowsRef.current = nextRows;
+        setRows(nextRows);
       };
       apply(catalogRef.current?.products);
       getCachedCatalog(gudangRef.current)
@@ -511,7 +563,11 @@ export default function POSTransaksi() {
       if (barcodeTimeoutRef.current) clearTimeout(barcodeTimeoutRef.current);
       barcodeTimeoutRef.current = setTimeout(async () => {
         if (barcodeBuffer.length >= 3) {
-          try {
+          let product: any = null;
+          if (!navigator.onLine) {
+            product = filterProducts(catalogRef.current?.products, barcodeBuffer, 1)[0];
+          } else {
+            try {
               const token = localStorage.getItem('access_token');
               const bp = new URLSearchParams({ q: barcodeBuffer, limit: '1' });
               if (form.gudang) bp.set('warehouseId', form.gudang);
@@ -519,26 +575,31 @@ export default function POSTransaksi() {
               const barcodeRes = await fetch('/api/v1/pos/products?' + bp.toString(), {
                 headers: { Authorization: 'Bearer ' + token }
               });
-              const barcodeProducts = await barcodeRes.json();
-              const product = barcodeProducts[0];
-              if (product) {
-                // Find first empty row
-                const emptyIdx = rows.findIndex((r) => !r.productName && !r.barcode);
-                if (emptyIdx >= 0) {
-                  addProductToRow(emptyIdx, product, 1);
-                } else {
-                  // Add a new row
-                  const t0 = productT0(product) ?? 0;
-                  const t1 = productT1(product, selectedTier);
-                  const price = toNullableNumber(t1 ?? t0);
-                  setRows((prev) => [...prev, { ...createEmptyRow(), ...productRowPricing(product), productId: product.id, productName: product.name || product.productName || '', barcode: product.barcode || '', refCode: product.sku || product.productSku || '', quantity: 1, price, discount: null, total: Math.max(0, price ?? 0) }]);
-                }
-                setBarcodeBuffer('');
-                setQuickSearch('');
+              if (!barcodeRes.ok) {
+                product = filterProducts(catalogRef.current?.products, barcodeBuffer, 1)[0];
+              } else {
+                const barcodeProducts = await barcodeRes.json();
+                product = barcodeProducts[0];
               }
             } catch {
-              // Not found
+              product = filterProducts(catalogRef.current?.products, barcodeBuffer, 1)[0];
             }
+          }
+          if (product) {
+            // Find first empty row
+            const emptyIdx = rows.findIndex((r) => !r.productName && !r.barcode);
+            if (emptyIdx >= 0) {
+              addProductToRow(emptyIdx, product, 1);
+            } else {
+              // Add a new row
+              const t0 = productT0(product) ?? 0;
+              const t1 = productT1(product, selectedTier);
+              const price = toNullableNumber(t1 ?? t0);
+              setRows((prev) => [...prev, { ...createEmptyRow(), ...productRowPricing(product), productId: product.id, productName: product.name || product.productName || '', barcode: product.barcode || '', refCode: product.sku || product.productSku || '', quantity: 1, price, discount: null, total: Math.max(0, price ?? 0) }]);
+            }
+            setBarcodeBuffer('');
+            setQuickSearch('');
+          }
         }
         setBarcodeBuffer('');
       }, 150);
@@ -598,6 +659,27 @@ export default function POSTransaksi() {
       while (next.length < EMPTY_ROWS) {
         next.push(createEmptyRow());
       }
+      return next;
+    });
+  };
+
+  const resetRowToTierPrice = (index: number) => {
+    setRows((prev) => {
+      const row = prev[index];
+      if (!row) return prev;
+      const catalogProduct = catalogRef.current?.products?.find(
+        (p: any) => String(p.id) === String(row.productId),
+      );
+      const pricing = resolveItemRowPricing(row, catalogProduct, selectedTier);
+      const qty = row.quantity ?? 0;
+      const discount = row.discount ?? 0;
+      const next = [...prev];
+      next[index] = {
+        ...row,
+        ...pricing,
+        isManualPrice: false,
+        total: Math.max(0, qty * (pricing.price ?? 0) - discount),
+      };
       return next;
     });
   };
@@ -856,6 +938,10 @@ export default function POSTransaksi() {
     const matchedCustomer =
       (customerResults as any[]).find((c: any) => c.id === duplicateSale.customerId) ??
       catalogRef.current?.customers?.find((c: any) => c.id === duplicateSale.customerId);
+    const dupTierId = matchedCustomer?.tierId || matchedCustomer?.tier?.id || '';
+    const dupTierCode = matchedCustomer ? customerTierCode(matchedCustomer) || '' : '';
+    const dupTierName = matchedCustomer ? customerTierName(matchedCustomer) || '' : '';
+    const dupTierLevel = matchedCustomer ? customerTierLevel(matchedCustomer) : null;
 
     setForm((prev) => ({
       ...prev,
@@ -865,12 +951,10 @@ export default function POSTransaksi() {
         ? {
             pelangganId: duplicateSale.customerId,
             pelanggan: matchedCustomer?.name || duplicateSale.customerName || prev.pelanggan,
-            ...(matchedCustomer
-              ? {
-                  pelangganTierId: matchedCustomer.tierId || matchedCustomer.tier?.id || '',
-                  pelangganTierName: customerTierName(matchedCustomer) || '',
-                }
-              : {}),
+            pelangganTierId: dupTierId,
+            pelangganTierCode: dupTierCode,
+            pelangganTierName: dupTierName,
+            pelangganTierLevel: dupTierLevel,
           }
         : {}),
       ...(!locked('pengiriman')
@@ -906,7 +990,9 @@ export default function POSTransaksi() {
       setSelectedCustomerLinkedBranchName(
         linkedBranchId ? customerLinkedBranchName(matchedCustomer) : null,
       );
-      setCustomerSearch(matchedCustomer?.name || duplicateSale.customerName || '');
+      const dupCustomerLabel = matchedCustomer?.name || duplicateSale.customerName || '';
+      selectedCustomerLabelRef.current = dupCustomerLabel;
+      setCustomerSearch(dupCustomerLabel);
     }
 
     const items = (duplicateSale.items ?? []).filter((i) => i.productId);
@@ -1018,10 +1104,12 @@ export default function POSTransaksi() {
 
   const resetPosTransaction = useCallback(() => {
     setActiveDraftId(null);
-    setRows(createInitialRows());
+    const initialRows = createInitialRows();
+    rowsRef.current = initialRows;
+    setRows(initialRows);
     setForm((prev) => ({
       ...prev,
-      pelanggan: '', pelangganId: '', pelangganTierId: '', pelangganTierName: '', keterangan: '', keteranganStruk: '', termin: 'Tunai',
+      pelanggan: '', pelangganId: '', pelangganTierId: '', pelangganTierCode: '', pelangganTierName: '', pelangganTierLevel: null, keterangan: '', keteranganStruk: '', termin: 'Tunai',
       sales: '', tipeCustomer: '', gudang: '', tanggalJatuhTempo: '',
       barangDikirim: false, expeditionId: '', shippingBearer: '', shippingCost: null, trackingNumber: '', shippingAddress: '',
       transferOutlet: false, targetWarehouseId: '', targetWarehouseName: '', downPaymentAmount: null,
@@ -1029,6 +1117,7 @@ export default function POSTransaksi() {
     }));
     setSelectedCustomerLinkedBranchId(null);
     setSelectedCustomerLinkedBranchName(null);
+    selectedCustomerLabelRef.current = '';
     setCustomerSearch('');
     setQuickSearch('');
     setPaymentMethod('cash');
@@ -1402,6 +1491,12 @@ export default function POSTransaksi() {
     const kontak = customerKontak(c) || c.email || '';
     const tier = customerTierName(c);
     const nextTierId = c.tierId || c.tier?.id || '';
+    const nextTierCode = customerTierCode(c) || '';
+    const nextTierName = customerTierName(c) || '';
+    const nextTierLevel = customerTierLevel(c);
+    const customerLabel = tier
+      ? `${c.name || c.fullName} (${tier}) — ${kontak}`
+      : `${c.name || c.fullName} — ${kontak}`;
     setSelectedCustomerLinkedBranchId(linkedBranchId);
     setSelectedCustomerLinkedBranchName(linkedBranchId ? linkedBranchName : null);
     setForm((prev) => ({
@@ -1409,7 +1504,9 @@ export default function POSTransaksi() {
       pelanggan: c.name || c.fullName,
       pelangganId: c.id,
       pelangganTierId: nextTierId,
-      pelangganTierName: customerTierName(c) || '',
+      pelangganTierCode: nextTierCode,
+      pelangganTierName: nextTierName,
+      pelangganTierLevel: nextTierLevel,
       ...(prev.transferOutlet && prev.pelangganId && prev.pelangganId !== c.id
         ? {
             transferOutlet: false,
@@ -1424,26 +1521,40 @@ export default function POSTransaksi() {
         : {}),
     }));
     repriceRowsForTier(
-      nextTierId ? { id: nextTierId, name: customerTierName(c) || undefined } : null,
+      nextTierId
+        ? {
+            id: nextTierId,
+            code: nextTierCode || undefined,
+            name: nextTierName || undefined,
+            level: nextTierLevel,
+          }
+        : null,
+      { notify: true },
     );
-    setCustomerSearch(
-      tier ? `${c.name || c.fullName} (${tier}) — ${kontak}` : `${c.name || c.fullName} — ${kontak}`,
-    );
+    selectedCustomerLabelRef.current = customerLabel;
+    setCustomerSearch(customerLabel);
   };
 
   const handleCustomerSearchChange = (value: string) => {
     setCustomerSearch(value);
-    if (!value.trim() && form.pelangganId) {
+    if (form.pelangganId && value !== selectedCustomerLabelRef.current) {
       setForm((prev) => ({
         ...prev,
         pelanggan: '',
         pelangganId: '',
         pelangganTierId: '',
+        pelangganTierCode: '',
         pelangganTierName: '',
+        pelangganTierLevel: null,
+        transferOutlet: false,
+        targetWarehouseId: '',
+        targetWarehouseName: '',
+        downPaymentAmount: null,
       }));
       setSelectedCustomerLinkedBranchId(null);
       setSelectedCustomerLinkedBranchName(null);
-      repriceRowsForTier(null);
+      selectedCustomerLabelRef.current = '';
+      repriceRowsForTier(null, { notify: true });
     }
   };
 
@@ -1637,7 +1748,9 @@ export default function POSTransaksi() {
         next.pelanggan = '';
         next.pelangganId = '';
         next.pelangganTierId = '';
+        next.pelangganTierCode = '';
         next.pelangganTierName = '';
+        next.pelangganTierLevel = null;
       }
       if (locked('catatan_internal')) next.keterangan = '';
       if (locked('catatan_struk')) next.keteranganStruk = '';
@@ -1660,6 +1773,7 @@ export default function POSTransaksi() {
     if (locked('pelanggan')) {
       setSelectedCustomerLinkedBranchId(null);
       setSelectedCustomerLinkedBranchName(null);
+      selectedCustomerLabelRef.current = '';
       repriceRowsForTier(null);
     }
     if (locked('metode_bayar')) setPaymentMethod('cash');
@@ -1679,6 +1793,7 @@ export default function POSTransaksi() {
   const { data: quickResults = [] } = useQuery({
     queryKey: ['pos-quick-products', quickClean, form.gudang, form.pelangganTierId],
     networkMode: 'always', // IGDERP-244: run queryFn offline (local catalog fallback)
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       // IGDERP-244: offline → local catalog; online → API with cache fallback.
       if (!navigator.onLine) return filterProducts(catalogRef.current?.products, quickClean);
@@ -1737,18 +1852,37 @@ export default function POSTransaksi() {
         : null);
 
     const draftTierId =
-      draftCustomer.tierId ??
-      draftCustomer.tier?.id ??
-      d.customerTierId ??
-      matchedCustomer?.tierId ??
-      matchedCustomer?.tier?.id ??
+      draftCustomer.tierId ||
+      draftCustomer.tier?.id ||
+      d.customerTierId ||
+      matchedCustomer?.tierId ||
+      matchedCustomer?.tier?.id ||
+      '';
+    const draftTierCode =
+      draftCustomer.tierCode ||
+      draftCustomer.tier?.code ||
+      d.customerTierCode ||
+      d.customerTier?.code ||
+      customerTierCode(matchedCustomer) ||
       '';
     const draftTierName =
-      draftCustomer.tierName ??
-      draftCustomer.tier?.name ??
-      d.customerTierName ??
-      customerTierName(matchedCustomer) ??
+      draftCustomer.tierName ||
+      draftCustomer.tier?.name ||
+      d.customerTierName ||
+      customerTierName(matchedCustomer) ||
       '';
+    const draftTierLevel =
+      customerTierLevel(draftCustomer) ??
+      toNullableNumber(d.customerTierLevel ?? d.customerTier?.level) ??
+      customerTierLevel(matchedCustomer);
+    const resumedTier = draftTierId
+      ? {
+          id: String(draftTierId),
+          code: draftTierCode || undefined,
+          name: draftTierName || undefined,
+          level: draftTierLevel,
+        }
+      : null;
     const draftKontak =
       draftCustomer.kontak ??
       draftCustomer.phone ??
@@ -1823,7 +1957,11 @@ export default function POSTransaksi() {
           : Array.isArray(catalogProduct?.tierPrices)
             ? catalogProduct.tierPrices
             : [];
-        return {
+        const basePrice =
+          toNullableNumber(item.basePrice) ??
+          (catalogProduct ? productT0(catalogProduct) : null);
+        const isManualPrice = item.isManualPrice === true;
+        const row: ItemRow = {
           id: crypto.randomUUID(),
           productId,
           productSearch: item.productName ?? product.name ?? '',
@@ -1832,13 +1970,18 @@ export default function POSTransaksi() {
           refCode: item.productSku ?? item.sku ?? product.sku ?? '',
           quantity,
           price,
-          basePrice:
-            toNullableNumber(item.basePrice) ??
-            (catalogProduct ? productT0(catalogProduct) : null),
+          basePrice,
           tierPrices: storedTierPrices,
-          isManualPrice: item.isManualPrice === true,
+          isManualPrice,
           discount,
           total: Math.max(0, subtotal),
+        };
+        if (isManualPrice) return row;
+        const pricing = resolveItemRowPricing(row, catalogProduct, resumedTier);
+        return {
+          ...row,
+          ...pricing,
+          total: Math.max(0, (quantity ?? 0) * (pricing.price ?? 0) - (discount ?? 0)),
         };
       });
 
@@ -1872,7 +2015,9 @@ export default function POSTransaksi() {
       pelanggan: customerName,
       pelangganId: customerId ? String(customerId) : '',
       pelangganTierId: draftTierId ? String(draftTierId) : '',
+      pelangganTierCode: draftTierCode || '',
       pelangganTierName: draftTierName || '',
+      pelangganTierLevel: draftTierLevel,
       transferOutlet: Boolean(d.isTransferOutlet),
       targetWarehouseId: d.isTransferOutlet ? String(targetWarehouseId || '') : '',
       targetWarehouseName: d.isTransferOutlet ? String(targetWarehouseName || '') : '',
@@ -1893,12 +2038,16 @@ export default function POSTransaksi() {
     setSelectedCustomerLinkedBranchName(
       linkedBranchName ? String(linkedBranchName) : null,
     );
+    selectedCustomerLabelRef.current = searchLabel;
     setCustomerSearch(searchLabel);
     setQuickSearch('');
-    setRows(resumedRows.length > 0 ? resumedRows : createInitialRows());
+    const nextRows = resumedRows.length > 0 ? resumedRows : createInitialRows();
+    rowsRef.current = nextRows;
+    setRows(nextRows);
     setActiveDraftId(String(d.id));
     setDraftsOpen(false);
     setTransferDialogOpen(false);
+    repriceRowsForTier(resumedTier, { notify: false });
     saleKeyRef.current = crypto.randomUUID();
   };
 
@@ -2396,7 +2545,9 @@ export default function POSTransaksi() {
                 <div className="px-4 py-2 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 flex items-center justify-between">
                   <span className="text-xs text-gray-500 dark:text-gray-400">Hasil Pencarian Produk</span>
                   <span className="text-xs text-gray-500 dark:text-gray-400">
-                    {selectedTier?.name ? `Barcode · Harga User · Harga ${selectedTier.name} · Stok` : 'Barcode · Harga User · Stok'}
+                    {showMemberTierPrice && selectedTier?.name
+                      ? `Barcode · Harga User · Harga ${selectedTier.name} · Stok`
+                      : 'Barcode · Harga User · Stok'}
                   </span>
                 </div>
                 <div className="max-h-72 overflow-y-auto">
@@ -2420,8 +2571,8 @@ export default function POSTransaksi() {
                       {p.barcode && <span className="text-gray-500 dark:text-gray-400">Barcode: {p.barcode}</span>}
                       {p.barcode && <span className="text-gray-500 dark:text-gray-400">·</span>}
                       <span className="text-gray-900 dark:text-gray-100">User: {t0 !== null ? formatCurrency(t0) : '-'}</span>
-                      {memName && t1 !== null && <span className="text-gray-500 dark:text-gray-400">·</span>}
-                      {memName && t1 !== null && <span className="text-red-600 dark:text-red-400">{memName}: {formatCurrency(t1)}</span>}
+                      {showMemberTierPrice && memName && t1 !== null && <span className="text-gray-500 dark:text-gray-400">·</span>}
+                      {showMemberTierPrice && memName && t1 !== null && <span className="text-red-600 dark:text-red-400">{memName}: {formatCurrency(t1)}</span>}
                       <span className="text-gray-500 dark:text-gray-400">·</span>
                       <span className={stok !== null && Number(stok) > 0 ? 'text-green-700 dark:text-green-300' : 'text-red-600 dark:text-red-400'}>
                         stok : {stok !== null ? Number(stok) : '-'}
@@ -2521,14 +2672,27 @@ export default function POSTransaksi() {
 
                       {/* Price */}
                       <td className="px-2 py-1.5">
-                        <CurrencyInput
-                          value={row.price}
-                          onValueChange={(v) => updateRow(i, 'price', v)}
-                          disabled={locked('harga')}
-                          data-caps="off"
-                          placeholder="0"
-                          className="w-full h-8 px-2 border border-gray-300 dark:border-gray-600 rounded text-xs text-right focus:ring-2 focus:ring-primary focus:border-primary"
-                        />
+                        <div className="flex items-center gap-1">
+                          <CurrencyInput
+                            value={row.price}
+                            onValueChange={(v) => updateRow(i, 'price', v)}
+                            disabled={locked('harga')}
+                            data-caps="off"
+                            placeholder="0"
+                            className="w-full h-8 px-2 border border-gray-300 dark:border-gray-600 rounded text-xs text-right focus:ring-2 focus:ring-primary focus:border-primary"
+                          />
+                          {row.productId && row.isManualPrice && !locked('harga') && (
+                            <button
+                              type="button"
+                              onClick={() => resetRowToTierPrice(i)}
+                              title="Kembalikan ke harga tier"
+                              aria-label="Kembalikan ke harga tier"
+                              className="shrink-0 h-8 w-8 inline-flex items-center justify-center rounded border border-gray-300 dark:border-gray-600 text-gray-500 hover:text-primary hover:border-primary"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </td>
 
                       {/* Discount */}
@@ -2830,10 +2994,13 @@ export default function POSTransaksi() {
             const existing = Array.isArray(catalogRef.current.customers)
               ? catalogRef.current.customers
               : [];
-            catalogRef.current.customers = [
-              customer,
-              ...existing.filter((c: any) => c.id !== customer.id),
-            ];
+            applyCatalog({
+              ...catalogRef.current,
+              customers: [
+                customer,
+                ...existing.filter((c: any) => c.id !== customer.id),
+              ],
+            });
           }
           handleSelectCustomer(customer);
           queryClient.invalidateQueries({ queryKey: ['pos-customers'] });

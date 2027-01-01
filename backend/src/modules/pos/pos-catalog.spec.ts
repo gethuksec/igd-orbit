@@ -122,6 +122,26 @@ describe('PosService.getCatalog (IGDERP-244)', () => {
     expect(pArgs.take).toBe(5000);
     expect(cArgs.take).toBe(5000);
   });
+
+  it('exposes tier.level plus tierCode and tierLevel', async () => {
+    prisma.customer.findMany.mockResolvedValueOnce([
+      {
+        ...customerRows[0],
+        tier: { id: 't-gold', code: 'GOLD', name: 'Gold', level: 2 },
+      },
+    ]);
+    const res: any = await service.getCatalog('wh-1');
+    expect(res.customers[0]).toMatchObject({
+      tier: { id: 't-gold', code: 'GOLD', name: 'Gold', level: 2 },
+      tierName: 'Gold',
+      tierCode: 'GOLD',
+      tierLevel: 2,
+    });
+    const cArgs = prisma.customer.findMany.mock.calls[0][0];
+    expect(cArgs.select.tier).toEqual({
+      select: { id: true, code: true, name: true, level: true },
+    });
+  });
 });
 
 describe('PosService.searchProducts tier pricing (D1, pivot)', () => {
@@ -233,6 +253,38 @@ describe('PosService.searchCustomers (D2/D3)', () => {
     );
     expect(args.where.OR).toContainEqual({
       alternatePhone: { contains: 'budi', mode: 'insensitive' },
+    });
+  });
+
+  it('returns tier.level, tierCode, and tierLevel', async () => {
+    const row = {
+      id: 'c1',
+      customerCode: 'C-001',
+      name: 'Budi Santoso',
+      phone: '0811',
+      alternatePhone: null,
+      email: null,
+      subdistrict: 'Kalisat',
+      city: 'Jember',
+      province: 'Jawa Timur',
+      tierId: 't-gold',
+      depositBalance: { toNumber: () => 1250000 },
+      tier: { id: 't-gold', code: 'GOLD', name: 'Gold', level: 2 },
+    };
+    const prisma: any = {
+      customer: { findMany: jest.fn().mockResolvedValue([row]) },
+    };
+    const service = new PosService(prisma);
+    const res: any = await service.searchCustomers('budi');
+    expect(res[0]).toMatchObject({
+      tier: { id: 't-gold', code: 'GOLD', name: 'Gold', level: 2 },
+      tierName: 'Gold',
+      tierCode: 'GOLD',
+      tierLevel: 2,
+    });
+    const args = prisma.customer.findMany.mock.calls[0][0];
+    expect(args.select.tier).toEqual({
+      select: { id: true, code: true, name: true, level: true },
     });
   });
 });
