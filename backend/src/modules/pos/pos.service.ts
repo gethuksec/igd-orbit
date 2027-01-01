@@ -407,7 +407,26 @@ export class PosService {
           },
         },
         include: {
-          items: true,
+          items: {
+            include: {
+              product: {
+                select: {
+                  id: true,
+                  name: true,
+                  sku: true,
+                  barcode: true,
+                  tierPrices: {
+                    include: { tier: { select: { level: true, code: true } } },
+                  },
+                },
+              },
+            },
+          },
+          customer: {
+            include: {
+              tier: { select: { id: true, code: true, name: true, level: true } },
+            },
+          },
           payments: true,
         },
         });
@@ -426,7 +445,14 @@ export class PosService {
       // True POS draft: persist header + items only. No stock, FIFO, payment,
       // GL, or buyer PO/GR side effects until finalize.
       if (status === 'draft') {
-        return transaction;
+        return {
+          ...(transaction as any),
+          items: Array.isArray((transaction as any)?.items)
+            ? (transaction as any).items.map((item: any) =>
+                this.serializeDraftItem(item),
+              )
+            : (transaction as any)?.items,
+        };
       }
 
       const transferCredit = isTransferOutlet && isCreditTerm;
@@ -916,8 +942,26 @@ export class PosService {
         ...(branchWhere !== undefined ? { branchId: branchWhere } : {}),
       },
       include: {
-        items: true,
-        customer: true,
+        items: {
+          include: {
+            product: {
+              select: {
+                id: true,
+                name: true,
+                sku: true,
+                barcode: true,
+                tierPrices: {
+                  include: { tier: { select: { level: true, code: true } } },
+                },
+              },
+            },
+          },
+        },
+        customer: {
+          include: {
+            tier: { select: { id: true, code: true, name: true, level: true } },
+          },
+        },
         branch: true,
         warehouse: true,
         targetBranch: true,
@@ -953,9 +997,27 @@ export class PosService {
     const draft = await this.prisma.salesTransaction.findUnique({
       where: { id },
       include: {
-        items: true,
+        items: {
+          include: {
+            product: {
+              select: {
+                id: true,
+                name: true,
+                sku: true,
+                barcode: true,
+                tierPrices: {
+                  include: { tier: { select: { level: true, code: true } } },
+                },
+              },
+            },
+          },
+        },
         payments: true,
-        customer: true,
+        customer: {
+          include: {
+            tier: { select: { id: true, code: true, name: true, level: true } },
+          },
+        },
         branch: true,
         warehouse: true,
         targetBranch: true,
@@ -1367,8 +1429,26 @@ export class PosService {
           },
         },
         include: {
-          items: true,
-          customer: true,
+          items: {
+            include: {
+              product: {
+                select: {
+                  id: true,
+                  name: true,
+                  sku: true,
+                  barcode: true,
+                  tierPrices: {
+                    include: { tier: { select: { level: true, code: true } } },
+                  },
+                },
+              },
+            },
+          },
+          customer: {
+            include: {
+              tier: { select: { id: true, code: true, name: true, level: true } },
+            },
+          },
           branch: true,
           warehouse: true,
           targetBranch: true,
@@ -1381,7 +1461,15 @@ export class PosService {
             where: { id: (updated as any).paymentTermId },
           })
         : null;
-      return { ...(updated as any), paymentTerm };
+      return {
+        ...(updated as any),
+        items: Array.isArray((updated as any)?.items)
+          ? (updated as any).items.map((item: any) =>
+              this.serializeDraftItem(item),
+            )
+          : (updated as any)?.items,
+        paymentTerm,
+      };
     });
   }
 
@@ -1765,11 +1853,20 @@ export class PosService {
       item?.isManualPrice === true || this.isManualPriceFromNotes(item?.notes);
     const hasNotes =
       item !== null && Object.prototype.hasOwnProperty.call(item, 'notes');
+    const product = item?.product;
     return {
       ...item,
       isManualPrice,
       ...(hasNotes
         ? { notes: this.withManualPriceNote(item?.notes, false) }
+        : {}),
+      ...(product && typeof product === 'object'
+        ? {
+            basePrice: resolveProductPriceView(product).sellingPrice,
+            tierPrices: Array.isArray(product.tierPrices)
+              ? product.tierPrices
+              : [],
+          }
         : {}),
     };
   }
@@ -1783,9 +1880,17 @@ export class PosService {
     }
     const customer = await client.customer.findUnique({
       where: { id: customerId },
-      select: { tierId: true },
+      select: {
+        tierId: true,
+        tier: { select: { isActive: true, deletedAt: true } },
+      },
     });
-    return customer?.tierId ?? null;
+    if (!customer?.tierId) return null;
+    const tier = (customer as any).tier;
+    if (tier && (tier.isActive === false || tier.deletedAt != null)) {
+      return null;
+    }
+    return customer.tierId;
   }
 
   private resolveExpectedUnitPrice(
@@ -1982,7 +2087,7 @@ export class PosService {
         depositBalance: true,
         linkedBranchId: true,
         linkedBranch: { select: { name: true } },
-        tier: { select: { id: true, code: true, name: true } },
+        tier: { select: { id: true, code: true, name: true, level: true } },
       },
       take: limit,
       orderBy: { name: 'asc' },
@@ -2005,6 +2110,8 @@ export class PosService {
         linkedBranchId: r.linkedBranchId ?? null,
         linkedBranchName: linkedBranch?.name ?? null,
         tierName: r.tier?.name ?? null,
+        tierCode: r.tier?.code ?? null,
+        tierLevel: r.tier?.level ?? null,
         kontak: r.phone ?? r.alternatePhone ?? null,
         deposit: this.num((r as any).depositBalance),
       };
@@ -2247,7 +2354,7 @@ export class PosService {
         depositBalance: true,
         linkedBranchId: true,
         linkedBranch: { select: { name: true } },
-        tier: { select: { id: true, code: true, name: true } },
+        tier: { select: { id: true, code: true, name: true, level: true } },
       },
       take: 5000,
       orderBy: { name: 'asc' },
@@ -2274,6 +2381,8 @@ export class PosService {
           linkedBranchId: r.linkedBranchId ?? null,
           linkedBranchName: linkedBranch?.name ?? null,
           tierName: r.tier?.name ?? null,
+          tierCode: r.tier?.code ?? null,
+          tierLevel: r.tier?.level ?? null,
           kontak: r.phone ?? r.alternatePhone ?? null,
           deposit: this.num((r as any).depositBalance),
         };

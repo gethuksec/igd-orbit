@@ -18,8 +18,10 @@ export interface CachedCustomer {
   city?: string | null;
   province?: string | null;
   tierId?: string | null;
+  tierCode?: string | null;
   tierName?: string | null;
-  tier?: { id?: string; code?: string; name?: string } | null;
+  tierLevel?: number | null;
+  tier?: { id?: string; code?: string; name?: string; level?: number | null } | null;
   deposit?: number | null;
   depositBalance?: number | null;
   paymentTermId?: string | null;
@@ -150,6 +152,34 @@ export function customerKontak(c: any): string | null {
 
 export function customerTierName(c: any): string | null {
   return c?.tierName ?? c?.tier?.name ?? null;
+}
+
+export function customerTierCode(c: any): string | null {
+  return c?.tierCode ?? c?.tier?.code ?? null;
+}
+
+export function customerTierLevel(c: any): number | null {
+  return numVal(c?.tierLevel ?? c?.tier?.level);
+}
+
+export function isLowestCustomerTier(tier?: {
+  id?: string;
+  code?: string | null;
+  name?: string | null;
+  level?: number | null;
+} | null): boolean {
+  if (!tier?.id) return true;
+  if (
+    typeof tier.level === 'number' &&
+    Number.isFinite(tier.level) &&
+    tier.level <= 0
+  ) {
+    return true;
+  }
+  return (
+    tier.level == null &&
+    String(tier.code || tier.name || '').trim().toUpperCase() === 'USER'
+  );
 }
 
 export function productT0(p: any): number | null {

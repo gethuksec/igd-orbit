@@ -340,4 +340,263 @@ describe('PosService.createTransaction price verification', () => {
       }),
     );
   });
+
+  it('ignores an inactive customer tier and falls back to base rank0 pricing', async () => {
+    prisma.customer.findUnique.mockResolvedValue({
+      tierId: 'tier-gold',
+      tier: { isActive: false, deletedAt: null },
+    });
+
+    await expect(
+      service.createTransaction(
+        dto({
+          payment: { method: 'cash', amount: 100000 },
+          items: [
+            { productId: PRODUCT_ID, quantity: 1, unitPrice: 100000 },
+          ],
+        }),
+        'user-1',
+      ),
+    ).resolves.toBeDefined();
+    expect(prisma.customer.findUnique).toHaveBeenCalledWith({
+      where: { id: CUSTOMER_ID },
+      select: {
+        tierId: true,
+        tier: { select: { isActive: true, deletedAt: true } },
+      },
+    });
+
+    await expect(
+      service.createTransaction(
+        dto({
+          items: [
+            { productId: PRODUCT_ID, quantity: 1, unitPrice: 90000 },
+          ],
+        }),
+        'user-1',
+      ),
+    ).rejects.toThrow(/tidak sesuai/i);
+  });
+
+  it('ignores a deleted customer tier and falls back to base rank0 pricing', async () => {
+    prisma.customer.findUnique.mockResolvedValue({
+      tierId: 'tier-gold',
+      tier: { isActive: true, deletedAt: new Date('2026-12-01T00:00:00.000Z') },
+    });
+
+    await expect(
+      service.createTransaction(
+        dto({
+          payment: { method: 'cash', amount: 100000 },
+          items: [
+            { productId: PRODUCT_ID, quantity: 1, unitPrice: 100000 },
+          ],
+        }),
+        'user-1',
+      ),
+    ).resolves.toBeDefined();
+    expect(tx.salesTransaction.create).toHaveBeenCalled();
+  });
+});
+
+describe('PosService draft parity', () => {
+  const draftTierPrices = [
+    {
+      tierId: 'tier-user',
+      price: 100000,
+      tier: { level: 0, code: 'USER' },
+    },
+    {
+      tierId: 'tier-gold',
+      price: 90000,
+      tier: { level: 2, code: 'GOLD' },
+    },
+  ];
+  const draftProduct = {
+    id: PRODUCT_ID,
+    name: 'Produk A',
+    sku: 'SKU-A',
+    barcode: '899',
+    sellingPrice: 100000,
+    tierPrices: draftTierPrices,
+  };
+  const customerWithTier = {
+    id: CUSTOMER_ID,
+    name: 'Budi Santoso',
+    tierId: 'tier-gold',
+    tier: { id: 'tier-gold', code: 'GOLD', name: 'Gold', level: 2 },
+  };
+  const draftItem = (over: Record<string, any> = {}) => ({
+    id: 'item-1',
+    productId: PRODUCT_ID,
+    productName: 'Produk A',
+    productSku: 'SKU-A',
+    quantity: 1,
+    unitPrice: 50000,
+    discountAmount: 0,
+    subtotal: 50000,
+    notes: 'catatan\n__pos_manual_price__',
+    product: { ...draftProduct },
+    ...over,
+  });
+  const draftRow = (over: Record<string, any> = {}) => ({
+    id: 'draft-1',
+    status: 'draft',
+    paymentTermId: null,
+    items: [draftItem()],
+    customer: customerWithTier,
+    ...over,
+  });
+
+  const expectDraftParity = (result: any) => {
+    expect(result.customer.tier).toEqual({
+      id: 'tier-gold',
+      code: 'GOLD',
+      name: 'Gold',
+      level: 2,
+    });
+    expect(result.items[0]).toMatchObject({
+      basePrice: 100000,
+      tierPrices: draftTierPrices,
+      isManualPrice: true,
+      notes: 'catatan',
+    });
+    expect(result.items[0].notes).not.toContain('__pos_manual_price__');
+  };
+
+  const expectDraftIncludes = (args: any) => {
+    expect(args.include.customer).toEqual({
+      include: {
+        tier: {
+          select: { id: true, code: true, name: true, level: true },
+        },
+      },
+    });
+    expect(args.include.items).toEqual({
+      include: {
+        product: {
+          select: {
+            id: true,
+            name: true,
+            sku: true,
+            barcode: true,
+            tierPrices: {
+              include: { tier: { select: { level: true, code: true } } },
+            },
+          },
+        },
+      },
+    });
+  };
+
+  it('listDrafts returns customer.tier and serialized items', async () => {
+    const prisma: any = {
+      salesTransaction: {
+        findMany: jest.fn().mockResolvedValue([draftRow()]),
+      },
+      paymentTerm: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const service = new PosService(prisma);
+
+    const res: any = await service.listDrafts();
+
+    expectDraftParity(res.data[0]);
+    expectDraftIncludes(prisma.salesTransaction.findMany.mock.calls[0][0]);
+  });
+
+  it('getDraft returns customer.tier and serialized items', async () => {
+    const prisma: any = {
+      salesTransaction: {
+        findUnique: jest.fn().mockResolvedValue(draftRow()),
+      },
+      paymentTerm: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    const service = new PosService(prisma);
+
+    const res: any = await service.getDraft('draft-1');
+
+    expectDraftParity(res);
+    expectDraftIncludes(prisma.salesTransaction.findUnique.mock.calls[0][0]);
+  });
+
+  it('updateDraft returns customer.tier and serialized items', async () => {
+    const existing = {
+      id: 'draft-1',
+      status: 'draft',
+      branchId: BRANCH_ID,
+      customerId: CUSTOMER_ID,
+      paymentTermId: null,
+      warehouseId: WAREHOUSE_ID,
+      isTransferOutlet: false,
+      isManualNote: false,
+      isShipped: false,
+      shippingCost: 0,
+      downPaymentAmount: 0,
+      discountAmount: 0,
+      taxPercentage: 0,
+      items: [],
+    };
+    const tx: any = {
+      salesTransaction: {
+        findUnique: jest.fn().mockResolvedValue(existing),
+        update: jest.fn().mockResolvedValue({
+          ...existing,
+          customer: customerWithTier,
+          items: [draftItem()],
+        }),
+      },
+      branch: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: BRANCH_ID,
+          isActive: true,
+          type: 'SALES',
+        }),
+      },
+      warehouse: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: WAREHOUSE_ID,
+          isActive: true,
+          type: 'GOOD',
+          outletId: BRANCH_ID,
+        }),
+      },
+      product: { findMany: jest.fn().mockResolvedValue([draftProduct]) },
+      customer: {
+        findUnique: jest.fn().mockResolvedValue({
+          tierId: 'tier-gold',
+          tier: { isActive: true, deletedAt: null },
+        }),
+      },
+      paymentTerm: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    const prisma: any = {
+      $transaction: jest.fn((fn: any) => fn(tx)),
+    };
+    const service = new PosService(prisma);
+
+    const res: any = await service.updateDraft(
+      'draft-1',
+      {
+        branchId: BRANCH_ID,
+        warehouseId: WAREHOUSE_ID,
+        customerId: CUSTOMER_ID,
+        taxPercentage: 0,
+        items: [
+          {
+            productId: PRODUCT_ID,
+            quantity: 1,
+            unitPrice: 50000,
+            isManualPrice: true,
+            notes: 'catatan',
+          },
+        ],
+      } as any,
+      'user-1',
+      ['SUPERADMIN'],
+    );
+
+    expectDraftParity(res);
+    expectDraftIncludes(tx.salesTransaction.update.mock.calls[0][0]);
+    expect(res.items[0].notes).toBe('catatan');
+  });
 });
