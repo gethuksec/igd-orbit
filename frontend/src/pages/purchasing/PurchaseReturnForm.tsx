@@ -20,6 +20,7 @@ import {
 import { purchasingService } from '@/services/purchasing.service';
 import { suppliersService } from '@/services/suppliers.service';
 import { productsService } from '@/services/products.service';
+import { useDebouncedValue, SEARCH_DEBOUNCE_MS } from '@/hooks/useDebouncedValue';
 import { formatCurrency } from '@/utils/format';
 import { toNullableNumber } from '@/utils/numberInput';
 import { toast } from 'sonner';
@@ -56,6 +57,7 @@ export default function PurchaseReturnForm() {
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<Line[]>([]);
   const [productSearch, setProductSearch] = useState('');
+  const [debouncedProductSearch] = useDebouncedValue(productSearch, SEARCH_DEBOUNCE_MS, (v) => v.length <= 2);
   const [saving, setSaving] = useState(false);
 
   // Suppliers (manual mode)
@@ -108,9 +110,9 @@ export default function PurchaseReturnForm() {
 
   // Product search
   const { data: productsData } = useQuery({
-    queryKey: ['products', 'search', productSearch],
-    queryFn: () => productsService.getAll({ limit: 50, search: productSearch }),
-    enabled: productSearch.length > 2,
+    queryKey: ['products', 'search', debouncedProductSearch],
+    queryFn: () => productsService.getAll({ limit: 50, search: debouncedProductSearch }),
+    enabled: debouncedProductSearch.length > 2,
   });
 
   const addProduct = (product: any) => {

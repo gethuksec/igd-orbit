@@ -32,6 +32,7 @@ import { suppliersService } from '@/services/suppliers.service';
 import { categoriesService } from '@/services/categories.service';
 import { unitsService } from '@/services/units.service';
 import { paymentTermsService } from '@/services/payment-terms.service';
+import { useDebouncedValue, SEARCH_DEBOUNCE_MS } from '@/hooks/useDebouncedValue';
 import { toast } from 'sonner';
 import { formatCurrency } from '@/utils/format';
 import { toNullableNumber } from '@/utils/numberInput';
@@ -95,6 +96,7 @@ export default function PurchaseOrderForm() {
   }>>([]);
 
   const [productSearch, setProductSearch] = useState('');
+  const [debouncedProductSearch] = useDebouncedValue(productSearch, SEARCH_DEBOUNCE_MS, (v) => v.length <= 2);
   const [editingIndex, setEditingIndex] = useState(-1);
   const [editQty, setEditQty] = useState<number | null>(1);
   const [editPrice, setEditPrice] = useState<number | null>(null);
@@ -153,14 +155,14 @@ export default function PurchaseOrderForm() {
 
   // Fetch products for search
   const { data: productsData } = useQuery({
-    queryKey: ['products', 'search', productSearch],
+    queryKey: ['products', 'search', debouncedProductSearch],
     queryFn: () =>
       productsService.getAll({
         page: 1,
         limit: 10,
-        search: productSearch || undefined,
+        search: debouncedProductSearch || undefined,
       }),
-    enabled: productSearch.length > 2,
+    enabled: debouncedProductSearch.length > 2,
   });
 
   // Quick-add reference data

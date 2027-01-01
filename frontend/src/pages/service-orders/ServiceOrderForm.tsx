@@ -18,6 +18,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import LockModal, { LOCK_TYPE_LABELS, type LockType } from '@/components/services/LockModal';
 import PatternPad from '@/components/services/PatternPad';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useDebouncedValue, SEARCH_DEBOUNCE_MS } from '@/hooks/useDebouncedValue';
 import { mandatoryRulesService } from '@/services/mandatory-rules.service';
 import { toNullableNumber } from '@/utils/numberInput';
 
@@ -80,6 +81,7 @@ export default function ServiceOrderForm() {
   const customerIdFromUrl = searchParams.get('customerId');
 
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
+  const [debouncedCustomerSearchQuery] = useDebouncedValue(customerSearchQuery, SEARCH_DEBOUNCE_MS, (v) => v.trim().length < 2);
   const [showCustomerSearch, setShowCustomerSearch] = useState(false);
   const [showCreateCustomerModal, setShowCreateCustomerModal] = useState(false);
 
@@ -145,10 +147,10 @@ export default function ServiceOrderForm() {
   });
 
   // Customer search query
-  const { data: customerSearchResults = [] } = useQuery({
-    queryKey: ['customers', 'search', customerSearchQuery],
-    queryFn: () => salesService.searchCustomers(customerSearchQuery),
-    enabled: customerSearchQuery.length >= 2 && showCustomerSearch,
+  const { data: customerSearchResults = [], isFetching: customerSearchFetching } = useQuery({
+    queryKey: ['customers', 'search', debouncedCustomerSearchQuery],
+    queryFn: () => salesService.searchCustomers(debouncedCustomerSearchQuery),
+    enabled: debouncedCustomerSearchQuery.trim().length >= 2 && showCustomerSearch,
   });
 
   const { data: serviceOrder, isLoading: loadingServiceOrder } = useQuery({
@@ -600,7 +602,9 @@ export default function ServiceOrderForm() {
                 <div className="absolute left-0 right-0 mt-1 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg max-h-60 overflow-y-auto z-50">
                   {customerSearchResults.length === 0 ? (
                     <div className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
-                      Tidak ada customer ditemukan.
+                      {customerSearchQuery.trim().length >= 2 && (customerSearchQuery !== debouncedCustomerSearchQuery || customerSearchFetching)
+                        ? 'Mencari pelanggan...'
+                        : 'Tidak ada customer ditemukan.'}
                     </div>
                   ) : (
                     customerSearchResults.map((customer: any) => (

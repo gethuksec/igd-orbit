@@ -22,6 +22,7 @@ import {
 import { purchasingService } from '@/services/purchasing.service';
 import { productsService } from '@/services/products.service';
 import { branchesService } from '@/services/branches.service';
+import { useDebouncedValue, SEARCH_DEBOUNCE_MS } from '@/hooks/useDebouncedValue';
 import { toast } from 'sonner';
 import { formatCurrency } from '@/utils/format';
 import { toNullableNumber } from '@/utils/numberInput';
@@ -67,6 +68,7 @@ export default function GoodsReceiptForm() {
   }>>([]);
 
   const [productSearch, setProductSearch] = useState('');
+  const [debouncedProductSearch] = useDebouncedValue(productSearch, SEARCH_DEBOUNCE_MS, (v) => v.length <= 2);
   const [selectedProduct, setSelectedProduct] = useState<any>(null);
   const [quantity, setQuantity] = useState<number | null>(1);
   const [unitPrice, setUnitPrice] = useState<number | null>(null);
@@ -123,14 +125,14 @@ export default function GoodsReceiptForm() {
 
   // Fetch products for search
   const { data: productsData } = useQuery({
-    queryKey: ['products', 'search', productSearch],
+    queryKey: ['products', 'search', debouncedProductSearch],
     queryFn: () =>
       productsService.getAll({
         page: 1,
         limit: 10,
-        search: productSearch || undefined,
+        search: debouncedProductSearch || undefined,
       }),
-    enabled: productSearch.length > 2,
+    enabled: debouncedProductSearch.length > 2,
   });
 
   // PO from detail → auto-select branch from the PO (locked mode)

@@ -61,6 +61,7 @@ import {
   CustomerPickerModal,
 } from '@/components/shared';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useDebouncedValue, SEARCH_DEBOUNCE_MS } from "@/hooks/useDebouncedValue";
 import { mandatoryRulesService } from '@/services/mandatory-rules.service';
 import { FormSelect } from '@/components/ui/form-select';
 import { CurrencyInput } from '@/components/ui/currency-input';
@@ -400,26 +401,34 @@ export default function POSTransaksi() {
   const [selectedCustomerLinkedBranchId, setSelectedCustomerLinkedBranchId] = useState<string | null>(null);
   const [selectedCustomerLinkedBranchName, setSelectedCustomerLinkedBranchName] = useState<string | null>(null);
 
-  const { data: customerResults = [] } = useQuery({
-    queryKey: ['pos-customers', customerSearch],
+  const [debouncedCustomerSearch] = useDebouncedValue(
+    customerSearch,
+    SEARCH_DEBOUNCE_MS,
+    (v) => v.trim().length < 2,
+  );
+
+  const { data: customerResults = [], isFetching: customerFetching } = useQuery({
+    queryKey: ['pos-customers', debouncedCustomerSearch],
     networkMode: 'always', // IGDERP-244: run queryFn offline (local catalog fallback)
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       // IGDERP-244: offline → local catalog; online → API with cache fallback.
       if (!navigator.onLine) {
-        return filterCustomers(catalogRef.current?.customers, customerSearch);
+        return filterCustomers(catalogRef.current?.customers, debouncedCustomerSearch);
       }
       try {
         const token = localStorage.getItem('access_token');
-        const res = await fetch('/api/v1/pos/customers?q=' + encodeURIComponent(customerSearch) + '&limit=10', {
-          headers: { Authorization: 'Bearer ' + token }
+        const res = await fetch('/api/v1/pos/customers?q=' + encodeURIComponent(debouncedCustomerSearch) + '&limit=10', {
+          headers: { Authorization: 'Bearer ' + token },
+          signal,
         });
-        if (!res.ok) return filterCustomers(catalogRef.current?.customers, customerSearch);
+        if (!res.ok) return filterCustomers(catalogRef.current?.customers, debouncedCustomerSearch);
         return res.json();
-      } catch {
-        return filterCustomers(catalogRef.current?.customers, customerSearch);
+      } catch (err) {
+        if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) throw err;
+        return filterCustomers(catalogRef.current?.customers, debouncedCustomerSearch);
       }
     },
-    enabled: customerSearch.length >= 2,
+    enabled: debouncedCustomerSearch.trim().length >= 2,
   });
 
   const openShippingModal = () => {
@@ -1790,29 +1799,38 @@ export default function POSTransaksi() {
   // Strip the "qty space" prefix before querying: "2 baterai" → "baterai"
   // D1: pass gudang for stock + tierId for T1.
   const quickClean = quickSearch.trim().replace(/^\d+\s+/, '');
-  const { data: quickResults = [] } = useQuery({
-    queryKey: ['pos-quick-products', quickClean, form.gudang, form.pelangganTierId],
+  const [debouncedQuickClean, flushQuickClean] = useDebouncedValue(
+    quickClean,
+    SEARCH_DEBOUNCE_MS,
+    (v) => v.length < 2,
+  );
+  const { data: quickResults = [], isFetching: quickFetching } = useQuery({
+    queryKey: ['pos-quick-products', debouncedQuickClean, form.gudang, form.pelangganTierId],
     networkMode: 'always', // IGDERP-244: run queryFn offline (local catalog fallback)
     placeholderData: keepPreviousData,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       // IGDERP-244: offline → local catalog; online → API with cache fallback.
-      if (!navigator.onLine) return filterProducts(catalogRef.current?.products, quickClean);
+      if (!navigator.onLine) return filterProducts(catalogRef.current?.products, debouncedQuickClean);
       try {
         const token = localStorage.getItem('access_token');
-        const params = new URLSearchParams({ q: quickClean, limit: '10' });
+        const params = new URLSearchParams({ q: debouncedQuickClean, limit: '10' });
         if (form.gudang) params.set('warehouseId', form.gudang);
         if (form.pelangganTierId) params.set('tierId', form.pelangganTierId);
         const res = await fetch('/api/v1/pos/products?' + params.toString(), {
-          headers: { Authorization: 'Bearer ' + token }
+          headers: { Authorization: 'Bearer ' + token },
+          signal,
         });
-        if (!res.ok) return filterProducts(catalogRef.current?.products, quickClean);
+        if (!res.ok) return filterProducts(catalogRef.current?.products, debouncedQuickClean);
         return res.json();
-      } catch {
-        return filterProducts(catalogRef.current?.products, quickClean);
+      } catch (err) {
+        if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) throw err;
+        return filterProducts(catalogRef.current?.products, debouncedQuickClean);
       }
     },
-    enabled: quickClean.length >= 2 && !!form.outletPenjual && !!form.gudang,
+    enabled: debouncedQuickClean.length >= 2 && !!form.outletPenjual && !!form.gudang,
   });
+  const isQuickSearchPending =
+    quickClean.length >= 2 && (quickClean !== debouncedQuickClean || quickFetching);
 
   const handleResumeDraft = (draft: PosDraft) => {
     const d: any = draft;
@@ -2375,6 +2393,10 @@ export default function POSTransaksi() {
                     value={customerSearch}
                     onChange={handleCustomerSearchChange}
                     results={customerResults}
+                    loading={
+                      customerSearch.trim().length >= 2 &&
+                      (customerSearch !== debouncedCustomerSearch || customerFetching)
+                    }
                     onSelect={handleSelectCustomer}
                     disabled={locked('pelanggan')}
                     placeholder="Cari pelanggan..."
@@ -2527,6 +2549,12 @@ export default function POSTransaksi() {
               <Input
                 value={quickSearch}
                 onChange={(e) => setQuickSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && quickClean.length >= 2) {
+                    e.preventDefault();
+                    flushQuickClean();
+                  }
+                }}
                 data-caps="off"
                 placeholder={
                   form.outletPenjual && form.gudang
@@ -2543,7 +2571,12 @@ export default function POSTransaksi() {
               {quickClean.length >= 2 && form.outletPenjual && form.gudang && (
               <div className="absolute left-0 right-0 top-full z-40 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl overflow-hidden mt-1">
                 <div className="px-4 py-2 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 flex items-center justify-between">
-                  <span className="text-xs text-gray-500 dark:text-gray-400">Hasil Pencarian Produk</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs text-gray-500 dark:text-gray-400">Hasil Pencarian Produk</span>
+                    {isQuickSearchPending && quickResults.length > 0 && (
+                      <span className="text-xs text-gray-400 dark:text-gray-500">· Mencari...</span>
+                    )}
+                  </div>
                   <span className="text-xs text-gray-500 dark:text-gray-400">
                     {showMemberTierPrice && selectedTier?.name
                       ? `Barcode · Harga User · Harga ${selectedTier.name} · Stok`
@@ -2552,7 +2585,9 @@ export default function POSTransaksi() {
                 </div>
                 <div className="max-h-72 overflow-y-auto">
                 {quickResults.length === 0 ? (
-                  <div className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">Produk tidak ditemukan</div>
+                  <div className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">
+                    {isQuickSearchPending ? 'Mencari produk...' : 'Produk tidak ditemukan'}
+                  </div>
                 ) : (
                 quickResults.map((p: any, i: number) => {
                   const t0 = productT0(p);

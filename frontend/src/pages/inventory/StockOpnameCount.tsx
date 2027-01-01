@@ -29,6 +29,7 @@ import {
 import { inventoryService } from '../../services/inventory.service';
 import { productsService } from '../../services/products.service';
 import { toast } from 'sonner';
+import { useDebouncedValue, SEARCH_DEBOUNCE_MS } from '@/hooks/useDebouncedValue';
 import { FormSelect } from '@/components/ui/form-select';
 type Condition = 'good' | 'damaged' | 'expired';
 
@@ -1146,14 +1147,22 @@ function AddProductResults({
   existingIds: Set<string>;
   onPick: (productId: string) => void;
 }) {
-  const { data, isLoading } = useQuery({
-    queryKey: ['opname-add-products', search],
+  const [debouncedSearch] = useDebouncedValue(
+    search,
+    SEARCH_DEBOUNCE_MS,
+    (v) => v.trim().length === 0,
+  );
+  const { data, isLoading, isFetching } = useQuery({
+    queryKey: ['opname-add-products', debouncedSearch],
     queryFn: async (): Promise<any[]> => {
-      const res = await productsService.getAll({ search: search || undefined, limit: 10 });
+      const res = await productsService.getAll({
+        search: debouncedSearch.trim() || undefined,
+        limit: 10,
+      });
       const payload: any = res as any;
       return Array.isArray(payload) ? payload : payload.data || [];
     },
-    enabled: search.trim().length > 0,
+    enabled: debouncedSearch.trim().length > 0,
   });
 
   const list: any[] = data || [];
@@ -1171,6 +1180,9 @@ function AddProductResults({
   }
 
   if (list.length === 0) {
+    if (search.trim() !== debouncedSearch.trim() || isFetching) {
+      return <p className="text-sm text-gray-400 dark:text-gray-500 py-4 text-center">Mencari produk...</p>;
+    }
     return <p className="text-sm text-gray-400 dark:text-gray-500 py-4 text-center">Produk tidak ditemukan</p>;
   }
 

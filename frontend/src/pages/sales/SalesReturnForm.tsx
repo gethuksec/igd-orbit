@@ -32,6 +32,7 @@ import { api } from '@/services/api';
 import { branchesService } from '@/services/branches.service';
 import { paymentMethodsService } from '@/services/payment-methods.service';
 import { productsService } from '@/services/products.service';
+import { useDebouncedValue, SEARCH_DEBOUNCE_MS } from '@/hooks/useDebouncedValue';
 import {
   salesService,
   type CreateSalesReturnPayload,
@@ -261,6 +262,7 @@ export default function SalesReturnForm() {
   const [isConsignment, setIsConsignment] = useState(false);
   const [lines, setLines] = useState<ReturnLine[]>([]);
   const [productSearch, setProductSearch] = useState('');
+  const [debouncedProductSearch] = useDebouncedValue(productSearch, SEARCH_DEBOUNCE_MS, (v) => v.trim().length <= 1);
   const [shippingRefund, setShippingRefund] = useState<number | null>(null);
   const [discountAdjustment, setDiscountAdjustment] = useState<number | null>(null);
   const [roundingAdjustment, setRoundingAdjustment] = useState<number | null>(null);
@@ -359,9 +361,9 @@ export default function SalesReturnForm() {
   });
 
   const { data: productResults } = useQuery({
-    queryKey: ['products', 'sales-return-search', productSearch],
-    queryFn: () => productsService.getAll({ limit: 40, search: productSearch }),
-    enabled: mode === 'manual' && productSearch.trim().length > 1,
+    queryKey: ['products', 'sales-return-search', debouncedProductSearch],
+    queryFn: () => productsService.getAll({ limit: 40, search: debouncedProductSearch }),
+    enabled: mode === 'manual' && debouncedProductSearch.trim().length > 1,
   });
   const manualProducts = productResults?.data || [];
 

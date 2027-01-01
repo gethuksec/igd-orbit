@@ -23,6 +23,7 @@ export interface CustomerSearchComboboxProps {
   className?: string;
   inputClassName?: string;
   emptyText?: string;
+  loading?: boolean;
 }
 
 function tierPillClass(tier?: string | null): string {
@@ -63,6 +64,7 @@ export function CustomerSearchCombobox({
   className,
   inputClassName,
   emptyText = 'Pelanggan tidak ditemukan',
+  loading = false,
 }: CustomerSearchComboboxProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -100,7 +102,9 @@ export function CustomerSearchCombobox({
         <div className="absolute z-50 mt-1 w-full overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900">
           <div className="max-h-64 overflow-y-auto">
             {rows.length === 0 ? (
-              <div className="px-3.5 py-3 text-xs text-gray-500 dark:text-gray-400">{emptyText}</div>
+              <div className="px-3.5 py-3 text-xs text-gray-500 dark:text-gray-400">
+                {loading ? 'Mencari pelanggan...' : emptyText}
+              </div>
             ) : (
               rows.map((c: any) => {
                 const kontak = customerKontak(c) || c.email || '';
